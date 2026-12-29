@@ -31,6 +31,23 @@ void PageReader::notify(NotificationEvent event, const QString &language, bool s
 #include <QCoreApplication>
 #include <QJniObject>
 
+static constexpr auto widget = "local/grigdesk/qtpreview/PipelineWidget";
+
+/**
+ * При смене машины сразу убираем старые счётчики. Планировщик Android
+ * обращается к серверу в фоне, если на рабочем столе есть хотя бы один виджет.
+ */
+void PageReader::syncWidget(const QString &language, bool reset) {
+    auto context = QNativeInterface::QAndroidApplication::context();
+    auto locale = QJniObject::fromString(language);
+    QJniObject::callStaticMethod<void>(widget, "refresh",
+        "(Landroid/content/Context;Ljava/lang/String;Z)V", context.object(), locale.object(), jboolean(reset));
+}
+
+bool PageReader::takePipelineRequest() {
+    return QJniObject::callStaticMethod<jboolean>(widget, "takeRequest", "()Z");
+}
+
 static constexpr auto notifications = "local/grigdesk/qtpreview/Notifications";
 
 void PageReader::requestNotifications() {

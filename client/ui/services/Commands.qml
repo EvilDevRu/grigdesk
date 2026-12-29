@@ -3,6 +3,7 @@ import QtQuick
 
 QtObject {
     readonly property var back: ["Alt+Left", "Back"]
+    readonly property string help: "F1"
     readonly property string cancelKey: "Esc"
     property var bindings: ({})
     readonly property var alternatives: ({

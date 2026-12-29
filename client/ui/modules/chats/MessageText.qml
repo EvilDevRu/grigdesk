@@ -41,6 +41,11 @@ TextEdit {
     }
 
     onLinkActivated: link => {
+        const article = /^#\/help\/([a-z][a-z0-9-]*)(?:#([^\s#]*))?$/.exec(link)
+        if (article) {
+            desk.events.openGuide(article[1], article[2] || "")
+            return
+        }
         if (!desk.localMode) {
             return
         }
@@ -65,6 +70,7 @@ TextEdit {
 
     HoverHandler {
         enabled: body.selectByMouse
-        cursorShape: body.hoveredLink && body.desk.localMode ? Qt.PointingHandCursor : Qt.IBeamCursor
+        cursorShape: body.hoveredLink && (body.desk.localMode || body.hoveredLink.startsWith("#/help/"))
+            ? Qt.PointingHandCursor : Qt.IBeamCursor
     }
 }

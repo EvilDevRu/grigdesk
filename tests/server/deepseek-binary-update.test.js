@@ -73,7 +73,7 @@ test('замороженный worker contract 1 безопасно отверг
   await assert.rejects(legacyRuntimeContract(target), /unsupported_runtime_publish_contract/);
 });
 
-test('worker обновляет сервер и web, сохраняя внешний ELF и его данные', async (t) => {
+test('worker обновляет сервер, сохраняя внешний ELF и его данные', async (t) => {
   const { root: temp, binary } = await fixture(t);
   const { root, first, second } = await fixtureRepository(temp, { binaryContract: true });
   const { id, statePath } = await queueJob(root, first, second);
@@ -97,7 +97,7 @@ test('worker обновляет сервер и web, сохраняя внешн
   assert.equal(await sha256File(binary), before);
   assert.equal(await fs.readFile(path.join(root, 'cache/sentinel'), 'utf8'), 'cache');
   assert.equal(await fs.readFile(path.join(root, 'homes/journal'), 'utf8'), 'old-history');
-  assert.equal(await fs.readFile(path.join(root, 'web/dist/index.html'), 'utf8'), 'two\n');
+  assert.equal(await fs.readFile(path.join(root, 'server/node_modules/release.txt'), 'utf8'), 'two\n');
   await assert.rejects(fs.access(path.join(root, 'server/runtime/deepseek')));
 });
 
@@ -152,7 +152,7 @@ test('обновление проходит без доступного и со�
 
     assert.equal(job.status, 'restarting', failure);
     assert.equal(await git(root, 'rev-parse', 'HEAD'), second);
-    assert.equal(await fs.readFile(path.join(root, 'web/dist/index.html'), 'utf8'), 'two\n');
+    assert.equal(await fs.readFile(path.join(root, 'server/node_modules/release.txt'), 'utf8'), 'two\n');
   }
 });
 

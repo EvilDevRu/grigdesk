@@ -1,64 +1,45 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+
 import { SOURCE_RUNTIME_FILES } from './helpers/sourceRuntimeFiles.mts';
 
 const execute = promisify(execFile);
-const root = path.resolve(new URL('../../', import.meta.url).pathname);
+const root = path.resolve(import.meta.dirname, '../..');
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const contents = (file) => readFile(file, 'utf8');
 
 /**
- * Fake-инструменты проверяют порядок/cwd/отказы сборки в отдельном разрешённом дереве.
- * Тест не создаёт реальный ключ подписи и не заменяет существующий Android SDK.
+ * Запускаем настоящую оболочку и проверку результата с локальным набором команд.
+ * Поддельные SDK, Qt и ключ изолированы от рабочей машины и не требуют сети.
  */
 async function fixture(t) {
-  const directory = await mkdtemp(path.join(tmpdir(), 'grigdesk-mobile-build-'));
-  const project = path.join(directory, 'project');
-  const dataHome = path.join(directory, 'data');
-  const signing = path.join(directory, 'signing');
-  const sdk = path.join(directory, 'sdk');
-  const jdk = path.join(directory, 'jdk');
-  const commands = path.join(directory, 'commands');
-  const logs = path.join(directory, 'calls.log');
-  const lock = JSON.parse(await readFile(path.join(root, 'mobile/toolchain.lock.json'), 'utf8'));
-  const distribution = BigInt(
-    '0x' + createHash('md5').update(lock.gradleDistribution.url).digest('hex'),
-  ).toString(36);
-  const cachedGradle = path.join(
-    dataHome,
-    'dev/android/gradle/wrapper/dists/gradle-8.14.3-bin',
-    distribution,
-    'gradle-8.14.3/bin/gradle',
-  );
+  const home = await mkdtemp(path.join(tmpdir(), 'grigdesk-android-'));
+  const project = path.join(home, 'checkout');
+  const data = path.join(home, 'data');
+  const sdk = path.join(home, 'sdk');
+  const jdk = path.join(home, 'jdk');
+  const commands = path.join(home, 'commands');
+  const qt = path.join(home, 'Qt');
+  const wrapper = path.join(qt, 'src/3rdparty/gradle/gradle/wrapper/gradle-wrapper.jar');
+  const logs = path.join(home, 'commands.log');
+  const key = path.join(home, 'test.jks');
+  const ledger = path.join(data, 'state/mobile-apk');
+  const lockFile = 'client/android/toolchain.lock.json';
+  const lock = JSON.parse(await contents(path.join(root, lockFile)));
+  const tools = path.join(sdk, 'build-tools', lock.buildTools);
 
-  t.after(() =>
-    rm(directory, {
-      recursive: true,
-      force: true,
-    }),
-  );
+  t.after(() => rm(home, { recursive: true, force: true }));
 
   for (const file of [
-    'deploy/lib/runtime-env.sh',
-    'shared/runtime/dataHome.ts',
-    'shared/package.json',
-    'server/scripts/dataHomeCheck.mts',
-    'server/src/lib/dataHomeBoot.ts',
-    ...SOURCE_RUNTIME_FILES,
-    'tools/mobile',
-    'tools/mobile-client.mts',
-    'tools/client-ui.mts',
-    'desktop/src/uiRelease.ts',
-    'desktop/src/locale.ts',
-    'shared/client/apiVersion.ts',
-    'shared/node/hash.ts',
-    'shared/runtime/uiRelease.ts',
-    'mobile/toolchain.lock.json',
-    'mobile/android/gradle/wrapper/gradle-wrapper.jar',
+    'deploy/lib/runtime-env.sh', 'shared/runtime/dataHome.ts', 'shared/package.json',
+    'server/scripts/dataHomeCheck.mts', 'server/src/lib/dataHomeBoot.ts',
+    ...SOURCE_RUNTIME_FILES, 'tools/mobile', 'tools/mobile-client.mts', lockFile,
   ]) {
     const target = path.join(project, file);
 
@@ -66,232 +47,203 @@ async function fixture(t) {
     await copyFile(path.join(root, file), target);
   }
 
-  delete lock.capacitor;
-  await writeFile(path.join(project, 'mobile/toolchain.lock.json'), JSON.stringify(lock));
-
   await cp(path.join(root, 'shared/i18n'), path.join(project, 'shared/i18n'), { recursive: true });
-  await mkdir(signing, { recursive: true });
-  await mkdir(commands, { recursive: true });
-  await mkdir(path.join(dataHome, 'state/mobile-apk'), { recursive: true });
-  await writeFile(path.join(project, 'mobile/package.json'), '{"version":"0.1.0"}');
-  await writeFile(path.join(signing, 'release.jks'), 'existing-private-key');
-  await writeFile(
-    path.join(signing, 'release.properties'),
-    'storePassword=test-only\nkeyPassword=test-only\nkeyAlias=grigdesk\n',
-  );
-  await writeFile(path.join(dataHome, 'state/mobile-apk/grigdesk-mobile.apk'), 'previous-apk');
-  await writeFile(path.join(dataHome, 'state/mobile-apk/grigdesk-mobile-debug.apk'), 'previous-debug');
-  await writeFile(path.join(dataHome, 'state/mobile-apk/grigdesk-mobile.json'), '{"versionCode":99}');
+  await mkdir(ledger, { recursive: true });
+  await writeFile(key, 'existing-key');
+  await writeFile(logs, '');
+  await writeFile(path.join(ledger, 'grigdesk-mobile-release.apk'), 'previous');
+  await writeFile(path.join(ledger, 'grigdesk-mobile-release.json'), '{}');
+  lock.gradleWrapperJar.sha256 = sha('wrapper');
+  await writeFile(path.join(project, lockFile), JSON.stringify(lock));
 
-  for (const [file, script] of [
-    [
-      path.join(jdk, 'bin/java'),
-      'printf \'openjdk version "21.0.12"\\n\' >&2\n' +
-        'if [[ "$GRIGDESK_FAKE_FAIL" == doctor ]]; then printf \'version "11.0"\\n\' >&2; exit 7; fi',
-    ],
-    [path.join(sdk, 'platform-tools/adb'), 'exit 0'],
-    [path.join(sdk, 'build-tools/36.0.0/aapt2'), 'exit 0'],
-    [path.join(sdk, 'cmdline-tools/latest/bin/sdkmanager'), 'exit 0'],
-    [
-      path.join(commands, 'npm'),
-      'printf "npm:%s\\n" "$PWD" >> "$GRIGDESK_FAKE_LOG"\n' +
-        'if [[ "$GRIGDESK_FAKE_FAIL" == npm ]]; then exit 17; fi\n' +
-        'while (( $# )); do\n' +
-        '  if [[ "$1" == --outDir ]]; then\n' +
-        '    shift\n' +
-        '    mkdir -p -- "$1"\n' +
-        '    printf \'<html>UI</html>\' > "$1/index.html"\n' +
-        '    break\n' +
-        '  fi\n' +
-        '  shift\n' +
-        'done',
-    ],
-    [path.join(commands, 'keytool'), 'echo keytool >> "$GRIGDESK_FAKE_LOG"\nexit 23'],
-    [cachedGradle, 'exit 0'],
-    [
-      path.join(project, 'mobile/android/gradlew'),
-      'printf "gradle:%s:%s\\n" "$PWD" "$*" >> "$GRIGDESK_FAKE_LOG"\n' +
-      'if [[ "$GRIGDESK_FAKE_FAIL" != success ]]; then exit 19; fi\n' +
-      'mkdir -p client/build/outputs/apk/debug\n' +
-      'printf debug-apk > client/build/outputs/apk/debug/client-debug.apk',
-    ],
+  for (const file of [
+    wrapper, path.join(qt, 'lib/libQt6Core_arm64-v8a.so'), path.join(qt, 'lib/libQt6Core_x86_64.so'),
+    path.join(qt, 'lib/libQt6Multimedia_arm64-v8a.so'), path.join(qt, 'lib/libQt6Multimedia_x86_64.so'),
+    path.join(sdk, 'platforms', 'android-' + lock.compileSdk, 'android.jar'),
+    path.join(sdk, 'ndk', lock.ndk, 'build/cmake/android.toolchain.cmake'),
   ]) {
     await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, '#!/usr/bin/env bash\n' + script + '\n');
-    await chmod(file, 0o755);
+    await writeFile(file, 'wrapper');
   }
 
-  await mkdir(path.join(sdk, 'platforms/android-36'), { recursive: true });
-  await writeFile(path.join(sdk, 'platforms/android-36/android.jar'), 'test-only');
+  const unsigned = '[[ -z "${GRIGDESK_ANDROID_STORE_PASSWORD:-}" && -z "${GRIGDESK_ANDROID_KEY_ALIAS:-}" ]]';
+  const note = 'printf "%s %s\\n" "$(basename "$0")" "$*" >> "$CALLS"';
+  const compile = `
+    ${unsigned}
+    [[ "$1" == --build && "$3" == --target && "$4" == apk ]]
+    [[ "$FAIL" != build ]] || exit 19
+    mkdir -p "$2/android-build"
+    echo "\${2##*/}-$ARCH" > "$2/android-build/grigdesk-qt.apk"
+    printf '{"mode":"%s","abi":"%s","version":"0.3.8","versionCode":12}' \\
+      "\${2##*/}" "$ARCH" > "$2/apk-identity.json"`;
+  const manifest = `
+    [[ "$1 $2" == 'dump badging' ]]
+    package=local.grigdesk.qtpreview
+    activity=org.qtproject.qt.android.bindings.QtActivity
+    if grep -q '^Probe' "$3" && [[ "$FAIL" != normal ]]; then
+      package=local.grigdesk.mobile.probe
+      activity=local.grigdesk.client.ProbeLauncherActivity
+    fi
+    echo "package: name='$package' versionCode='12' versionName='0.3.8'"
+    echo "launchable-activity: name='$activity'"
+    if grep -qE '^(Debug|Probe)' "$3"; then echo application-debuggable; fi
+    if [[ "$FAIL" == abi ]]; then ARCH=x86; fi
+    echo "native-code: '$ARCH'"`;
 
-  return {
-    project,
-    signing,
-    logs,
+  for (const [file, command] of [
+    [path.join(jdk, 'bin/java'), unsigned + '\n[[ "$FAIL" != jdk ]]\necho \'version "21.0.12"\' >&2'],
+    [path.join(qt, 'bin/androiddeployqt'), 'exit 1'],
+    [path.join(qt, 'bin/qt-cmake'), unsigned + '\n[[ "$*" == *"-DANDROID_ABI=$ARCH"* ]]'],
+    [path.join(commands, 'go'), 'exit 1'],
+    [path.join(commands, 'ninja'), 'exit 1'],
+    [path.join(commands, 'cmake'), compile],
+    [path.join(commands, 'npm'), 'exit 1'],
+    [path.join(jdk, 'bin/keytool'), `
+      [[ "$1" == -exportcert && "$GRIGDESK_ANDROID_STORE_PASSWORD" == fixture-pass ]]
+      printf cert > "\${!#}"`],
+    [path.join(tools, 'apksigner'), `
+      if [[ "$1" == sign ]]; then
+        [[ "$*" == *"env:GRIGDESK_ANDROID_KEY_PASSWORD"* ]]
+      else
+        digest=${sha('cert')}
+        if [[ "$FAIL" == certificate ]]; then digest=${sha('other')}; fi
+        echo "Signer #1 certificate SHA-256 digest: $digest"
+      fi`],
+    [path.join(tools, 'aapt2'), manifest],
+    [path.join(tools, 'zipalign'), '[[ "$*" == "-c -P 16 4 "* && "$FAIL" != align ]]'],
+  ]) {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, `#!/usr/bin/env bash\nset -eu\n${note}\n${command}\n`, { mode: 0o755 });
+  }
+
+  const run = (command, extra = {}) => execute('bash', ['tools/mobile', command], {
+    cwd: project,
     env: {
-      HOME: directory,
-      GRIGDESK_HOME: dataHome,
+      HOME: home,
+      GRIGDESK_HOME: data,
       NODE_ENV: 'test',
-      npm_config_cache: process.env.npm_config_cache,
       PATH: commands + ':' + process.env.PATH,
       GRIGDESK_ANDROID_HOME: sdk,
       GRIGDESK_ANDROID_JDK: jdk,
-      GRIGDESK_ANDROID_SIGNING_DIR: signing,
-      GRIGDESK_ANDROID_STORE_FILE: path.join(signing, 'release.jks'),
-      GRIGDESK_ANDROID_STORE_PASSWORD: 'test-only',
-      GRIGDESK_ANDROID_KEY_PASSWORD: 'test-only',
+      GRIGDESK_ANDROID_STORE_FILE: key,
+      GRIGDESK_ANDROID_STORE_PASSWORD: 'fixture-pass',
+      GRIGDESK_ANDROID_KEY_PASSWORD: 'fixture-pass',
       GRIGDESK_ANDROID_KEY_ALIAS: 'grigdesk',
-      GRIGDESK_FAKE_LOG: logs,
-      // sha256sum пишет OK/FAILED на языке машины; проверки ждут вывод без перевода.
-      LC_ALL: 'C',
+      GRIGDESK_QT_ANDROID_PREFIX: qt,
+      QT_HOST_PATH: qt,
+      CALLS: logs,
+      FAIL: '',
+      ARCH: extra.GRIGDESK_ANDROID_ABI || 'arm64-v8a',
+      ...extra,
     },
+  });
+
+  return {
+    key,
+    wrapper,
+    logs,
+    project,
+    data,
+    ledger,
+    run,
+    home,
   };
 }
 
-test('MB-24: shell синтаксис и явные команды сборки/подписи', async () => {
+test('MB-24: единая сборка Qt проверяет Gradle и не запускает сборщик HTML', async () => {
   await execute('bash', ['-n', path.join(root, 'tools/mobile')]);
 
-  const script = await readFile(path.join(root, 'tools/mobile'), 'utf8');
-  const release = await readFile(path.join(root, 'tools/mobile-client.mts'), 'utf8');
+  const script = await contents(path.join(root, 'tools/mobile'));
+  const manifest = await contents(path.join(root, 'client/android/AndroidManifest.xml'));
+  const cmake = await contents(path.join(root, 'client/CMakeLists.txt'));
+  const wrapper = await contents(path.join(root, 'client/android/gradle-wrapper.properties.in'));
 
-  for (const command of ['deps', 'doctor', 'check', 'build', 'release']) {
-    assert.match(script, new RegExp(command + '\\)'));
+  assert.doesNotMatch(script, /^\s*sudo\b|npm |web\/|:client:|client-ui\.mts/m);
+  assert.match(script, /--target apk/);
+  assert.match(wrapper, /distributionSha256Sum=@gradle_sha256@/);
+  assert.match(cmake, /set\(qt_activity "org\.qtproject\.qt\.android\.bindings\.QtActivity"\)/);
+  assert.match(manifest, /android:name="@qt_activity@"/);
+  assert.match(manifest, /android:allowBackup="false"/);
+  assert.match(manifest, /android\.permission\.RECORD_AUDIO/);
+  assert.match(manifest, /android\.hardware\.microphone" android:required="false"/);
+});
+
+test('MB-24: ошибка doctor или подмена wrapper останавливает запуск CMake', async (t) => {
+  const fx = await fixture(t);
+
+  await fx.run('doctor');
+  await assert.rejects(fx.run('build', { FAIL: 'jdk' }));
+  await assert.rejects(fx.run('build', { GRIGDESK_ANDROID_ABI: 'armeabi-v7a' }));
+  await assert.rejects(fx.run('release', { GRIGDESK_ANDROID_STORE_PASSWORD: '' }));
+  await writeFile(fx.wrapper, 'different');
+  await assert.rejects(fx.run('build'));
+  assert.doesNotMatch(await contents(fx.logs), /cmake|npm|apksigner/);
+});
+
+test('MB-DH: debug использует dists, явный путь и отдельное имя x86_64', async (t) => {
+  const fx = await fixture(t);
+  const target = path.join(fx.data, 'dists/grigdesk-mobile-debug.apk');
+  const custom = path.join(fx.home, 'APK path');
+  const { stdout } = await fx.run('build', { GRIGDESK_ARTIFACTS_DIR: custom });
+
+  assert.equal(stdout.trimEnd().split('\n').at(-1), target);
+  assert.equal(await contents(target), 'Debug-arm64-v8a\n');
+  await fx.run('build', { GRIGDESK_MOBILE_APK_DIR: custom, GRIGDESK_ANDROID_ABI: 'x86_64' });
+  assert.equal(await contents(path.join(custom, 'grigdesk-mobile-debug-x86_64.apk')), 'Debug-x86_64\n');
+  assert.equal(await contents(target), 'Debug-arm64-v8a\n');
+  assert.doesNotMatch(await contents(fx.logs), /npm|keytool|apksigner sign/);
+  await assert.rejects(readFile(path.join(fx.project, '.state')), { code: 'ENOENT' });
+});
+
+test('Проба Qt с сервером получает только собственный пакет и отдельное имя', async (t) => {
+  const fx = await fixture(t);
+  const dir = path.join(fx.data, 'dists');
+  const target = path.join(dir, 'grigdesk-mobile-probe.apk');
+
+  await fx.run('build', { GRIGDESK_ANDROID_PROBE_DIR: fx.home });
+  await assert.rejects(fx.run('probe', { GRIGDESK_ANDROID_PROBE_DIR: fx.home, FAIL: 'normal' }));
+  await assert.rejects(readFile(target), { code: 'ENOENT' });
+  await fx.run('probe', { GRIGDESK_ANDROID_PROBE_DIR: fx.home });
+
+  const logs = await contents(fx.logs);
+
+  assert.match(logs, /Debug .* -DGRIGDESK_ANDROID_PROBE_DIR=\n/);
+  assert.ok(logs.includes('-DGRIGDESK_ANDROID_PROBE_DIR=' + fx.home));
+  assert.equal(await contents(target), 'Probe-arm64-v8a\n');
+  assert.equal(await contents(path.join(dir, 'grigdesk-mobile-debug.apk')), 'Debug-arm64-v8a\n');
+  assert.doesNotMatch(logs, /keytool|apksigner sign/);
+});
+
+test('MB-24: ошибки сборки, ABI, сертификата и выравнивания сохраняют старые APK и опись', async (t) => {
+  const fx = await fixture(t);
+
+  for (const failure of ['build', 'abi', 'certificate', 'align']) {
+    await assert.rejects(fx.run('release', { FAIL: failure }));
+    assert.equal(await contents(path.join(fx.ledger, 'grigdesk-mobile-release.apk')), 'previous');
+    assert.equal(await contents(path.join(fx.ledger, 'grigdesk-mobile-release.json')), '{}');
+    assert.equal(await contents(fx.key), 'existing-key');
+    assert.equal((await readdir(fx.ledger)).length, 2);
+
+    if (failure === 'build') {
+      assert.doesNotMatch(await contents(fx.logs), /apksigner|keytool/);
+    }
   }
-
-  assert.doesNotMatch(script, /^\s*sudo\b/m);
-  assert.doesNotMatch(script, /devlink|cap sync|:app:|npm --prefix .*mobile.* run/u);
-  assert.match(script, /tools\/mobile-client\.mts.*release/);
-  assert.match(release, /GRIGDESK_ANDROID_STORE_FILE/);
-  assert.match(release, /apksigner/);
 });
 
-test('GP-03/MB-24: явный прежний ключ, сбой :client Gradle сохраняет APK/ключ', async (t) => {
+test('MB-24: подпись только готового выпуска, пароли отсутствуют в аргументах', async (t) => {
   const fx = await fixture(t);
 
-  await assert.rejects(
-    execute('bash', ['tools/mobile', 'release'], {
-      cwd: fx.project,
-      env: {
-        ...fx.env,
-        GRIGDESK_FAKE_FAIL: 'gradle',
-      },
-    }),
-    (error) => error.code !== 0,
-  );
-  assert.equal(
-    await readFile(path.join(fx.env.GRIGDESK_HOME, 'state/mobile-apk/grigdesk-mobile.apk'), 'utf8'),
-    'previous-apk',
-  );
-  assert.equal(
-    await readFile(path.join(fx.signing, 'release.jks'), 'utf8'),
-    'existing-private-key',
-  );
+  await fx.run('release');
 
-  const calls = await readFile(fx.logs, 'utf8');
+  const logs = await contents(fx.logs);
+  const apk = await readFile(path.join(fx.ledger, 'grigdesk-mobile-release.apk'));
+  const record = JSON.parse(await contents(path.join(fx.ledger, 'grigdesk-mobile-release.json')));
 
-  assert.match(calls, new RegExp('npm:' + fx.project + '\\n'));
-  assert.match(calls, new RegExp('gradle:' + fx.project + '/mobile/android:.*:client:assembleRelease'));
-  assert.doesNotMatch(calls, /cap:|:app:/);
-  assert.doesNotMatch(calls, /keytool/);
-});
-
-test('GP-01: приложение имеет новый пакет, версию 0.1.0 и versionCode 100', async () => {
-  const pkg = JSON.parse(await readFile(path.join(root, 'mobile/package.json'), 'utf8'));
-  const client = await readFile(path.join(root, 'mobile/android/client/build.gradle'), 'utf8');
-
-  assert.equal(pkg.version, '0.1.0');
-
-  const [major, minor, patch] = pkg.version.split('.').map(Number);
-
-  assert.equal(major * 10000 + minor * 100 + patch, 100);
-  assert.match(client, /namespace 'local\.grigdesk\.client'/);
-  assert.match(client, /applicationId 'local\.grigdesk\.mobile'/);
-  assert.match(client, /versionCode parts\[0\] \* 10000 \+ parts\[1\] \* 100 \+ parts\[2\]/);
-});
-
-
-test('MB-24: незелёный doctor останавливает сборку до npm/Gradle', async (t) => {
-  const fx = await fixture(t);
-
-  await assert.rejects(
-    execute('bash', ['tools/mobile', 'build'], {
-      cwd: fx.project,
-      env: {
-        ...fx.env,
-        GRIGDESK_FAKE_FAIL: 'doctor',
-      },
-    }),
-    (error) => error.code !== 0,
-  );
-  assert.equal(await readFile(fx.logs, 'utf8').catch(() => ''), '');
-  assert.equal(
-    await readFile(path.join(fx.env.GRIGDESK_HOME, 'state/mobile-apk/grigdesk-mobile-debug.apk'), 'utf8'),
-    'previous-debug',
-  );
-});
-
-test('MB-24: doctor сверяет gradle-wrapper.jar с отпечатком из lock', async (t) => {
-  const fx = await fixture(t);
-
-  const { stdout } = await execute('bash', ['tools/mobile', 'doctor'], {
-    cwd: fx.project,
-    env: fx.env,
-  });
-
-  assert.match(stdout, /gradle-wrapper\.jar: OK/);
-});
-
-test('MB-24: подменённый gradle-wrapper.jar останавливает сборку до npm/Gradle', async (t) => {
-  const fx = await fixture(t);
-  const jar = path.join(fx.project, 'mobile/android/gradle/wrapper/gradle-wrapper.jar');
-
-  await writeFile(jar, 'tampered-wrapper');
-
-  await assert.rejects(
-    execute('bash', ['tools/mobile', 'build'], {
-      cwd: fx.project,
-      env: fx.env,
-    }),
-    (error) => error.code !== 0 && /gradle-wrapper\.jar: FAILED/.test(error.stdout),
-  );
-  assert.equal(await readFile(fx.logs, 'utf8').catch(() => ''), '');
-  assert.equal(
-    await readFile(path.join(fx.env.GRIGDESK_HOME, 'state/mobile-apk/grigdesk-mobile-debug.apk'), 'utf8'),
-    'previous-debug',
-  );
-});
-
-
-test('MB-DH debug APK использует dists с приоритетом явного каталога APK', async (t) => {
-  const fx = await fixture(t);
-  const dists = path.join(fx.env.GRIGDESK_HOME, 'dists');
-  const customArtifacts = path.join(fx.env.HOME, 'custom artifacts');
-  const customApk = path.join(fx.env.HOME, 'custom apk');
-
-  for (const [directory, overrides] of [
-    [dists, {}],
-    [dists, { GRIGDESK_ARTIFACTS_DIR: customArtifacts }],
-    [customApk, { GRIGDESK_ARTIFACTS_DIR: customArtifacts, GRIGDESK_MOBILE_APK_DIR: customApk }],
-  ]) {
-    const result = path.join(directory, 'grigdesk-mobile-debug.apk');
-    const { stdout } = await execute('bash', ['tools/mobile', 'build'], {
-      cwd: fx.project,
-      env: {
-        ...fx.env,
-        ...overrides,
-        GRIGDESK_FAKE_FAIL: 'success',
-      },
-    });
-
-    assert.equal(stdout.trimEnd().split('\n').at(-1), result);
-    assert.equal(await readFile(result, 'utf8'), 'debug-apk');
-  }
-
-  assert.equal(
-    await readFile(path.join(fx.env.GRIGDESK_HOME, 'state/mobile-apk/grigdesk-mobile-debug.apk'), 'utf8'),
-    'previous-debug',
-  );
-  await assert.rejects(readFile(path.join(customArtifacts, 'grigdesk-mobile-debug.apk')), { code: 'ENOENT' });
-  await assert.rejects(readFile(path.join(fx.project, '.state/mobile/grigdesk-mobile-debug.apk')),
-    (error) => error.code === 'ENOENT');
+  assert.doesNotMatch(logs, /fixture-pass|genkey|npm/);
+  assert.match(logs, /qt-cmake .* -S .*\/client -B .*\ncmake --build .*\nkeytool -exportcert/);
+  assert.equal(record.certificateSha256, sha('cert'));
+  assert.equal(record.sha256, sha(apk));
+  assert.equal(record.size, apk.length);
+  assert.equal(record.mode, 'Release');
+  assert.equal(record.abi, 'arm64-v8a');
 });

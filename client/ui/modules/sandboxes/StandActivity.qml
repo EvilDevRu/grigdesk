@@ -94,12 +94,11 @@ Rectangle {
             }
             DeskButton {
                 objectName: "sandbox-task"
-                visible: box.pane.desk.localMode
+                visible: box.pane.host.nav.allLeft.some(item => item.id === "board")
                 description: box.labels.sandboxOpenTask
-                symbol: "detach"
+                symbol: "board"
                 flatStyle: true
-                onClicked: box.pane.openLink("http://127.0.0.1:" + box.pane.desk.port
-                    + "/#/sandboxes?openTask=" + box.row.task)
+                onClicked: box.pane.desk.routes.navigate("board", {standNumber: box.row.task})
             }
         }
     }

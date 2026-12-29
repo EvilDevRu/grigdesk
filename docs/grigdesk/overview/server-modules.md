@@ -8,7 +8,7 @@
 | `factory` | `/api/tasks*`, `/api/factory/{routes,stages,slots,runners}`, запуск (с выбором runner)/ворота/этапы/runner switch+override/стенд, `POST /api/tasks/:id/arbitrate` — арбитр типизированной остановки | `~/.grigdesk/factory/state` + `<factoryHome>/bin/factory` |
 | `tracker` | `/api/tracker/{dashboard,task/:id,users,groups}`, мутации `/api/tracker/{tasks,task/:id/*}` | `TrackerFacade` и выбранный драйвер реестра |
 | `task-favorites`, `task-shelf`, `task-seen` | `GET /api/tracker/task-favorites` + `PUT/DELETE .../:taskId`, `GET/PUT/DELETE /api/tracker/task-shelf[/:taskId]`, `GET/POST /api/tracker/task-seen` | личное состояние человека (избранное, полка, «просмотрено») — отдельные schema-versioned файлы по opaque-scope аккаунта портала ([детали](../b24/personal-task-state.md)) |
-| `system` | `/api/system`, `/api/system/server`, `POST /api/system/restart`, `GET/POST /api/system/web-rebuild` (пересборка web-бандла из рабочего дерева) | `/proc`, `os`, systemd/manual launcher |
+| `system` | `/api/system`, `/api/system/server`, `POST /api/system/restart`, `/api/system/storage` | `/proc`, `os`, systemd/manual launcher |
 | `media` | `/api/media/{doctor,upload,ingest,ingest/:jobId,extract-frame,plan-tasks,frame/:run/:file,clip,clip/:run/:file}` | общий `SpeechRuntime`, ffmpeg + локальный whisper; хранилище раздела — `lib/media/storage.ts` (запись кладётся по содержимому, уборка по возрасту, занятое место в `doctor`); разбор расшифровки на черновики задач — `runUntrusted` выбранной модели, кадр и фрагмент записи к задаче — декораторы `mediaFramePath`/`mediaClipPath`, байты фрагмента отдаются с Range ([детали](../media/README.md)) |
 | `settings` | `/api/settings/{prefs,factory-debug,speech*}` | prefs, speech, engine debug CLI |
 | `chat` | `/api/chat*`, `/api/tasks/:id/chat`, история/вложения/permission, `/api/chat/transcribe*` | выбранный executor + `chats/`; процесс исполнителя живёт между ходами (`lib/chat/liveSessions.ts`; список и гашение — `/api/chat/sessions`), непрошеный (фоновый) ход агента пишется сервером прямо в ленту чата; browser/локальная диктовка использует тот же speech-контракт ([детали](../chat/README.md)) |
@@ -27,8 +27,8 @@
 | `health` | `/api/health` | — |
 
 Fastify-плагины: `auth` (весь `/api`, WebSocket и `/shots` закрыты сессией;
-публичны state/login/setup, локальные CLI используют `X-GrigDesk-Token`), `sse`
-(fs.watch → broadcast). Интерфейс встроен в приложение; сервер не раздаёт web/dist
+вход через state и window-session, локальные CLI используют `X-GrigDesk-Token`), `sse`
+(fs.watch → broadcast). Интерфейс встроен в приложение; сервер не раздаёт страницы интерфейса
 или help/site ([граница API](../server/api-only-server.md)).
 Гард регистрируется до модулей. Сервер использует один HTTP-сокет на loopback;
 [локальный доступ](../server/loopback-access.md) описывает cookie и настройки запуска.
@@ -204,19 +204,15 @@ main/tail задают узлы, rewind — красные рёбра, штат�
 называется браузерной приёмкой изменения.
 
 Pin защищает только bundle (machine + prompts). `engine` и `profile.sh` читаются живыми,
-`runners.env` — при routing decision, а `server`/`web` меняются после человеческого
-рестарта/развёртывания. Поэтому rollout сначала ставит обратно совместимые live-компоненты,
+`runners.env` — при routing decision, а сервер и Qt меняются после
+установки и перезапуска соответствующего компонента. Поэтому rollout сначала ставит обратно совместимые live-компоненты,
 затем CAS-публикует новый catalog; уже начатые попытки не перепривязываются.
 
-**UI-слой:** `web/src/ui.ts` — единственная публичная точка импорта для product consumers.
-Нативными form controls владеют только `web/src/components/primitives/`, overlays проходят
-через общие `UiTooltip`/`UiPopover`/`UiDialog`, а reusable skin подключается единым графом
-`web/src/styles/index.css`. Системный `confirm()` запрещён: простой вопрос вызывает
-`await confirmDialog(text, { danger, okText })` из public facade и показывает `UiDialogHost`.
-Отдельный `web/ui-gallery.html` не входит в production build и служит auth-free browser
-fixture. `npm --prefix web run test:ui-browser` поднимает его через Vite и настоящим Chrome
-проверяет ширины 340–1500 px, peer-геометрию 36/9, overflow, disclosure, overlays, Escape
-и возврат фокуса; Chrome запускается с отдельным временным profile.
+Клиент Linux и Android использует [Qt Quick](qt-client.md). Разделы подключают
+`client/ui/components/`, общие сервисы и тему `Skin`. Клиентское ядро Go
+ведёт запросы и подписки, проверяет ответы и преобразует данные для QML.
+Проверки окна и узкой раскладки описаны в [тестировании Qt](../testing/unified-client-checks.md).
+
 Тултип исполнителя
 в топбаре показывает потребление лимитов подписки (`/api/providers/usage` →
 `executor.usage()`: у Claude — OAuth-ручка usage хостового CLI, у Codex — read-only
@@ -233,7 +229,7 @@ provider-neutral массивом `resources`; его `toggle`/`number`/`button`
 Мутации идут через
 `POST /api/providers/:id/usage-actions/:actionId`: ядро разрешает только action из явного
 `executor.usageActions`, а смысл и валидация принадлежат адаптеру. Поэтому новый исполнитель
-не добавляет vendor-ветки в Fastify или Vue.
+не добавляет vendor-ветки в Fastify или Qt.
 
 Модельный селектор использует каталоги исполнителей, а не список из компонентов: Claude
 сканирует установленный бинарь, Codex читает read-only `model/list` app-server с доступом

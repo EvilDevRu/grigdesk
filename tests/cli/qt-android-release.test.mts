@@ -148,11 +148,11 @@ test('RuStore проверяет обе группы черновиков, пе�
 
     assert.equal(await uploadRuStore(apk, { ...env, RUSTORE_MODE: mode }, send), 42);
     assert.deepEqual(calls.map(r => r.method), ['POST', 'GET', 'GET', 'POST', 'POST', 'POST']);
-    assert.equal(new URL(calls[1].url).searchParams.get('filterTestingType'), 'ALL');
-    assert.equal(new URL(calls[2].url).searchParams.get('filterTestingType'), 'BETA');
-    assert.match(new URL(calls[1].url).searchParams.get('versionStatuses') ?? '', /DRAFT/);
+    assert.equal(new URL(calls[1]!.url).searchParams.get('filterTestingType'), 'ALL');
+    assert.equal(new URL(calls[2]!.url).searchParams.get('filterTestingType'), 'BETA');
+    assert.match(new URL(calls[1]!.url).searchParams.get('versionStatuses') ?? '', /DRAFT/);
 
-    const draft = await calls[3].json();
+    const draft = await calls[3]!.json();
 
     assert.equal(draft.publishType, mode);
     assert.equal(draft.partialValue, 10);
@@ -161,15 +161,15 @@ test('RuStore проверяет обе группы черновиков, пе�
 
     const path = `/public/v1/application/${packageName}/version`;
 
-    assert.equal(new URL(calls[3].url).pathname, path);
-    assert.ok(calls[4].url.endsWith(`${path}/42/apk?isMainApk=true`));
+    assert.equal(new URL(calls[3]!.url).pathname, path);
+    assert.ok(calls[4]!.url.endsWith(`${path}/42/apk?isMainApk=true`));
 
-    const file = (await calls[4].formData()).get('file');
+    const file = (await calls[4]!.formData()).get('file');
 
     assert.ok(file instanceof File);
     assert.equal(file.name, apk.file);
     assert.equal(await file.text(), await apk.blob.text());
-    assert.ok(calls[5].url.endsWith(`${path}/42/commit`));
+    assert.ok(calls[5]!.url.endsWith(`${path}/42/commit`));
   }
 });
 
@@ -242,18 +242,18 @@ test('Google Play сверяет AAB, проверяет трек и фикси�
     });
     assert.ok(calls.every(r => r.headers.get('authorization') === 'Bearer offline'));
     assert.ok(calls.every(r => new URL(r.url).origin === 'https://androidpublisher.googleapis.com'));
-    assert.ok(calls[2].url.endsWith('/32/bundles?uploadType=media'));
-    assert.equal(await calls[2].text(), 'GrigDesk');
+    assert.ok(calls[2]!.url.endsWith('/32/bundles?uploadType=media'));
+    assert.equal(await calls[2]!.text(), 'GrigDesk');
 
-    const change = await calls[3].json();
+    const change = await calls[3]!.json();
 
-    assert.equal(calls[3].method, 'PUT');
+    assert.equal(calls[3]!.method, 'PUT');
     assert.equal(change.track, track);
     assert.equal(change.releases[0].status, track === 'internal' ? 'completed' : 'inProgress');
     assert.equal(change.releases[0].userFraction, track === 'internal' ? undefined : 0.1);
     assert.deepEqual(change.releases[0].versionCodes, ['26']);
-    assert.ok(calls[4].url.endsWith('/32:validate'));
-    assert.ok(calls[5].url.endsWith('/32:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW'));
+    assert.ok(calls[4]!.url.endsWith('/32:validate'));
+    assert.ok(calls[5]!.url.endsWith('/32:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW'));
   }
 });
 
@@ -289,6 +289,6 @@ test('Workflow требует ручного запуска, закрывает 
   assert.match(workflow, /"\$MODE" == check && "\$name" == rustore-unsigned\.apk/);
   assert.match(workflow, /rustore-kit\.sh "\$file" "\$delivery\/RuStore-\$EXPECTED"/);
   assert.match(workflow, /if: inputs.mode != 'check' && github.ref == 'refs\/heads\/main'/);
-  assert.doesNotMatch(workflow.split('\n  sign:')[0], /secrets\.|contents: write/);
+  assert.doesNotMatch(workflow.split('\n  sign:')[0]!, /secrets\.|contents: write/);
   assert.equal(workflow.match(/if: inputs.mode == 'submit'/g)?.length, 3);
 });

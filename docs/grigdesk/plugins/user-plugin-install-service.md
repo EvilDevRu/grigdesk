@@ -3,7 +3,7 @@
 `server/src/lib/packageInstall/service.ts` объединяет источники, проверку пакета, npm,
 устойчивый журнал и filesystem resolver. Модуль плагинов использует его через
 installer port и HTTP; boot подключён [отдельно](plugin-install-boot.md), а
-установка из каталога описана в [контракте интерфейса](../web/plugin-install-ui.md).
+установка из каталога описана в [История. контракте интерфейса](../ui-history/plugin-install-ui.md).
 Ниже описаны гарантии,
 проверенные изолированными service и Fastify fixtures.
 

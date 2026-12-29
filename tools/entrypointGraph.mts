@@ -21,14 +21,15 @@ export const ENTRYPOINTS: readonly string[] = [
     'server/scripts/dataHomeCheck.mts',
     'server/scripts/chatStorage.mts',
     'server/src/lib/chat/storage/worker.ts',
+    'server/scripts/check-code-readability.mjs',
     'server/src/app.js',
     'server/src/lib/chat/permission-mcp.js',
     'server/src/lib/executors/work-mcp.js',
     'server/src/lib/executors/_direct-ssh-policy-hook.js',
     'server/src/workers/grigdesk-update-worker.js',
     'server/src/lib/media/ingestWorker.ts',
-    // Конфигурация сборки интерфейса — тоже программа: её исполняет Vite.
-    'web/vite.config.js',
+    // Статическая справка имеет самостоятельный вход в браузере.
+    'server/scripts/help/reader.ts',
     // Фикстуры, которые тест запускает отдельным процессом.
     'tests/fixtures/codex-app-server/rich-turn-0.149.0.mjs',
 ];
@@ -45,7 +46,7 @@ const SCANNED_DIRS: readonly { dir: string; skip: (name: string) => boolean }[] 
     // Зонды и guard-ы: каждый файл здесь — самостоятельная программа, и ссылку на неё
     // держит либо package script, либо человек в терминале.
     { dir: 'tools', skip: () => false },
-    { dir: 'web/scripts', skip: (name) => name.endsWith('.py') },
+    { dir: 'server/scripts/help', skip: () => false },
 ];
 
 const SPEC_RE = /(?:^|[^\w.])(?:import|export)\s[^'"();]*?from\s*(['"])(\.[^'"]*)\1/g;

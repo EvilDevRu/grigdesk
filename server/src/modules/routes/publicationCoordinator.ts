@@ -186,8 +186,13 @@ export class RoutesPublicationCoordinator {
         throw new RoutesEditorStoreError('routes_draft_conflict',
           'Черновик изменился после проверки', { currentRevision: latest.revision });
       }
-      const latestCapabilities = await readEditorCapabilities(profile,
-        { profilesDir: this.profilesDir! });
+      // Повторная проверка в секции публикации обращается к той же установке,
+      // которая подтвердила черновик и прочитала подготовленный каталог.
+      const latestCapabilities = await readEditorCapabilities(profile, {
+        profilesDir: this.profilesDir!,
+        runtime: this.runtime,
+      });
+
       if (latestCapabilities.capabilitiesHash !== capabilities.capabilitiesHash) {
         throw new RoutesEditorStoreError('routes_validation_failed',
           'Возможности профиля изменились после проверки');

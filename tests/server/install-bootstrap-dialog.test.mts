@@ -22,7 +22,7 @@ const repository = fileURLToPath(new URL('../../', import.meta.url));
  * Helper заменён stub-ом, записывающим argv в $DIALOG_RECORD: сетевые проверки
  * целостности остаются настоящими, установка не выполняется.
  */
-async function dialogBox(t: TestContext, helperExit = 0) {
+async function dialogBox(t: TestContext, platform?: 'linux-arm64', helperExit = 0) {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'install-dialog-'));
   const signer = signedIndex({ channel: 'release' });
   const record = path.join(temporary, 'argv');
@@ -46,6 +46,7 @@ async function dialogBox(t: TestContext, helperExit = 0) {
   };
   const script = renderBootstrap({
     format: 1,
+    ...(platform ? { platform } : {}),
     version: signer.identity.version,
     channel: 'release',
     origin: 'https://grigdesk.test',
@@ -271,7 +272,7 @@ test('DIALOG-NO-TTY: без терминала и без --yes — код 2 до
 });
 
 test('DIALOG-QT-UPDATE: команда обновления пары предлагается только в local', async (t) => {
-  const box = await dialogBox(t, 10);
+  const box = await dialogBox(t, undefined, 10);
 
   for (const mode of ['local', 'remote', 'server']) {
     const result = await completed(spawn('sh', [path.join(box.temporary, 'script'),
@@ -324,6 +325,31 @@ test('DIALOG-UNSUPPORTED-OS: чужая платформа отклоняетс�
   assert.equal(result.code, 2);
   await assert.rejects(fs.stat(box.record), { code: 'ENOENT' });
 });
+
+// Проверяем решение самого shell до запуска программы установки.
+// Вспомогательные команды представляют разные хосты при одинаковой описи.
+for (const [machine, glibc, code] of [
+  ['aarch64', '2.39', 0], ['aarch64', '2.38', 2], ['x86_64', '2.39', 2],
+] as const) {
+  test(`DIALOG-ARM64: ${machine} glibc ${glibc}`, async (t) => {
+    const box = await dialogBox(t, 'linux-arm64');
+    const stub = path.join(box.temporary, 'host');
+
+    assert.equal(readBootstrap(box.script).platform, 'linux-arm64');
+    assert.match(box.script, /release_path=releases\/linux-arm64/u);
+    await fs.mkdir(stub, { mode: 0o700 });
+    await fs.writeFile(path.join(stub, 'uname'),
+      `#!/bin/sh\ncase "$1" in -m) echo ${machine} ;; -s) echo Linux ;; esac\n`, { mode: 0o700 });
+    await fs.writeFile(path.join(stub, 'getconf'), `#!/bin/sh\necho 'glibc ${glibc}'\n`, { mode: 0o700 });
+
+    const result = await completed(spawn('sh', [path.join(box.temporary, 'script'),
+      '--yes', '--mode', 'remote', '--source-dir', box.files],
+    { env: { ...dialogEnvironment(box), PATH: `${stub}:${process.env.PATH}` }, cwd: box.temporary }));
+
+    assert.equal(result.code, code);
+    assert.equal(await fs.stat(box.record).then(() => true, () => false), code === 0);
+  });
+}
 
 test('DIALOG-TAMPER: повреждённый helper.gz отвергается до запуска helper', async (t) => {
   const box = await dialogBox(t);

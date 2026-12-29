@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sign } from 'node:crypto';
 
-import { build } from '../../web/node_modules/esbuild/lib/main.js';
+import { build } from '../../server/node_modules/esbuild/lib/main.js';
 import { signedIndex } from './releaseV2Fixture.mjs';
 
 const execute = promisify(execFile);

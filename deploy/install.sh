@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Установщик GrigDesk на машину разработчика (host-native, per-machine).
-# Ставит зависимости, собирает web, регистрирует и запускает systemd user-сервис.
+# Ставит зависимости сервера, регистрирует и запускает systemd user-сервис.
 # Идемпотентно: повторный прогон обновляет.
 #
 # Выбор человека: автозапуск при включении машины и ярлык GrigDesk на рабочем столе.
 # Спрашивается в терминале; без терминала или флагами --autostart/--no-autostart и
-# --shortcut/--no-shortcut. Оба решения потом меняются в «Настройки → Сервер».
+# --shortcut/--no-shortcut. После установки ярлык обслуживает deploy/shortcut.sh.
 set -euo pipefail
 
 GRIGDESK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -142,8 +142,6 @@ if [[ ! -f "$GRIGDESK_DIR/release.json" && -z "$_grigdesk_server_binary" ]]; the
 
   echo "→ Зависимости сервера…"
   ( cd "$GRIGDESK_DIR/server" && npm install --no-audit --no-fund )
-  echo "→ Зависимости web + сборка…"
-  ( cd "$GRIGDESK_DIR/web" && npm install --no-audit --no-fund && npm run build )
 fi
 
 echo "→ systemd user-юнит…"
@@ -182,7 +180,7 @@ fi
 
 # Автозапуск — это enable юнита плюс linger: без него пользовательский systemd поднимается
 # только при входе в сессию, а GrigDesk и Telegram нужны сразу после включения.
-# Сервер поднимается, если порт ещё не держит GrigDesk; выбор потом переключается в «Настройки → Сервер».
+# Порт не должен быть занят другим GrigDesk. Автозапуск доступен в настройках системы.
 if [ "$INSTALL_AUTOSTART" = 1 ]; then
   echo "→ Автозапуск при включении машины…"
   if [ "$GRIGDESK_ALREADY_RUNNING" = 1 ]; then
@@ -201,7 +199,8 @@ fi
 
 if [ "$INSTALL_SHORTCUT" = 1 ]; then
   echo "→ Ярлык на рабочем столе…"
-  bash "$GRIGDESK_DIR/deploy/shortcut.sh" install || echo "  ⚠ ярлык не создан; позже — кнопка в «Настройки → Сервер»"
+  bash "$GRIGDESK_DIR/deploy/shortcut.sh" install || \
+    printf '  ⚠ Ярлык не создан. Повторите команду bash %q install\n' "$GRIGDESK_DIR/deploy/shortcut.sh" >&2
 fi
 
 echo "✓ Готово. Статус:"
@@ -209,12 +208,14 @@ systemctl --user --no-pager status "$UNIT" | head -n 6 || true
 echo "  Логи:  journalctl --user -u $UNIT -f"
 echo "  URL:   http://localhost:$PORT"
 if [ "$INSTALL_AUTOSTART" = 1 ]; then
-  echo "  Старт: при включении машины (переключается в «Настройки → Сервер»)"
+  echo "  Старт: при включении машины (переключается в настройках системы)"
 else
   echo "  Старт: вручную — ярлык GrigDesk, grigdesk-ctl open или systemctl --user start $UNIT"
 fi
 echo
-echo "  Приложение: установи проверенную сборку командой grigdesk-ctl desktop install"
+if [[ -f "$GRIGDESK_DIR/client/CMakeLists.txt" ]]; then
+  echo "  Сборка клиента Qt: grigdesk-ctl build qt"
+fi
 echo "  Открыть: grigdesk-ctl open или ярлык GrigDesk"
 echo "  Вход: автоматически по локальному ключу этого компьютера."
 echo

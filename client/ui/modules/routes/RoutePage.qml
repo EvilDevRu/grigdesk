@@ -14,8 +14,9 @@ Rectangle {
     readonly property var session: host.nav.desk.routes
     readonly property alias feed: dataFeed
     readonly property alias view: projection
-    readonly property bool split: width >= Skin.limits.pipelineSplit && !feed.task
-    readonly property bool detail: split || expanded || !!feed.task || !!screen
+    readonly property bool unavailable: !feed.book && !!feed.error
+    readonly property bool split: width >= Skin.limits.pipelineSplit && !feed.task && !unavailable
+    readonly property bool detail: unavailable || split || expanded || !!feed.task || !!screen
     readonly property bool back: !!screen || !!feed.task || !!feed.origin || feed.editing
         || (!split && expanded)
     readonly property string current: screen === "editor" && !feed.error ? "editor"
@@ -114,7 +115,7 @@ Rectangle {
     // Просмотр не создаёт чат. Обращаемся к агенту только когда
     // человек открыл редактор, сохраняя текст отдельно для каждого маршрута.
     function edit(isNew, text = "") {
-        if (feed.busy || session.agent.running || !feed.book || feed.book.legacy) {
+        if (feed.busy || session.agent.running || !feed.book) {
             return
         }
         if (feed.task) {

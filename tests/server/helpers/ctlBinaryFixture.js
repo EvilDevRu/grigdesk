@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { legacyCtlManifest } from '../../helpers/legacyCtlManifest.mts';
 import { buildHelper } from '../../../server/scripts/sea/helpers.mts';
 
 const execute = promisify(execFile);
@@ -77,7 +78,7 @@ export async function binaryFixture(t) {
   for (const id of ['grigdesk-cli', 'data-home-check']) {
     await buildHelper({
       root: SOURCE,
-      manifestPath: path.join(SOURCE, 'server/build/helpers.json'),
+      manifest: await legacyCtlManifest(),
       id,
       outDir: path.join(runtime, 'server/runtime/helpers'),
       workDir: path.join(temp, 'helper-work'),

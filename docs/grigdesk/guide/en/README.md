@@ -3,8 +3,10 @@
 This guide covers the released GrigDesk application, from installation to tasks and recovery.
 The version appears below the contents. When connected remotely, the guide belongs to the selected server.
 
-For the separate Qt client, see [installation and the GrigDesk icon](installation.md#grigdesk-qt-client)
-and [computer selection and connection recovery](connections.md).
+GrigDesk uses the same Qt client on Linux and Android. Start with
+[installation](installation.md) and [connecting to a computer](connections.md).
+Press **F1** or open the guide in Settings. Search by title or by words in the text.
+Use Back to return to the previous article.
 
 ## Before you begin
 
@@ -37,11 +39,11 @@ An older server that only provides Russian articles displays a language notice i
 
 ## Related articles
 
-- [Installation on Linux, Windows, macOS, and Android](installation.md)
+- [Installation on Linux and Android](installation.md)
 - [First launch, agent setup and navigation](getting-started.md)
 - [Updates and rollback](updates.md)
-- [Data folders, backups, SQLite updates, chat migration on Windows, attachment checks, retention and chat run cleanup in the app and terminal](data-and-backups.md)
-- [Conversations with agents, updates, shared attachments, steering message status, new messages after clearing a chat, step recording failures and recovering replies](chats.md)
+- [Data, SQLite, backups and terminal cleanup](data-and-backups.md)
+- [Conversations with agents: updating, clearing a chat and recovering replies](chats.md)
 - [Conversation memory and context](chat-context.md)
 - [Conversation working folder and worktree selection in Qt](chat-workdir.md)
 - [Chat list filters, project selection and bulk actions in Qt](chat-list-filters.md)
@@ -58,16 +60,16 @@ An older server that only provides Russian articles displays a language notice i
 - [Human decisions and stops](gates.md), including confirmation in Qt
 - [Routes: graph, properties and stage list](routes.md)
 - [Plugins](plugins.md)
-- [Code and Git: files, search, blame, AI summaries and build stages](code.md)
+- [Code and Git in Qt, files, working tree and index](code.md)
 - [Editor in GrigDesk Qt, creating and removing worktrees, shortcuts, Git and chat](qt-editor.md)
 - [Docker](docker.md)
 - [Sandboxes and test environments](sandboxes.md)
 - [Presentations and videos: editor, timeline, voices, scene reshooting and verification](showcase.md)
-- [Browser and agent access](browser.md)
+- [Opening a site on the server, sharing a tab in Qt and troubleshooting](browser.md)
 - [GrigDesk settings](settings.md)
 - [Machines and connections](connections.md)
 - [Dictation and meetings](speech.md)
 - [Speaking text with voice: Model Studio, QwenCloud Token Plan and stress marks](voice.md)
-- [Window log and diagnostics](web-log.md)
+- [Qt client diagnostics and server logs](web-log.md)
 - [Troubleshooting: connection, startup settings and build errors](troubleshooting.md)
 - [Glossary](glossary.md)

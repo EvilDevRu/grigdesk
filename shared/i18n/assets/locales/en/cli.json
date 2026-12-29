@@ -21,13 +21,7 @@
   },
   "open": "Open window",
   "openDescription": "start GrigDesk",
-  "openLegacy": "Open window (legacy)",
-  "openLegacyDescription": "start GrigDesk in Electron",
-  "openQt": "Open window",
-  "openQtDescription": "start the GrigDesk Qt client",
-  "openWindowQuestion": "Open the GrigDesk window?",
   "skipOpen": "Do not open",
-  "openWindowNavigation": "↑↓ select · Enter confirm · Y/N · Esc do not open",
   "status": "Status",
   "statusDescription": "server, window, relay, links",
   "server": "Server",
@@ -36,7 +30,7 @@
   "devices": "Devices",
   "devicesDescription": "pair with QR, list, revoke",
   "build": "Build",
-  "buildDescription": "server, web, window, tasks, voice, APK, portable bundle",
+  "buildDescription": "server, Qt client, Go utilities and Android APK",
   "development": "Development",
   "developmentDescription": "dev mode, dependencies, run and Harness",
   "exit": "Exit",
@@ -58,13 +52,9 @@
   "namePrompt": "Device name (Esc to cancel):",
   "idPrompt": "Device id (Esc to cancel):",
   "all": "Everything",
-  "allDescription": "(server, desktop, tasks, voice) — parallel build and install",
+  "allDescription": "server, Go utilities and the Qt client on Linux",
   "serverOnly": "Server only",
   "serverOnlyDescription": "build and install server ELF",
-  "web": "Web only",
-  "webDescription": "prepare dependencies and build web",
-  "window": "Window with web",
-  "windowDescription": "build web, package and install window",
   "deepseek": "DeepSeek Harness",
   "deepseekInstall": "Install DeepSeek Harness",
   "deepseekInstallPrompt": "Install DeepSeek Harness release {tag}?",
@@ -93,13 +83,13 @@
     "built": "Qt client built: {path}",
     "opening": "Opening the Qt client."
   },
-  "apkDescription": "build the app with embedded web UI",
+  "apkDescription": "build the Qt client for Android",
   "dev": "Dev mode",
-  "devDescription": "server and web with live updates",
+  "devDescription": "start the server in watch mode",
   "deps": "Dependencies",
   "depsDescription": "prepare development dependencies",
   "run": "Run",
-  "runDescription": "build web and start server",
+  "runDescription": "run the server from source",
   "source": "source",
   "portable": "portable bundle",
   "release": "release",
@@ -113,18 +103,6 @@
   "buildDone": "Build completed",
   "buildFailed": "Build failed (code {code}). {log}",
   "interrupted": "interrupted",
-  "total": "Total time: {time}",
-  "summaryAll": "Installed server, web, window, tasks and voice.",
-  "summaryServer": "Installed server: {path}",
-  "summaryWeb": "Built web: {path}",
-  "summaryWindow": "Installed window: {path}; web built.",
-  "summaryApk": "Built APK: {path}",
-  "reopen": "Close the window and open it again to run the new code.",
-  "webHint": "The window will show the new web after grigdesk-ctl build window.",
-  "selectServer": "To select this server: grigdesk-ctl desktop use-server {path}",
-  "serverQueued": "The window will select this build's server on its next launch.",
-  "serverNotSelected": "The window keeps a different server installation selected; the new server is not selected yet.",
-  "historyError": "Cannot save build timings: {reason}",
   "states": {
     "ready": "running",
     "starting": "starting",
@@ -145,36 +123,19 @@
       "build": "Qt: build client"
     },
     "apk": {
-      "build": "APK: build web UI and Android app"
+      "build": "APK: building Qt for Android"
     },
     "server": {
+      "dependencies": "Server: dependencies",
       "node": "Server: prepare Node",
       "build": "Server: build",
       "install": "Server: install"
     },
-    "web": {
-      "dependencies": "Web: dependencies",
-      "build": "Web: build"
+    "factory": {
+      "build": "Build Factory"
     },
-    "window": {
-      "dependencies": "Window: dependencies",
-      "package": "Window: package",
-      "install": "Window: install"
-    },
-    "tracker": {
-      "deps": "Tasks: dependencies",
-      "build": "Tasks: build"
-    },
-    "pipeline": {
-      "build": "Pipeline: CLI build"
-    },
-    "routes": {
-      "deps": "Routes: dependencies",
-      "build": "Routes: CLI build"
-    },
-    "voice": {
-      "deps": "Voice: dependencies",
-      "build": "Voice: build"
+    "utilities": {
+      "build": "Build Go utilities"
     }
   },
   "screens": {
@@ -218,8 +179,8 @@
       "startServer": "Start server: grigdesk-ctl server start",
       "serverLog": "Server log: grigdesk-ctl server logs",
       "installServer": "Install service: deploy/install.sh --no-autostart",
-      "installWindow": "Install window: grigdesk-ctl desktop install",
-      "openWindow": "Open window: grigdesk-ctl",
+      "installWindow": "Build the Qt client: grigdesk-ctl build qt",
+      "openWindow": "Open the window: grigdesk-ctl open",
       "startRelay": "Start relay: grigdesk-ctl relay start",
       "relayLog": "Relay log: grigdesk-ctl relay logs",
       "selectRelay": "Select relay: GRIGDESK_RELAY_PROJECT in .env"
@@ -475,32 +436,25 @@
     "build": "Build distribution",
     "linuxX64": "Linux x64",
     "linuxX64Description": "full release build in an isolated copy",
-    "windowsX64": "Windows x64",
-    "windowsX64Description": "local offline ZIP with the app and server, requires Wine for packaging",
     "android": "Android APK",
-    "androidDescription": "debug build with the bundled interface",
-    "macos": "macOS Apple Silicon",
+    "androidDescription": "debug build of the Qt client for Android",
     "linuxArm64": "Linux ARM64",
-    "windowsArm64": "Windows ARM64",
     "unavailable": "unavailable",
     "unavailableDescription": "This build target is unavailable from the menu.",
     "buildDescription": "full release checks in an isolated copy",
     "progress": {
       "snapshot": "Snapshotting sources",
       "setup": "Preparing Node.js and working copies",
-      "windows": "Packaging Windows x64",
       "acceptance": "Verifying installation",
       "record": "Recording verified candidate",
       "scope": {
         "server": "Server",
-        "web": "Web",
+        "qt": "Qt",
         "build": "Build"
       },
       "stages": {
         "bundle-install": "Shared dependencies",
-        "server-install": "Server dependencies",
         "qwen-test-cli": "Qwen CLI for tests",
-        "web-install": "Web dependencies",
         "server-browser": "Chromium for tests",
         "server-environment": "Checking environment",
         "server-tests": "Server tests",
@@ -510,11 +464,11 @@
         "routes-tests": "Route tests",
         "installer-tests": "Installer tests",
         "distribution-cli-tests": "Distribution command tests",
-        "web-environment": "Checking environment",
-        "web-tests": "Web tests",
-        "web-build": "Building the web client",
         "bundle": "Packaging distribution",
-        "deb": "Building the DEB package"
+        "deb": "Building the DEB package",
+        "qt-environment": "Check Qt environment",
+        "qt-tests": "Testing Qt",
+        "qt-build": "Building Qt"
       }
     },
     "check": "Check candidate",

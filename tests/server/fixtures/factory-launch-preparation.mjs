@@ -41,6 +41,7 @@ mock.module(source('server/src/lib/accessProfiles/pipeline.ts'), {
 // Builder сохраняет настоящий путь выбранной установки и причину недоступности.
 mock.module(source('server/src/lib/providerInstall/userCliEnvironment.ts'), {
   namedExports: {
+    ptyStartEnvironment: (env) => ({ ...env }),
     async resolveUserCliEnvironment() {
       return { env: {}, cli: { kind: 'missing', path: '' } };
     },

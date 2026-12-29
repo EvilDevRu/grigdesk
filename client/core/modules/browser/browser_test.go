@@ -20,10 +20,9 @@ import (
 )
 
 // Запросы клиента ограничены известными действиями. Проверяем, что содержимое
-// поля ввода не переносится в запросы списка, переключения и снимка.
+// поля ввода не переносится в запросы списка, открытия и снимка.
 func TestCommands(t *testing.T) {
 	for _, query := range []Query{
-		{Kind: "mode", Previous: "legacy", Enabled: true},
 		{Kind: "prepare", ChatID: "chat", URL: "http://localhost:3000/"},
 		{Kind: "frame", TabID: "tab"},
 		{Kind: "pause", TabID: "tab", PageEpoch: 1, GrantEpoch: 2},
@@ -51,6 +50,10 @@ func TestCommands(t *testing.T) {
 		if _, body := command(query); body != nil {
 			t.Fatal(query.Kind)
 		}
+	}
+	status := Query{Kind: "status"}
+	if !validResult(status, Result{Tabs: []Tab{}}) || validResult(status, Result{}) {
+		t.Fatal("Пустой список вкладок должен отличаться от ответа без списка")
 	}
 	if Handle(context.Background(), 0, Query{Kind: "status"}).Error != "unavailable" {
 		t.Fatal("Демо попыталось подключиться к серверу")
@@ -86,7 +89,7 @@ func TestBrowserSession(t *testing.T) {
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == endpoint {
-			json.NewEncoder(w).Encode(Result{Target: "server", Tabs: []Tab{tab}})
+			json.NewEncoder(w).Encode(Result{Tabs: []Tab{tab}})
 			return
 		}
 		var payload map[string]any
@@ -114,7 +117,7 @@ func TestBrowserSession(t *testing.T) {
 	}
 
 	list := ask(Query{Kind: "status"})
-	if list.Target != "server" || len(list.Tabs) != 1 || list.Tabs[0] != tab {
+	if list.Error != "" || len(list.Tabs) != 1 || list.Tabs[0] != tab {
 		t.Fatal(list.Error)
 	}
 	query := Query{Kind: "frame", TabID: tab.ID}

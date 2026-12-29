@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -97,8 +98,9 @@ test('factory debug adapter conforms to the real engine CLI without model calls'
   const stateDir = path.join(root, 'state');
   const configRoot = path.join(root, 'config');
   await mkdir(stateDir, { recursive: true });
+
   const adapter = new FactoryDebugSettings({
-    factoryBin: path.join(repoRoot, 'engine', 'bin', 'factory'),
+    factoryBin: testFactoryBinary(),
     stateDir,
     configRoot,
   });

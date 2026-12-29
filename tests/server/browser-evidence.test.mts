@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { createBrowserEvidence } from '../../server/src/lib/browser/browserEvidence.ts';
-import { browserToolResult } from '../../server/src/lib/executors/work-tools/browser.ts';
+import { browserToolResult } from '../../server/src/lib/browser/browserResult.ts';
 
 const proof = {
   task: '7',

@@ -82,11 +82,14 @@ Launcher сверяет канонический manifest с отдельным 
 хеширования payload/ELF. Явная verify всегда пересчитывает содержимое. Правила marker,
 повреждений, locks, leases, pins и ручного GC — в [контракте кэша](server-binary-cache.md).
 
-Prepare возвращает ровно `packageId`, `root`, `node`, `engine`, `installationBin` и
-`preparationToken`. Lease создаётся под package lock до возврата handle. Во время запуска
-launcher принимает handle, записывает собственного владельца и отправляет точный IPC ACK.
-Worker разрешено загрузить после записи его владельца. Координатор освобождает только свою
-PID/starttime identity; [окно](server-binary-desktop.md) держит её во время VPN/cwd/spawn.
+`--prepare --json` возвращает `packageId`, `root`, `node`, `engine`, `installationBin` и
+`preparationToken`. Право удержания поколения (lease) создаётся под блокировкой пакета.
+Этой командой пользуются проверка сборки и публикация установленного выпуска.
+При явной передаче токена запускающий процесс записывает своё владение и отправляет
+подтверждение по IPC. Рабочий процесс загружается после записи владельца.
+
+В [режиме дочернего процесса](desktop-owned-server.md) Qt проверяет VPN и запускает
+ELF напрямую. Подготовку поколения выполняет сам сервер.
 
 `packagedLaunchEnvironment` читает раннюю `.env` с приоритетом исходного env. Оно передаёт
 `NODE_EXTRA_CA_CERTS` до старта Node worker и очищает loader inputs, включая `NODE_OPTIONS`.
@@ -104,8 +107,8 @@ durable reservations, pins незавершённых попыток и неиз
 
 Descriptor v4 хранит физический binary, D и каталоги CLI, а текущие packageId/R получает
 при подготовке каждого запуска. Выбор установленного ELF не равен установке или рестарту.
-Descriptor v1/v2 для source и v3 для прежнего R сохраняются. Транзакция выбора, recovery,
-передача preparation и возврат описаны в [контракте окна](server-binary-desktop.md).
+Поддерживаются также исходники (v1/v2), прежний SEA (v3) и зарегистрированная
+установка (v5). См. [выбор локального сервера](server-binary-desktop.md).
 
 Порядок PATH общий для launcher, окна, PTY и фабрики: I/bin, явные и сохранённые каталоги,
 пользовательские CLI и унаследованный PATH, найденные nvm, последним собственный Node.

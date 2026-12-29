@@ -134,6 +134,13 @@ async function bootDesktopServer(t) {
   const exited = once(child, 'exit');
   const origin = `http://127.0.0.1:${port}`;
   let log = '';
+  let keySent = false;
+
+  child.on('message', (message) => {
+    if (message && typeof message === 'object' && 'key' in message) {
+      keySent = true;
+    }
+  });
 
   child.stdout.on('data', (chunk) => {
     log += chunk;
@@ -159,8 +166,9 @@ async function bootDesktopServer(t) {
         signal: AbortSignal.timeout(1000),
       });
 
-      ready = response.status === 200;
-      await response.body?.cancel();
+      const state = await response.json();
+
+      ready = response.status === 200 && state.configured === true;
 
       if (ready) {
         break;
@@ -171,6 +179,11 @@ async function bootDesktopServer(t) {
   }
 
   assert.equal(ready, true, `сервер фикстуры должен стать готов: ${log}`);
+
+  // На диске проверяем только размер. Значение ключа не попадает в отчёт проверки.
+  // Родительский канал используется для контроля процесса и служебных сообщений.
+  assert.equal((await readFile(env.GRIGDESK_WINDOW_KEY_PATH)).length, 43);
+  assert.equal(keySent, false, 'по IPC нельзя отправлять ключ окна');
 
   return {
     child,

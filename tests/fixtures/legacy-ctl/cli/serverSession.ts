@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import { windowKeyPath } from '../../../../shared/desktop/windowKeyPath.ts';
+import { windowKeyPath } from '../../../../shared/runtime/windowKeyPath.ts';
 import type { Settings } from '../../../../shared/runtime/runtimeSettings.ts';
 import { cliTranslator } from '../../../../cli/i18n.ts';
 

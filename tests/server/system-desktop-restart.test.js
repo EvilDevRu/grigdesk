@@ -67,7 +67,6 @@ async function systemHarness(t, {
       connected,
       bindShutdown() {},
     },
-    webRebuilder: () => new Promise(() => {}),
   });
   await app.ready();
 
@@ -169,18 +168,7 @@ test('DP-10 ручной режим вызывает порт скрипта, sy
   }
 });
 
-test('DP-11 пересборка и обновление сохраняют прежний отказ 409', async (t) => {
-  const fixture = await systemHarness(t);
-
-  assert.equal((await fixture.app.inject({
-    method: 'POST',
-    url: '/api/system/web-rebuild',
-  })).statusCode, 202);
-  assert.equal((await fixture.app.inject({
-    method: 'POST',
-    url: '/api/system/restart',
-  })).statusCode, 409);
-
+test('DP-11 обновление блокирует рестарт с отказом 409', async (t) => {
   const updating = await systemHarness(t);
 
   updating.updates.assertIdle = async () => {
@@ -194,9 +182,7 @@ test('DP-11 пересборка и обновление сохраняют пр
     method: 'POST',
     url: '/api/system/restart',
   })).statusCode, 409);
-  assert.deepEqual(fixture.begins, []);
   assert.deepEqual(updating.begins, []);
-  assert.deepEqual(fixture.scriptRoots, []);
   assert.deepEqual(updating.scriptRoots, []);
 });
 

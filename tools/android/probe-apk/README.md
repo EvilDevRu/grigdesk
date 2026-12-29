@@ -1,31 +1,22 @@
-# Пробная оболочка 3a (ранние ворота G-ANDROID-2)
+# Пробная сборка Qt с сервером на Android
 
-Временная инфраструктура пробы 3a плана `grigdesk-additional-platforms-tdd.md` (ред. 9).
-Продуктовый код выпуска не меняется. Оболочка переиспользует `:client`
-(`mobile/android/client`) без форка: probe-вариант добавляется Gradle init-скриптом,
-`applicationIdSuffix ".probe"` даёт `local.grigdesk.mobile.probe`.
+Вариант `tools/mobile probe` собирает общий клиент `client/` и экспериментальную
+локальную службу. Пакет `local.grigdesk.mobile.probe` устанавливается отдельно.
+В обычных вариантах `build` и `release` локального сервера нет.
 
 ## Состав
 
-- `probe.init.gradle` — init-скрипт: buildType `probe` у `:client`
-  (`applicationIdSuffix ".probe"`, `useLegacyPackaging=true` для извлечения PIE
-  в nativeLibraryDir), probe sourceSet (java/manifest/jniLibs/assets этого каталога).
+- `probe.cmake` подключает Java, JNI и изменения манифеста только для пробы.
+  `probe.gradle` выбирает файлы заданной ABI и включает извлечение из APK.
 - `src/LocalServerService.java` — прототип foreground-сервиса: запускает
   `libnode.so` с сервером из `assets/runtime.zip`, задаёт приватный
   `GRIGDESK_HOME` и передаёт серверу путь к `libfactory.so`.
   Поставляемые Bash, Git, flock, nohup и timeout доступны по обычным именам
   через приватный `native-tools` в PATH. При наличии архива stdlib сервис
   раскрывает Python для ABI устройства и передаёт его каталог через `PYTHONHOME`.
-- `src/ProbeLauncherActivity.java` — открывает общий WebView и при появлении окна
-  запускает локальный сервис. На первом открытии выбирается «Это устройство».
-  Нативная заставка держится до подключения, входа и кадра рабочей области.
-  При возврате из фона с потерянной локальной связью она ждёт нового готового кадра.
-  Отказ или срок в 120 секунд открывают обычное окно. Нативная труба дожидается
-  ключа окна и автоматически получает локальную сессию.
-- `src/ProbeSplashView.java` — отображает встроенные `desktop/assets/splash` в
-  компактном окне 3:2. Gradle копирует HTML, CSS, фон и фирменную надпись в APK.
-- `AndroidManifest.xml` — probe-overlay: служба длительного выполнения локальных задач
-  с `foregroundServiceType="specialUse"`. Разрешение наследуется из основного манифеста.
+- `src/ProbeLauncherActivity.java` наследует QtActivity и запрашивает запуск службы
+  в `onStart`. Заставка и интерфейс общие с обычным APK. `qtService.cpp` передаёт
+  ядру Go порт и обратный вызов службы для [подключения](../../../docs/grigdesk/mobile/android-runtime.md#как-окно-подключается-к-серверу).
 - `build-server-bundle.sh` и `build-server-bundle.mts` — собирают
   `server-bundle.cjs` и его зависимости в `assets/runtime.zip`. В архив входят также
   `server/src/lib/chat/storage/worker.ts` и `server/scripts/chatStorage.mts`.
@@ -42,6 +33,7 @@
 
 ~~~bash
 P=~/.grigdesk/artifacts/additional-platforms
+export GRIGDESK_ANDROID_PROBE_DIR="$P/qt-probe"
 # ANDROID_NDK_HOME указывает на NDK, хост сборки — Linux x64.
 ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 for abi in arm64-v8a x86_64; do
@@ -52,7 +44,7 @@ for abi in arm64-v8a x86_64; do
     target=x86_64-linux-android
     arch=amd64
   fi
-  libs="tools/android/probe-apk/jniLibs/$abi"
+  libs="$GRIGDESK_ANDROID_PROBE_DIR/jniLibs/$abi"
   mkdir -p "$libs"
   cp "$P/probe2-bionic/out/$abi/libnode.so" "$libs/"
   cp "$ndk/sysroot/usr/lib/$target/libc++_shared.so" "$libs/"
@@ -87,7 +79,7 @@ GRIGDESK_ANDROID_DEEPSEEK_SUPPLY="/путь/к/кандидату" \
 NativeLibraryDir — единственное рабочее место: на Android 10+ домен
 приложения получает EACCES на exec из собственного каталога данных
 (проверено на планшете: карточки дают `deepseek_binary_not_executable`),
-а библиотеки установщик распаковывает исполнимыми. `probe.init.gradle`
+а библиотеки установщик распаковывает исполнимыми. `probe.gradle`
 отключает strip для этого файла: payload SEA живёт в секциях ELF.
 Целостность проверяется сравнением SHA-256 ELF в APK с кандидатом.
 
@@ -118,17 +110,19 @@ NativeLibraryDir — единственное рабочее место: на An
 Холодная установка через настройки должна перейти от подготовки окружения к модели GGML.
 
 ~~~bash
-cd mobile/android
-./gradlew :client:assembleProbe -I ../../tools/android/probe-apk/probe.init.gradle
-# APK: client/build/outputs/apk/probe/client-probe.apk
-apkanalyzer manifest print client/build/outputs/apk/probe/client-probe.apk | grep extractNativeLibs
-# ожидается android:extractNativeLibs="true" и applicationId local.grigdesk.mobile.probe
-aapt2 dump badging client/build/outputs/apk/probe/client-probe.apk | head -3
+tools/mobile probe
+apk="${GRIGDESK_MOBILE_APK_DIR:-${GRIGDESK_HOME:-$HOME/.grigdesk}/dists}/grigdesk-mobile-probe.apk"
+apkanalyzer manifest print "$apk" | grep extractNativeLibs
+aapt2 dump badging "$apk" | head -3
 ~~~
+
+Проверьте пакет `local.grigdesk.mobile.probe`, ABI и извлечение нативных
+библиотек. Прежняя проверка на ARM64 относится к серверу. После перехода
+на Qt повторите на устройстве запуск службы, справку F1, вход и возврат из фона.
 
 ## DEVICE-сценарий Qwen на физическом ARM64
 
-1. `adb install -r client-probe.apk`; проверить ID/ABI до установки (aapt2 выше).
+1. `adb install -r "$apk"`; проверить ID/ABI до установки (aapt2 выше).
 2. Запустить сервис и фикстуру:
    `adb shell am start -n local.grigdesk.mobile.probe/local.grigdesk.client.ProbeLauncherActivity`
    `adb push device-fixture.mjs /data/local/tmp/` (запуск через libnode.so в runbook ниже).

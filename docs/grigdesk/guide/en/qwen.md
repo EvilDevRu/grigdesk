@@ -28,14 +28,8 @@ Qwen becomes unavailable. Quota is checked separately.
 
 ## Connect QwenCloud Individual
 
-1. In the web interface, select **Connect QwenCloud** on the **Access** tab.
-2. Select **Copy link** or **Open link**, then approve sign-in in your browser.
-3. Choose a saved model key for that account or select **Enter a new key**
-   and paste the full Token Plan key from the QwenCloud console.
-4. Select **Connect**. GrigDesk saves the quota token and refreshes usage.
-
-If OAuth expires, sign in again and choose the same saved key. The manual
-connection fields remain available in **Access**.
+Open Qwen settings and enter your Token Plan key in the access profile.
+To view your QwenCloud quota, connect the account that owns this key.
 
 ### Sign in again in GrigDesk Qt
 

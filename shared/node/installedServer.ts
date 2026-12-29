@@ -1,27 +1,21 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify, parseEnv } from 'node:util';
 import { setTimeout as pause } from 'node:timers/promises';
 
-import { resolveRuntimeSettings } from '../runtime/runtimeSettings.ts';
 import { FACTORY_TASK_ID, decodeCompleteFactoryOwnership } from '../runtime/factoryOwnership.ts';
-import { readInstallation, readInstalledPointer, readInstallationJson,
-  writeInstallationJson } from './installedLayout.ts';
+import { resolveRuntimeSettings } from '../runtime/runtimeSettings.ts';
+import { readInstalledPointer, readInstallationJson } from './installedLayout.ts';
 import type { InstallationReceipt } from './installedLayout.ts';
 import type { InstalledUpdateJob } from './installedUpdateState.ts';
 import { readUpdateProcess } from './updateProcessOwner.ts';
-import { launchInstalledProcess } from './installedProcess.ts';
-import { acquireInstallLock } from './binaryInstall.ts';
-import { verifyInstalledGeneration } from './installedGeneration.ts';
-import { darwinProcessOwnerState, readDarwinProcessIdentity } from './processIdentity.ts';
 import {
-  darwinServerPaths, identifyDarwinServerOwner, liveDarwinServerLease, registerDarwinServerLaunch,
+  darwinServerPaths, identifyDarwinServerOwner, liveDarwinServerLease,
 } from './darwinInstalledOwner.ts';
 import {
-  darwinInstalledService, startDarwinInstalledService, stopDarwinInstalledService,
+  darwinInstalledService, stopDarwinInstalledService,
 } from './launchdInstalledService.ts';
 
 const execute = promisify(execFile);
@@ -39,58 +33,6 @@ export interface InstalledServerOwner {
 }
 
 /**
- * Main получает токен слива только у проверенного сервера своей установки.
- * Отсутствующий или чужой instance закрывает операцию до штатного Stop.
- */
-export async function acquireInstalledDesktopDrain(receipt: InstallationReceipt, signal: AbortSignal,
-  expectsOwnedServer: boolean) {
-  const owner = await inspectInstalledServer(receipt);
-
-  if (!owner.running || !owner.instanceId || (owner.kind === 'desktop') !== expectsOwnedServer
-    || owner.kind === 'stopped' || !owner.process || !owner.launcher) {
-    throw new Error('release_activity_unknown');
-  }
-
-  const admission = await acquireDarwinOwnerAdmission(receipt, owner, 'desktop-quit', signal);
-
-  return {
-    ...admission,
-    /**
-     * Supervisor ждёт свой launcher. Для завершения окна дополнительно нужен
-     * выход именно обоих процессов первоначально подтверждённого сервера.
-     */
-    async proveOwnedServerStopped(expires: AbortSignal): Promise<void> {
-      if (owner.kind !== 'desktop' || !owner.process || !owner.launcher) {
-        throw new Error('release_activity_unknown');
-      }
-
-      const deadline = AbortSignal.any([expires, AbortSignal.timeout(6000)]);
-      const maintenance = path.join(receipt.root, 'update/maintenance');
-      const probe = (pid: number) => readDarwinProcessIdentity(pid, maintenance);
-
-      for (;;) {
-        deadline.throwIfAborted();
-
-        const [worker, launcher] = await Promise.all([
-          darwinProcessOwnerState(owner.process, probe), darwinProcessOwnerState(owner.launcher, probe),
-        ]);
-
-        deadline.throwIfAborted();
-
-        if (worker === 'unknown' || launcher === 'unknown') {
-          throw new Error('release_activity_unknown');
-        }
-        if (worker === 'dead' && launcher === 'dead') {
-          return;
-        }
-
-        await pause(100, undefined, { signal: deadline });
-      }
-    },
-  };
-}
-
-/**
  * Stop использует общий admission со своей identity и целью.
  * Только подтверждённый работающий сервер принимает запрос CLI.
  */
@@ -99,15 +41,15 @@ export async function acquireInstalledServerStop(receipt: InstallationReceipt, o
     throw new Error('release_activity_unknown');
   }
 
-  return acquireDarwinOwnerAdmission(receipt, owner, 'server-stop', AbortSignal.timeout(6000));
+  return acquireDarwinOwnerAdmission(receipt, owner, AbortSignal.timeout(6000));
 }
 
 /**
  * Квитанция acquire/confirm/release относится к одной инкарнации HTTP.
- * Сервер различает источник обычного выхода и установленного CLI Stop.
+ * Только штатная команда остановки передаёт назначение server-stop.
  */
 async function acquireDarwinOwnerAdmission(receipt: InstallationReceipt, owner: InstalledServerOwner,
-  purpose: 'desktop-quit' | 'server-stop', signal: AbortSignal) {
+  signal: AbortSignal) {
   signal.throwIfAborted();
 
   const route = '/api/system/factory-quit-admission';
@@ -115,7 +57,7 @@ async function acquireDarwinOwnerAdmission(receipt: InstallationReceipt, owner: 
     installationId: receipt.installationId,
     instanceId: owner.instanceId,
     pid: process.pid,
-    purpose,
+    purpose: 'server-stop',
   };
   const acquired = await installedServerRequest(receipt, route, { action: 'acquire', ...identity }, signal,
     'admission') as { admissionId?: unknown };
@@ -145,7 +87,7 @@ async function acquireDarwinOwnerAdmission(receipt: InstallationReceipt, owner: 
   };
 }
 
-interface ServerIdentity {
+export interface ServerIdentity {
   installationId: string;
   productVersion: string;
   packageId: string;
@@ -777,163 +719,4 @@ export async function stopInstalledServerFromCli(
       await admission.release().catch(() => {});
     }
   }
-}
-
-/**
- * Запускается только канонический launcher своей установки; существующий unit имеет приоритет.
- * Само скачивание этот метод не вызывает, а lease ручного процесса переживает завершение ctl.
- */
-export async function startInstalledServer(receipt: InstallationReceipt): Promise<void> {
-  const lock = await acquireInstallLock(path.join(receipt.root, 'update/server-launch'), {
-    waitMs: 1000,
-    darwinMaintenance: path.join(receipt.root, 'update/maintenance'),
-  });
-
-  try {
-    await startServerLocked(receipt);
-  } finally {
-    await lock.release();
-  }
-}
-
-/**
- * Отдельный launch-lock сериализует два ctl без конфликта с удерживаемым apply-lock.
- * Живой процесс либо запускающийся unit исключают повторный spawn.
- */
-async function startServerLocked(receipt: InstallationReceipt): Promise<void> {
-  if (process.platform === 'darwin') {
-    await startDarwinServer(receipt);
-
-    return;
-  }
-
-  const unit = await installedServerUnit(receipt);
-
-  if (unit && ['active', 'activating', 'reloading'].includes(unit.ActiveState!)) {
-    return;
-  }
-
-  const state = await inspectInstalledServer(receipt);
-
-  if (state.running) {
-    return;
-  }
-
-  if (unit) {
-    await execute('systemctl', ['--user', 'start', '--no-block', INSTALLED_SERVER_UNIT], { timeout: 15000 });
-
-    return;
-  }
-
-  await launchInstalledProcess(receipt, ['launch', 'server'],
-    `manual-${receipt.installationId}-${randomUUID()}`);
-
-  const deadline = Date.now() + 90000;
-
-  while (Date.now() < deadline) {
-    if ((await inspectInstalledServer(receipt)).running) {
-      return;
-    }
-
-    await pause(300);
-  }
-
-  throw new Error('release_server_start_timeout');
-}
-
-/**
- * Известное отсутствие GUI разрешает отдельный manual launcher. В обоих
- * случаях возврат следует после совпавшей HTTP identity текущего поколения.
- */
-async function startDarwinServer(receipt: InstallationReceipt): Promise<void> {
-  if (receipt.mode === 'remote') {
-    throw new Error('installation_component_missing');
-  }
-
-  const existing = await inspectDarwinServer(receipt).catch((error: Error) => {
-    if (error.message !== 'release_server_starting') {
-      throw error;
-    }
-
-    return null;
-  });
-
-  if (existing?.running) {
-    return;
-  }
-
-  if (existing && !await startDarwinInstalledService(receipt)) {
-    await launchInstalledProcess(receipt, ['launch', 'server'],
-      `manual-${receipt.installationId}-${randomUUID()}`);
-  }
-
-  const deadline = Date.now() + 90000;
-
-  while (Date.now() < deadline) {
-    try {
-      if ((await inspectDarwinServer(receipt)).running) {
-        return;
-      }
-    } catch (error) {
-      if ((error as Error).message !== 'release_server_starting') {
-        throw error;
-      }
-    }
-
-    await pause(300);
-  }
-
-  throw new Error('release_server_start_timeout');
-}
-
-/**
- * Успех требует новой boot identity, packageId и версии реального процесса.
- * Отложенный stopped-выпуск проверяется только после отдельного явного запуска.
- */
-export async function proveInstalledServer(
-  receipt: InstallationReceipt, job: InstalledUpdateJob, rollback: boolean,
-): Promise<void> {
-  const pointer = rollback ? job.previous : job.target;
-  const version = pointer.server?.split('/')[1];
-  const envelope = await verifyInstalledGeneration(receipt, pointer.server!, 'server');
-  const deadline = Date.now() + 90000;
-
-  while (Date.now() < deadline) {
-    try {
-      const owner = await inspectInstalledServer(receipt);
-      const identity = await installedServerRequest(receipt,
-        '/api/system/runtime-identity') as ServerIdentity;
-
-      if (owner.running && identity.productVersion === version
-        && identity.packageId === envelope.payload.artifacts.server.packageId) {
-        return;
-      }
-    } catch {
-      // Readiness ограничен общим сроком; чужой процесс не получает сигнал даже при неудаче.
-    }
-
-    await pause(300);
-  }
-
-  throw new Error('release_server_boot_proof_missing');
-}
-
-/**
- * Lease записывает сам maintenance launcher до exec готового SEA с тем же PID.
- * Desktop-child обозначается отдельно и не притворяется ручным ctl-запуском.
- */
-export async function registerInstalledServerLaunch(
-  root: string, binary?: string, kind: 'service' | 'manual' = 'manual',
-): Promise<void> {
-  const receipt = await readInstallation(root);
-
-  if (process.platform === 'darwin') {
-    await registerDarwinServerLaunch(receipt, binary ?? '', kind);
-
-    return;
-  }
-
-  await writeInstallationJson(root, 'update/server-process.json', {
-    process: await readUpdateProcess(process.pid),
-  });
 }

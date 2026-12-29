@@ -4,7 +4,7 @@ import path from 'node:path';
 import { canonicalJson } from '../../shared/lib/canonicalJson.ts';
 import { sha256 } from '../../shared/node/hash.ts';
 
-export type RuntimePinMode = 'source' | 'packaged';
+type RuntimePinMode = 'source' | 'packaged';
 export interface RuntimePinOutcome {
   id: string;
   outcome: 'passed';
@@ -38,7 +38,7 @@ export function macRuntimePinLeaves(mode: RuntimePinMode): [string, string][] {
  * Отчёт должен содержать каждый точный ID ровно один раз. Посторонний
  * исход или другой барьер не считаются доказательством native сценария.
  */
-export function checkRuntimePinOutcomes(mode: RuntimePinMode, value: unknown): RuntimePinOutcome[] {
+function checkRuntimePinOutcomes(mode: RuntimePinMode, value: unknown): RuntimePinOutcome[] {
   const expected = new Map(macRuntimePinLeaves(mode));
 
   if (!Array.isArray(value) || value.length !== expected.size) {
@@ -115,7 +115,7 @@ export async function collectRuntimePinOutcomes(mode: RuntimePinMode, events: un
  * Читает один обычный ограниченный файл. Ни symlink, ни другой
  * uid/mode в приватном источнике не могут выдать evidence.
  */
-export async function readRuntimePinJson(file: string, privateFile = false,
+async function readRuntimePinJson(file: string, privateFile = false,
   expectedSha256?: string): Promise<unknown> {
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 

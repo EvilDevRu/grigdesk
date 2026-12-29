@@ -33,7 +33,7 @@ type Plugin struct {
 
 var pluginID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
 
-// Положение старых встроенных модулей совпадает с web/src/stores/plugins.ts.
+// Значения по умолчанию сохраняют привычный порядок встроенных разделов.
 // Терминал принадлежит оболочке, поэтому каталог не может отключить или заменить его.
 var builtins = map[string]struct {
 	group string

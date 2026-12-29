@@ -4,7 +4,10 @@
 
 Драйверы трекеров, совместимый HTTP-фасад, доска, полка и личное состояние задач.
 
-Читай перед правкой: `server/src/lib/trackers`, `server/src/modules/tracker`, `server/src/modules/task-shelf`, `server/src/modules/task-favorites`, `server/src/modules/task-seen`, `web/src/views/board`, `web/src/views/shelf`, `tracker/` (команда `tracker`).
+Читай перед правкой: `server/src/lib/trackers`, `server/src/modules/tracker`, `server/src/modules/task-shelf`, `server/src/modules/task-favorites`, `server/src/modules/task-seen`, `client/ui/modules/board`, `client/core/modules/board`, `tracker/` (команда `tracker`).
+
+Действующая [доска Qt](../overview/qt-client.md#доски-внешних-трекеров) работает с API трекеров.
+Пути в `web/src` и `tests/web` в описаниях серверных контрактов относятся к прежнему клиенту.
 
 ## Действия агента с задачами
 
@@ -17,8 +20,7 @@
 
 ## Устройство
 
-- [Выбор маршрута из карточки Qt, проверка источника и условий запуска](../pipeline/qt-client.md#запуск-из-задачи)
-- [Таймер и конвейер в списке и канбане, команды и полка клиента Qt](../overview/qt-client.md#доски-внешних-трекеров)
+- [Поиск по номеру из песочниц, список, канбан, таймеры, команды и полка клиента Qt](../overview/qt-client.md#доски-внешних-трекеров)
 - [Сводка идущих таймеров и работа Qt с сервером без сводки](task-timer-summary.md)
 - [Подтверждение задач и вложений из встречи в Qt](../media/qt-meetings.md#постановка-задач)
 
@@ -52,8 +54,8 @@
   См. [текущие правила чтения](driver-read-lifecycle.md).
 - [Поля доски и переключатель контроля: общий рабочий режим, фон и скругления](board-control-styles.md)
 - [Действия карточки Б24 до загрузки деталей и готовность формы правки](task-source-readiness.md)
-- [Размещение карточки: диалог, отсоединение и возврат на desktop, пассивная полка](task-card-placement.md)
-- [Оформление карточки: единая навигация, описание и разбор, сохранение черновиков](../web/task-detail-design.md)
+- [Диалог карточки, адреса источников и обмен с доской](task-card-placement.md)
+- [История. Оформление карточки: единая навигация, описание и разбор, сохранение черновиков](../ui-history/task-detail-design.md)
 - [Авторизация и слои](authentication-layers.md)
 - [Граница трекера: серверная сессия и команда tracker](integration-boundary.md)
 - [Личное состояние задач B24 живёт на сервере, а не в браузере](server-owned-task-state.md)
@@ -73,3 +75,4 @@
 - [Проверка снимка доски принимает числовой Unix-старт таймера](board-snapshot-timer.md)
 - [Таймер задачи: timer_elapsed из B24 всегда 0 — считать от timer_started_at](task-timer-calculation.md)
 - [Очередь запросов Б24 при входе по паролю и смена реквизитов](client-request-queue.md)
+- [Выбор маршрута из карточки Qt, проверка источника и условий запуска](../pipeline/qt-client.md#запуск-из-задачи)

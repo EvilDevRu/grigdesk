@@ -339,7 +339,7 @@ test('Factory только ENOENT считает отсутствием prefs; �
 // 3510328a1 убрал эти библиотеки, а run identity/terminal status покрыты
 // Go-тестами фабрики и deepseek-binary-cutover-sessions.
 
-test('Factory env по умолчанию закрепляет binary без embedded roots поверх extra env', () => {
+test('Factory env без выбранного DeepSeek не принимает подмену бинарника из extra env', () => {
   const config = {
     rootDir: '/opt/grigdesk',
     factoryHome: '/opt/grigdesk/engine',
@@ -358,7 +358,7 @@ test('Factory env по умолчанию закрепляет binary без emb
 
   assert.equal(env.GRIGDESK_PROVIDER_PREFS_PATH, config.prefsPath);
   assert.equal(env.GRIGDESK_DEEPSEEK_NODE_BIN, process.execPath);
-  assert.equal(env.GRIGDESK_DEEPSEEK_BIN, '/opt/grigdesk/bin/deepseek');
+  assert.equal(env.GRIGDESK_DEEPSEEK_BIN, '');
   assert.equal(env.GRIGDESK_DEEPSEEK_ARTIFACT_DIR, '');
   assert.equal(env.GRIGDESK_DEEPSEEK_RUNTIME_MODE, 'binary');
   assert.equal(env.GRIGDESK_DEEPSEEK_GENERATION_ROOT, '');

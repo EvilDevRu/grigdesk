@@ -11,7 +11,6 @@ export const HELP_CONTEXT_ARTICLES: Readonly<Record<string, string>> = {
   '/code': 'code',
   '/diff': 'code',
 
-  '/browser': 'browser',
   '/docker': 'docker',
   '/sandboxes': 'sandboxes',
   '/showcase': 'showcase',

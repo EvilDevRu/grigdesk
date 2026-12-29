@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -59,7 +60,7 @@ async function fixture(t, text = '# metadata\nPROFILE_CTX="Стек: Node"\nPROF
 
   const config = {
     profilesDir,
-    factoryBin: path.join(ENGINE_HOME, 'bin', 'factory'),
+    factoryBin: testFactoryBinary(),
     factoryHome: ENGINE_HOME,
     stateDir: path.join(root, 'state'),
     factoryControlDir: path.join(root, 'control'),
@@ -474,7 +475,7 @@ test('RE-B2-11: выбранный factoryBin применяет первую о
   const body = [
     '#!/usr/bin/env bash',
     'if [[ "$3" == model ]]; then exit 7; fi',
-    'exec "$FACTORY_HOME/bin/factory" "$@"',
+    `exec ${shellQuote(fx.config.factoryBin)} "$@"`,
     '',
   ].join('\n');
 

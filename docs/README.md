@@ -31,14 +31,14 @@
 - [Задачи Б24](grigdesk/b24/README.md) — портал, статусы, доска и полка.
 - [Входящие](grigdesk/inbox/README.md) — общий автомат, Telegram и GitHub Issues.
 - [Telegram-пульт](grigdesk/telegram/README.md) — вотчер, действия, ассистент.
-- [Интерфейс](grigdesk/web/README.md) — раскладка, слои, всплывашки и пакет приложения.
+- [Интерфейс Qt](grigdesk/overview/qt-client.md) — общий клиент, компоненты и сборка.
+- [История интерфейса](grigdesk/ui-history/README.md) — архив снятого клиента.
 - [Сервер и доступ](grigdesk/server/README.md) — запуск, авторизация, основной HTTP на loopback
   и отдельно включаемый клиентский TLS-вход.
-- [Приложение на телефоне](grigdesk/mobile/README.md) — полный клиент, локальная труба,
-  привязка и сборка APK.
+- [Приложение на телефоне](grigdesk/mobile/README.md) — Qt, привязка, виджет и сборка APK.
 - [Видео и речь](grigdesk/media/README.md) — записи встреч, расшифровка, речь.
 - [Плагины](grigdesk/plugins/README.md) — SSH, документы, «Код», стенды, презентации.
-- [Тесты и проверка](grigdesk/testing/README.md) — happy-dom, Playwright, ловушки.
+- [Тесты и проверка](grigdesk/testing/README.md) — Go, CTest, сервер и проверка поставки.
 
 ## Работа с GrigDesk
 
@@ -64,7 +64,7 @@
 
 ## Релизы
 
-- [releases.md](releases.md) — версия продукта, пакеты для четырёх ОС, стабильный канал и восстановление после ошибки обновления.
+- [releases.md](releases.md) — версия продукта, пакеты для Linux и Android, стабильный канал и восстановление после ошибки обновления.
 - [release-notes-template.md](release-notes-template.md) — шаблон заметок к GitHub Release.
 
 `CLAUDE.md` — общий вход для всех исполнителей: Claude Code загружает строки `@...`

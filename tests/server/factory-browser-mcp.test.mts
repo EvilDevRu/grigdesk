@@ -8,7 +8,7 @@ import { factoryBrowserReady } from '../../server/src/lib/browser/factoryBrowser
 const NONCE = 'ab'.repeat(32);
 
 function createFactoryBrowserMcp(env: NodeJS.ProcessEnv, deps: Parameters<typeof createMcp>[1] = {}) {
-  return createMcp(env, { ready: async () => 'grigdesk', ...deps });
+  return createMcp(env, { ready: async () => undefined, ...deps });
 }
 
 function environment(root = '/fixture/state'): NodeJS.ProcessEnv {
@@ -203,16 +203,13 @@ test('BR-M08: raw error не раскрывает nonce, unavailable сохра�
     .structuredContent.error, 'browser_unavailable');
 });
 
-test('BR-M09: missing/invalid/legacy ready возвращает unavailable до mailbox', async () => {
-  for (const ready of [
-    async () => 'legacy' as const,
-    async (): Promise<'grigdesk'> => {
-      throw new Error('ENOENT ' + NONCE);
-    },
-  ]) {
+test('BR-M09: missing/invalid ready возвращает unavailable до mailbox', async () => {
+  for (const message of ['browser_ready_invalid', 'ENOENT ' + NONCE]) {
     let calls = 0;
     const server = createFactoryBrowserMcp(environment(), {
-      ready,
+      ready: async () => {
+        throw new Error(message);
+      },
       request: async () => {
         calls += 1;
 

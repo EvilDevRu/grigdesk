@@ -26,7 +26,7 @@ async function checkout(t) {
   const file = path.join(bin, 'utilities/relay');
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
 
-  for (const marker of ['server/src/app.ts', 'web/package.json', 'desktop/package.json',
+  for (const marker of ['server/src/app.ts', 'client/CMakeLists.txt',
     'tools/build-go-utilities.sh']) {
     const name = path.join(root, marker);
 

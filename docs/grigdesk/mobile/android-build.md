@@ -1,51 +1,58 @@
-# Сборка Android-приложения
+# Сборка Qt для Android
 
-Приложение требует Android 11+. Защита экрана нужна для явной привязки и системного
-подтверждения управляемой блокировки. Современный ключ не имеет аппаратного срока;
-прежние привязки до перехода по QR сохраняют окно 600 секунд.
-[Правило блокировки](app-lock.md) принадлежит установке. Совместимость конкретного
-телефона принимается отдельно на устройстве.
+Окно телефона и настольное окно используют исходники `client/`. Точка входа на Linux —
+`tools/mobile`. `grigdesk-ctl build apk` запускает ту же команду, что `tools/mobile build`.
+Нужны Node из проекта, Go с cgo, CMake, Ninja, компилятор C++17 и средства Android.
+SDK и версии закреплены в `client/android/toolchain.lock.json`.
 
-`mobile/toolchain.lock.json` фиксирует Java 21, Gradle 8.14.3, AGP 8.13.0,
-compile/target SDK 36, min SDK 30 и версии нативных библиотек. Архивы JDK, CLI tools
-и Gradle имеют SHA256. Скрипт не требует sudo и не меняет системную Java.
+## Подготовка
 
-```bash
-tools/mobile deps
+- `tools/mobile doctor` проверяет наличие JDK, SDK, NDK, инструментов сборки,
+  комплекта Qt для машины сборки и для выбранного устройства, а также SHA256
+  [Gradle Wrapper](gradle-wrapper.md). Установку не выполняет.
+- `tools/mobile deps` настраивает JDK и инструменты Android в папке данных
+  `dev/android/`. Команда загружает зависимости, принимает лицензии SDK через
+  `sdkmanager` и устанавливает отсутствующие комплекты Qt через aqtinstall.
+  Запускайте её только при согласии с условиями SDK. Для установки нужны Python с venv,
+  curl, tar и unzip. Для второго комплекта задайте его ABI при запуске.
+- `tools/mobile check` вызывает `doctor` и тесты контракта сборки.
+  [Проверка телефона](checks.md) выполняется отдельно.
+
+Версии для текущего набора — JDK 21, SDK 36, Build Tools 36.0.0, NDK 27.3.13750724,
+Qt 6.10.2 с Qt Quick и Multimedia. Минимальный API устройства 30, целевой 36.
+Для QR нужны заголовки CorePrivate той же версии и ZXing. Gradle при первом запуске
+должен иметь доступ к архиву и зависимостям либо к заполненным кэшам.
+
+| Переменная | Назначение |
+| --- | --- |
+| `GRIGDESK_ANDROID_JDK`, `GRIGDESK_ANDROID_HOME` | Каталоги JDK и SDK. При отсутствии учитываются `JAVA_HOME` и `ANDROID_HOME` или `ANDROID_SDK_ROOT` |
+| `ANDROID_NDK_ROOT` | Каталог NDK. По умолчанию внутри SDK |
+| `GRIGDESK_ANDROID_USER_HOME`, `GRIGDESK_ANDROID_GRADLE_HOME` | Рабочие каталоги Android и Gradle |
+| `QT_ROOT` | Каталог версии Qt. Обычно `dev/android/Qt/6.10.2` в папке данных |
+| `QT_HOST_PATH` | Комплект для Linux, по умолчанию `gcc_64` внутри `QT_ROOT` |
+| `GRIGDESK_QT_ANDROID_PREFIX` | Комплект устройства, обычно `android_arm64_v8a` или `android_x86_64` |
+| `GRIGDESK_QT_ANDROID_BUILD_DIR` | Папка сборки, по умолчанию `bin/qt-android` в исходниках |
+| `GRIGDESK_MOBILE_APK_DIR` | Отдельный каталог для готового файла |
+
+## Получение APK
+
+~~~sh
 tools/mobile doctor
 tools/mobile check
-tools/mobile build
-```
+grigdesk-ctl build apk
+GRIGDESK_ANDROID_ABI=x86_64 grigdesk-ctl build apk
+~~~
 
-Эта же debug-сборка доступна как `grigdesk-ctl build apk` и пункт «Android APK»
-в меню «Сборка» и «Дистрибутив». [Команда, прогресс и путь результата](../server/ctl-build-apk.md)
+Сборщик вызывает `qt-cmake` для `client/` с выбранными SDK и ABI, затем
+`cmake --build … --target apk`. CMake собирает ядро Go для соответствующей архитектуры,
+подключает QML, AndroidManifest, Java и ресурсы виджета. Для каждого сочетания ABI
+и режима используется свой каталог под блокировкой. Команда не устанавливает APK.
 
-`deps` загружает и проверяет закреплённые архивы, принимает SDK-лицензии и устанавливает
-пакеты. Загрузки, JDK, SDK, настройки Android и кэш Gradle по умолчанию лежат в `dev/android/`
-папки данных. `doctor` сверяет настоящие исполнимые файлы, версии, установленный SDK и jar
-[Gradle Wrapper](gradle-wrapper.md) с суммой из lock.
-Пути меняются через `GRIGDESK_ANDROID_JDK`, `GRIGDESK_ANDROID_HOME`,
-`GRIGDESK_ANDROID_USER_HOME`, `GRIGDESK_ANDROID_GRADLE_HOME`, `GRIGDESK_MOBILE_DOWNLOADS`.
-Конкретные пути машины относятся к локальной документации.
+По умолчанию в `dists/` папки данных появится `grigdesk-mobile-debug.apk` для ARM64.
+Для x86_64 файл называется `grigdesk-mobile-debug-x86_64.apk`.
+`tools/mobile-client.mts` сверяет версию из `apk-identity.json`, приложение,
+Activity, ABI, режим отладки, подпись и выравнивание на 16 КиБ. При ошибке
+проверки прежний результат остаётся на месте. Сборщик печатает абсолютный путь.
 
-`check` запускает клиентские Node-тесты через сторож памяти, а также
-`:client:testDebugUnitTest` и `:client:lintDebug`. `build` собирает общий web атомарно через
-`tools/client-ui.mts` в client/src/main/assets/ui с api-version.json и release.json, затем
-`:client:assembleDebug`. Результат по умолчанию — `~/.grigdesk/dists/grigdesk-mobile-debug.apk`.
-Каталог `dists/` находится в папке данных, а `GRIGDESK_MOBILE_APK_DIR` переопределяет путь APK.
-Для build/release интерфейс собирается в отдельный каталог. Android-сборка выполняется
-отдельно от общей регрессии `tests/run-all.sh` без перезапуска рабочего GrigDesk.
-
-## Подписанный выпуск
-
-`tools/mobile release` собирает :client:assembleRelease с уже существующим ключом из
-GRIGDESK_ANDROID_STORE_FILE, GRIGDESK_ANDROID_STORE_PASSWORD, GRIGDESK_ANDROID_KEY_PASSWORD,
-GRIGDESK_ANDROID_KEY_ALIAS. Новый ключ автоматически не создаётся. Подпись APK сверяется с
-этим ключом через apksigner/keytool, пакет и версия — через aapt2 и mobile/package.json.
-До первого выпуска версия остаётся 0.1.0, versionCode 100.
-
-Готовые `grigdesk-mobile-release.apk` и `grigdesk-mobile-release.json` сохраняются в
-`state/mobile-apk` папки данных или в явно заданном `GRIGDESK_MOBILE_APK_DIR`.
-Публикации, установки на устройство и раздачи обновления
-через сервер выполняют отдельно. Пакет того же applicationId с большим versionCode
-потребует удаления перед установкой этой версии.
+См. [проверку подписи выпуска](release-check.md), [переход на Qt](app-rename-transition.md)
+и [пробный сервер в APK](android-runtime.md).

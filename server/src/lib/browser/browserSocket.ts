@@ -1,6 +1,8 @@
 import net from 'node:net';
 import { chmod, lstat, unlink } from 'node:fs/promises';
 
+import { browserErrorCode } from './browserResult.ts';
+
 const INPUT_LIMIT = 65536;
 const OUTPUT_LIMIT = 3 * 1024 * 1024;
 
@@ -64,15 +66,7 @@ export function requestBrowserSocket(file: string, value: unknown, signal?: Abor
 export async function startBrowserSocket(options: {
   file: string;
   owner(proof: unknown): Promise<string>;
-  probe?(proof: unknown): Promise<{
-    mode: 'legacy' | 'grigdesk';
-    available: boolean;
-    evidenceRoot?: string
-  }> | {
-      mode: 'legacy' | 'grigdesk';
-      available: boolean;
-      evidenceRoot?: string
-    };
+  evidenceRoot?(proof: unknown): Promise<string>;
   evidence?(proof: unknown, result: unknown): Promise<unknown>;
   invoke(owner: string, input: unknown, signal: AbortSignal,
     authorize: () => Promise<boolean>): Promise<unknown>;
@@ -136,7 +130,7 @@ export async function startBrowserSocket(options: {
         }
 
         const nativeResult = probe
-          ? await options.probe?.(request.proof) ?? { mode: 'legacy', available: false }
+          ? { evidenceRoot: await options.evidenceRoot?.(request.proof) ?? null }
           : await options.invoke(owner, request.input, abort.signal, authorize);
 
         if (!await authorize()) {
@@ -153,11 +147,7 @@ export async function startBrowserSocket(options: {
 
         socket.end(output);
       } catch (error) {
-        const message = (error as Error).message;
-        const code = /^(browser_[a-z_]+|outcome_unknown|access_revoked)$/u.test(message)
-          ? message : 'browser_unavailable';
-
-        socket.end(JSON.stringify({ ok: false, error: code }));
+        socket.end(JSON.stringify({ ok: false, error: browserErrorCode(error) }));
       }
     });
   });

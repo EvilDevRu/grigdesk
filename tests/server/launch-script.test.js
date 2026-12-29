@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 /**
- * Щелчок по переходному ярлыку проверяется на копии deploy/shortcut.sh с записывающей
+ * Щелчок по ярлыку проверяется на копии deploy/shortcut.sh с записывающей
  * заглушкой grigdesk. Остальные внешние инструменты перекрыты и проверены до запуска скрипта.
  */
 function sandbox(t, suffix = 'repo') {
@@ -22,18 +22,14 @@ function sandbox(t, suffix = 'repo') {
 
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(path.join(repo, 'bin/utilities'), { recursive: true });
-  mkdirSync(path.join(repo, 'deploy/lib'), { recursive: true });
+  mkdirSync(path.join(repo, 'deploy'), { recursive: true });
   mkdirSync(stubs);
 
-  // Скрипт ярлыка при любом действии подключает общий путь окна: копия нужна и для open.
-  for (const file of ['deploy/shortcut.sh', 'deploy/lib/desktop-app.sh']) {
-    copyFileSync(path.join(root, file), path.join(repo, file));
-  }
+  copyFileSync(path.join(root, 'deploy/shortcut.sh'), path.join(repo, 'deploy/shortcut.sh'));
 
   writeFileSync(path.join(repo, '.env'), 'GRIGDESK_PORT=18149\n');
   writeFileSync(path.join(repo, 'bin/utilities/ctl'), `#!/bin/bash
 printf 'grigdesk-ctl %s\\n' "$*" >> "$STUB_LOG"
-printf 'first-path %s\\n' "\${PATH%%:*}" >> "$STUB_LOG"
 printf '%s' "\${STUB_STDERR:-}" >&2
 exit "\${STUB_CODE:-0}"
 `, { mode: 0o755 });
@@ -56,7 +52,6 @@ exit 0
   };
 
   delete env.GRIGDESK_PORT;
-  delete env.GRIGDESK_NODE_DIR;
 
   const guard = spawnSync('bash', ['-c',
     'command -v systemctl journalctl docker xdg-open notify-send curl'], { env, encoding: 'utf8' });
@@ -96,17 +91,19 @@ test('LN-2 отказ передаёт stderr в уведомление', (t) =>
     call.startsWith('notify-send ') && call.includes('Причина тестового отказа')));
 });
 
-test('LN-3 каталог явного Node первый в PATH', (t) => {
+test('LN-3 ярлык готового комплекта вызывает его bin/grigdesk-ctl', (t) => {
   const box = sandbox(t);
-  const directory = path.join(box.home, 'node directory');
+  const repo = path.join(box.home, 'repo');
 
-  mkdirSync(directory);
-  writeFileSync(path.join(directory, 'node'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
+  writeFileSync(path.join(repo, 'release.json'), '{}');
+  writeFileSync(path.join(repo, 'bin/grigdesk-ctl'), `#!/bin/bash
+printf 'release %s\\n' "$*" >> "$STUB_LOG"
+`, { mode: 0o755 });
 
-  const result = box.run({ GRIGDESK_NODE_DIR: directory });
+  const result = box.run();
 
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(box.calls().includes('first-path ' + directory));
+  assert.deepEqual(box.calls(), ['release open']);
 });
 
 test('LN-4 корень с пробелами и кириллицей', (t) => {

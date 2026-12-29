@@ -10,7 +10,7 @@ test('BR18: socket проверяет proof до invoke и ограничива�
   const calls: unknown[] = [];
   const server = await startBrowserSocket({
     file: path.join(root, 'broker.sock'),
-    probe: () => ({ mode: 'grigdesk', available: false }),
+    evidenceRoot: async () => root,
     owner: async (proof: unknown) => {
       if (!proof || typeof proof !== 'object' || (proof as { token?: string }).token !== 'valid') {
         throw new Error('browser_run_stale');
@@ -33,7 +33,7 @@ test('BR18: socket проверяет proof до invoke и ограничива�
     schema: 1,
     proof: { token: 'valid' },
     input: { action: 'probe' },
-  }), { mode: 'grigdesk', available: false });
+  }), { evidenceRoot: root });
   assert.equal(calls.length, 0);
 
   const result = await requestBrowserSocket(server.file, {

@@ -191,8 +191,7 @@ const MAX_BYTES = 1_500_000; // как в lib/git.ts: гигантские бл�
 
 // Картинки JSON-роут `file` всегда считает бинарными: их отдаёт отдельный raw-роут
 // сырыми байтами. Набор только растровый, SVG исключён намеренно (умеет скрипты) —
-// тот же принцип, что у просмотрщика документов. Список обязан совпадать с IMAGE_EXT
-// в web/src/views/code/CodePanel.vue — сторож в tests/server/code-raw.test.js.
+// тот же принцип, что у просмотрщика документов. Контракт проверяет tests/server/code-raw.test.js.
 export const RAW_IMAGE_TYPES = new Map([
   ['png', 'image/png'],
   ['jpg', 'image/jpeg'],

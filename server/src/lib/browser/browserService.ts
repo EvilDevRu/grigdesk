@@ -1,37 +1,36 @@
-import type { PrefsStore } from '../prefsStore.ts';
 import type { FactoryBrowserAuthority } from './factoryBrowserIdentity.ts';
 
 import { createBrowserAccess } from './browserAccess.ts';
 import { createBrowserBroker } from './browserBroker.ts';
+import { createServerWorkspace } from './serverWorkspace.ts';
 import { createBrowserEvidence } from './browserEvidence.ts';
 import { factoryBrowserOwner } from './factoryBrowserIdentity.ts';
 import { browserRelaySocket } from './factoryBrowserRuntime.ts';
 import { createBrowserOwners } from './browserOwners.ts';
-import { createServerBrowser } from './serverBrowser.ts';
-import { createBrowserRouting } from './browserRouting.ts';
 import { startBrowserSocket } from './browserSocket.ts';
 import { prepareBrowserSocket } from './browserSocketDirectory.ts';
 
 /**
- * Серверный Chromium и Electron используют одну очередь, проверку прав и
- * протокол фабрики. Сохранённый режим определяет единственного исполнителя.
+ * Чат и фабрика направляют команды в общую очередь серверного Chromium.
+ * Инструмент проверяет права конкретного владельца на каждой команде.
  */
 export async function createBrowserService(options: {
-  prefs: PrefsStore;
   dataHome: string;
   artifactsDir: string;
   authority: FactoryBrowserAuthority;
   port?: number;
 }) {
   const owners = createBrowserOwners();
-  const routing = createBrowserRouting(options.prefs);
-  const broker = createBrowserBroker({ validateOwner: (owner) => owners.exists(owner) });
   const access = createBrowserAccess({
-    generation: broker.generation,
-    exists: async (owner) => routing.mode() === 'grigdesk' && await owners.exists(owner),
-    queue: (owner, input, value) => broker.invoke(owner, input, value.signal, value.authorize,
-      { grantEpoch: value.grantEpoch }),
+    exists: owners.exists,
+    queue: (owner, input, permit): Promise<unknown> => broker.invoke(owner, input, permit),
   });
+  const workspace = createServerWorkspace({
+    port: options.port ?? 0,
+    access,
+    exists: owners.exists,
+  });
+  const broker = createBrowserBroker(workspace.execute);
   const file = browserRelaySocket(options.dataHome);
 
   if (file) {
@@ -46,33 +45,19 @@ export async function createBrowserService(options: {
 
       return JSON.stringify([owner.kind, owner.projectId, owner.key, owner.attemptId]);
     },
-    probe: async (proof) => ({
-      mode: routing.mode(),
-      available: broker.available(),
-      evidenceRoot: await evidence.prepare(proof),
-    }),
+    evidenceRoot: evidence.prepare,
     invoke: (owner, input, signal, authorize) => access.invoke(owner, input, { signal, authorize }),
     evidence,
   }) : null;
 
-  const serverBrowser = createServerBrowser({
-    routing,
-    broker,
-    access,
-    owners,
-    port: options.port ?? 0,
-  });
-
   return {
-    serverBrowser,
+    workspace,
     owners,
-    routing,
-    broker,
     access,
     async close() {
-      access.clear();
+      access.close();
       broker.close();
-      await Promise.all([serverBrowser.close(), socket?.close()]);
+      await Promise.all([workspace.close(), socket?.close()]);
     },
   };
 }

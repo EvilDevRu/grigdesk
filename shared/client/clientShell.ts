@@ -1,10 +1,5 @@
-import type { ApplicationUpdateSnapshot } from '../runtime/applicationUpdateContracts.ts';
-import type { BrowserPreferences } from '../browser/browserContract.ts';
-
 import { translator } from '../i18n/catalogs.ts';
 import { isRecord } from '../lib/objects.ts';
-
-import type { WindowControlsState } from '../desktop/windowControls.ts';
 
 export type ConnectionStatus = 'none' | 'connecting' | 'online' | 'offline' | 'locked'
   | 'unpaired' | 'revoked' | 'identityMismatch' | 'incompatible';
@@ -51,10 +46,6 @@ export function isBackgroundLinkState(value: unknown): value is BackgroundLinkSt
 }
 
 export interface ShellState {
-  applicationUpdate?: ApplicationUpdateSnapshot;
-  browser?: { preferences: BrowserPreferences; revision: number };
-  windowControls?: WindowControlsState;
-  desktopExit?: { skipConfirmation: boolean };
   appLock?: AppLockState;
   backgroundLink?: BackgroundLinkState;
   locale?: { preference: string; systemLanguage: string };
@@ -70,11 +61,8 @@ export interface ShellState {
   localAvailable: boolean;
   serverApi: ApiVersion | null;
   appApi: ApiVersion;
-  capabilities: ('scan' | 'save' | 'unlock' | 'windows' | 'taskSources' | 'browser'
-    | 'applicationLauncher' | 'appUpdates' | 'routeUpdate' | 'notify' | 'widget')[];
+  capabilities: ('scan' | 'save' | 'unlock' | 'routeUpdate' | 'notify' | 'widget')[];
 }
-
-export const RELEASES_URL = '';
 
 export const CONNECTION_TEXT: Record<ConnectionStatus, string> = {
   none: 'Машина не выбрана',
@@ -116,39 +104,28 @@ export function connectionDetailText(detail: ShellState['detail'], locale = 'ru'
 
   const code = detail?.code;
 
-  return code && Object.hasOwn(CLIENT_FAILURES, code)
+  return code && CLIENT_FAILURES.has(code)
     ? translator.t(locale, `native.${code}`) : detail?.message ?? '';
 }
 
-
-const CLIENT_FAILURES: Record<string, string> = {
-  offline: 'Сервер недоступен. Проверьте связь и доступ к серверу.',
-  unpaired: 'Нужна повторная привязка устройства.',
-  device_unknown: 'Устройство не найдено. Получите новый QR и привяжите его заново.',
-  device_scope_forbidden: 'Отзовите старую привязку и подключите актуальное приложение новым QR.',
-  relay_upgrade_required: 'Обновите ретранслятор сервера для нового приложения.',
-  relay_pin_mismatch: 'Сертификат ретранслятора не совпал. Дома телефон подключится напрямую.',
-  relay_unauthorized: 'Ретранслятор отклонил ключ телефона. Получите новый QR.',
-  identityMismatch: 'Это не тот сервер.',
-  invalid_pairing: 'Строка привязки повреждена. Получите новый код на машине.',
-  unsupported_address: 'Этот тип адреса пока не поддерживается приложением.',
-  server_upgrade_required: 'Обновите GrigDesk на машине.',
-  client_upgrade_required: 'Обновите приложение GrigDesk.',
-  pair_code_invalid: 'Код привязки недействителен или истёк. Получите новый код.',
-  pair_locked: 'Слишком много попыток привязки. Повторите позже.',
-  device_revoked: 'Доступ этого устройства отозван. Привяжите его заново.',
-  locked: 'Разблокируйте приложение.',
-  disconnected: 'Отключено',
-  retry_wait: 'Ожидание повторного подключения',
-  identity_unavailable: 'Нужна повторная привязка устройства.',
-};
-
-/**
- * Системные ошибки сети могут содержать адрес и не предназначены для человека.
- * Код переводится по закрытому словарю; неизвестный отказ даёт проверяемую подсказку входа.
- */
-export function clientFailureText(code: unknown, locale = 'ru'): string {
-  const key = typeof code === 'string' && Object.hasOwn(CLIENT_FAILURES, code) ? code : 'offline';
-
-  return translator.t(locale, `native.${key}`);
-}
+const CLIENT_FAILURES = new Set([
+  'offline',
+  'unpaired',
+  'device_unknown',
+  'device_scope_forbidden',
+  'relay_upgrade_required',
+  'relay_pin_mismatch',
+  'relay_unauthorized',
+  'identityMismatch',
+  'invalid_pairing',
+  'unsupported_address',
+  'server_upgrade_required',
+  'client_upgrade_required',
+  'pair_code_invalid',
+  'pair_locked',
+  'device_revoked',
+  'locked',
+  'disconnected',
+  'retry_wait',
+  'identity_unavailable',
+]);

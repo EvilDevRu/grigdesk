@@ -31,16 +31,17 @@ import (
 
 type peer struct {
 	*httptest.Server
-	t       *testing.T
-	pin     string
-	code    string
-	payload string
-	paired  atomic.Bool
-	revoked atomic.Bool
-	calls   atomic.Int32
-	mu      sync.Mutex
-	client  []byte
-	socket  string
+	t             *testing.T
+	pin           string
+	code          string
+	payload       string
+	paired        atomic.Bool
+	revoked       atomic.Bool
+	calls         atomic.Int32
+	mu            sync.Mutex
+	client        []byte
+	socket        string
+	beforeSummary func()
 }
 
 // Настоящий TLS-сервер запрашивает клиентский сертификат, но до pair
@@ -104,6 +105,11 @@ func (p *peer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/factory/widget-summary":
+		if p.beforeSummary != nil {
+			p.beforeSummary()
+		}
+		fmt.Fprint(w, `{"running":5,"waiting":2,"stalled":1,"at":"2026-03-05T05:30:18Z"}`)
 	case "/api/client/hello":
 		fmt.Fprintf(w, `{"product":"grigdesk","name":"Рабочая станция","fp":"%s",
 			"device":{"id":"fixture"}}`, p.pin)
@@ -376,5 +382,53 @@ func TestPairingExpiry(t *testing.T) {
 				t.Fatal("Недействительный код привязки принят", reply)
 			}
 		})
+	}
+}
+
+// Фоновый запрос проходит настоящий TLS с отдельным соединением и не меняет
+// активный транспорт. Ответ машины, отключённой во время запроса, отбрасываем.
+func TestBackgroundSummary(t *testing.T) {
+	const path = "/api/factory/widget-summary"
+	m := testManager(t)
+	ctx := t.Context()
+	p := newPeer(t)
+	var sealed string
+	m.vault = func(input string) (string, bool) {
+		if input != "" {
+			sealed = input
+		}
+		return sealed, true
+	}
+
+	m.load()
+	m.request(ctx, Query{Kind: "preview", Text: p.payload})
+	if result := m.request(ctx, Query{Kind: "pair"}); result.Error != "" {
+		t.Fatal(result)
+	}
+
+	transport.Select(nil)
+	if _, failure := ReadSelected(ctx, m.dir, "", path, 4096); failure != "keyringUnavailable" {
+		t.Fatal(failure)
+	}
+	data, failure := ReadSelected(ctx, m.dir, sealed, path, 4096)
+	if failure != "" || !bytes.Contains(data, []byte(`"running":5`)) || transport.Valid(-1) {
+		t.Fatal("Фоновая сводка потребовала активации профиля", failure)
+	}
+	p.revoked.Store(true)
+	if data, failure := ReadSelected(ctx, m.dir, sealed, path, 4096); len(data) != 0 || failure == "" {
+		t.Fatal("Сводка доступна после отзыва")
+	}
+
+	p.revoked.Store(false)
+	p.mu.Lock()
+	p.beforeSummary = func() {
+		if err := saveProfiles(m.dir, profiles{Selected: disconnected}); err != nil {
+			t.Error(err)
+		}
+	}
+	p.mu.Unlock()
+	data, failure = ReadSelected(ctx, m.dir, sealed, path, 4096)
+	if failure != "noMachine" || len(data) != 0 {
+		t.Fatal("Старая сводка опубликована после отключения")
 	}
 }

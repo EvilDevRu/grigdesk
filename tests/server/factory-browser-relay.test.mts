@@ -41,7 +41,7 @@ test('relay обновляет lease во время долгой команды
     const server = await startBrowserSocket({
       file: path.join(root, 'broker.sock'),
       owner: async () => 'task:fixture',
-      probe: () => ({ mode: 'grigdesk', available: true }),
+      evidenceRoot: async () => root,
       invoke: async () => {
         calls += 1;
         enter();
@@ -110,7 +110,7 @@ test('relay обновляет lease во время долгой команды
     pending.catch(() => undefined);
     await entered;
     await delay(BROWSER_READY_LEASE_MS + 250);
-    assert.equal(await readBrowserReady(context), 'grigdesk');
+    assert.deepEqual(await readBrowserReady(context), { evidenceRoot: root });
     release();
     assert.deepEqual(await pending, { tabs: [] });
     assert.equal(calls, 1);

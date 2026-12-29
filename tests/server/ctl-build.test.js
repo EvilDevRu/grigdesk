@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { fixture, expectedBuildCalls, expectedAllPhases, assertInterleavedPhases } from './helpers/ctlBuildFixture.js';
 
-const sourceMarkers = ['server/src/app.ts', 'web/package.json', 'desktop/package.json'];
+const sourceMarkers = ['server/src/app.ts', 'client/CMakeLists.txt'];
 
 test('build: установка сервера не получает путь внешнего исполнителя', async (t) => {
   const box = await fixture(t);
@@ -18,25 +18,17 @@ test('build: установка сервера не получает путь в
   assert.equal(install.args.includes('--glm-mode'), false);
 });
 
-test('build: исходники с установленным ELF сохраняют путь разработчика', async (t) => {
-  const box = await fixture(t);
-  const result = await box.run(['build', 'web']);
+test('build: прежняя цель web недоступна с установленным сервером и без него', async (t) => {
+  for (const binary of [true, false]) {
+    const box = await fixture(t, { binary });
+    const result = await box.run(['build', 'web']);
 
-  assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual((await box.calls()).map((call) => call.args), [
-    ['install', '--no-audit', '--no-fund'],
-    ['run', 'build'],
-  ]);
+    assert.equal(result.code, 2, result.stderr);
+    assert.deepEqual(await box.calls(), []);
+  }
 });
 
-test('build: исходники без ELF сохраняют прежнюю сборку web', async (t) => {
-  const box = await fixture(t, { binary: false });
-
-  assert.equal((await box.run(['build', 'web'])).code, 0);
-  assert.equal((await box.calls()).at(-1).cwd, path.join(box.root, 'web'));
-});
-
-test('build: без каждого признака исходников ELF сохраняет прежний отказ байт в байт', async (t) => {
+test('build: без каждого признака исходников ctl отказывает до запуска сборщиков', async (t) => {
   for (const marker of sourceMarkers) {
     const box = await fixture(t);
 
@@ -46,7 +38,7 @@ test('build: без каждого признака исходников ELF с�
       const result = await box.run([command]);
 
       assert.equal(result.code, 1);
-      assert.equal(result.stderr, `Команда ${command} доступна в установке из исходников.\n`);
+      assert.match(result.stderr, /checkout/);
       assert.deepEqual(await box.calls(), []);
     }
   }
@@ -57,8 +49,8 @@ test('build: release.json сохраняет отказ готовой пост�
     const box = await fixture(t, { binary, release: true });
     const result = await box.run(['build']);
 
-    assert.equal(result.code, 1);
-    assert.equal(result.stderr, 'Команда build доступна в установке из исходников.\n');
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /исходник|комплект|установк/iu);
     assert.deepEqual(await box.calls(), []);
   }
 });
@@ -71,7 +63,7 @@ test('build: --help и -h в исходниках не вызывают сбор
       const result = await box.run(['build', target, flag]);
 
       assert.equal(result.code, 0, result.stderr);
-      assert.match(result.stdout, /СПРАВКА/);
+      assert.match(result.stdout, /grigdesk-ctl build/);
       assert.deepEqual(await box.calls(), []);
     }
   }
@@ -80,44 +72,46 @@ test('build: --help и -h в исходниках не вызывают сбор
 test('build: deps/mobile/release в исходниках обходят установленный ELF', async (t) => {
   for (const command of ['deps', 'mobile', 'release']) {
     const box = await fixture(t);
-    const result = await box.run([command, 'probe']);
+    const result = await box.run([command]);
 
     assert.equal(result.code, 0, result.stderr);
     assert.ok((await box.calls()).length > 0);
   }
 });
 
-test('build: all собирает сервер, окно и tasks параллельными цепочками', async (t) => {
+test('build: all собирает сервер, клиент Qt и утилиты Go параллельными цепочками', async (t) => {
   for (const target of [undefined, 'all']) {
     const box = await fixture(t);
     const result = await box.run(['build', ...target ? [target] : []]);
 
     assert.equal(result.code, 0, `${target}: ${result.stderr}`);
     assertInterleavedPhases(await box.calls(), expectedAllPhases(box));
-    assert.match(result.stdout, /Закройте окно и откройте снова — запустится новый код/u);
+    assert.match(result.stdout, /grigdesk-ctl desktop use-server/u);
+    await assert.rejects(fs.stat(path.join(box.env.XDG_DATA_HOME, 'grigdesk/desktop')), { code: 'ENOENT' });
   }
 });
 
 test('build: отдельные цели соблюдают точный порядок и argv', async (t) => {
-  for (const target of ['server', 'web', 'window', 'apk']) {
+  const targets = ['server', 'apk', 'factory'];
+
+  if (process.platform === 'linux') {
+    targets.push('window', 'qt');
+  }
+
+  for (const target of targets) {
     const box = await fixture(t);
     const result = await box.run(['build', target]);
 
     assert.equal(result.code, 0, `${target}: ${result.stderr}`);
     assert.deepEqual(await box.calls(), expectedBuildCalls(box, target));
 
-    if (target === 'apk') {
-      assert.ok(result.stdout.includes(path.join(box.env.GRIGDESK_HOME,
-        'state/mobile-apk/grigdesk-mobile-debug.apk')));
-      assert.doesNotMatch(result.stdout, /Закройте окно|use-server/u);
-    } else if (target === 'web') {
-      assert.match(result.stdout, /Окно покажет новый веб после grigdesk-ctl build window/);
-      assert.doesNotMatch(result.stdout, /Закройте окно/);
+    if (target === 'window' || target === 'qt') {
+      assert.match(result.stdout, /qt-client\/grigdesk-qt/);
+      await fs.stat(path.join(box.root, 'bin/qt-client/.ctl-ready'));
     } else if (target === 'server') {
-      assert.match(result.stdout, /Окно сохраняет выбор другой установки сервера/);
-      assert.doesNotMatch(result.stdout, /откройте снова — запустится новый код/);
+      assert.match(result.stdout, /desktop use-server/);
     } else {
-      assert.match(result.stdout, /Закройте окно и откройте снова — запустится новый код/);
+      assert.doesNotMatch(result.stdout, /use-server/);
     }
   }
 });
@@ -129,7 +123,7 @@ test('build: неизвестная цель и лишний аргумент д
     const result = await box.run(['build', ...tail]);
 
     assert.equal(result.code, 2, `${JSON.stringify(tail)}: ${result.stderr}`);
-    assert.match(result.stderr, /build \[all\|server\|web\|window\|apk\]/);
+    assert.match(result.stderr, /build \[all\|server\|window\|factory\|apk\|qt\]/);
     assert.deepEqual(await box.calls(), []);
   }
 });
@@ -152,120 +146,63 @@ test('build: отказ подготовки зависимостей остан
   }
 });
 
-test('build apk: каталог результата переопределяется, ошибка сборщика сохраняет код', async (t) => {
-  const box = await fixture(t);
-  const directory = path.join(box.env.HOME, 'custom apk directory');
-  const result = await box.run(['build', 'apk'], { GRIGDESK_MOBILE_APK_DIR: directory });
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.ok(result.stdout.includes(path.join(directory, 'grigdesk-mobile-debug.apk')));
-  await box.fail('mobile', 'build', 29);
-
-  const failed = await box.run(['build', 'apk']);
-
-  assert.equal(failed.code, 29, failed.stderr);
-  assert.match(failed.stderr, /не удалось: apk/u);
-  assert.doesNotMatch(failed.stdout, /Собран APK|Закройте окно/u);
-});
-
-test('build: отказ цепочки в all не отменяет параллельные, код — первой отказавшей', async (t) => {
+test('build: ошибка одной цепочки сохраняет её код и не отменяет независимые сборки', async (t) => {
   const failures = [
-    ['npm', 'build:binary', 21, 'server'],
-    ['npm', 'install:binary', 22, 'server'],
-    ['npm', 'build', 23, 'web'],
-    ['npm', 'dist', 24, 'window'],
-    ['desktop', 'install', 25, 'window'],
+    ['npm', 'build:binary', 21],
+    ['npm', 'install:binary', 22],
   ];
 
-  for (const [command, argument, code, step] of failures) {
+  if (process.platform === 'linux') {
+    failures.push(['cmake', '-S', 24], ['cmake', '--build', 25]);
+  }
+
+  for (const [command, argument, code] of failures) {
     const box = await fixture(t);
 
     await box.fail(command, argument, code);
 
-    const result = await box.run(['build']);
+    const result = await box.run(['build', 'all']);
     const calls = await box.calls();
-    const installed = calls.some((call) => call.command === 'desktop'
-      && call.args.includes('install'));
 
     assert.equal(result.code, code, result.stderr);
-    assert.match(result.stderr, new RegExp(`не удалось: ${step}`));
-    assert.ok(calls.some((call) => call.command === 'npm'
-      && call.args.includes(path.join(box.root, 'tracker'))), 'tasks не собирался параллельно');
-    assert.equal(installed, argument === 'install');
-    assert.doesNotMatch(result.stdout, /Закройте окно/);
+    assert.ok(calls.some((call) => call.command === 'go-utilities'));
+    assert.ok(calls.some((call) => call.command === 'factory'));
+
+    if (process.platform === 'linux') {
+      assert.ok(calls.some((call) => call.command === 'cmake'));
+    }
+
+    assert.doesNotMatch(result.stdout, /Собраны сервер|use-server/u);
   }
 });
 
-test('build: отказ tasks оставляет установку окна несостоявшейся, код сохранён', async (t) => {
+test('build all: утилиты Go возвращают свой код, а профиль клиента не меняется', async (t) => {
   const box = await fixture(t);
+  const file = path.join(box.env.XDG_DATA_HOME, 'grigdesk/desktop/runtime.json');
 
-  await box.fail('npm', path.join(box.root, 'tracker'), 27);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, 'user-selection');
+  await box.fail('go-utilities', path.join(box.root, 'bin/utilities'), 26);
 
-  const result = await box.run(['build']);
-  const calls = await box.calls();
+  const result = await box.run(['build', 'all']);
 
-  assert.equal(result.code, 27, result.stderr);
-  assert.match(result.stderr, /не удалось: tasks/u);
-  assert.ok(calls.some((call) => call.args.includes('install:binary')),
-    'сервер не собирался параллельно');
-  assert.ok(!calls.some((call) => call.command === 'desktop' && call.args.includes('install')));
-  assert.doesNotMatch(result.stdout, /Закройте окно/);
+  assert.equal(result.code, 26, result.stderr);
+  assert.equal(await fs.readFile(file, 'utf8'), 'user-selection');
+  assert.deepEqual(await fs.readdir(path.dirname(file)), ['runtime.json']);
 });
 
-test('build all: без node_modules tasks ставит зависимости перед сборкой', async (t) => {
+test('build all: при отсутствии зависимостей сервера npm ставит их перед сборкой', async (t) => {
   const box = await fixture(t);
 
-  await fs.rm(path.join(box.root, 'tracker/node_modules'), { recursive: true });
+  await fs.rm(path.join(box.root, 'server/node_modules'), { recursive: true });
 
   const result = await box.run(['build']);
-  const calls = await box.calls();
-  const deps = calls.find((call) => call.args.includes('install')
-    && call.args.includes('--no-audit') && call.args.includes(path.join(box.root, 'tracker')));
+  const calls = (await box.calls()).filter((item) => item.cwd === path.join(box.root, 'server'));
 
   assert.equal(result.code, 0, result.stderr);
-  assert.ok(deps, 'зависимости tasks не ставились');
-  assert.ok(deps.args.includes('--no-fund'));
-
-  const build = calls.findIndex((call) => call.args.includes(path.join(box.root, 'tracker'))
-    && call.args.includes('build'));
-
-  assert.ok(calls.indexOf(deps) < build, 'сборка tasks началась до зависимостей');
-});
-
-test('build: отказ voice оставляет установку окна несостоявшейся, код сохранён', async (t) => {
-  const box = await fixture(t);
-
-  await box.fail('npm', path.join(box.root, 'voice'), 27);
-
-  const result = await box.run(['build']);
-  const calls = await box.calls();
-
-  assert.equal(result.code, 27, result.stderr);
-  assert.match(result.stderr, /не удалось: voice/u);
-  assert.ok(calls.some((call) => call.args.includes('install:binary')),
-    'сервер не собирался параллельно');
-  assert.ok(!calls.some((call) => call.command === 'desktop' && call.args.includes('install')));
-  assert.doesNotMatch(result.stdout, /Закройте окно/);
-});
-
-test('build all: без node_modules voice ставит зависимости перед сборкой', async (t) => {
-  const box = await fixture(t);
-
-  await fs.rm(path.join(box.root, 'voice/node_modules'), { recursive: true });
-
-  const result = await box.run(['build']);
-  const calls = await box.calls();
-  const deps = calls.find((call) => call.args.includes('install')
-    && call.args.includes('--no-audit') && call.args.includes(path.join(box.root, 'voice')));
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.ok(deps, 'зависимости voice не ставились');
-  assert.ok(deps.args.includes('--no-fund'));
-
-  const build = calls.findIndex((call) => call.args.includes(path.join(box.root, 'voice'))
-    && call.args.includes('build'));
-
-  assert.ok(calls.indexOf(deps) < build, 'сборка voice началась до зависимостей');
+  assert.deepEqual(calls.map((item) => item.args), [
+    ['install', '--no-audit', '--no-fund'],
+  ]);
 });
 
 test('build server: D и кэш по умолчанию вычисляются из временного HOME', async (t) => {
@@ -297,13 +234,13 @@ test('build server: отказ подготовки Node валит только
 
   assert.equal(result.code, 1);
   assert.match(result.stderr, /Некорректный.*node-runtime/);
-  assert.match(result.stderr, /не удалось: server/);
   assert.ok(!calls.some((call) => call.args.includes('build:binary')
-    || call.args.includes('install:binary')), 'серверная цепочка не должна дойти до npm');
-  assert.ok(calls.some((call) => call.args.includes(path.join(box.root, 'tracker'))),
-    'параллельная цепочка tasks должна собираться');
-  assert.ok(!calls.some((call) => call.command === 'desktop' && call.args.includes('install')),
-    'установка окна не выполняется без успеха всех цепочек');
+    || call.args.includes('install:binary')));
+  assert.ok(calls.some((call) => call.command === 'go-utilities'));
+
+  if (process.platform === 'linux') {
+    assert.ok(calls.some((call) => call.command === 'cmake'));
+  }
 });
 
 test('build server: подсказка выбора только для другого descriptor, файл не меняется', async (t) => {
@@ -348,107 +285,4 @@ test('build server: подсказка выбора только для друг
       await assert.rejects(fs.stat(file), { code: 'ENOENT' });
     }
   }
-});
-
-test('build all: прежний release/bin заменяется отложенной привязкой после всей установки', async (t) => {
-  const box = await fixture(t);
-  const file = path.join(box.env.XDG_DATA_HOME, 'grigdesk/desktop/runtime.json');
-  const previous = JSON.stringify({
-    version: 4,
-    kind: 'binary',
-    binary: path.join(box.root, 'release/bin/grigdesk-server'),
-    home: box.env.GRIGDESK_HOME,
-    cliPaths: ['/user/node/bin'],
-  });
-
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, previous);
-
-  const result = await box.run(['build', 'all']);
-
-  assert.equal(result.code, 0, result.stderr);
-  assertInterleavedPhases(await box.calls(), expectedAllPhases(box));
-  assert.equal(await fs.readFile(file, 'utf8'), previous);
-
-  const pending = JSON.parse(await fs.readFile(`${file}.build-selection`, 'utf8'));
-
-  assert.equal(pending.binary, path.join(box.root, 'bin/grigdesk-server'));
-  assert.equal(pending.previous, previous);
-  assert.equal((await fs.stat(`${file}.build-selection`)).mode & 0o777, 0o600);
-  assert.match(result.stdout, /При следующем запуске окно выберет сервер этой сборки/);
-  assert.doesNotMatch(result.stdout, /grigdesk-ctl desktop use-server/);
-});
-
-test('build all: отказ установки окна не публикует новую привязку', async (t) => {
-  const box = await fixture(t);
-  const file = path.join(box.env.XDG_DATA_HOME, 'grigdesk/desktop/runtime.json');
-  const previous = JSON.stringify({
-    version: 1,
-    root: box.root,
-    node: process.execPath,
-  });
-
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, previous);
-  await box.fail('desktop', 'install', 25);
-
-  const result = await box.run(['build', 'all']);
-
-  assert.equal(result.code, 25, result.stderr);
-  assert.equal(await fs.readFile(file, 'utf8'), previous);
-  await assert.rejects(fs.stat(`${file}.build-selection`), { code: 'ENOENT' });
-});
-
-test('build all: другая установка сохраняется без обещания нового сервера после открытия', async (t) => {
-  const box = await fixture(t);
-  const file = path.join(box.env.XDG_DATA_HOME, 'grigdesk/desktop/runtime.json');
-  const previous = JSON.stringify({
-    version: 4,
-    kind: 'binary',
-    binary: '/another/bin/grigdesk-server',
-    home: box.env.GRIGDESK_HOME,
-    cliPaths: [],
-  });
-
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, previous);
-
-  const result = await box.run(['build', 'all']);
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.equal(await fs.readFile(file, 'utf8'), previous);
-  await assert.rejects(fs.stat(`${file}.build-selection`), { code: 'ENOENT' });
-  assert.match(result.stdout, /Окно сохраняет выбор другой установки сервера/);
-  assert.doesNotMatch(result.stdout, /откройте снова — запустится новый код/);
-});
-
-
-test('build routes: отказ своего пакета сохраняет код и не устанавливает окно', async (t) => {
-  const box = await fixture(t);
-
-  await box.fail('npm', path.join(box.root, 'routes'), 37);
-
-  const result = await box.run(['build', 'all']);
-  const calls = await box.calls();
-
-  assert.equal(result.code, 37, result.stderr);
-  assert.ok(calls.some((call) => call.args.includes(path.join(box.root, 'tracker'))));
-  assert.ok(!calls.some((call) => call.command === 'desktop' && call.args.includes('install')));
-});
-
-test('build routes: зависимости своего пакета устанавливаются до его сборки', async (t) => {
-  const box = await fixture(t);
-  const prefix = path.join(box.root, 'routes');
-
-  await fs.rm(path.join(prefix, 'node_modules'), { recursive: true });
-
-  const result = await box.run(['build', 'all']);
-  const calls = (await box.calls()).filter((call) => call.args.includes(prefix));
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(calls.map((call) => call.args), [
-    ['--prefix', prefix, 'install', '--no-audit', '--no-fund'],
-    ['--prefix', prefix, 'run', 'build', '--', '--out-dir', path.join(box.root, 'bin'),
-      '--cache-dir', path.join(box.env.XDG_CACHE_HOME, 'grigdesk/routes-binary/cache')],
-  ]);
 });

@@ -5,30 +5,9 @@
       "id": "bundle-install",
       "group": "prepare-build",
       "argv": [
-        "bash",
-        "-c",
-        "npm --prefix server ci && npm --prefix web ci && npm --prefix desktop ci --ignore-scripts && node desktop/node_modules/esbuild/install.js"
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "server-install",
-      "group": "prepare-server",
-      "argv": [
         "npm",
         "--prefix",
         "server",
-        "ci"
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "web-install",
-      "group": "prepare-web",
-      "argv": [
-        "npm",
-        "--prefix",
-        "web",
         "ci"
       ],
       "timeoutMs": 1800000
@@ -233,7 +212,7 @@
       "argv": [
         "bash",
         "-c",
-        "NODE_TEST_MAX_RSS_MB=4096 exec bash tests/run-node-tests-safe.sh --test --test-concurrency=2 tests/server/install-bootstrap.test.mts tests/server/install-bootstrap-dialog.test.mts tests/server/release-desktop-build.test.mts tests/server/install-online.test.mts tests/server/installation-target.test.mts tests/server/verify-installation.test.mts tests/server/release-pipeline.test.mts tests/server/release-environment.test.mts tests/server/distribution-snapshot.test.mts tests/server/distribution-trust.test.mts tests/server/release-publish-command.test.mts tests/server/distribution-build.test.mts tests/server/verify-built-release.test.mts tests/server/linux-offline-package.test.mts tests/server/deb-package.test.js tests/server/stable-platform-release.test.mts tests/server/prepare-github-release.test.mts"
+        "NODE_TEST_MAX_RSS_MB=4096 exec bash tests/run-node-tests-safe.sh --test --test-concurrency=2 tests/server/install-bootstrap.test.mts tests/server/install-bootstrap-dialog.test.mts tests/server/install-online.test.mts tests/server/installation-target.test.mts tests/server/verify-installation.test.mts tests/server/release-pipeline.test.mts tests/server/release-qt-build.test.mts tests/server/release-environment.test.mts tests/server/distribution-snapshot.test.mts tests/server/distribution-trust.test.mts tests/server/release-publish-command.test.mts tests/server/distribution-build.test.mts tests/server/verify-built-release.test.mts tests/server/linux-offline-package.test.mts tests/server/deb-package.test.js tests/server/stable-platform-release.test.mts tests/server/prepare-github-release.test.mts"
       ],
       "timeoutMs": 1800000,
       "memory": {
@@ -268,8 +247,8 @@
       }
     },
     {
-      "id": "web-environment",
-      "group": "prepare-web",
+      "id": "qt-environment",
+      "group": "prepare-qt",
       "needs": [
         "prepare-build"
       ],
@@ -281,30 +260,16 @@
       "timeoutMs": 1800000
     },
     {
-      "id": "web-factory",
-      "group": "prepare-web",
+      "id": "qt-tests",
+      "group": "qt",
       "needs": [
-        "prepare-build"
-      ],
-      "argv": [
-        "node",
-        "server/scripts/buildFactory.mjs"
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "web-tests",
-      "group": "web",
-      "needs": [
-        "prepare-web",
+        "prepare-qt",
         "prepare-build",
-        "web-environment",
-        "web-factory"
+        "qt-environment"
       ],
       "argv": [
-        "npm",
-        "--prefix",
-        "web",
+        "bash",
+        "tools/ci/run-qt.sh",
         "test"
       ],
       "env": {
@@ -318,274 +283,16 @@
       }
     },
     {
-      "id": "web-build",
+      "id": "qt-build",
       "group": "build",
       "needs": [
         "server",
-        "web"
+        "qt"
       ],
       "argv": [
-        "npm",
-        "--prefix",
-        "web",
-        "run",
+        "bash",
+        "tools/ci/run-qt.sh",
         "build"
-      ],
-      "timeoutMs": 7200000
-    },
-    {
-      "id": "mac-install",
-      "group": "mac-prepare",
-      "argv": [
-        "bash",
-        "-c",
-        "npm --prefix server ci && npm --prefix web ci && npm --prefix desktop ci --ignore-scripts && node desktop/node_modules/esbuild/install.js"
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "mac-browser",
-      "group": "mac-prepare",
-      "argv": [
-        "node",
-        "server/node_modules/playwright-core/cli.js",
-        "install",
-        "chromium"
-      ],
-      "needs": [
-        "mac-install"
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "mac-env",
-      "group": "mac-prepare",
-      "needs": [
-        "mac-browser"
-      ],
-      "argv": [
-        "node",
-        "tools/releaseEnvironment.mts",
-        "--require-native-ready"
-      ],
-      "timeoutMs": 120000
-    },
-    {
-      "id": "mac-go-modules",
-      "group": "mac-prepare",
-      "needs": ["mac-env"],
-      "argv": ["go", "mod", "download"],
-      "env": {
-        "GOENV": "off",
-        "GOFLAGS": "-modcacherw",
-        "GOTOOLCHAIN": "local",
-        "GOWORK": "off"
-      },
-      "timeoutMs": 300000
-    },
-    {
-      "id": "mac-go-factory",
-      "group": "mac-prepare",
-      "needs": ["mac-go-modules"],
-      "argv": [
-        "bash",
-        "-c",
-        "bash tools/build-factory.sh \"$PWD/engine/bin\" && mkdir -p \"$PWD/bin\" && cp \"$PWD/engine/bin/factory\" \"$PWD/bin/factory\""
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "mac-server-typecheck",
-      "group": "mac-check",
-      "needs": [
-        "mac-prepare"
-      ],
-      "argv": [
-        "npm",
-        "--prefix",
-        "server",
-        "run",
-        "typecheck"
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "mac-web-tests",
-      "group": "mac-check",
-      "needs": [
-        "mac-prepare"
-      ],
-      "argv": [
-        "npm",
-        "--prefix",
-        "web",
-        "test"
-      ],
-      "env": {
-        "NODE_OPTIONS": "--max-old-space-size=4096 --test-reporter=tap"
-      },
-      "timeoutMs": 5400000,
-      "memory": {
-        "rssMb": 4096,
-        "heapMb": 1024,
-        "concurrency": 2
-      }
-    },
-    {
-      "id": "mac-shared-contracts",
-      "group": "mac-check",
-      "needs": [
-        "mac-prepare"
-      ],
-      "argv": [
-        "bash",
-        "tests/run-node-tests-safe.sh",
-        "--test",
-        "--test-concurrency=2",
-        "tests/shared/release-channel-contracts.test.mts",
-        "tests/shared/release-compatibility.test.mts",
-        "tests/server/release-platform.test.mts",
-        "tests/server/maintenance-runtime-info.test.mts",
-        "tests/server/release-desktop-build.test.mts",
-        "tests/server/macos-app-archive.test.mts",
-        "tests/server/macos-launchd.test.mts",
-        "tests/desktop/exit-controller.test.js",
-        "tests/server/macos-runtime-context.test.mts",
-        "tests/server/runtime-pin-evidence.test.mts",
-        "tests/server/platform-candidate.test.mts"
-      ],
-      "timeoutMs": 1800000,
-      "memory": {
-        "rssMb": 4096,
-        "heapMb": 1024,
-        "concurrency": 2
-      }
-    },
-    {
-      "id": "mac-doctor-contract",
-      "group": "mac-check",
-      "needs": [
-        "mac-prepare"
-      ],
-      "argv": [
-        "bash",
-        "tests/run-node-tests-safe.sh",
-        "--test",
-        "--test-concurrency=2",
-        "--test-name-pattern=^ENVIRONMENT-DARWIN",
-        "tests/server/release-environment.test.mts"
-      ],
-      "timeoutMs": 1800000,
-      "memory": {
-        "rssMb": 4096,
-        "heapMb": 1024,
-        "concurrency": 2
-      }
-    },
-    {
-      "id": "mac-sea-native",
-      "group": "mac-check",
-      "needs": [
-        "mac-prepare"
-      ],
-      "argv": [
-        "bash",
-        "tests/run-node-tests-safe.sh",
-        "--test",
-        "--test-concurrency=1",
-        "tests/server/macos-sea-build.e2e.mts"
-      ],
-      "env": {
-        "GOPROXY": "off"
-      },
-      "timeoutMs": 3600000,
-      "memory": {
-        "rssMb": 4096,
-        "heapMb": 1024,
-        "concurrency": 1
-      }
-    },
-    {
-      "id": "mac-go-engine-tests",
-      "group": "mac-check",
-      "needs": ["mac-prepare"],
-      "argv": [
-        "go",
-        "test",
-        "./utilities/factory/internal/cli",
-        "./utilities/factory/internal/engine",
-        "./utilities/factory/internal/hooks"
-      ],
-      "timeoutMs": 1800000
-    },
-    {
-      "id": "mac-dist-contract",
-      "group": "mac-check",
-      "needs": [
-        "mac-prepare"
-      ],
-      "argv": [
-        "bash",
-        "tests/run-node-tests-safe.sh",
-        "--test",
-        "tests/server/macos-dist-build.e2e.mts"
-      ],
-      "timeoutMs": 1800000,
-      "memory": {
-        "rssMb": 4096,
-        "heapMb": 1024,
-        "concurrency": 1
-      }
-    },
-    {
-      "id": "mac-runtime-pin-source",
-      "group": "mac-check",
-      "needs": [
-        "mac-prepare"
-      ],
-      "argv": [
-        "node",
-        "tools/ci/run-macos-runtime-pin-tests.mts",
-        "source"
-      ],
-      "timeoutMs": 3600000
-    },
-    {
-      "id": "mac-web-build",
-      "group": "mac-build",
-      "needs": [
-        "mac-check"
-      ],
-      "argv": [
-        "npm",
-        "--prefix",
-        "web",
-        "run",
-        "build"
-      ],
-      "timeoutMs": 7200000
-    },
-    {
-      "id": "candidate-release-package",
-      "group": "candidate-build",
-      "needs": [
-        "web-build"
-      ],
-      "argv": [
-        "node",
-        "tools/ci/stage-release-bundle.mts"
-      ],
-      "timeoutMs": 7200000
-    },
-    {
-      "id": "mac-release-package",
-      "group": "mac-build",
-      "needs": [
-        "mac-web-build"
-      ],
-      "argv": [
-        "node",
-        "tools/ci/stage-release-bundle.mts"
       ],
       "timeoutMs": 7200000
     }

@@ -90,7 +90,7 @@ import type {
 //   validateWorkdir?         — чистая проверка cwd/extraDirs до переноса и запуска:
 //                              { error?, extraDirs, rejected?: [{ path, reason }] }.
 //                              Признак уезжает в `/api/providers`, чтобы UI называл
-//                              поддерживающих исполнителей без списка вендоров в Vue.
+//                              поддерживающих исполнителей без списка вендоров в клиенте.
 //   autoCompactEnv?          — имя переменной окружения, которой CLI задаётся ПОРОГ
 //                              автокомпакта в токенах. Есть → GrigDesk подставляет туда
 //                              значение из «Настроек → Запуски». Нет → у этого CLI
@@ -514,7 +514,6 @@ export function createWorkTools({
   pluginEnabled,
   dbInvoke,
   workToolPolicy,
-  browserAvailable,
   browserOwner,
   browserInvoke,
   helpInvoke,
@@ -543,7 +542,6 @@ export function createWorkTools({
     invoke,
     pluginEnabled,
     dbInvoke,
-    browserAvailable,
     browserOwner,
     browserInvoke,
     helpInvoke,

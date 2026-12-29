@@ -119,34 +119,22 @@ func TestValidation(t *testing.T) {
 	}
 }
 
-// Новый клиент у старого сервера запрашивает конкретный hash. Команды
-// публикации и сведения о несуществующей среде не попадают в ответ.
-func TestOlderServer(t *testing.T) {
+// Карта нужна даже для просмотра. Если сервер не знает этот адрес,
+// чтение завершается сразу и клиент сообщает о необходимости обновления.
+func TestMissingRouteMap(t *testing.T) {
+	var requests atomic.Int32
 	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
-		switch path {
-		case "/api/routes/test/editor/map":
-			w.WriteHeader(http.StatusNotFound)
-			io.WriteString(w, `{"error":"Not Found"}`)
-		case "/api/routes/test/revisions":
-			fmt.Fprintf(w, `{"profile":"test","currentCatalogHash":%q}`, catalogHash)
-		case "/api/routes/test/catalog/" + catalogHash:
-			fmt.Fprintf(w, `{"catalogHash":%q,"catalog":{"profile":"test","routes":{"fix":%q}}}`,
-				catalogHash, profileHash)
-		case "/api/routes/test/catalog/" + catalogHash + "/graph?route=fix":
-			io.WriteString(w, `{"graph":{"route":"fix","pos":{"a":[1,1],"sandbox":[2,1]},
-				"nodes":{"a":["human","Решение",""]},"nodeOrigins":{"a":{"executable":true,"originId":"a"}},
-				"edges":[["_start","a","","plain","h"],["_start","sandbox","","plain","v"]],
-				"transitions":[]}}`)
-		default:
-			t.Error(path)
-			w.WriteHeader(404)
+		requests.Add(1)
+		if path != "/api/routes/test/editor/map" {
+			t.Errorf("Лишний запрос маршрутов: %s", path)
 		}
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"error":"Not Found"}`)
 	})
+
 	reply := New(nil, nil)(t.Context(), port, Query{Kind: "list", Profile: "test"})
-	b := reply.Book
-	if b == nil || !b.Legacy || b.Review != nil || len(b.Rows) != 1 || b.Rows[0].Entry != "a" ||
-		len(b.Rows[0].Nodes) != 1 || b.Rows[0].Nodes[0].Kind != "human" {
-		t.Fatalf("Несовместимый ответ %+v", reply)
+	if requests.Load() != 1 || reply.Error != "routeOldServer" || reply.Book != nil || reply.Environment != nil {
+		t.Fatalf("Запросов %d, ответ %+v", requests.Load(), reply)
 	}
 }
 

@@ -584,9 +584,10 @@ export class GrigDeskReleaseService {
 
   invalidate(): void { this.localCache = null; }
 
+  // Убираем резервную копию только после подтверждения запуска сервера.
+  // Любой посторонний путь из сохранённой записи задания оставляем без изменений.
   async #cleanupBackups(job: UpdateJob): Promise<void> {
     const allowed = [
-      `web/dist.grigdesk-backup-${job.id}`,
       `server/node_modules.grigdesk-backup-${job.id}`,
     ];
     const kept = Object.values(job.backups || {})

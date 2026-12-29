@@ -7,7 +7,8 @@ import {
   readInstallation, readInstalledPointer, assertInstallationPath,
 } from '../../../../shared/node/installedLayout.ts';
 import { InstalledUpdateService } from '../../release-v2/installedUpdateService.ts';
-import { inspectInstalledServer, startInstalledServer, stopInstalledServerFromCli }
+import { startInstalledServer } from '../../release-v2/installedServerCommands.ts';
+import { inspectInstalledServer, stopInstalledServerFromCli }
   from '../../../../shared/node/installedServer.ts';
 import { installedServerUnit, INSTALLED_SERVER_UNIT } from '../../../../shared/node/installedServer.ts';
 import { readInstalledUpdate } from '../../../../shared/node/installedUpdateState.ts';
@@ -22,8 +23,8 @@ import { cliTranslator } from '../../../../cli/i18n.ts';
 import { TerminalSession, terminalText } from '../../../../cli/terminal.ts';
 import { assertOutsideDarwinOwner } from '../../../../shared/node/darwinInstalledOwner.ts';
 import { readDarwinServiceRegistration } from '../../../../shared/node/launchdInstalledService.ts';
-import { launchInstalledProcess } from '../../../../shared/node/installedProcess.ts';
-import { candidateNeedsInstaller } from '../../../../shared/runtime/applicationUpdateContracts.ts';
+import { launchInstalledProcess } from '../../release-v2/installedProcess.ts';
+import { candidateNeedsInstaller } from '../../../../shared/runtime/releaseChannelContracts.ts';
 
 const updateActions = ['check-updates', 'update', 'update-status', 'resume-update', 'update-channel'];
 
@@ -207,7 +208,7 @@ async function runInstalledPipeline(root: string, argv: string[]): Promise<never
     env.GRIGDESK_DESKTOP_DATA_DIR = receipt.userData;
     env.GRIGDESK_ENV_FILE = path.join(receipt.dataHome, '.env');
 
-    for (const key of ['APPIMAGE', 'APPDIR', 'NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE']) {
+    for (const key of ['APPIMAGE', 'APPDIR', 'NODE_OPTIONS']) {
         delete env[key];
     }
 

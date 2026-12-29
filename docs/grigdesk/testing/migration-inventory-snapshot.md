@@ -1,8 +1,8 @@
 # Удалённый JS-файл валит снимок миграции, хотя код рабочий
 
-`tests/docs/migration-inventory.test.mts` сверяет остаток собственного JavaScript и Vue без
-TypeScript с `tests/fixtures/migration-inventory-baseline.json` на точное совпадение. Новый
-файл и убыль ловятся одинаково, в том числе удаление теста вроде `tests/web/*.test.js`.
+`tests/docs/migration-inventory.test.mts` сверяет остаток собственного JavaScript
+с `tests/fixtures/migration-inventory-baseline.json` на точное совпадение. Новый
+файл и убыль ловятся одинаково, в том числе удаление теста вроде `tests/server/*.test.js`.
 Падение выглядит так: «Остаток миграции изменился. Обнови снимок:
 node tools/migrationInventory.mts --write (tests)». В diff assert виден ровно исчезнувший путь.
 
@@ -14,9 +14,6 @@ node tools/migrationInventory.mts --write (tests)». В diff assert виден �
 `node tools/migrationInventory.mts --write`. Если в дереве есть чужие незакоммиченные
 JS-файлы, вместо `--write` поправь в снимке только свою строку. Затем прогони тест через
 сторож памяти.
-
-Распакованный `desktop/release` содержит ресурсы AppImage, включая готовый JS из web.
-Обход исключает этот каталог целиком: содержимое выпуска не добавляется в снимок исходников.
 
 Проверка обезличивания ищет каталог `profiles/` по границе имени.
 Папка `access-profiles/` в путях тестовых фикстур проходит эту проверку.

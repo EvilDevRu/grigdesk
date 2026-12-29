@@ -6,10 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseEnv, promisify } from 'node:util';
 
-import { desktopRuntimePath, parseRuntimeDescriptor } from '../../../shared/desktop/desktopRuntime.ts';
+import { desktopRuntimePath, parseRuntimeDescriptor } from '../../../shared/runtime/desktopRuntime.ts';
 import { acquireDirectoryLock, type DirectoryLock } from '../../../shared/node/directoryLock.ts';
 import { readTextOrNull, syncDirectory } from '../../../shared/node/files.ts';
-import { sha256File } from '../../../shared/node/hash.ts';
 import { probeServerBinary, verifyServerBinary } from '../../../shared/node/serverBinaryRuntime.ts';
 import { isNodeVersionSupported } from './nodeVersion.ts';
 import { isDirectRun } from './helperEntry.ts';
@@ -17,12 +16,9 @@ import { verifySeaRuntime } from '../../../shared/node/seaRuntime.ts';
 import { dataHome, dataPath, envFilePath } from '../../../shared/runtime/dataHome.ts';
 import { checkDataHome, processStarttime } from './dataHomeBoot.ts';
 
-export interface SelectSeaServerInput {
+interface SelectSeaServerInput {
   root: string;
-  windowVersion?: 4;
   expectedPrevious?: string | null;
-  expectedBuildSelection?: string;
-  expectedBinarySha256?: string;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   home?: string;
@@ -37,7 +33,7 @@ export interface SelectSeaServerInput {
  * Отсутствующий lock допустим, повреждённый или недоступный владелец закрывает выбор.
  * PID/starttime читаются через proc: ни нулевых, ни останавливающих сигналов нет.
  */
-export async function assertDataIdle(home: string): Promise<void> {
+async function assertDataIdle(home: string): Promise<void> {
   let text: string;
 
   try {
@@ -120,7 +116,7 @@ const execute = promisify(execFile);
  * Физический ordinary ELF проверяется до любой metadata-пробы.
  * O_NOFOLLOW/NONBLOCK и fstat запрещают ссылки, FIFO и устройства даже при подмене пути.
  */
-export async function assertServerBinaryFile(binary: string): Promise<void> {
+async function assertServerBinaryFile(binary: string): Promise<void> {
   const handle = await open(binary,
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
 
@@ -199,21 +195,12 @@ async function writePrivate(file: string, text: string): Promise<void> {
 }
 
 /**
- * Primary и намерение полной сборки проверяются до проб и непосредственно перед commit.
- * Смена любого входа сохраняет выбор, сделанный другим writer во время проверки ELF.
+ * Сравниваем описание до проверки сервера и перед записью.
+ * Чужой выбор, сделанный за это время, сохраняется.
  */
-async function assertSelectionUnchanged(
-  runtimePath: string, previous: string | null, expectedBuildSelection?: string,
-): Promise<void> {
+async function assertSelectionUnchanged(runtimePath: string, previous: string | null): Promise<void> {
   if (await readTextOrNull(runtimePath) !== previous) {
     throw new Error('Описание сервера изменилось во время проверки; повторите выбор.');
-  }
-
-  if (expectedBuildSelection !== undefined
-    && await readTextOrNull(`${runtimePath}.build-selection`) !== expectedBuildSelection) {
-    throw Object.assign(new Error('Отложенный выбор сервера изменился; повторите запуск окна.'), {
-      code: 'server_selection_conflict',
-    });
   }
 }
 
@@ -226,36 +213,24 @@ export async function selectSeaServer(input: SelectSeaServerInput): Promise<stri
   const home = input.home ?? os.homedir();
   const runtimePath = desktopRuntimePath({ env, home });
   const directory = path.dirname(runtimePath);
-  const supported = await readFile(path.join(directory, 'runtime-version'), 'utf8').catch(() => '');
   const root = await realpath(input.root);
   const binary = (await stat(root)).isFile();
 
-  const portable = input.windowVersion === 4 && binary;
-
-  if (!portable && (!['3', '4'].includes(supported.trim()) || binary && supported.trim() !== '4')) {
-    throw new Error('Сначала установите обновлённое окно: grigdesk-ctl desktop install.');
-  }
-
   input.signal?.throwIfAborted();
-
-  if (portable) {
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-  }
+  await mkdir(directory, { recursive: true, mode: 0o700 });
 
   const previous = Object.hasOwn(input, 'expectedPrevious')
     ? input.expectedPrevious! : await readTextOrNull(runtimePath);
-  const lock = await acquireSelectionLock(runtimePath);
+  const lock = await acquireRuntimeSelection(runtimePath);
   const temporary = `${runtimePath}.${randomUUID()}.tmp`;
   const temporaryBackup = `${temporary}.previous`;
 
   try {
-    await recoverSelectionLocked(runtimePath);
-
-    await assertSelectionUnchanged(runtimePath, previous, input.expectedBuildSelection);
+    await assertSelectionUnchanged(runtimePath, previous);
 
     const descriptor = previous === null ? null : parseRuntimeDescriptor(previous);
 
-    if (!descriptor && !(portable && previous === null)) {
+    if (previous !== null && !descriptor) {
       throw new Error('Описание прежнего сервера повреждено; восстановите runtime.json перед выбором.');
     }
 
@@ -299,16 +274,8 @@ export async function selectSeaServer(input: SelectSeaServerInput): Promise<stri
     } else if (binary) {
       await assertServerBinaryFile(root);
 
-      if (input.expectedBinarySha256 && await sha256File(root) !== input.expectedBinarySha256) {
-        throw new Error('Сервер изменился после полной сборки; повторите полную сборку.');
-      }
-
       await (input.verifyBinary ?? verifyBinary)(root, { ...env, GRIGDESK_HOME: selectedHome },
         input.signal);
-
-      if (input.expectedBinarySha256 && await sha256File(root) !== input.expectedBinarySha256) {
-        throw new Error('Сервер изменился во время проверки отложенного выбора.');
-      }
 
       next = {
         version: 4,
@@ -329,7 +296,6 @@ export async function selectSeaServer(input: SelectSeaServerInput): Promise<stri
       };
     }
 
-
     await assertDataIdle(selectedHome);
 
     if (previousHome !== selectedHome) {
@@ -338,12 +304,9 @@ export async function selectSeaServer(input: SelectSeaServerInput): Promise<stri
 
     input.signal?.throwIfAborted();
 
-    await assertSelectionUnchanged(runtimePath, previous, input.expectedBuildSelection);
+    await assertSelectionUnchanged(runtimePath, previous);
 
     if (JSON.stringify(descriptor) === JSON.stringify(next)) {
-      await rm(`${runtimePath}.build-selection`, { force: true });
-      await syncDirectory(directory);
-
       return runtimePath;
     }
 
@@ -367,28 +330,22 @@ export async function selectSeaServer(input: SelectSeaServerInput): Promise<stri
     await input.afterRename?.('primary');
     await syncDirectory(directory);
     await rm(`${runtimePath}.transaction`);
-    await rm(`${runtimePath}.build-selection`, { force: true });
     await syncDirectory(directory);
   } finally {
-    await rm(temporary, { force: true });
-    await rm(temporaryBackup, { force: true });
-    await lock.release();
+    try {
+      await rm(temporary, { force: true });
+      await rm(temporaryBackup, { force: true });
+    } finally {
+      await lock.release();
+    }
   }
 
   return runtimePath;
 }
 
 /**
- * Явный source использует тот же протокол выбора и резервирования.
- * Отдельный install окна для возврата к исходникам не требуется.
- */
-export async function selectSourceServer(input: SelectSeaServerInput & { node: string }): Promise<string> {
-  return selectSeaServer(input);
-}
-
-/**
- * Loader и writer сериализуются одним owner-lock с PID/starttime/token.
- * Живой, unknown и прежний ownerless lock сохраняются для проверки владельцем.
+ * Живую блокировку и прежний каталог без сведений о владельце оставляем для проверки.
+ * Занятость отличается от ошибки файловой системы и неизвестного состояния владельца.
  */
 async function acquireSelectionLock(runtimePath: string): Promise<DirectoryLock> {
   try {
@@ -479,28 +436,20 @@ async function recoverSelectionLocked(runtimePath: string): Promise<void> {
 }
 
 /**
- * Восстановление выполняется до чтения descriptor и под тем же lock, что выбор.
- * Только доказанно мёртвый owner reclaimed общим directoryLock, без ручного обхода.
+ * Восстановление журнала и новый выбор выполняются под одной блокировкой.
+ * При ошибке освобождаем её здесь, при успехе передаём вызывающей операции.
  */
-export async function recoverRuntimeSelection(runtimePath: string): Promise<void> {
-  await withRuntimeSelectionLock(runtimePath, async () => {});
-}
-
-/**
- * Очередь полной сборки разделяет блокировку и восстановление с обычным выбором.
- * Callback не должен повторно вызывать selector, удерживающий эту же блокировку.
- */
-export async function withRuntimeSelectionLock<T>(
-  runtimePath: string, action: () => Promise<T>,
-): Promise<T> {
+export async function acquireRuntimeSelection(runtimePath: string): Promise<DirectoryLock> {
   const lock = await acquireSelectionLock(runtimePath);
 
   try {
     await recoverSelectionLocked(runtimePath);
 
-    return await action();
-  } finally {
+    return lock;
+  } catch (error) {
     await lock.release();
+
+    throw error;
   }
 }
 
@@ -509,10 +458,11 @@ export async function withRuntimeSelectionLock<T>(
  * Отказы не останавливают владельца данных и не изменяют настройки службы.
  */
 export async function main(argv = process.argv.slice(2)): Promise<number> {
-  const portable = argv.length === 2 && argv[0] === '--portable';
-  const source = argv.length === 4 && argv[0] === '--source' && argv[2] === '--node';
+  const direct = argv.length === 1 && argv[0] && !argv[0].startsWith('-');
+  const server = argv.length === 2 && argv[0] === 'use-server' && argv[1];
+  const source = argv.length === 4 && argv[0] === 'use-source' && argv[1] && argv[2] === '--node' && argv[3];
 
-  if (!(argv.length === 1 && !argv[0]!.startsWith('-')) && !source && !portable) {
+  if (!direct && !source && !server) {
     process.stderr.write('Использование: use-server <ELF|R> или use-source <root> --node <node>\n');
 
     return 2;
@@ -520,8 +470,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
 
   try {
     const selected = await selectSeaServer({
-      root: source || portable ? argv[1]! : argv[0]!,
-      windowVersion: portable ? 4 : undefined,
+      root: direct ? argv[0]! : argv[1]!,
       node: source ? argv[3] : undefined,
     });
 

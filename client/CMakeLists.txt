@@ -1,11 +1,23 @@
 cmake_minimum_required(VERSION 3.22)
-# Меняется только номер технической сборки отдельного Qt-клиента.
+# Общий номер технической сборки Linux и Android.
 set(GRIGDESK_QT_BUILD 22)
-project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 set(client_name "GrigDesk")
+project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
+
+set(GRIGDESK_ANDROID_PROBE_DIR "" CACHE PATH "Подготовленные assets и jniLibs пробной службы")
+if(GRIGDESK_ANDROID_PROBE_DIR)
+    if(NOT ANDROID OR NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        message(FATAL_ERROR "Пробная служба допустима только в отдельной отладочной сборке Android")
+    endif()
+    set(go_release -tags=grigdesk_probe)
+endif()
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
-find_package(Qt6Multimedia 6.9 QUIET)
+if(ANDROID)
+    find_package(Qt6Multimedia 6.9 REQUIRED)
+else()
+    find_package(Qt6Multimedia 6.9 QUIET)
+endif()
 option(GRIGDESK_KSYNTAX "Использовать установленный KF6 SyntaxHighlighting" ON)
 if(GRIGDESK_KSYNTAX)
     find_package(KF6SyntaxHighlighting QUIET)
@@ -18,8 +30,14 @@ set(core "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.so")
 set(go_env CGO_ENABLED=1)
 set(go_link "-Wl,-soname,libgrigdesk_core.so")
 if(ANDROID)
-    if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
-        message(FATAL_ERROR "Прототип поддерживает Android arm64-v8a")
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(go_arch arm64)
+        set(android_target aarch64)
+    elseif(ANDROID_ABI STREQUAL "x86_64")
+        set(go_arch amd64)
+        set(android_target x86_64)
+    else()
+        message(FATAL_ERROR "Для Android выберите arm64-v8a или x86_64")
     endif()
     # Установка для разработки остаётся рядом с публичной. Выбор канала
     # не меняет имена Java-классов, которые вызывает мост Qt через JNI.
@@ -36,9 +54,10 @@ if(ANDROID)
     endif()
     string(APPEND go_link ",-z,max-page-size=16384")
     get_filename_component(llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
-    list(APPEND go_env GOOS=android GOARCH=arm64 "CC=${llvm_bin}/aarch64-linux-android30-clang")
+    list(APPEND go_env GOOS=android "GOARCH=${go_arch}"
+        "CC=${llvm_bin}/${android_target}-linux-android30-clang")
 elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "Прототип поддерживает Linux и Android")
+    message(FATAL_ERROR "Клиент поддерживает Linux и Android")
 else()
     find_package(Qt6 REQUIRED COMPONENTS DBus)
 endif()
@@ -58,7 +77,7 @@ list(FILTER go_sources EXCLUDE REGEX "_test[.]go$|/internal/testserver/")
 add_custom_command(
     OUTPUT "${core}" "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.h"
     COMMAND ${CMAKE_COMMAND} -E env ${go_env} "${GO_EXECUTABLE}" build
-        -trimpath -buildvcs=false -buildmode=c-shared
+        ${go_release} -trimpath -buildvcs=false -buildmode=c-shared
         "-ldflags=-s -w -extldflags=${go_link}"
         -o "${core}" ./core
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -67,30 +86,54 @@ add_custom_command(
 )
 add_custom_target(go_core DEPENDS "${core}")
 
+# Локальная демоверсия использует те же статьи, что и пакет сервера.
+# Включаем только файлы из оглавления каждого языка, без заметок разработчика.
+set(guide ../docs/grigdesk/guide)
+foreach(language ru en)
+    set(catalog "${guide}/${language}/catalog.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${catalog}")
+    file(READ "${catalog}" articles)
+    string(JSON count LENGTH "${articles}")
+    math(EXPR last "${count} - 1")
+    list(APPEND guide_files "${catalog}")
+    foreach(index RANGE ${last})
+        string(JSON article GET "${articles}" ${index} file)
+        set(resource "${guide}/${language}/${article}")
+        if(NOT article MATCHES "^(README|[a-z][a-z0-9-]*)[.]md$" OR IS_SYMLINK "${resource}")
+            message(FATAL_ERROR "Недопустимый файл руководства")
+        endif()
+        list(APPEND guide_files "${resource}")
+    endforeach()
+endforeach()
+
 set(catalogs ../shared/i18n/assets/locales)
 file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS ui/*.qml)
 list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg)
 
 add_library(client_bridge STATIC
+    audio/microphone.h
     bridge.cpp bridge.h film.cpp vault.cpp notifications.cpp feedReader.cpp feedReader.h
     chat/markdown.cpp chat/code.cpp chat/images.cpp chat/images.h
     video/recordings.cpp video/recordings.h
     ${terminal_sources}
-    editor/sourceDocument.cpp editor/sourceDocument.h
     editor/doubleShift.h
+    editor/sourceDocument.cpp editor/sourceDocument.h
     editor/diffLines.cpp editor/diffLines.h
     editor/highlight.cpp editor/highlight.h
     editor/languageClient.h editor/languageProtocol.cpp editor/languageProcess.cpp)
 set_target_properties(client_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_definitions(client_bridge PUBLIC GRIGDESK_APP_NAME="${client_name}")
 add_dependencies(client_bridge go_core)
+target_compile_definitions(client_bridge PUBLIC GRIGDESK_APP_NAME="${client_name}")
 target_include_directories(client_bridge PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(client_bridge PUBLIC Qt6::Quick Qt6::Concurrent "${core}" grigdesk_vterm)
 if(TARGET Qt6::Multimedia)
     target_sources(client_bridge PRIVATE video/softwareVideo.h)
     target_link_libraries(client_bridge PRIVATE Qt6::Multimedia)
 endif()
-if(NOT ANDROID)
+if(ANDROID)
+    target_sources(client_bridge PRIVATE audio/microphone_android.cpp audio/speechPcm.h)
+else()
+    target_sources(client_bridge PRIVATE audio/microphone_linux.cpp)
     target_link_libraries(client_bridge PRIVATE Qt6::DBus)
 endif()
 if(TARGET KF6::SyntaxHighlighting)
@@ -107,16 +150,18 @@ function(add_client name entry)
     qt_add_resources(${name} terminal_license PREFIX "/licenses/libvterm"
         BASE "${libvterm_SOURCE_DIR}" FILES "${libvterm_SOURCE_DIR}/LICENSE")
     qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
+    qt_add_resources(${name} guide PREFIX "/guide" BASE "${guide}" FILES ${guide_files})
     qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
         FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")
     qt_add_resources(${name} wordmark PREFIX "/splash" BASE "../docs/images/brand"
         FILES ../docs/images/brand/grigdesk-wordmark-light.svg
               ../docs/images/brand/grigdesk-wordmark-graphite.svg)
     if(NOT ANDROID)
-        qt_add_resources(${name} splash PREFIX "/splash" BASE "../desktop/assets/splash"
-            FILES ../desktop/assets/splash/background.png)
+        qt_add_resources(${name} splash PREFIX "/splash" BASE "../shared/assets/splash"
+            FILES ../shared/assets/splash/background.png)
     endif()
-    qt_add_resources(${name} brand PREFIX "/" BASE "brand" FILES brand/icon.png)
+    set_source_files_properties(../bin/grigdesk.png PROPERTIES QT_RESOURCE_ALIAS icon.png)
+    qt_add_resources(${name} brand PREFIX "/" FILES ../bin/grigdesk.png)
 endfunction()
 
 add_client(grigdesk-qt main.cpp)
@@ -131,24 +176,43 @@ if(ANDROID)
     if(NOT GRIGDESK_QT_DISTRIBUTION STREQUAL "preview")
         include(android/Notices.cmake)
     endif()
+    file(MAKE_DIRECTORY "${android_package}/res/drawable-nodpi")
     configure_file(android/src/local/grigdesk/qtpreview/DeviceVault.java
         "${android_package}/src/local/grigdesk/qtpreview/DeviceVault.java" COPYONLY)
     configure_file(android/src/local/grigdesk/qtpreview/Notifications.java.in
         "${android_package}/src/local/grigdesk/qtpreview/Notifications.java" @ONLY)
     configure_file(android/src/local/grigdesk/qtpreview/PairScanner.java
         "${android_package}/src/local/grigdesk/qtpreview/PairScanner.java" COPYONLY)
+    include(android/Widget.cmake)
     # Дополняем шаблон установленного Qt версией сканера из общего Android-набора.
     set(gradle_template "${QT6_INSTALL_PREFIX}/src/android/templates/build.gradle")
-    set(mobile_lock "${CMAKE_CURRENT_SOURCE_DIR}/../mobile/toolchain.lock.json")
+    set(mobile_lock "${CMAKE_CURRENT_SOURCE_DIR}/android/toolchain.lock.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${gradle_template}" "${mobile_lock}")
     file(READ "${mobile_lock}" mobile_versions)
-    string(JSON zxing GET "${mobile_versions}" zxing)
+    foreach(field qt zxing minSdk targetSdk compileSdk buildTools gradle)
+        string(JSON android_${field} GET "${mobile_versions}" ${field})
+    endforeach()
+    if(NOT Qt6_VERSION VERSION_EQUAL android_qt)
+        message(FATAL_ERROR "Для Android нужен Qt ${android_qt}")
+    endif()
+    # Gradle разворачивается самим androiddeployqt. Подменяем только свойства загрузки,
+    # чтобы и прямая сборка CMake, и ctl проверяли одну версию архива.
+    string(JSON gradle_sha256 GET "${mobile_versions}" gradleDistribution sha256)
+    configure_file(android/gradle-wrapper.properties.in
+        "${android_package}/gradle/wrapper/gradle-wrapper.properties" @ONLY)
     file(READ "${gradle_template}" gradle)
     string(APPEND gradle "\ndependencies {\n"
-        "    implementation 'com.journeyapps:zxing-android-embedded:${zxing}'\n}\n")
+        "    implementation 'com.journeyapps:zxing-android-embedded:${android_zxing}'\n}\n")
     # После strip в NDK r27 у libavformat из Qt 6.10.2 один сегмент LOAD
     # теряет совпадение смещений по модулю 16 КБ. Пакуем готовый ELF как есть.
     string(APPEND gradle "android.packaging.jniLibs.keepDebugSymbols.add('**/libavformat.so')\n")
+    set(apk_mode "${CMAKE_BUILD_TYPE}")
+    set(qt_activity "org.qtproject.qt.android.bindings.QtActivity")
+    set(probe_permissions "")
+    set(probe_service "")
+    if(GRIGDESK_ANDROID_PROBE_DIR)
+        include(../tools/android/probe-apk/probe.cmake)
+    endif()
     file(CONFIGURE OUTPUT "${android_package}/build.gradle" CONTENT "${gradle}" @ONLY)
     configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" @ONLY)
     foreach(icon IN ITEMS
@@ -166,12 +230,18 @@ if(ANDROID)
         QT_ANDROID_APP_NAME "${client_name}"
         QT_ANDROID_APP_ICON "@mipmap/ic_launcher"
         QT_ANDROID_PACKAGE_SOURCE_DIR "${android_package}"
-        QT_ANDROID_MIN_SDK_VERSION 30
-        QT_ANDROID_TARGET_SDK_VERSION 36
-        QT_ANDROID_COMPILE_SDK_VERSION 36
+        QT_ANDROID_MIN_SDK_VERSION "${android_minSdk}"
+        QT_ANDROID_TARGET_SDK_VERSION "${android_targetSdk}"
+        QT_ANDROID_COMPILE_SDK_VERSION "${android_compileSdk}"
+        QT_ANDROID_SDK_BUILD_TOOLS_REVISION "${android_buildTools}"
         QT_ANDROID_EXTRA_LIBS "${core}"
         QT_QML_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/ui"
     )
+    # Проверка готового APK сравнивает манифест с параметрами именно этой конфигурации.
+    string(CONCAT identity
+        "{\"version\":\"${PROJECT_VERSION}\",\"versionCode\":${android_version_code},"
+        "\"abi\":\"${ANDROID_ABI}\",\"mode\":\"${apk_mode}\"}\n")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/apk-identity.json" CONTENT "${identity}")
 else()
     include(GNUInstallDirs)
     set_target_properties(grigdesk-qt PROPERTIES
@@ -182,7 +252,8 @@ else()
     # проверяет владельца окна. У отдельной сборки остаётся раскладка bin/ и lib/.
     if(DEFINED GRIGDESK_RELEASE_VERSION OR DEFINED GRIGDESK_RELEASE_ID)
         if(NOT GRIGDESK_RELEASE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+(-dev[.][0-9]+)?$"
-           OR NOT GRIGDESK_RELEASE_ID MATCHES "^(release|dev)/[0-9.dev-]+/[0-9a-f]+$")
+           OR NOT GRIGDESK_RELEASE_ID MATCHES "^(release|dev)/([0-9.dev-]+)/[0-9a-f]+$"
+           OR NOT CMAKE_MATCH_2 STREQUAL GRIGDESK_RELEASE_VERSION)
             message(FATAL_ERROR "Некорректная идентичность выпуска GrigDesk")
         endif()
         target_compile_definitions(grigdesk-qt PRIVATE

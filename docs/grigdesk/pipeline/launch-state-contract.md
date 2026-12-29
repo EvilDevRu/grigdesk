@@ -56,9 +56,8 @@
 - **никогда не запускалась** (ни реестра, ни журнала, ни резервации, ни pending) —
   прежний 404 `not_found` базы HEAD.
 
-Контракт ответа `/stop` держит строгий декодер выхода приложения
-(`web/src/shared/desktopExitActivity.ts`): ровно ключи `ok,outcome`, outcome
-`stopped|not_running`. Свежая резервация при мёртвом юните — окно bootstrap: close/stop
+Успешный ответ `/stop` содержит `ok` и поле `outcome` со значением `stopped`
+или `not_running`. Свежая резервация при мёртвом юните — окно bootstrap: close/stop
 отвечают 404, запуск держит fail-closed. `sandbox/down` остаётся `not_found`: без реестра
 неизвестен профиль для `down.sh`.
 

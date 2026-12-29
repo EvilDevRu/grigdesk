@@ -26,7 +26,7 @@ export function relayArtifactOptions(kind = runtimeKind(), bin = runtimeInstalla
 
   // Собранный в рабочей копии ELF тоже запускается в режиме packaged.
   // Одиночный бинарник и переносимый комплект сохраняют канал release.
-  const markers = ['server/src/app.ts', 'web/package.json', 'desktop/package.json',
+  const markers = ['server/src/app.ts', 'client/CMakeLists.txt',
     'tools/build-go-utilities.sh'];
   const checkout = !existsSync(path.join(root, 'release.json')) && !existsSync(path.join(bin, 'bundle.json'))
     && markers.every((item) => existsSync(path.join(root, item)));

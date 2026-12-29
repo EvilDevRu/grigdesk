@@ -32,23 +32,28 @@
       "install",
       "download",
       "linux",
-      "windows",
-      "macos",
+      "package",
+      "Qt",
+      "AppImage",
+      "ARM64",
       "android",
-      "apk",
-      "package"
+      "apk"
     ]
   },
   {
     "file": "updates.md",
     "id": "updates",
-    "title": "Updates and rollback",
+    "title": "Updates and recovery",
     "section": "Getting started",
     "keywords": [
       "update",
       "version",
+      "recovery",
+      "release",
+      "Qt",
+      "AppImage",
       "rollback",
-      "release"
+      "--apply-update"
     ]
   },
   {
@@ -60,10 +65,16 @@
       "data",
       "backup",
       "restore",
-      "cleanup",
       "artifacts",
-      "disk protection",
+      "free space",
+      "inventory",
       "artifacts-cleanup",
+      "retention",
+      ".keep",
+      "data folder",
+      "chats",
+      "history",
+      "cleanup",
       "terminal cleanup",
       "grigdesk-ctl",
       "by run",
@@ -71,15 +82,11 @@
       "--interrupted",
       "project cache",
       "temporary files",
-      "retention",
       "pin run",
       "project quota",
       "run limit",
       "verify copies",
-      "data folder",
-      "layout",
-      "chats",
-      "history"
+      "layout"
     ]
   },
   {
@@ -210,7 +217,10 @@
       "chat rules",
       "github",
       "issue",
-      "queue"
+      "queue",
+      "board",
+      "project",
+      "tracker"
     ]
   },
   {
@@ -278,7 +288,10 @@
       "catalog",
       "install",
       "extension",
-      "placement"
+      "Qt",
+      "Git",
+      "version",
+      "external plugins"
     ]
   },
   {
@@ -287,12 +300,15 @@
     "title": "Code and Git",
     "section": "Tools",
     "keywords": [
-      "code",
-      "git",
-      "diff",
+      "Qt",
+      "editor",
+      "working tree",
+      "index",
+      "repository",
+      "changes",
+      "Git",
       "commit",
-      "file",
-      "changes"
+      "files"
     ]
   },
   {
@@ -455,11 +471,14 @@
     "title": "Window log and diagnostics",
     "section": "Help",
     "keywords": [
-      "journal",
+      "Qt",
+      "version",
       "diagnostics",
+      "server",
       "log",
       "error",
-      "marker"
+      "connection",
+      "web-log"
     ]
   },
   {

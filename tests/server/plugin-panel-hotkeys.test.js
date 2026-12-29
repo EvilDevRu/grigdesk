@@ -5,7 +5,8 @@ import { decodeUserPluginManifest, scanUserPlugins } from '../../server/src/lib/
 import { validatePluginPackage } from '../../server/src/lib/packageInstall/validatePackage.ts';
 import { expectedPackage, manifestV1, packageV1 } from '../helpers/pluginV1.js';
 import { runtimeFixture } from './helpers/pluginRuntimeFixture.js';
-import { comboIssue } from '../../web/src/shared/hotkeys/combo.ts';
+import { comboIssueKey } from '../../shared/hotkeys/combo.ts';
+import { localeTranslator } from '../../shared/i18n/catalogs.ts';
 
 /**
  * Hotkey принадлежит декларации единственной панели, остальные поля не меняются.
@@ -76,11 +77,12 @@ test('PH-MANIFEST: прежний v1 без hotkey остаётся совмес
 });
 
 test('PH-REASON-I18N: общие причины остаются переводимыми RU/EN после extraction', () => {
-  const examples = ['Ctrl+Enter', 'Ctrl+Meta+KeyK', 'Shift+KeyK', 'Ctrl+Alt+KeyS', 'Alt+Digit7'];
+  const examples = ['Ctrl+Enter', 'Ctrl+Meta+KeyK', 'Shift+KeyK', 'Ctrl+KeyS', 'Alt+Digit7'];
 
   for (const value of examples) {
-    const ru = comboIssue(value, 'ru');
-    const en = comboIssue(value, 'en');
+    const reason = comboIssueKey(value);
+    const ru = localeTranslator('ru')(reason);
+    const en = localeTranslator('en')(reason);
 
     assert.equal(typeof ru, 'string');
     assert.equal(typeof en, 'string');
@@ -92,6 +94,5 @@ test('PH-REASON-I18N: общие причины остаются перевод�
     assert.doesNotMatch(`${ru}\n${en}`, /(?:^|\n|:\s)settings\.|\{reason\}/u);
   }
 
-  assert.equal(comboIssue('Ctrl+Shift+Digit7', 'ru'), '');
-  assert.equal(comboIssue('Ctrl+Shift+Digit7', 'en'), '');
+  assert.ok(!comboIssueKey('Ctrl+Shift+Digit7'));
 });

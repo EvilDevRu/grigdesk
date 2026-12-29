@@ -27,4 +27,4 @@ fallback по чатам) вместе с PUT истории, step-reuse и сн
 
 Проверка: `tests/web/chat-reader-store.test.js` (READER-VIEW, READER-SNAPSHOT),
 `tests/web/chat-draft-attachments.test.js`. Ввод и отложенная запись проверяются по
-[методике замеров](../web/chat-performance-checks.md).
+[История. методике замеров](../ui-history/chat-performance-checks.md).

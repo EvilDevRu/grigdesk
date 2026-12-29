@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { checkReleaseCompatibility } from '../../shared/runtime/releaseCompatibility.ts';
+import { checkReleaseCompatibility } from '../fixtures/release-v2/releaseCompatibility.ts';
 import { signedIndex } from '../helpers/releaseV2Fixture.mjs';
 
 const candidate = signedIndex().envelope.payload;

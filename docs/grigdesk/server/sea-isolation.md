@@ -23,7 +23,7 @@ Node, сервер — настоящим SEA. Проба отдельно до�
 | Проверка | Доказательство |
 | --- | --- |
 | Boot и `.env` | Настоящий CLI запускает ELF; второй сервер с тем же D получает78, первый жив; SIGTERM0 снимает lock. |
-| Протоколы | API/SSE/WS/devices без сессии дают401, старые UI-пути404. Труба раздаёт запечатанный UI, обменивает ключ окна на сессию, обращается к SEA API; CLI device list и Python PTY работают. |
+| Протоколы | Без сессии API, SSE и WebSocket возвращают 401. Прежний путь `/ui/…` возвращает 404 и после входа. Тест обменивает ключ окна на сессию и читает `/api/devices`. Отдельно проверяются `device list` и Python в PTY. |
 | Устройства | Настоящий TLS1.3-вход отделяет bootstrap; код привязывает сертификат, device-auth открывает API, отзыв даёт403/device_revoked. |
 | Доступный на запись R | factory-route и npm из настоящего PTY, пользовательский Node первым/собственный последним, отсутствие pyc, npm prefix вне R, повторный boot и полный manifest. |
 | Реестры и БД | Все provider/DB adapters перечислены; настоящий ClickHouse-клиент получает42 и посылает KILL QUERY нужному query_id локальному HTTP-сервису. |
@@ -46,7 +46,6 @@ GRIGDESK_ARTIFACTS_DIR=/path/to/test-artifacts NODE_TEST_MAX_RSS_MB=4096 \
   timeout 900 npm --prefix server run test:sea -- --release-dir /absolute/path/to/release
 ```
 
-GUI `tests/desktop/e2e/server-sea.e2e.mts` и systemd `tests/server/sea/service.e2e.mts`
-не входят в автоматический slow glob: их запускает владелец вне песочницы по командам
-из [desktop](sea-desktop.md) и [launch](sea-launch.md). DeepSeek probe отложен до
-интеграции отдельного бинарника; основной SEA проверяется с недоступным адаптером.
+Проверку systemd `tests/server/sea/service.e2e.mts` запускает владелец отдельно,
+по инструкции [запуска](sea-launch.md). Проверки приложения Qt описаны
+[в разделе тестов](../testing/unified-client-checks.md).

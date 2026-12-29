@@ -1,7 +1,0 @@
-ext {
-    minSdkVersion = 30
-    compileSdkVersion = 36
-    targetSdkVersion = 36
-    androidxAppCompatVersion = '1.7.1'
-    junitVersion = '4.13.2'
-}

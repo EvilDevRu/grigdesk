@@ -117,78 +117,6 @@ If the plan expires, reopen the operation and review the new command.
 If you see a model list warning after a successful installation, select ↻ on the
 Overview tab. A PATH warning concerns running the agent from a terminal.
 
-## Settings in the web interface
-
-1. Open settings with the gear icon in the top bar or through the application menu.
-2. Find a page using search or the section tree. Choose an executor's own card for its settings.
-3. Change values and read warnings. Drafts survive page navigation.
-4. Apply and wait for the response. Resolve any stated failure and retry.
-5. F1 opens help for the selected page above the unfinished form. Close help to return.
-
-When you first open Executors, wait for the list and the card to load.
-The quota auto-refresh setting loads separately at the top of the page.
-If the server returns an error, select Retry loading.
-
-A yellow dot on an executor icon in the top bar means an update is available.
-A ring spins during installation. If the dot is still visible, it stays inside the ring.
-The number on the bell shows how many notifications you missed in this window.
-Open the notification history to mark them as seen.
-
-Interface language is a device preference and changes immediately. English and Russian apply to help contents,
-search and articles as well as buttons. An open help window keeps its selected article when language changes.
-Cancel does not undo a language change. The website link carries the selected language.
-If an older server lacks English help, the reader shows the Russian guide with an explanation.
-The standalone help website has its own language selector and remembers its choice.
-
-Select the language in Interface → Behavior → Interface language. Labels in chats, tasks,
-pipelines, routes, meetings and tools update without reloading the page. Dates, numbers,
-help text and accessible names follow the selected language. Your task titles, messages,
-drafts and file contents keep their original text.
-
-Dismiss a toast with its cross or swipe left/right over its title, text or empty area.
-A short swipe returns it to place. Buttons/details retain their ordinary behaviour;
-swiping neither approves a request nor opens its target. The notification remains viewed in bell history.
-Touch and focus pause its timer. On phones, searchable menu input keeps ordinary field text size;
-type part of a name and select a result.
-
-Automatic pipeline start on creation is configured under Automation → Launch. The enabled
-toggle (default) starts the pipeline right after confirmation in the task card. The disabled
-one creates the pipeline without running nodes: the card shows "awaiting start", executors
-can be assigned per node before work begins, and the start is performed by the "start run"
-button on the pipeline card. The setting applies to all devices and affects only the manual
-launch from the task card — rule-based auto-launches and bulk start work as before.
-Scenario: [pipeline launch and operation](pipelines.md).
-
-System notifications are enabled and tested under Interface → Notifications: the button requests
-the device permission and immediately shows a test notification. In the Android app the system
-itself displays them through the GrigDesk alerts channel; the permission can be revoked in the
-app's system settings. Tapping a notification opens its target after unlocking.
-
-On Android, turn on Interface → Behavior → Background operation to keep the connection
-and event handling active when GrigDesk is minimized or the screen is off. This mode uses
-more battery and works without notification permission. In the experimental APK, an Android
-service runs local work. A remote machine keeps running its own work. Force-stopping GrigDesk
-in Android ends local work.
-
-## Configure chat titles
-
-In Qt, open **Settings → Automation → Chat titles**.
-On the web, open **Settings → Chats and pipeline → Chat titles**.
-
-**Generate chat titles with AI** is on by default. Each new chat without a linked task
-or a custom name uses one additional request against your provider's quota. The model
-receives the beginning of your first message without attachments or project
-context. If you select a different provider, that provider receives the text.
-
-1. Turn the switch off to keep the opening words of your message as the title.
-   Your model and its settings are saved.
-2. Leave **Chat model** selected to use the model of each conversation. GrigDesk uses
-   low effort when available and the model's default otherwise.
-3. Pick a specific model to adjust effort and speed independently. Only supported
-   settings appear. Switching models resets them. Faster modes may use more quota.
-4. Click **Apply**. The setting is shared across devices connected to this server.
-   Existing titles stay unchanged.
-
 ## Result
 
 Confirmed settings are saved. Closing with unapplied changes offers an explicit choice.
@@ -220,12 +148,12 @@ Restarting the server alone does not update embedded clients. Then verify machin
 
 ## Configure the VPN gate
 
-In System → Startup → VPN gate, enable tunnel checking before server startup and optionally set interface/probe address.
-The default is off. When enabled, startup waits until the route to the probe goes through the tunnel.
-This check applies only at startup. GrigDesk uses the system route to reach a relay.
-Apply saves; OK saves and closes; Cancel discards unapplied changes.
-Changes take effect after server restart. The page shows active values and warns when saved configuration differs.
-Restart is above in the same section.
+Under System → Startup, enable **Wait for VPN before starting**. Set the VPN interface
+and probe address if needed. Click **Apply**. The page shows the current values.
+If they differ from the saved settings, restart the server to use the new values.
+
+This option is off by default. When enabled, startup waits until the route to the probe
+goes through the tunnel. Connections to a public relay have their own route check.
 
 ## Configure response compression
 
@@ -254,11 +182,7 @@ means a hidden partition is nearly full. Free space turns red below 10 GB and ye
 below 30 GB. Hover a row to see the full path, used and total space and the percentage
 used. In a short window the content scrolls while the title stays in place.
 
-In the main app, click CPU/RAM in the header or in the second bar on phones.
-The resource window shows compute, memory and disks with readings, temperatures when available and usage bars.
-Large load/memory figures are above disk rows. Yellow/red edges and free space identify nearly full partitions.
-The list scrolls below a fixed header; closing returns to the previous screen.
-Connection loss keeps the last snapshot with its age.
+To check artifact folder sizes, use the [server terminal](data-and-backups.md#find-what-takes-up-space).
 
 ## Limits and recovery
 

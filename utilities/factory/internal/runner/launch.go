@@ -151,7 +151,7 @@ func (run Run) invoke(provider string, call invocation) (result host.ProcessResu
 		defer browser.close()
 		beforePermit = func(launch *host.ProcessLaunch) error {
 			browser.applyPermit(launch)
-			if browser.mode == "grigdesk" && call.configureBrowser != nil {
+			if call.configureBrowser != nil {
 				browserErr = call.configureBrowser(processCtx, launch, browser)
 				if browserErr != nil {
 					return browserErr

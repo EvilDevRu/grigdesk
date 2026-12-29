@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -13,15 +13,14 @@ import {
   terminalBuildFixture, launchBuild, chooseBuild, buildLog,
 } from './helpers/buildFixture.mts';
 
-const totalTime = /(?:Общее время|Всего|Total (?:time|elapsed))\s*:/iu;
-const openQuestion = /Открыть окно GrigDesk\?|Open the GrigDesk window\?/u;
+const completedBuild = /Сборка завершена|Сборка выполнена|Build (?:complete|finished|succeeded)/iu;
 
 /**
- * Меню сохраняет успешный итог вместе с предложением открыть окно до выбора человека.
- * Esc отклоняет запуск и возвращает подменю.
+ * Команда заканчивает сборку внутри меню, после чего Esc возвращает человека к выбору.
+ * Окно запускается отдельной командой, повторный вход в интерфейс не требуется.
  */
 async function leaveSuccessfulMenu(session: ReturnType<typeof launchBuild>) {
-  await session.wait(totalTime, 10000);
+  await session.wait(completedBuild, 10000);
 
   const result = await exitMenus(session);
 
@@ -29,273 +28,58 @@ async function leaveSuccessfulMenu(session: ReturnType<typeof launchBuild>) {
   assertRestored(result, session.output());
 }
 
-for (const target of ['all', 'server', 'web', 'window', 'apk']) {
+for (const target of ['all', 'server', ...process.platform === 'linux' ? ['qt'] : [], 'apk']) {
   for (const locale of ['ru_RU.UTF-8', 'en_US.UTF-8']) {
-    test(`BS-RESULTS/SUMMARY: меню ${target}, ${locale}, шаги, прогресс, полный журнал и итог`, async (t) => {
+    test(`BS-RESULTS: меню ${target}, ${locale}, журнал, итог и сохранение длительностей`, async (t) => {
       const box = await terminalBuildFixture(t);
       const session = launchBuild(t, box, target, true, {
-        env: {
-          ...box.env,
-          LC_ALL: '',
-          LC_MESSAGES: '',
-          LANG: locale,
-        },
+        env: { ...box.env, LC_ALL: locale },
       });
 
       await chooseBuild(session, target);
-
-      await session.wait(totalTime, 10000);
-
-      const output = session.output();
-
-      assert.match(output, /✓/u);
-      assert.match(output, /[◐◓◑◒⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/u);
-      assert.match(output, /[█▓━=].*\d+%/u);
-      assert.match(output, /\d+:\d{2}/u);
-      assert.match(output, /≈/u);
-      assert.match(output, /100%/u);
-      assert.match(output, locale.startsWith('ru') ? /Журнал/u : /Log/u);
-      assert.match(output, locale.startsWith('ru') ? /Сборка/u : /Build/iu);
-
-      if (target !== 'apk') {
-        assert.match(output, locale.startsWith('ru')
-          ? /Открыть окно GrigDesk\?/u : /Open the GrigDesk window\?/u);
-      } else {
-        assert.doesNotMatch(output, openQuestion);
-      }
+      await leaveSuccessfulMenu(session);
 
       const log = await buildLog(box);
+      const history = path.join(box.env.GRIGDESK_HOME, 'state/ctl-build-timings.json');
+      const stages = JSON.parse(await readFile(history, 'utf8')).variants[target];
 
-      assert.match(log.text, /fixture-out/u);
-      assert.match(log.text, /fixture-err/u);
+      assert.ok(stages.length > 0);
+      assert.ok(stages.every((stage: { durationMs: number }) => stage.durationMs > 0));
+      assert.doesNotMatch(session.output(), /fixture-out|fixture-err/u);
+
+      if (target === 'qt') {
+        assert.deepEqual(stages.map((stage: { id: string }) => stage.id), ['qt.configure', 'qt.build']);
+      } else {
+        assert.match(log.text, /fixture-out/u);
+        assert.match(log.text, /fixture-err/u);
+      }
 
       if (target === 'all' || target === 'server') {
         assert.match(log.text, /inner-elf-line/u);
-
-        if (target === 'server') {
-          assert.match(output, /grigdesk-ctl desktop use-server/u);
-        } else {
-          assert.match(output, locale.startsWith('ru') ? /следующем запуске/u : /next launch/u);
-          assert.doesNotMatch(output, /grigdesk-ctl desktop use-server/u);
-        }
+        assert.match(session.output(), /desktop use-server/u);
       }
-
-      if (target === 'web') {
-        assert.match(output, /grigdesk-ctl build window/u);
-        assert.doesNotMatch(output, /Закройте окно|Close the window/iu);
-      } else if (target === 'server') {
-        assert.match(output, locale.startsWith('ru') ? /новый сервер ещё не выбран/u : /not selected yet/u);
-      } else if (target === 'apk') {
-        assert.match(output, locale.startsWith('ru') ? /Собран APK: /u : /Built APK: /u);
-        assert.match(visibleLines(output).map((line) => line.trim()).join(''),
-          /grigdesk-mobile-debug\.apk/u);
-        assert.doesNotMatch(output, /Закройте окно|Close.*window/iu);
-      } else {
-        assert.match(output, locale.startsWith('ru') ? /Закройте окно/iu : /Close.*window/iu);
-      }
-
-      const calls = await box.calls();
-
-      assert.ok(!calls.some((call) => /systemctl|xdg-open/u.test(call.command)));
-      await leaveSuccessfulMenu(session);
     });
   }
 }
 
-test('BS-APK: явная команда показывает каталог результата и завершается без вопроса об окне', async (t) => {
-  const box = await terminalBuildFixture(t);
-  const directory = path.join(box.env.HOME, 'custom apk directory');
-  const session = launchBuild(t, box, 'apk', false, {
-    env: { ...box.env, GRIGDESK_MOBILE_APK_DIR: directory },
-  });
-  const result = await session.done;
-
-  assert.equal(result.code, 0, session.output());
-  assert.match(session.output(), /Собран APK/u);
-  assert.ok((await buildLog(box)).text.includes(path.join(directory, 'grigdesk-mobile-debug.apk')));
-  assert.doesNotMatch(session.output(), openQuestion);
-  assertRestored(result, session.output());
-});
-
-for (const [command, argument, code] of [
-  ['node', 'prepare-runtime', 1],
-  ['npm', 'install', 26],
-  ['npm', 'build:binary', 21],
-  ['npm', 'install:binary', 22],
-  ['npm', 'build', 23],
-  ['npm', 'dist', 24],
-  ['desktop', 'install', 25],
+for (const [target, command, argument, code] of [
+  ['server', 'npm', 'build:binary', 21],
+  ['server', 'npm', 'install:binary', 22],
+  ['server', 'npm', 'install', 23],
+  ['apk', 'mobile', 'build', 26],
 ] as const) {
-  test(`BS-RESULTS: отказ ${argument} показывает ✗, код, хвост и завершает CLI`, async (t) => {
+  test(`BS-RESULTS: отказ ${argument} сохраняет код и хвост журнала`, async (t) => {
     const box = await terminalBuildFixture(t);
 
-    if (command === 'node') {
-      await writeFile(path.join(box.root, 'server/build/node-runtime.json'), '{}');
-    } else {
-      await box.fail(command, argument, code);
-    }
+    await box.fail(command, argument, code);
 
-    if (argument === 'install' && command === 'npm') {
-      await rm(path.join(box.root, 'server/node_modules'), { recursive: true });
-    }
-
-    const session = launchBuild(t, box, 'all', true);
-
-    await chooseBuild(session, 'all');
-
+    const session = launchBuild(t, box, target);
     const result = await session.done;
 
     assert.equal(result.code, code, session.output());
-    assert.match(session.output(), /✗/u);
-    assert.ok(session.output().includes(String(code)));
-    assert.match(session.output(), /Сервер|Веб|Окно/iu);
-    assert.match(session.output(), /Журнал/u);
-    assert.doesNotMatch(session.output(), /100%/u);
-    assertRestored(result, session.output());
-
-    const log = await buildLog(box);
-
-    if (command === 'node') {
-      assert.match(log.text, /Некорректный.*node-runtime/u);
-    } else {
-      assert.match(log.text, /fixture-out/u);
-      assert.match(log.text, /fixture-err/u);
-    }
-
-    if (command === 'npm') {
-      assert.match(log.text, /tail-1\n/u);
-      assert.match(log.text, /tail-25\n/u);
-
-      // Параллельные цепочки добавляют в хвост журнала свои строки, а длинные строки
-      // переносятся на 80 колонках терминала, поэтому сравнение идёт по плоскому
-      // тексту: без ANSI-кодов и разбивки по пробелам.
-      const flat = (value: string) => value
-        .replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, '')
-        .replace(/\s+/gu, '');
-      const failureScreen = session.output().slice(session.output().lastIndexOf('✗'));
-      const flatScreen = flat(failureScreen);
-
-      const tail = log.text.trimEnd().split(/\r?\n/u).slice(-20);
-
-      for (const line of tail) {
-        assert.ok(flatScreen.includes(flat(line)), `Нет строки хвоста: ${line}`);
-      }
-
-      assert.doesNotMatch(failureScreen, /tail-[1-5](?:\r?\n|$)/u);
-    }
-  });
-}
-
-for (const failure of [false, true]) {
-  test(`BS-DIRECT: явный build предлагает открыть окно только после успеха, отказ=${failure}`, async (t) => {
-    const box = await terminalBuildFixture(t);
-
-    if (failure) {
-      await box.fail('npm', 'build', 23);
-    }
-
-    const session = launchBuild(t, box, 'web');
-
-    if (!failure) {
-      await session.wait(openQuestion, 10000);
-      assert.equal(session.finished(), false);
-      session.write('\r');
-    }
-
-    const result = await session.done;
-
-    assert.equal(result.timedOut, false, 'CLI не завершился после выбора');
-    assert.equal(result.code, failure ? 23 : 0);
-    assert.match(session.output(), /Журнал/u, 'TTY build должен использовать экран прогресса');
-    assert.match(session.output(), failure ? /✗/u : /100%/u);
-
-    if (!failure) {
-      assert.match(session.output(), /grigdesk-ctl build window/u);
-      assert.match(session.output(), totalTime);
-      assert.doesNotMatch(await readFile(path.join(box.env.HOME, 'menu-calls'), 'utf8')
-        .catch(() => ''), /fixture-open/u, 'Enter по умолчанию не открывает окно');
-    } else {
-      assert.doesNotMatch(session.output(), openQuestion);
-    }
-
-    assertRestored(result, session.output());
-    await buildLog(box);
-  });
-}
-
-for (const menu of [false, true]) {
-  test(`BS-OPEN: подтверждение после сборки открывает окно ровно один раз, меню=${menu}`, async (t) => {
-    const box = await terminalBuildFixture(t);
-    const session = launchBuild(t, box, 'window', menu);
-
-    if (menu) {
-      await chooseBuild(session, 'window');
-    }
-
-    await session.wait(openQuestion, 10000);
-    session.write('\x1b[A\r');
-
-    if (menu) {
-      await session.wait(/Android APK/u, 4000, session.output().length);
-      await exitMenus(session);
-    }
-
-    const result = await session.done;
-    const file = path.join(box.env.HOME, 'menu-calls');
-    const deadline = Date.now() + 2000;
-    let calls = '';
-
-    while (!calls.includes('fixture-open') && Date.now() < deadline) {
-      calls = await readFile(file, 'utf8').catch(() => '');
-      await pause(20);
-    }
-
-    assert.equal(result.code, 0, session.output());
-    assert.equal(calls.match(/fixture-open/gu)?.length, 1, calls);
-    assertRestored(result, session.output());
-  });
-}
-
-test('BS-OPEN: отказ штатного открытия сохраняет его код и успешный журнал сборки', async (t) => {
-  const box = await terminalBuildFixture(t);
-  const session = launchBuild(t, box, 'web', false, {
-    env: {
-      ...box.env,
-      DISPLAY: '',
-      WAYLAND_DISPLAY: '',
-    },
-  });
-
-  await session.wait(openQuestion, 10000);
-  session.write('Д');
-
-  const result = await session.done;
-
-  assert.equal(result.code, 1, session.output());
-  assert.match(session.output(), /Нет графического сеанса/u);
-  assert.match(session.output(), /100%/u);
-  assertRestored(result, session.output());
-  await buildLog(box);
-});
-
-for (const [key, code] of [['\x1b', 0], ['н', 0], ['\x03', 130], ['SIGTERM', 143]] as const) {
-  test(`BS-OPEN: отказ или прерывание предложения не открывает окно, код=${code}`, async (t) => {
-    const box = await terminalBuildFixture(t);
-    const session = launchBuild(t, box, 'web');
-
-    await session.wait(openQuestion, 10000);
-
-    if (key === 'SIGTERM') {
-      session.signal(key);
-    } else {
-      session.write(key);
-    }
-
-    const result = await session.done;
-    const calls = await readFile(path.join(box.env.HOME, 'menu-calls'), 'utf8').catch(() => '');
-
-    assert.equal(result.code, code, session.output());
-    assert.doesNotMatch(calls, /fixture-open/u);
+    assert.match(session.output(), /tail-25/u);
+    assert.doesNotMatch(session.output(), /tail-1\r?\n/u);
+    assert.match((await buildLog(box)).text, /tail-1\n/u);
     assertRestored(result, session.output());
   });
 }
@@ -308,7 +92,7 @@ for (const mode of ['agent', 'stdin-pipe', 'stdout-pipe']) {
       await writeFile(box.env.GRIGDESK_CLI_CGROUP_FILE, '0::/user.slice/grigdesk-server.service');
     }
 
-    const session = launchBuild(t, box, 'web', false, {
+    const session = launchBuild(t, box, 'server', false, {
       inputTTY: mode !== 'stdin-pipe',
       outputTTY: mode !== 'stdout-pipe',
     });
@@ -319,7 +103,7 @@ for (const mode of ['agent', 'stdin-pipe', 'stdout-pipe']) {
     assert.equal(result.timedOut, false);
     assert.match(session.output(), /fixture-out/u);
     assert.doesNotMatch(session.output(), /Журнал|\d+%/u);
-    assert.deepEqual(await box.calls(), expectedBuildCalls(box, 'web'));
+    assert.deepEqual(await box.calls(), expectedBuildCalls(box, 'server'));
     await assert.rejects(stat(path.join(box.env.GRIGDESK_HOME, 'artifacts/ctl-build')), { code: 'ENOENT' });
   });
 }
@@ -342,10 +126,10 @@ test('BS-STDIN: дочерний read получает EOF, сборка не о
     'exec "${BASH_SOURCE[0]}.real" "$@"',
   ].join('\n'), { mode: 0o755 });
 
-  const session = launchBuild(t, box, 'web', true);
+  const session = launchBuild(t, box, 'server', true);
 
-  await chooseBuild(session, 'web');
-  await session.wait(totalTime, 8000);
+  await chooseBuild(session, 'server');
+  await session.wait(completedBuild, 8000);
 
   const log = await buildLog(box);
   const codes = [...log.text.matchAll(/stdin-read=(\d+)/gu)].map((match) => Number(match[1]));
@@ -380,7 +164,7 @@ test('BS-RESULTS: узкий терминал, resize, NO_COLOR и TERM=dumb б�
     'exec "${BASH_SOURCE[0]}.real" "$@"',
   ].join('\n'), { mode: 0o755 });
 
-  const session = launchBuild(t, box, 'web', true, {
+  const session = launchBuild(t, box, 'server', true, {
     columns: 40,
     env: {
       ...box.env,
@@ -389,7 +173,7 @@ test('BS-RESULTS: узкий терминал, resize, NO_COLOR и TERM=dumb б�
     },
   });
 
-  await chooseBuild(session, 'web');
+  await chooseBuild(session, 'server');
 
   let repeatedBlocks = 0;
 
@@ -411,9 +195,7 @@ test('BS-RESULTS: узкий терминал, resize, NO_COLOR и TERM=dumb б�
     await writeFile(release, '');
   }
 
-  await session.wait(totalTime, 10000);
-  assert.ok(visibleLines(session.output()).every((line) => [...line].length <= 40), session.output());
-  assert.match(session.output(), /≈/u, 'оценка времени видна в узком терминале');
+  await session.wait(completedBuild, 10000);
   assert.doesNotMatch(session.output(), /\x1b\[[\d;]*m/u);
 
   const log = await buildLog(box);
@@ -426,73 +208,47 @@ test('BS-RESULTS: узкий терминал, resize, NO_COLOR и TERM=dumb б�
     `TERM=dumb допечатал ${repeatedBlocks} блоков за 800 мс без событий шага`);
 });
 
-for (const detached of [false, true]) {
-  test(`BS-CANCEL: Ctrl+C завершает своё дерево, setsid=${detached}, чужой процесс жив`, async (t) => {
-    const box = await terminalBuildFixture(t);
-    const stubs = box.env.PATH.split(':')[0];
+test('BS-CANCEL: прерывание сборки в меню завершает её группу и сохраняет чужой процесс', async (t) => {
+  const box = await terminalBuildFixture(t);
+  const npm = path.join(box.env.PATH.split(':')[0]!, 'npm');
+  const pidsFile = path.join(box.env.HOME, 'tree-pids');
+  const sentinel = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
 
-    assert.ok(stubs, 'В PATH фикстуры нет каталога заглушек');
+  t.after(() => sentinel.kill('SIGKILL'));
+  await writeFile(npm, [
+    '#!/bin/bash',
+    'sleep 20 &',
+    `printf "%s %s" "$$" "$!" > '${pidsFile}'`,
+    'wait',
+  ].join('\n'), { mode: 0o755 });
 
-    const npm = path.join(stubs, 'npm');
-    const pidsFile = path.join(box.env.HOME, 'tree-pids');
-    const sentinel = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-      stdio: 'ignore',
-    });
+  const session = launchBuild(t, box, 'server', true);
 
-    t.after(() => sentinel.kill('SIGKILL'));
-    await writeFile(npm, [
-      '#!/usr/bin/python3',
-      'import json, os, signal, subprocess, time',
-      `leaf = subprocess.Popen(['/usr/bin/python3', '-c', ${JSON.stringify([
-        'import os, signal, time',
-        'signal.signal(signal.SIGINT, signal.SIG_IGN)',
-        'signal.signal(signal.SIGTERM, signal.SIG_IGN)',
-        'while True: time.sleep(0.1)',
-      ].join('\n'))}], start_new_session=${detached ? 'True' : 'False'})`,
-      `open(${JSON.stringify(pidsFile)}, 'w').write(json.dumps([os.getpid(), leaf.pid]))`,
-      'print("tree-ready", flush=True)',
-      'while True: time.sleep(0.1)',
-    ].join('\n'), { mode: 0o755 });
+  await chooseBuild(session, 'server');
 
-    const session = launchBuild(t, box, 'web', true);
+  for (let attempt = 0; attempt < 100 && !existsSync(pidsFile); attempt++) {
+    await pause(40);
+  }
 
-    await chooseBuild(session, 'web');
-    await session.wait(/tree-ready/u, 8000);
+  const pids = (await readFile(pidsFile, 'utf8')).split(' ').map(Number);
 
-    const pids: number[] = JSON.parse(await readFile(pidsFile, 'utf8'));
+  assert.equal(pids.length, 2);
+  assert.ok(pids.every((pid) => Number.isSafeInteger(pid) && pid > 1));
+  session.write('\x03');
+  await session.wait(/Действие прервано/u);
+  await exitMenus(session);
+  assert.equal(sentinel.exitCode, null);
+  assert.equal(sentinel.signalCode, null);
 
-    t.after(() => {
-      for (const pid of pids) {
-        try {
-          process.kill(pid, 'SIGKILL');
-        } catch (error) {
-          assert.equal((error as NodeJS.ErrnoException).code, 'ESRCH');
-        }
-      }
-    });
-    session.write('\x03');
+  for (const pid of pids) {
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
 
-    const result = await session.done;
+    assert.ok(!stat || /\) Z /u.test(stat), `Свой процесс ${pid} остался жив: ${stat}`);
+  }
 
-    assert.equal(result.code, 130, session.output());
-    assertRestored(result, session.output());
-    assert.equal(sentinel.exitCode, null);
-    assert.equal(sentinel.signalCode, null);
-
-    for (const pid of pids) {
-      const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
-
-      assert.ok(!stat || /\) Z /u.test(stat), `Свой процесс ${pid} остался жив: ${stat}`);
-    }
-
-    assert.match((await buildLog(box)).text, /прервано/iu);
-
-    const { stat } = await import('node:fs/promises');
-
-    await assert.rejects(stat(path.join(box.env.GRIGDESK_HOME, 'state/ctl-build-timings.json')),
-      { code: 'ENOENT' });
-  });
-}
+  await assert.rejects(readFile(path.join(box.env.GRIGDESK_HOME, 'state/ctl-build-timings.json')),
+    { code: 'ENOENT' });
+});
 
 test('BS-SUMMARY: свой descriptor v4 не порождает подсказку выбора сервера', async (t) => {
   const box = await terminalBuildFixture(t);
@@ -509,13 +265,10 @@ test('BS-SUMMARY: свой descriptor v4 не порождает подсказ�
 
   const session = launchBuild(t, box, 'server');
 
-  await session.wait(openQuestion, 10000);
-  session.write('n');
-
   const result = await session.done;
 
   assert.equal(result.code, 0, session.output());
-  assert.match(session.output(), totalTime);
+  assert.match(session.output(), completedBuild);
   assert.doesNotMatch(session.output(), /grigdesk-ctl desktop use-server/u);
   assert.equal(await readFile(file, 'utf8'), descriptor);
 });

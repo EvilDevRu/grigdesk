@@ -1,8 +1,7 @@
 # Browser run stale из-за прав каталога capability
 
-Живое окно не доказывает готовность транспорта этапа. Если `relay.log` содержит только
-`browser_run_stale`, а `host.ready` отсутствует, сначала проверяйте publisher и локальную
-authority. Отказ происходит раньше mailbox, socket, broker и обращения к окну.
+Если подготовка завершается с `browser_run_stale` до появления `host.ready`, сначала
+проверьте права на каталоги и привязку запуска. До работы с вкладкой дело ещё не дошло.
 
 Проверенный случай: `run_state_begin` создавал `control/runs` и каталог задачи через
 обычный `mkdir -p`. При umask `0002` получались права `0775`. Новый browser reader проверяет
@@ -18,18 +17,16 @@ capability имеет `0600`, курсор свежий и identity процес
 и к прежним каталогам при следующем запуске. Ослаблять browser authority или ждать
 обновления курсора при таком отказе нельзя: задержка права не меняет.
 
-Launcher больше не пропускает отказ подготовки, publisher или readiness. Он останавливает
-ещё удержанный процесс, снимает собственную identity и binding, возвращает host failure.
-Маршрут не коммитит `skipped`/`exhausted`, не расходует no-result retries и сохраняет узел
-для resume. Причина из helper попадает в комментарий и stages log; карточка называет
-браузерный транспорт и исходный код вместо общей недоступности окна.
+Перед запуском исполнителя движок дожидается подтверждения `factory-browser ready`.
+При отказе публикации или проверки готовности он завершает удержанный процесс,
+снимает привязку и запись процесса. Код 79 обозначает ошибку подготовки на машине
+исполнителя. Проверка готовности не открывает вкладку.
 
-Readiness подтверждает также heartbeat relay через зашифрованный lease на две секунды:
-PID хоста не обязан быть виден в namespace агента. Обновление каждые 500 мс продолжается
-и во время долгой команды. Отсутствие readiness или истечение lease до request —
-`browser_transport_dead`; потеря ответа уже отправленного эффекта — `outcome_unknown`.
-Логи не читаются агентом как текст ошибки: launcher передаёт только машинный код,
-а содержимое запроса, пути и capability не отражаются в ответе CLI/MCP.
+Relay обновляет зашифрованное подтверждение каждые 500 мс, в том числе во время
+долгой команды. Подтверждение действует две секунды. Если оно отсутствует или
+просрочено до отправки, CLI и MCP возвращают `browser_transport_dead`. При потере
+ответа после отправки возможен `outcome_unknown`. Для проверки не требуется видеть
+PID хоста из окружения агента. См. [подготовку канала](browser-transport.md#готовность-канала).
 
 В Go-движке на Linux DeepSeek и GLM используют тот же mailbox при политике
 `browser: allow`. Движок публикует точную identity удержанного процесса,
@@ -38,12 +35,13 @@ PID хоста не обязан быть виден в namespace агента. 
 При завершении право запуска отзывается. Сквозная проба DeepSeek на loopback
 проверяет один вызов `grigdesk_browser` и один результат этапа.
 
-Регрессии: `factory-browser-identity.test.mts` использует настоящий writer под umask `0002`;
-`factory-browser-entry.test.mts` проверяет CLI без mailbox, без readiness и после смерти relay;
-`factory-browser-relay.test.mts` — настоящий relay, обновление lease во время долгого
-socket request и истечение readiness после SIGKILL;
-`contract/browser-transport.sh` — publisher failure/retry и readiness barrier, включая
-отказ чтения mode, три попытки stale и единственную попытку другого отказа publisher;
-`integration/route-multi-runner.sh` и `integration/route-dispatch.sh` — отказ без запуска
-модели, расхода retries и изменения курсора. `factory-browser-stall.test.mts` проверяет
-сохранение причины в карточке поверх итоговой строки диспетчера.
+## Проверки
+
+- `tests/server/factory-browser-identity.test.mts` проверяет запись под umask `0002`.
+- `tests/server/factory-browser-entry.test.mts` проверяет CLI без каталога обмена,
+  без подтверждения готовности и после завершения relay.
+- `tests/server/factory-browser-relay.test.mts` проверяет обновление подтверждения при
+  долгом запросе и истечение срока после SIGKILL.
+- `utilities/factory/internal/runner/browser_test.go` проверяет запуск и отзыв доступа,
+  отказ при неверном ответе, завершении relay и политику `forbid`.
+- `tests/server/factory-browser-stall.test.mts` проверяет причину остановки в карточке.

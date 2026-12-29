@@ -144,8 +144,8 @@ test('Поздний контекст после выключения закры
   assert.equal(instance.calls.shutdown, 1);
 });
 
-test('Ошибочный путь к Chromium сохраняет действующий режим и аренду Electron', async (t) => {
-  const { root, service, request } = await serverBrowserFixture(t);
+test('Без Chromium список читается, а открытие возвращает причину и не оставляет вкладок', async (t) => {
+  const { root, request, invoke } = await serverBrowserFixture(t);
   const previous = process.env.GRIGDESK_AGENT_BROWSER;
 
   t.after(() => {
@@ -156,18 +156,18 @@ test('Ошибочный путь к Chromium сохраняет действу�
     }
   });
 
-  const host = await request('hosts', {});
-
-  assert.equal(host.statusCode, 200);
-
   for (const candidate of ['../chrome', root]) {
     process.env.GRIGDESK_AGENT_BROWSER = candidate;
 
-    const result = await request('server/mode', { enabled: true, previous: 'grigdesk' });
+    assert.deepEqual((await request('server')).json(), { tabs: [] });
+    assert.deepEqual(await invoke({ action: 'list' }), { ok: true, tabs: [] });
+
+    const url = 'https://example.test/';
+    const result = await request('server/prepare', { chatId: 'own', url });
 
     assert.equal(result.statusCode, 503);
     assert.deepEqual(result.json(), { error: 'browser_executable_missing' });
-    assert.equal(service.broker.hostId(), host.json().id);
-    assert.equal(service.routing.target(), 'grigdesk');
+    await assert.rejects(invoke({ action: 'open', url }), /browser_executable_missing/u);
+    assert.deepEqual((await request('server')).json(), { tabs: [] });
   }
 });

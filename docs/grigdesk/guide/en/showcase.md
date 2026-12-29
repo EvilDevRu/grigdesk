@@ -39,8 +39,6 @@ Demo mode simulates this workflow with sample data. It produces no downloadable 
 
 ## What to do
 
-The main application has additional voice and editing options.
-
 1. Click New video in the section header. The editor opens; creation does not start a build.
 2. Choose a permanent project environment or sandbox and click Attach environment.
    Running-attempt and unresponsive-interface warnings are shown before attaching.

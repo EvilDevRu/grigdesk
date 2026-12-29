@@ -2,22 +2,22 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+import { acquireInstalledUpdateLock, assertInstallationReleaseTrust } from './installationPolicy.ts';
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
 import { verifyReleaseEnvelope } from '../../../shared/node/releaseTrust.ts';
 import { assertReleasePlatform } from '../../../shared/node/releaseChannel.ts';
 import { syncDirectory } from '../../../shared/node/files.ts';
-import { assertInstallationReleaseTrust } from '../../../shared/node/bundleLayout.ts';
 import { assertUpdateSpace } from './installedUpdate.ts';
-import { acquireInstalledUpdateLock, readInstallation, readInstalledPointer, assertInstallationPath,
+import { readInstallation, readInstalledPointer, assertInstallationPath,
   writeInstallationJson, readInstallationJson } from '../../../shared/node/installedLayout.ts';
 import type { InstallationReceipt } from '../../../shared/node/installedLayout.ts';
 import { readInstalledUpdate, saveInstalledUpdate } from '../../../shared/node/installedUpdateState.ts';
 import type { InstalledUpdateJob } from '../../../shared/node/installedUpdateState.ts';
 import type { ReleaseEnvelope } from '../../../shared/runtime/installedUpdateContracts.ts';
 
-import { verifyComponent, verifyInstalledGeneration } from '../../../shared/node/installedGeneration.ts';
+import { verifyComponent, verifyInstalledGeneration } from './installedGeneration.ts';
 
-export { verifyInstalledGeneration } from '../../../shared/node/installedGeneration.ts';
+export { verifyInstalledGeneration } from './installedGeneration.ts';
 
 export interface UpdateApplyPorts {
   publicKeyPem?: string;

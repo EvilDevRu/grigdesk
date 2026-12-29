@@ -169,7 +169,7 @@ func (receipt Receipt) Environment(env map[string]string) map[string]string {
 	checked := make(map[string]string, len(env))
 	for key, value := range env {
 		switch key {
-		case "APPIMAGE", "APPDIR", "NODE_OPTIONS", "ELECTRON_RUN_AS_NODE", "GRIGDESK_CTL_CHECKOUT_ROOT":
+		case "APPIMAGE", "APPDIR", "NODE_OPTIONS", "GRIGDESK_CTL_CHECKOUT_ROOT":
 		default:
 			checked[key] = value
 		}

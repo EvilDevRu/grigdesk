@@ -1,19 +1,21 @@
 # Слои
 
 ```
-web (Vue SPA / PWA)  ──HTTP/SSE──▶  server (Fastify, :8140, только 127.0.0.1)  ──▶  источники
-                                     │
-   Pinia stores                      ├─ adapters/factory-state ─▶ ~/.grigdesk/factory/state
-   (chat, tasks, providers,          ├─ engine/bin/factory* ────▶ engine + CLI runners
-    plugins, auth, system…)          ├─ adapters/b24 ────────────▶ B24Client (портал)
-                                     ├─ adapters/system ───────▶ /proc/meminfo, os.cpus
-                                     └─ SpeechRuntime/media ───▶ ffmpeg + local python whisper
+Qt Quick (Linux, Android)
+        │ запросы и сигналы
+        ▼
+ядро Go в клиенте ── HTTP / SSE / WebSocket ──▶ Fastify на выбранной машине
+                                                 ├─ состояние конвейера и утилита factory
+                                                 ├─ исполнители и терминалы
+                                                 ├─ драйверы трекеров
+                                                 ├─ датчики системы
+                                                 └─ SpeechRuntime и ffmpeg
 ```
 
-`*` — встроенный путь по умолчанию; внешний engine возможен только через явный config/env.
-
-Сервер — **host-native** (см. [эксплуатационные грабли](../server/host-native-runtime.md)). Окна (браузер) ходят
-на свой origin. Реалтайм — SSE (`/api/events`), `fs.watch` на `~/.grigdesk/factory/state`.
+Сервер работает [на хосте](../server/host-native-runtime.md).
+[Клиент Qt](unified-client.md) использует локальный HTTP-вход на Linux
+или клиентский TLS-вход с привязкой устройства. События передаются через `/api/events`.
+Интерфейс и его зависимости собраны в поставке клиента.
 
 Речь имеет один серверный lifecycle: `server/src/app.ts` создаёт `SpeechRuntime` и инъецирует его в
 chat/media/settings. Runtime разрешает валидированный preset в полный immutable job,

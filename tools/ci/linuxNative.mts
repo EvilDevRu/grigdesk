@@ -15,7 +15,7 @@ import { publicReleaseFile } from '../verifyLinuxPackages.mts';
 const execute = promisify(execFile);
 const repository = path.resolve(import.meta.dirname, '../..');
 
-export type UnixTarget = 'linux-arm64' | 'darwin-arm64';
+export type UnixTarget = 'linux-arm64';
 type Plan = Awaited<ReturnType<typeof readStableReleasePlan>>;
 
 interface UnixInputs {
@@ -25,18 +25,16 @@ interface UnixInputs {
 }
 
 /**
- * Стабильные Linux ARM64 и Apple Silicon собираются на нативном раннере своей
+ * Стабильный Linux ARM64 собирается на нативном раннере своей
  * архитектуры. План читается по хешу job plan, identity выводится из точного commit.
  */
 export async function unixStableInputs(target: string | undefined, file: string | undefined):
 Promise<UnixInputs> {
-  if (target !== 'linux-arm64' && target !== 'darwin-arm64') {
+  if (target !== 'linux-arm64') {
     throw new Error(`stable_native_adapter_missing (${target})`);
   }
 
-  const native = target === 'linux-arm64'
-    ? process.platform === 'linux' && process.arch === 'arm64'
-    : process.platform === 'darwin' && process.arch === 'arm64';
+  const native = process.platform === 'linux' && process.arch === 'arm64';
 
   if (!file || !native) {
     throw new Error('unix_native_runner_mismatch');
@@ -64,6 +62,10 @@ Promise<UnixInputs> {
 export async function buildUnixNative(
   target: UnixTarget, plan: Plan, output: string, keyFile: string,
 ): Promise<void> {
+  if (target !== 'linux-arm64' || process.platform !== 'linux' || process.arch !== 'arm64') {
+    throw new Error('unix_native_runner_mismatch');
+  }
+
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     GRIGDESK_RELEASE_VERSION: plan.current.version,
@@ -195,7 +197,7 @@ export async function verifyUnixNative(
     });
 
     const pointer = JSON.parse(await fs.readFile(path.join(paths.root, 'current.json'), 'utf8')) as
-      { server: string | null };
+      { server: string | null; desktop: string | null };
 
     if (!pointer.server) {
       throw new Error('unix_verify_server_generation_missing');
@@ -209,6 +211,26 @@ export async function verifyUnixNative(
 
     if (!probe.stdout.includes(plan.current.version)) {
       throw new Error('unix_verify_server_identity_invalid');
+    }
+
+    if (!pointer.desktop) {
+      throw new Error('unix_verify_client_generation_missing');
+    }
+
+    const client = path.join(paths.root, pointer.desktop, 'GrigDesk');
+    const result = await execute(client, ['--grigdesk-release-probe'], {
+      env: {
+        HOME: paths.home,
+        TMPDIR: work,
+        PATH: '/usr/bin:/bin',
+        APPIMAGE_EXTRACT_AND_RUN: '1',
+      },
+      timeout: 60_000,
+    });
+    const identity = JSON.parse(result.stdout);
+
+    if (identity.version !== plan.current.version || identity.releaseId !== plan.current.releaseId) {
+      throw new Error('unix_verify_client_identity_invalid');
     }
 
     const targetOutput = path.join(output, target);

@@ -91,7 +91,6 @@ type Book struct {
 	Commands     []Command `json:"commands"`
 	Rows         []Route   `json:"rows"`
 	Review       *Review   `json:"review,omitempty"`
-	Legacy       bool      `json:"legacy,omitempty"`
 }
 
 type Environment struct {
@@ -162,7 +161,6 @@ func (c client) readBook() (*Book, Reply) {
 		return nil, Reply{Error: "invalid"}
 	}
 	book.Review = nil
-	book.Legacy = false
 	return &book, Reply{}
 }
 
@@ -201,9 +199,6 @@ func (c client) list() Reply {
 		return Reply{Error: "invalid"}
 	}
 	book, reply := c.readBook()
-	if reply.Error == "routeOldServer" && c.Draft == "" && c.Task == nil {
-		return c.legacy()
-	}
 	if reply.Error != "" {
 		return reply
 	}

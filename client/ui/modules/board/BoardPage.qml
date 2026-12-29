@@ -103,6 +103,20 @@ Rectangle {
         return Math.max(0, table.list.contentY - table.list.originY)
     }
 
+    /**
+     * У стенда есть номер задачи без адреса подключения. Показываем совпадения
+     * на всей доске, чтобы человек мог выбрать трекер при совпадающих номерах.
+     */
+    function findStand(number) {
+        closeTimers()
+        closeTask()
+        view.resetFilters()
+        view.kanban = false
+        view.search = "#" + number
+        savedY = 0
+        Qt.callLater(restore)
+    }
+
     // Номер открывает только задачу исходного подключения, даже если
     // её скрывает поиск. Во время загрузки ждём ответ адресной ветки.
     function showTimers(address) {

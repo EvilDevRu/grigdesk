@@ -4,6 +4,7 @@ import { open, realpath, rename, unlink, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { browserErrorCode } from './browserResult.ts';
 import { parseBrowserAction } from '../../../../shared/browser/browserActions.ts';
 
 export const BROWSER_READY_LEASE_MS = 2000;
@@ -262,8 +263,7 @@ export async function browserMailboxOnce(options: {
       seen?.add(id);
       value = { result: await options.invoke(parseBrowserAction(request.input)) };
     } catch (error) {
-      value = { error: /^browser_|^outcome_unknown$|^access_revoked$/u.test((error as Error).message)
-        ? (error as Error).message : 'browser_unavailable' };
+      value = { error: browserErrorCode(error) };
     }
 
     const replyEnvelope = seal(options.context, {
@@ -279,27 +279,23 @@ export async function browserMailboxOnce(options: {
 }
 
 /**
- * Readiness шифруется тем же run key и не позволяет соседней задаче подменить routing.
- * Направление ready отделено от request/reply через AAD.
+ * Готовность подтверждает живой relay конкретной попытки. Срок и каталог снимков
+ * защищены ключом запуска. Направление ready отделено от request/reply через AAD.
  */
-export async function writeBrowserReady(context: MailboxContext, mode: 'legacy' | 'grigdesk',
-  evidenceRoot: string | null = null,
-) {
+export async function writeBrowserReady(context: MailboxContext, evidenceRoot: string | null = null) {
   const directory = await directoryFor(context);
 
   await publish(path.join(directory, 'host.ready'), seal(context, {
-    mode,
     evidenceRoot,
     validUntil: Date.now() + BROWSER_READY_LEASE_MS,
   }, 'ready'));
 }
 
 /**
- * Provider bridge читает только подтверждённый режим своего запуска после barrier.
+ * Перед командой проверяется подтверждение готовности для текущего запуска.
  * Lease проверяется через mailbox: host PID может быть невидим в namespace клиента.
  */
-export async function readBrowserReadyDetails(context: MailboxContext): Promise<{
-  mode: 'legacy' | 'grigdesk';
+export async function readBrowserReady(context: MailboxContext): Promise<{
   evidenceRoot: string | null;
 }> {
   let envelope: Record<string, unknown>;
@@ -318,25 +314,16 @@ export async function readBrowserReadyDetails(context: MailboxContext): Promise<
 
   const value = unseal(context, envelope, 'ready');
 
-  if (Object.keys(value).sort().join(',') !== 'evidenceRoot,mode,validUntil'
-    || !['legacy', 'grigdesk'].includes(String(value.mode))
+  if (Object.keys(value).sort().join(',') !== 'evidenceRoot,validUntil'
     || !Number.isSafeInteger(value.validUntil) || Number(value.validUntil) <= 0
     || value.evidenceRoot !== null && (typeof value.evidenceRoot !== 'string'
       || !path.isAbsolute(value.evidenceRoot) || /[\r\n\0]/u.test(value.evidenceRoot))) {
     throw new Error('browser_ready_invalid');
   }
 
-  if (value.mode === 'grigdesk' && Number(value.validUntil) <= Date.now()) {
+  if (Number(value.validUntil) <= Date.now()) {
     throw new Error('browser_transport_dead');
   }
 
-  return { mode: value.mode as 'legacy' | 'grigdesk', evidenceRoot: value.evidenceRoot as string | null };
-}
-
-/**
- * Обычный consumer readiness получает только enum режима, без filesystem адресов.
- * Подробности пути нужны лишь host builder native filesystem map до model spawn.
- */
-export async function readBrowserReady(context: MailboxContext): Promise<'legacy' | 'grigdesk'> {
-  return (await readBrowserReadyDetails(context)).mode;
+  return { evidenceRoot: value.evidenceRoot as string | null };
 }

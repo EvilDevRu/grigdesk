@@ -7,9 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { fixtureGo } from '../../helpers/goBuildFixture.mts';
+
 const execute = promisify(execFile);
 const repository = path.resolve(import.meta.dirname, '../../..');
-const sourceMarkers = ['server/src/app.ts', 'web/package.json', 'desktop/package.json'];
+const sourceMarkers = ['server/src/app.ts', 'client/CMakeLists.txt'];
 const archiveBytes = Buffer.from('тестовый закреплённый архив');
 
 // Продуктовая версия ELF обязана совпадать с VERSION: runtime-env проверяет её при
@@ -71,10 +73,8 @@ export async function fixture(t, { source = true, binary = true, release = false
   t.after(() => fs.rm(temporary, { recursive: true, force: true }));
   await fs.cp(path.join(repository, 'deploy'), path.join(root, 'deploy'), { recursive: true });
 
-  for (const directory of ['bin', 'cli', 'tools', 'server/src', 'server/node_modules',
-    'web/node_modules', 'tracker/node_modules', 'routes/node_modules', 'voice/node_modules', 'desktop',
-    'shared/desktop', 'shared/runtime',
-    'shared/node', 'server/scripts', 'server/build', 'server/src/lib']) {
+  for (const directory of ['bin', 'tools', 'server/src', 'server/node_modules',
+    'client', 'server/scripts', 'server/build', 'server/src/lib']) {
     await fs.mkdir(path.join(root, directory), { recursive: true });
   }
 
@@ -83,19 +83,14 @@ export async function fixture(t, { source = true, binary = true, release = false
   await fs.writeFile(callsFile, '');
   await fs.writeFile(failure, '{}');
 
-  const cliFixture = 'tests/fixtures/legacy-ctl';
+  const ctl = path.join(root, 'bin/grigdesk-ctl');
 
-  await fs.cp(path.join(repository, cliFixture, 'grigdesk-ctl'), path.join(root, 'bin/grigdesk-ctl'));
-  await fs.mkdir(path.join(root, cliFixture, 'cli'), { recursive: true });
-  await fs.writeFile(path.join(root, cliFixture, 'cli/main.ts'), 'console.log("СПРАВКА");\n');
-
+  await fs.copyFile(fixtureGo('grigdesk-ctl'), ctl);
+  await fs.copyFile(path.join(repository, 'VERSION'), path.join(root, 'VERSION'));
   await fs.cp(path.join(repository, 'shared'), path.join(root, 'shared'), { recursive: true });
 
-  for (const name of ['server/scripts/ctlBuild.mts', 'server/src/lib/selectSeaServer.ts',
-    'server/src/lib/builtServerSelection.ts', 'server/src/lib/dataHomeBoot.ts',
-    'server/src/lib/helperEntry.ts', 'server/src/lib/nodeVersion.ts']) {
-    await fs.copyFile(path.join(repository, name), path.join(root, name));
-  }
+  await fs.copyFile(path.join(repository, 'server/scripts/ctlBuild.mts'),
+    path.join(root, 'server/scripts/ctlBuild.mts'));
 
   if (source) {
     for (const marker of sourceMarkers) {
@@ -127,7 +122,7 @@ export async function fixture(t, { source = true, binary = true, release = false
   }
 
   if (release) {
-    await fs.writeFile(path.join(root, 'release.json'), '{}');
+    await fs.writeFile(path.join(root, 'release.json'), '{}', { mode: 0o644 });
     await fs.mkdir(path.join(root, 'runtime/node/bin'), { recursive: true });
     await fs.symlink(process.execPath, path.join(root, 'runtime/node/bin/node'));
     await fs.writeFile(path.join(root, 'server/grigdesk-server'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
@@ -149,17 +144,18 @@ export async function fixture(t, { source = true, binary = true, release = false
     await commandStub(path.join(root, 'tools', command), command, callsFile, failure);
   }
 
-  await commandStub(path.join(root, 'deploy/desktop.sh'), 'desktop', callsFile, failure, [
-    'if (!failed && args.includes("install")) {',
+  await commandStub(path.join(stubs, 'cmake'), 'cmake', callsFile, failure, [
+    'if (!failed && args[0] === "--build") {',
     '  const path = require("node:path");',
-    '  const file = path.join(process.env.XDG_DATA_HOME, "grigdesk/desktop/runtime.json");',
-    '  if (!fs.existsSync(file)) {',
-    '    fs.mkdirSync(path.dirname(file), { recursive: true });',
-    `    fs.writeFileSync(file, JSON.stringify({ version: 1, root: ${JSON.stringify(root)},`,
-    '      node: process.execPath }));',
-    '  }',
+    '  fs.writeFileSync(path.join(args[1], "grigdesk-qt"), "#!/bin/sh\\nexit 0\\n", { mode: 0o755 });',
+    '  fs.writeFileSync(path.join(args[1], "libgrigdesk_core.so"), "");',
     '}',
   ]);
+
+  for (const name of ['factory', 'go-utilities']) {
+    await commandStub(path.join(stubs, name), name, callsFile, failure);
+    await fs.writeFile(path.join(root, 'tools', `build-${name}.sh`), `exec ${name} "$@"\n`);
+  }
 
   const env = {
     PATH: `${stubs}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
@@ -169,7 +165,6 @@ export async function fixture(t, { source = true, binary = true, release = false
     XDG_DATA_HOME: path.join(temporary, 'data'),
     GRIGDESK_HOME: path.join(temporary, 'grigdesk'),
     npm_config_cache: path.join(temporary, 'npm'),
-    ELECTRON_BUILDER_CACHE: path.join(temporary, 'electron'),
   };
 
   await fs.writeFile(path.join(root, 'server/build/node-runtime.json'), JSON.stringify({
@@ -187,6 +182,7 @@ export async function fixture(t, { source = true, binary = true, release = false
 
   return {
     root,
+    ctl,
     env,
     calls: async () => {
       const content = await fs.readFile(callsFile, 'utf8');
@@ -200,7 +196,7 @@ export async function fixture(t, { source = true, binary = true, release = false
     })),
     run: async (args, extra = {}) => {
       try {
-        return { code: 0, ...await execute('/bin/bash', [path.join(root, 'bin/grigdesk-ctl'), ...args], {
+        return { code: 0, ...await execute(ctl, args, {
           env: { ...env, ...extra },
           cwd: '/',
           timeout: 15000,
@@ -217,101 +213,35 @@ export async function fixture(t, { source = true, binary = true, release = false
 }
 
 /**
- * Контракт all: общие зависимости, затем параллельные цепочки сервера, окна, tasks и voice,
- * установка окна строго последней. Цепочки могут интерливиться в любом порядке.
+ * После начальной подготовки независимые цепочки могут чередоваться.
+ * Для каждой цепочки проверяются аргументы, каталог и порядок команд.
  */
 export function expectedAllPhases(box) {
-  const cache = path.join(box.env.XDG_CACHE_HOME, 'grigdesk/server-binary');
-  const trackerCache = path.join(box.env.XDG_CACHE_HOME, 'grigdesk/tracker-binary');
-  const routesCache = path.join(box.env.XDG_CACHE_HOME, 'grigdesk/routes-binary');
-  const voiceCache = path.join(box.env.XDG_CACHE_HOME, 'grigdesk/voice-binary');
+  const [deps, ...server] = expectedBuildCalls(box, 'server');
+  const tracks = [
+    server,
+    [{
+      command: 'go-utilities',
+      args: [path.join(box.root, 'bin/utilities')],
+      cwd: box.root,
+    }],
+  ];
 
-  return {
-    deps: [{
-      command: 'npm',
-      cwd: path.join(box.root, 'server'),
-      args: ['install', '--no-audit', '--no-fund'],
-    }],
-    tracks: [
-      [
-        {
-          command: 'npm',
-          cwd: '/',
-          args: ['--prefix', path.join(box.root, 'server'), 'run', 'build:binary', '--',
-            '--out-dir', path.join(cache, 'out'), '--cache-dir', path.join(cache, 'cache')],
-        },
-        {
-          command: 'npm',
-          cwd: '/',
-          args: ['--prefix', path.join(box.root, 'server'), 'run', 'install:binary', '--',
-            '--binary', path.join(cache, 'out/grigdesk-server'),
-            '--target', path.join(box.root, 'bin/grigdesk-server'),
-            '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/server/releases')],
-        },
-      ],
-      [
-        {
-          command: 'npm',
-          cwd: path.join(box.root, 'web'),
-          args: ['run', 'build'],
-        },
-        {
-          command: 'npm',
-          cwd: '/',
-          args: ['--prefix', path.join(box.root, 'desktop'), 'run', 'dist'],
-        },
-      ],
-      [
-        {
-          command: 'npm',
-          cwd: '/',
-          args: ['--prefix', path.join(box.root, 'tracker'), 'run', 'build', '--',
-            '--out-dir', path.join(box.root, 'bin'),
-            '--cache-dir', path.join(trackerCache, 'cache')],
-        },
-        {
-          command: 'npm',
-          cwd: '/',
-          args: ['--prefix', path.join(box.root, 'tracker'), 'run', 'build:pipeline', '--',
-            '--out-dir', path.join(box.root, 'bin'),
-            '--cache-dir', path.join(trackerCache, 'cache')],
-        },
-        {
-          command: 'npm',
-          cwd: '/',
-          args: ['--prefix', path.join(box.root, 'routes'), 'run', 'build', '--',
-            '--out-dir', path.join(box.root, 'bin'),
-            '--cache-dir', path.join(routesCache, 'cache')],
-        },
-      ],
-      [
-        {
-          command: 'npm',
-          cwd: '/',
-          args: ['--prefix', path.join(box.root, 'voice'), 'run', 'build', '--',
-            '--out-dir', path.join(box.root, 'bin'),
-            '--cache-dir', path.join(voiceCache, 'cache')],
-        },
-      ],
-    ],
-    install: [{
-      command: 'desktop',
-      cwd: '/',
-      args: ['install', '--keep-runtime'],
-    }],
-  };
+  if (process.platform === 'linux') {
+    tracks.push(expectedBuildCalls(box, 'qt'));
+  }
+
+  return { deps: [deps], tracks };
 }
 
 /**
- * Параллельные цепочки узнаются по содержимому вызова: фазы deps и install держат
- * свои места, а вызовы каждой цепочки сохраняют внутренний порядок без общей
- * последовательности между цепочками.
+ * Отделяет обязательную подготовку от параллельных цепочек сборки.
+ * Сопоставляет вызов только один раз и запрещает пропуски и лишние команды.
  */
 export function assertInterleavedPhases(actual, phases) {
-  const middle = actual.slice(phases.deps.length, actual.length - phases.install.length);
+  const middle = actual.slice(phases.deps.length);
 
   assert.deepEqual(actual.slice(0, phases.deps.length), phases.deps);
-  assert.deepEqual(actual.slice(actual.length - phases.install.length), phases.install);
 
   const remaining = [...middle];
 
@@ -337,72 +267,56 @@ export function assertInterleavedPhases(actual, phases) {
 }
 
 /**
- * Контракт отдельных целей перечислен полностью: веб собирается до упаковки окна.
+ * Для Qt нужны только настройка и сборка через CMake.
+ * Зависимости npm нужны только серверу.
  */
-export function expectedBuildCalls(box, target) {
+export function expectedBuildCalls({ root, env }, target) {
+  const dir = path.join(root, 'bin/qt-client');
+  const server = path.join(root, 'server');
+  const cache = path.join(env.XDG_CACHE_HOME, 'grigdesk/server-binary');
+  const call = (command, args, cwd = root) => ({
+    command,
+    args,
+    cwd,
+  });
+  const dependencies = call('npm', ['install', '--no-audit', '--no-fund'], server);
+
   if (target === 'apk') {
-    return [{
-      command: 'mobile',
-      cwd: '/',
-      args: ['build'],
-    }];
+    return [call('mobile', ['build'])];
   }
 
-  const cache = path.join(box.env.XDG_CACHE_HOME, 'grigdesk/server-binary');
-  const server = [
-    {
-      command: 'npm',
-      cwd: path.join(box.root, 'server'),
-      args: ['install', '--no-audit', '--no-fund'],
-    },
-    {
-      command: 'npm',
-      cwd: '/',
-      args: ['--prefix', path.join(box.root, 'server'), 'run', 'build:binary', '--',
-        '--out-dir', path.join(cache, 'out'), '--cache-dir', path.join(cache, 'cache')],
-    },
-    {
-      command: 'npm',
-      cwd: '/',
-      args: ['--prefix', path.join(box.root, 'server'), 'run', 'install:binary', '--',
-        '--binary', path.join(cache, 'out/grigdesk-server'),
-        '--target', path.join(box.root, 'bin/grigdesk-server'),
-        '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/server/releases')],
-    },
-  ];
-  const web = [
-    {
-      command: 'npm',
-      cwd: path.join(box.root, 'server'),
-      args: ['install', '--no-audit', '--no-fund'],
-    },
-    {
-      command: 'npm',
-      cwd: path.join(box.root, 'web'),
-      args: ['run', 'build'],
-    },
-  ];
-  const window = [
-    {
-      command: 'npm',
-      cwd: '/',
-      args: ['--prefix', path.join(box.root, 'desktop'), 'run', 'dist'],
-    },
-    {
-      command: 'desktop',
-      cwd: '/',
-      args: ['install'],
-    },
-  ];
-
-  if (target === 'server') {
-    return server;
+  if (target === 'qt' || target === 'window') {
+    return [
+      call('cmake', [
+        '-S', path.join(root, 'client'), '-B', dir, '-G', 'Ninja',
+        '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=OFF',
+      ]),
+      call('cmake', ['--build', dir, '--target', 'grigdesk-qt', '--parallel', '3']),
+    ];
   }
 
-  if (target === 'web') {
-    return web;
+  const factory = call('factory', [path.join(root, 'bin')]);
+
+  if (target === 'factory') {
+    return [factory];
   }
 
-  return [...web, ...window];
+  assert.equal(target, 'server');
+
+  const candidate = process.platform === 'linux' && process.arch === 'x64'
+    ? ['--factory-candidate', path.join(root, 'bin/factory')] : [];
+
+  return [
+    dependencies,
+    factory,
+    call('npm', [
+      '--prefix', server, 'run', 'build:binary', '--',
+      '--out-dir', path.join(cache, 'out'), '--cache-dir', path.join(cache, 'cache'), ...candidate,
+    ]),
+    call('npm', [
+      '--prefix', server, 'run', 'install:binary', '--',
+      '--binary', path.join(cache, 'out/grigdesk-server'), '--target', path.join(root, 'bin/grigdesk-server'),
+      '--releases-dir', path.join(env.GRIGDESK_HOME, 'runtimes/server/releases'),
+    ]),
+  ];
 }
-

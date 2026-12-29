@@ -13,7 +13,6 @@ test('BR13-G: queued click не переживает revoke и новый grant 
   });
   let mutations = 0;
   const access = createBrowserAccess({
-    generation: () => 1,
     exists: async () => true,
     queue: async (_owner, _input, options) => {
       assert.equal(options.grantEpoch, 1);
@@ -44,11 +43,12 @@ test('BR13-G: queued click не переживает revoke и новый grant 
   });
 
   await ready;
-  access.revoke('one');
+  access.tabChanged('one', 'revoked');
+  // Даже повторная выдача с тем же номером не оживляет старую команду.
   access.commitGrant('chat:a', {
     tabId: 'one',
     url: 'http://fixture.test/',
-    grantEpoch: 3
+    grantEpoch: 1
   });
 
   const rejected = assert.rejects(pending, /browser_access_denied/u);
@@ -60,13 +60,12 @@ test('BR13-G: queued click не переживает revoke и новый grant 
     /browser_access_denied/u);
 });
 
-test('BR13-close: heartbeat после native close не отменяет подтверждение закрытия', async () => {
+test('BR13-close: закрытие вкладки сохраняет право инициатора на подтверждение', async () => {
   const access = createBrowserAccess({
-    generation: () => 1,
     exists: async () => true,
     queue: async (_owner, _input, options) => {
       assert.equal(await options.authorize(), true);
-      access.reconcile([]);
+      access.tabChanged('one', 'closed');
       assert.equal(await options.authorize(), true, 'ACK закрытой вкладки сохраняет право на ответ');
       await assert.rejects(() => access.invoke('chat:a', { action: 'snapshot', tabId: 'one' }),
         /browser_access_denied/u);
@@ -85,13 +84,12 @@ test('BR13-close: heartbeat после native close не отменяет под
     /browser_access_denied/u);
 });
 
-test('BR13-close-revoke: явный отзыв отменяет ACK даже после исчезновения из heartbeat', async () => {
+test('BR13-close-revoke: явный отзыв отменяет ACK даже после исчезновения из списка', async () => {
   const access = createBrowserAccess({
-    generation: () => 1,
     exists: async () => true,
     queue: async (_owner, _input, options) => {
-      access.reconcile([]);
-      access.revoke('one');
+      access.tabChanged('one', 'closed');
+      access.tabChanged('one', 'revoked');
       assert.equal(await options.authorize(), false);
 
       return { ok: true };
@@ -105,4 +103,65 @@ test('BR13-close-revoke: явный отзыв отменяет ACK даже п�
   });
   await assert.rejects(() => access.invoke('chat:a', { action: 'close', tabId: 'one' }),
     /browser_access_denied/u);
+});
+
+test('Поздний ответ open не возвращает отозванную выдачу и не заменяет новую', async () => {
+  const owner = 'chat:a';
+  const first = {
+    tabId: 'one',
+    url: 'https://fixture.test/',
+    grantEpoch: 1,
+  };
+  const current = { ...first, grantEpoch: 3 };
+
+  for (const resume of [false, true]) {
+    const access = createBrowserAccess({
+      exists: async () => true,
+      queue: async (_owner, input) => {
+        if (input.action === 'list') {
+          return { ok: true, tabs: [first, current] };
+        }
+
+        access.commitGrant(owner, first);
+        access.tabChanged(first.tabId, 'revoked');
+
+        if (resume) {
+          access.commitGrant(owner, current);
+        }
+
+        return { ok: true, ...first };
+      },
+    });
+
+    await assert.rejects(() => access.invoke(owner, { action: 'open', url: first.url }),
+      /browser_access_denied/u);
+    assert.deepEqual(await access.invoke(owner, { action: 'list' }), {
+      ok: true,
+      tabs: resume ? [current] : [],
+    });
+  }
+});
+
+test('Повторный open той же страницы сохраняет право на ответ незавершённого snapshot', async () => {
+  const owner = 'chat:a';
+  const tab = {
+    tabId: 'one',
+    url: 'https://fixture.test/',
+    grantEpoch: 1,
+  };
+  const access = createBrowserAccess({
+    exists: async () => true,
+    queue: async (_owner, input) => {
+      if (input.action === 'open') {
+        return { ok: true, ...tab };
+      }
+
+      await access.invoke(owner, { action: 'open', url: tab.url });
+
+      return { ok: true };
+    },
+  });
+
+  access.commitGrant(owner, tab);
+  assert.deepEqual(await access.invoke(owner, { action: 'snapshot', tabId: tab.tabId }), { ok: true });
 });

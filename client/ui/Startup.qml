@@ -18,6 +18,9 @@ QtObject {
      * очередей, но без профилей машин, пути черновиков и управления сервером.
      */
     function enter(port) {
+        if (Qt.platform.os === "android") {
+            reader.syncWidget(profile.prefs.language, true)
+        }
         if (workspace) {
             workspace.connectTo(port)
             return
@@ -50,6 +53,9 @@ QtObject {
      * процесс. Поздние ответы не должны попасть в следующую сессию.
      */
     function leave() {
+        if (Qt.platform.os === "android") {
+            reader.syncWidget(profile.prefs.language, true)
+        }
         landing.show()
         workspace.hide()
         workspace.destroy()

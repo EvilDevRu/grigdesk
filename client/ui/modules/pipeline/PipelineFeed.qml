@@ -312,7 +312,12 @@ QtObject {
     property PipelineWatch watcher: PipelineWatch {
         reader: feed.readers.pipeWatch
         active: feed.active && feed.online && feed.desk.localMode
-        onInvalidated: feed.refresh()
+        onInvalidated: {
+            feed.refresh()
+            if (Qt.platform.os === "android") {
+                feed.desk.updateWidget()
+            }
+        }
     }
     property Timer live: Timer {
         interval: 3500

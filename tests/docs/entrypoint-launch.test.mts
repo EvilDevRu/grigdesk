@@ -26,9 +26,9 @@ const LAUNCH_FILES = [
   'deploy/install.sh',
   'deploy/shortcut.sh',
   'deploy/grigdesk-server.service',
-  'desktop/src/serverProcess.ts',
   'server/package.json',
-  'web/package.json',
+  'tools/ci/run-qt.sh',
+  'tools/mobile',
   'tests/run-all.sh',
 ];
 
@@ -60,16 +60,14 @@ test('ни один запуск в репозитории не передаёт
 });
 
 test('минимум Node объявлен и проверяется на запуске', async () => {
-  const [serverPkg, webPkg, runtimeEnv, gate, nodePolicy] = await Promise.all([
+  const [serverPkg, runtimeEnv, gate, nodePolicy] = await Promise.all([
     source('server/package.json'),
-    source('web/package.json'),
     source('deploy/lib/runtime-env.sh'),
     source('server/src/lib/nodeVersion.ts'),
     source('shared/runtime/nodeVersion.ts'),
   ]);
 
   assert.equal(JSON.parse(serverPkg).engines.node, '^22.19.0 || >=24.0.0');
-  assert.equal(JSON.parse(webPkg).engines.node, '^22.19.0 || >=24.0.0');
   // Отказ должен наступать до запуска: иначе человек получит ошибку разрешения
   // модуля `.ts` вместо ответа «нужен Node новее».
   assert.match(runtimeEnv, /GRIGDESK_MIN_NODE=22\.19\.0/);

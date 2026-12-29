@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>GrigDesk</title>
+  <link rel="stylesheet" href="./assets/reader.css">
+  <script defer src="./assets/reader.js"></script>
+</head>
+<body>
+  <header>
+    <a href="#/help/overview"><strong>GrigDesk</strong> <span id="title"></span></a>
+    <span id="version"></span>
+    <select id="language">
+      <option value="system"></option>
+      <option value="ru">Русский</option>
+      <option value="en">English</option>
+    </select>
+  </header>
+  <main>
+    <aside>
+      <input id="query" type="search" maxlength="256" autocomplete="off">
+      <nav id="articles"></nav>
+    </aside>
+    <article tabindex="-1"></article>
+    <nav id="headings"></nav>
+  </main>
+</body>
+</html>

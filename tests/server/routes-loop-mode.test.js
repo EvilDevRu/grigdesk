@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 
 import { makeAgentNode, makeDraft } from '../fixtures/routes-editor.mjs';
 import { writeFactoryLedger } from '../helpers/factoryLedgerFixture.mjs';
@@ -348,11 +349,12 @@ test('документ report в цикле — последний сданны�
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-loop-report-doc-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const app = Fastify({ logger: false });
+
   await app.register(factoryModule, {
     config: {
       stateDir: root,
       factoryHome: path.resolve('engine'),
-      factoryBin: path.resolve('engine/bin/factory'),
+      factoryBin: testFactoryBinary(),
       factoryConfigRoot: path.join(root, 'config'),
       profilesDir: path.join(root, 'profiles'),
       routesDir: path.join(root, 'routes'),

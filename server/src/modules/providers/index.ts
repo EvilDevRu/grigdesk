@@ -386,7 +386,7 @@ async function providersModule(
         install: managed ? null : ex.install || null,
         distribution: distribution ? { ...distribution, ...distributionActions, ready: ok } : null,
         // Куда смотреть при сбое вендора. Какой домен «свой» — знает только адаптер,
-        // поэтому Vue домены не перечисляет и по вендорам не ветвится.
+        // поэтому клиент использует готовый адрес из каталога.
         statusPage: ex.statusPage || null,
         ...(ex.usagePresentation ? { usagePresentation: ex.usagePresentation } : {}),
         // Установка и login могут быть разными сценариями. Старые адаптеры пока

@@ -34,6 +34,9 @@ func parse(argv []string) (arguments, error) {
 
 	args.kind = argv[0]
 	args.tail = argv[1:]
+	if args.kind == "desktop" && (len(argv) < 2 || (argv[1] != "use-server" && argv[1] != "use-source")) {
+		return args, fmt.Errorf("Используйте desktop use-server <ELF|R> или desktop use-source <root> --node <node>")
+	}
 	if slices.Contains(delegated, args.kind) {
 		return args, nil
 	}
@@ -44,7 +47,7 @@ func parse(argv []string) (arguments, error) {
 
 	switch args.kind {
 	case "build":
-		targets := []string{"all", "server", "web", "window", "factory", "apk", "qt"}
+		targets := []string{"all", "server", "window", "factory", "apk", "qt"}
 		if len(args.tail) <= 1 && (len(args.tail) == 0 ||
 			slices.Contains(targets, args.tail[0])) {
 			return args, nil

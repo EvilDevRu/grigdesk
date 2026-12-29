@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import type { TestContext } from 'node:test';
 
 import { buildHelper } from '../../server/scripts/sea/helpers.mts';
@@ -41,7 +42,7 @@ async function mailboxFixture(t: TestContext, policy: 'allow' | 'forbid') {
   await mkdir(path.join(root, 'home'), { mode: 0o700 });
 
   if (policy === 'allow') {
-    await writeBrowserReady(context, 'grigdesk');
+    await writeBrowserReady(context);
   }
 
   const env = {
@@ -73,18 +74,26 @@ async function mailboxFixture(t: TestContext, policy: 'allow' | 'forbid') {
 }
 
 /**
+ * Оба помощника собираются из штатного манифеста в каталог тестового запуска.
+ * При проверке CLI и MCP используется один протокол обмена.
+ */
+function buildBrowserHelper(root: string, id: 'factory-browser' | 'factory-status-mcp') {
+  return buildHelper({
+    root: SOURCE,
+    manifestPath: path.join(SOURCE, 'server/build/helpers.json'),
+    id,
+    outDir: path.join(root, 'server/runtime/helpers'),
+    workDir: path.join(root, 'build'),
+  });
+}
+
+/**
  * Собирает status helper и запускает изолированный stdio child.
  * Таймауты RPC и cleanup ограничивают ожидания без доступа к рабочему runtime.
  */
 async function fixture(t: TestContext, policy: 'allow' | 'forbid') {
   const { root, context, directory, env } = await mailboxFixture(t, policy);
-  const built = await buildHelper({
-    root: SOURCE,
-    manifestPath: path.join(SOURCE, 'server/build/helpers.json'),
-    id: 'factory-status-mcp',
-    outDir: path.join(root, 'server/runtime/helpers'),
-    workDir: path.join(root, 'build'),
-  });
+  const built = await buildBrowserHelper(root, 'factory-status-mcp');
   const child = spawn(process.execPath, [built.file], {
     cwd: root,
     env,
@@ -199,6 +208,42 @@ async function waitRequest(directory: string) {
 
   throw new Error('fixture request was not published');
 }
+
+test('Собранная команда request передаёт только публичные коды из ответов с ok=false',
+  { timeout: 20000 }, async (t) => {
+    const { root, context, directory, env } = await mailboxFixture(t, 'allow');
+    const built = await buildBrowserHelper(root, 'factory-browser');
+    const args = [built.file, 'request', '--input-json', '{"action":"list"}'];
+
+    for (const [error, expected] of [
+      ['stale_page', 'stale_page'],
+      ['browser_private_data', 'browser_unavailable'],
+    ]) {
+      await writeBrowserReady(context);
+
+      const response = promisify(execFile)(process.execPath, args, {
+        cwd: root,
+        env,
+        timeout: 6000,
+      });
+
+      void response.catch(() => undefined);
+      await waitRequest(directory);
+      await browserMailboxOnce({
+        context,
+        invoke: async () => ({
+          ok: false,
+          error,
+          message: 'Служебное сообщение',
+        }),
+      });
+
+      const { stdout, stderr } = await response;
+
+      assert.equal(stderr, '');
+      assert.deepEqual(JSON.parse(stdout), { ok: false, error: expected });
+    }
+  });
 
 test('BR-S01: compiled descriptor + encrypted mailbox + MCP screenshot image',
   { timeout: 20000 }, async (t) => {

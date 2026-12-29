@@ -13,7 +13,6 @@ export const DATA_LAYOUT = {
   cliToken: 'state/cli-token',
   lock: 'state/server.lock',
   pluginData: 'state/plugins',
-  uiReleases: 'state/ui-releases',
   deepseekRuntime: 'runtimes/deepseek',
   serverRuntime: 'runtimes/server',
   mobileApk: 'state/mobile-apk',

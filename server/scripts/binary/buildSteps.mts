@@ -33,7 +33,8 @@ export async function readBuildInputs(
 ): Promise<Record<string, string>> {
   const files = ['VERSION', 'server/package.json', 'server/package-lock.json',
     serverNodeRuntimeManifest(target), 'server/build/helpers.json', 'server/build/compatibility.json',
-    'shared/node/helpSources.ts', 'web/package-lock.json',
+    'shared/node/helpSources.ts',
+    ...HELP_LOCALES.map((locale) => `shared/i18n/assets/locales/${locale}/core.json`),
     'server/build/binary-resources.json', 'server/build/esmBridge.cjs', 'server/scripts/buildBinary.mts',
     'go.mod', 'tools/build-factory.sh'];
 
@@ -53,7 +54,7 @@ export async function readBuildInputs(
 
   for (const directory of ['docs/grigdesk/guide',
     ...HELP_LOCALES.map((locale) => `docs/grigdesk/guide/${locale}`),
-    'shared/help', 'web/help', 'server/scripts/help']) {
+    'shared/help', 'server/scripts/help']) {
     for (const entry of await readdir(path.join(sourceRoot, directory), { withFileTypes: true })) {
       if (directory === 'docs/grigdesk/guide' && entry.isDirectory()
         && HELP_LOCALES.some((locale) => locale === entry.name)) {

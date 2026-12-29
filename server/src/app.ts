@@ -7,11 +7,10 @@ import { nodeExecutable, runtimeKind } from './lib/runtimePaths.ts';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import type { InjectOptions } from 'light-my-request';
-import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 
@@ -19,7 +18,7 @@ import { isProjectDeleted, deletedProjectIds } from './lib/projects/deletion.ts'
 import { assertSupportedNode } from './lib/nodeVersion.ts';
 import { applyNetworkFamilyAttemptTimeout } from '../../shared/node/networkFamily.ts';
 import { createShutdownCoordinator } from './lib/shutdown.ts';
-import { attachDesktopParent, DESKTOP_WINDOW_KEY_MESSAGE } from './lib/desktopParent.ts';
+import { attachDesktopParent } from './lib/desktopParent.ts';
 import { startProcessWatchdog } from './lib/processWatchdog.ts';
 import type { DesktopParent } from './lib/desktopParent.ts';
 import { config } from './config.ts';
@@ -35,7 +34,7 @@ import { grigDeskCliPath } from './lib/cliPath.ts';
 import { AuthStore } from './lib/authStore.ts';
 import { registerWindowKeyLifecycle, windowKeyOwnerUid } from './lib/windowKey.ts';
 import type { WindowAuthState } from './lib/windowKey.ts';
-import { windowKeyPath } from '../../shared/desktop/windowKeyPath.ts';
+import { windowKeyPath } from '../../shared/runtime/windowKeyPath.ts';
 import { configureWindowsProcessIdentity } from '../../shared/node/windowsProcessIdentity.ts';
 import { FactoryStateAdapter } from './adapters/factoryState.ts';
 import { readDarwinLaunchRecords } from './lib/factoryDarwinLaunch.ts';
@@ -313,11 +312,6 @@ async function build(desktopParent: DesktopParent | null) {
   });
   fastify.decorate('shutdown', shutdown);
 
-  // CORS нужен только в dev (vite на другом порту). В проде фронт — тот же origin.
-  if (config.isDev) {
-    await fastify.register(cors, { origin: true });
-  }
-
   // Загрузка видео/аудио для распознавания (до 3 ГБ).
   await fastify.register(multipart, { limits: { fileSize: 3 * 1024 ** 3 } });
 
@@ -369,7 +363,6 @@ async function build(desktopParent: DesktopParent | null) {
     }),
   };
   const browser = await createBrowserService({
-    prefs,
     port: config.port,
     dataHome: config.dataHome,
     artifactsDir: config.artifactsDir,
@@ -389,30 +382,7 @@ async function build(desktopParent: DesktopParent | null) {
     return trusted ? JSON.stringify(['task', trusted.profile, task, trusted.attempt]) : null;
   }
 
-  const removeTaskOwners = browser.owners.register('task', {
-    owner: taskBrowserOwner,
-    /**
-     * Варианты для выдачи вкладки строятся из списка задач с верхней границей обхода.
-     * Каждая показанная задача проходит ту же проверку, что и адресный запрос.
-     */
-    async list(limit) {
-      const rows: { owner: string; label: string }[] = [];
-
-      for (const task of (await factoryState.listTaskIds()).slice(0, 1000)) {
-        const owner = await taskBrowserOwner(task);
-
-        if (owner) {
-          rows.push({ owner, label: `Задача ${task}` });
-        }
-
-        if (rows.length >= limit) {
-          break;
-        }
-      }
-
-      return rows;
-    },
-  });
+  const removeTaskOwners = browser.owners.register('task', { owner: taskBrowserOwner });
 
   fastify.addHook('onClose', () => shutdown.closeStep('browser', async () => {
     removeTaskOwners();
@@ -1144,23 +1114,12 @@ async function build(desktopParent: DesktopParent | null) {
     key: null,
   };
 
-  if (process.platform === 'win32' && desktopParent) {
-    fastify.addHook('onListen', async () => {
-      windowAuth.key = randomBytes(32).toString('base64url');
-      process.send?.({ type: DESKTOP_WINDOW_KEY_MESSAGE, key: windowAuth.key }, (error) => {
-        if (error) {
-          windowAuth.key = null;
-        }
-      });
-    });
-  } else {
-    registerWindowKeyLifecycle(fastify, windowAuth, windowKeyPath({
-      env: process.env,
-      uid: windowKeyOwnerUid(),
-      port: config.port,
-      darwinDataHome: process.platform === 'darwin' ? config.dataHome : undefined,
-    }));
-  }
+  registerWindowKeyLifecycle(fastify, windowAuth, windowKeyPath({
+    env: process.env,
+    uid: windowKeyOwnerUid(),
+    port: config.port,
+    darwinDataHome: process.platform === 'darwin' ? config.dataHome : undefined,
+  }));
 
   // Плагины платформы.
   // Гард закрывает весь /api, включая upgrade вебсокета.

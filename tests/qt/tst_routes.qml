@@ -68,6 +68,7 @@ Item {
         routeStartAt: "Начало {stage}",
         routeDecisionAt: "Решение {stage}",
         routeChanged: "Изменился",
+        routeOldServer: "Обновите сервер",
         routeWaitForYou: "Человек",
         routeSwitchRoute: "Маршрут {name}",
         routeFailureTests: "Ошибка тестов",
@@ -188,13 +189,42 @@ Item {
             verify(!session.blocked(Object.assign({}, card, {source: "another"})))
         }
 
+        // После смены версии сервера нельзя оставлять доступным старый каталог.
+        // Повторная загрузка восстанавливает работу только по ответу с картой.
+        function test_missingMap() {
+            const reads = read.count
+            const writes = write.count
+            const watches = watch.count
+            read.received({error: "routeOldServer"})
+            compare(dataFeed.error, screen.strings.routeOldServer)
+            compare(read.count, reads)
+            compare(watch.count, watches)
+            verify(!dataFeed.canWrite)
+
+            dataFeed.reload()
+            compare(read.last.kind, "list")
+            read.received({book: {rows: [{id: "main"}, {id: "short"}]}})
+            verify(dataFeed.canWrite)
+            verify(dataFeed.watching)
+            dataFeed.open("short")
+            compare(view.choice, "short")
+            compare(read.count, reads + 1)
+
+            dataFeed.reload()
+            read.received({error: "routeOldServer"})
+            compare(dataFeed.error, screen.strings.routeOldServer)
+            verify(!dataFeed.book && !dataFeed.canWrite)
+            verify(!dataFeed.watching)
+            compare(write.count, writes)
+        }
+
         function test_catalogMismatch() {
             dataFeed.task = card
             dataFeed.select("a", "short")
             compare(read.last.kind, "options")
             read.received({options: variants})
             compare(read.last.catalog, "v1")
-            compare(read.last.route, "short")
+            compare(view.choice, "short")
             read.received({book: {rows: [{id: "main"}]}})
             compare(dataFeed.error, screen.strings.routeChanged)
             verify(!dataFeed.canWrite)
@@ -243,7 +273,7 @@ Item {
             compare(read.last.task.id, card.id)
             compare(dataFeed.origin, null)
             read.received({options: variants})
-            compare(read.last.route, "short")
+            compare(view.choice, "short")
             compare(read.last.catalog, "v1")
             read.received({book: {rows: [{id: "short"}]}})
             verify(dataFeed.preview)

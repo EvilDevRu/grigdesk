@@ -155,7 +155,7 @@ async function prepareRelease(root, job) {
     }
   } else {
     // Получаем объект через FETCH_HEAD, но пока не создаём локальный тег. Если ancestry,
-    // npm или build упадут, refs рабочего репозитория останутся неизменными.
+    // установка зависимостей или проверка не удалась, ссылки репозитория остаются прежними.
     await git(root, ['fetch', '--no-tags', 'origin', `refs/tags/${job.targetTag}`],
       'tag_fetch_failed', 'Не удалось получить целевой тег.');
   }
@@ -200,79 +200,48 @@ async function archiveSource(root, sha, workDir) {
   return source;
 }
 
-async function replaceDir(source, destination, backup) {
-  let movedOld = false;
-  try {
-    await rename(destination, backup);
-    movedOld = true;
-  } catch (error) {
-    if (error?.code !== 'ENOENT') throw error;
-  }
-  try {
-    await rename(source, destination);
-  } catch (error) {
-    if (movedOld) await rename(backup, destination).catch(() => {});
-    throw error;
-  }
-  return movedOld;
-}
-
 /**
- * Web и server dependencies публикуются отдельно от неизменяемого ELF исполнителя.
- * При сбое восстанавливаются каталоги до восстановления checkout, без записи runtime/cache.
+ * Сервер из исходников обновляет только собственные зависимости.
+ * Смена каталога происходит после проверок релиза, до перезапуска процесса.
+ * Если второй rename не удался, возвращаем прежний каталог до отката checkout.
  */
 async function publishBuild(root, source, job, progress) {
-  const webDestination = path.join(root, 'web', 'dist');
-  const serverDestination = path.join(root, 'server', 'node_modules');
-  const webBackup = `${webDestination}.grigdesk-backup-${job.id}`;
-  const serverBackup = `${serverDestination}.grigdesk-backup-${job.id}`;
-  let webMoved = false;
-  let serverMoved = false;
-  let webPublished = false;
-  let serverPublished = false;
+  const destination = path.join(root, 'server', 'node_modules');
+  const backup = `${destination}.grigdesk-backup-${job.id}`;
+  let moved = false;
+
+  await progress('publishing-server');
 
   try {
-    await progress('publishing-web');
-    webMoved = await replaceDir(path.join(source, 'web', 'dist'), webDestination, webBackup);
-    webPublished = true;
-    await progress('publishing-server');
-    serverMoved = await replaceDir(path.join(source, 'server', 'node_modules'), serverDestination, serverBackup);
-    serverPublished = true;
-
-
-  } catch (error) {
     try {
-      if (serverPublished) {
-        await rm(serverDestination, { recursive: true, force: true });
-
-        if (serverMoved) {
-          await rename(serverBackup, serverDestination);
-        }
+      await rename(destination, backup);
+      moved = true;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        throw error;
       }
-      if (webPublished) {
-        await rm(webDestination, { recursive: true, force: true });
+    }
 
-        if (webMoved) {
-          await rename(webBackup, webDestination);
-        }
+    await rename(path.join(source, 'server', 'node_modules'), destination);
+  } catch (error) {
+    if (moved) {
+      try {
+        await rename(backup, destination);
+      } catch (rollbackError) {
+        rollbackError.safeCode = 'publish_recovery_failed';
+        rollbackError.message = 'Не удалось вернуть предыдущие зависимости сервера.';
+
+        throw rollbackError;
       }
-
-    } catch (rollbackError) {
-      rollbackError.safeCode = 'publish_recovery_failed';
-      rollbackError.message = 'Частичная публикация требует восстановления; запуск DeepSeek заблокирован.';
-
-      throw rollbackError;
     }
 
     error.safeCode = 'publish_failed';
-    error.message = 'Не удалось атомарно опубликовать подготовленную сборку.';
+    error.message = 'Не удалось опубликовать подготовленные зависимости сервера.';
 
     throw error;
   }
-  return {
-    web: webMoved ? path.relative(root, webBackup) : null,
-    server: serverMoved ? path.relative(root, serverBackup) : null,
-  };
+
+  return { server: moved ? path.relative(root, backup) : null };
 }
 
 /**
@@ -400,23 +369,6 @@ async function main() {
     // npm может не создать node_modules у пакета без зависимостей; публикация каталога
     // при этом всё равно должна быть детерминированной.
     await mkdir(path.join(source, 'server', 'node_modules'), { recursive: true });
-    // `--include=dev` по той же причине, что и в кнопке пересборки: инструмент сборки
-    // web живёт в devDependencies. Через systemd-run worker стартует с чистым env и
-    // NODE_ENV не наследует, но fallback-ветка запускает его обычным spawn от сервера —
-    // там production передаётся, dev-зависимости не ставятся и сборка падает.
-    await command('npm', ['ci', '--include=dev', '--no-audit', '--no-fund'], { cwd: path.join(source, 'web') },
-      'web_dependencies_failed', 'Не удалось установить зависимости web.');
-
-    await stage(statePath, jobId, 'building');
-
-    await command('npm', ['run', 'build'], {
-      cwd: path.join(source, 'web'),
-      env: {
-        ...process.env,
-        VITE_GRIGDESK_VERSION: job.targetVersion,
-        VITE_GRIGDESK_SHA: job.targetSha,
-      },
-    }, 'web_build_failed', 'Production-сборка web завершилась ошибкой.');
 
     await stage(statePath, jobId, 'testing');
     await command(process.execPath, ['--test', 'tests/server/grigdesk-release.test.js'], {
@@ -429,7 +381,7 @@ async function main() {
     },
       'smoke_test_failed', 'Smoke-тест обновления завершился ошибкой.');
 
-    // Повторяем весь меняемый preflight после долгой установки зависимостей и сборки.
+    // Повторяем весь меняемый preflight после установки зависимостей и тестов.
     await ensureCheckout(rootDir, job, { requireMain: job.kind === 'update' });
 
     if (job.kind === 'update') {

@@ -12,7 +12,7 @@ Item {
     readonly property bool compact: width < Skin.limits.pipelineResult
     readonly property bool phone: width < Skin.limits.phone
     readonly property bool tiny: width < Skin.limits.pipelineTiny
-    readonly property bool editable: !!feed.book && !feed.book.legacy && (!feed.task || feed.preview)
+    readonly property bool editable: !!feed.book && (!feed.task || feed.preview)
     implicitHeight: Skin.sizes.heading
 
     RowLayout {

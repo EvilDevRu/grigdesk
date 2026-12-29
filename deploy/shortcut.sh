@@ -1,21 +1,9 @@
 #!/usr/bin/env bash
-# Ярлык GrigDesk: файл .desktop на рабочем столе и в меню приложений. Оба ведут прямо в
-# установленное окно (bin/grigdesk-app с runtime.json), а до его установки — в этот скрипт с open.
-# Одна реализация на два входа: вопрос установщика (deploy/install.sh) и кнопка
-# «Настройки → Сервер» (через сервер GrigDesk).
-#
-#   deploy/shortcut.sh install   создать или обновить оба файла
-#   deploy/shortcut.sh remove    убрать оба
-#   deploy/shortcut.sh refresh   переписать Exec в уже созданных файлах (после установки окна)
-#   deploy/shortcut.sh status    состояние строками «ключ<TAB>значение» — их читает сервер
-#   deploy/shortcut.sh open      щелчок по ярлыку до установки окна: grigdesk-ctl open
-#
-# Переходный ярлык запоминает каталог node на момент создания (GRIGDESK_NODE_DIR в Exec):
-# сессия рабочего стола не знает nvm, а единая команда без node не запустится.
+# Оба ярлыка открывают клиент Qt через ctl из этой же копии.
+# Скрипт обслуживает установщик и раздел настроек сервера.
 set -euo pipefail
 
 GRIGDESK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$GRIGDESK_DIR/deploy/lib/desktop-app.sh"
 NAME="grigdesk.desktop"
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -50,31 +38,6 @@ desktop_quote() {
   printf '"%s"' "$s"
 }
 
-# Новое окно установлено, если есть исполняемый bin/grigdesk-app и runtime.json: такое окно само
-# поднимает сервер, поэтому ярлыку не нужны ни переходный open, ни Node в PATH.
-window_installed() {
-  local app
-
-  app="$(grigdesk_desktop_app_path "$GRIGDESK_DIR")"
-
-  [ -f "$app" ] && [ -x "$app" ] && [ -f "$(grigdesk_desktop_runtime_path)" ]
-}
-
-# Строка Exec: прямо в установленное окно либо, в переходном режиме, в этот скрипт с open и
-# каталогом node на момент создания. Аргументы — в кавычках Desktop Entry.
-entry_exec() {
-  local node_dir
-
-  if window_installed; then
-    desktop_quote "$(grigdesk_desktop_app_path "$GRIGDESK_DIR")"
-    return 0
-  fi
-
-  node_dir="$(dirname "$(command -v node)")"
-  printf '/usr/bin/env %s %s open' \
-    "$(desktop_quote "GRIGDESK_NODE_DIR=$node_dir")" "$(desktop_quote "$LAUNCHER")"
-}
-
 # Файл ярлыка целиком переписывается одной записью: меню и рабочий стол всегда одинаковы.
 # Exec вычисляется вызывающим один раз на установку.
 write_entry() {
@@ -85,9 +48,9 @@ write_entry() {
 Type=Application
 Version=1.0
 Name=GrigDesk
-StartupWMClass=grigdesk
-Comment=Открыть GrigDesk; спящий сервер поднимется сам
-Comment[en]=Open the grigdesk; a stopped server is started first
+StartupWMClass=GrigDesk Qt
+Comment=Открыть GrigDesk Qt
+Comment[en]=Open GrigDesk Qt
 Exec=$exec_line
 Icon=$ICON
 Terminal=false
@@ -106,8 +69,6 @@ status() {
   printf 'menu\t%s\n' "$([ -f "$APPS_DIR/$NAME" ] && echo 1 || echo 0)"
 }
 
-# Ставит оба файла ярлыка с одной строкой Exec. Node в PATH нужен только переходному
-# ярлыку (open); ярлык на установленное окно создаётся и без него.
 install_shortcut() {
   local dir
   local exec_line
@@ -115,12 +76,8 @@ install_shortcut() {
     echo "каталог рабочего стола не найден — ярлык некуда класть" >&2
     return 1
   fi
-  if ! window_installed && ! command -v node >/dev/null 2>&1; then
-    echo "node не найден в PATH — ярлык не сможет прочитать настройки запуска" >&2
-    return 1
-  fi
   [ -x "$LAUNCHER" ] || chmod 755 "$LAUNCHER"
-  exec_line="$(entry_exec)"
+  exec_line="$(desktop_quote "$LAUNCHER") open"
 
   mkdir -p "$APPS_DIR"
   write_entry "$APPS_DIR/$NAME" "$exec_line"
@@ -134,30 +91,6 @@ install_shortcut() {
     update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
   fi
   echo "ярлык GrigDesk: $dir/$NAME и меню приложений"
-}
-
-# Установка окна меняет путь в Exec. Переписываются только существующие файлы ярлыка:
-# убранный человеком ярлык не возвращается, а без ярлыка команда ничего не делает.
-refresh_shortcut() {
-  local dir
-  local file
-  local exec_line=''
-
-  dir="$(desktop_dir 2>/dev/null || true)"
-
-  for file in "$APPS_DIR/$NAME" ${dir:+"$dir/$NAME"}; do
-    if [ -f "$file" ]; then
-      if [ -z "$exec_line" ]; then
-        exec_line="$(entry_exec)"
-      fi
-
-      write_entry "$file" "$exec_line"
-    fi
-  done
-
-  if [ -n "$exec_line" ] && command -v update-desktop-database >/dev/null 2>&1; then
-    update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
-  fi
 }
 
 remove_shortcut() {
@@ -181,16 +114,11 @@ notify() {
   echo "$1"
 }
 
-# Щелчок по переходному ярлыку: окно открывает единая команда, запуск службы она запрашивает
-# сама. Каталог Node из Exec ставится первым в PATH — графическая сессия его обычно не знает.
+# Команда запуска зависит от расположения ярлыка в исходниках или готовом комплекте.
 # Терминала у ярлыка нет, поэтому отказ показывается уведомлением с причиной из stderr.
 open_grigdesk() {
   local problem
   local executable="$GRIGDESK_DIR/bin/utilities/ctl"
-
-  if [ -n "${GRIGDESK_NODE_DIR:-}" ] && [ -x "$GRIGDESK_NODE_DIR/node" ]; then
-    export PATH="$GRIGDESK_NODE_DIR:$PATH"
-  fi
 
   if [[ -f "$GRIGDESK_DIR/release.json" ]]; then
     executable="$GRIGDESK_DIR/bin/grigdesk-ctl"
@@ -204,11 +132,10 @@ open_grigdesk() {
 case "${1:-}" in
   install) install_shortcut ;;
   remove) remove_shortcut ;;
-  refresh) refresh_shortcut ;;
   status) status ;;
   open) open_grigdesk ;;
   *)
-    echo "использование: deploy/shortcut.sh install|remove|status|open|refresh" >&2
+    echo "использование: deploy/shortcut.sh install|remove|status|open" >&2
     exit 2
     ;;
 esac

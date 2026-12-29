@@ -1,6 +1,6 @@
 # Проверка совместимости выпуска с режимом GLM
 
-Допуск выдаёт producer [grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh) и публикует
+Допуск выдаёт producer [grigdesk-dsh](../../../server/deepseek-distribution.json) и публикует
 в metadata каждого выпуска. GrigDesk перед установкой пересчитывает compatibility из
 входов кандидата и сверяет запись для фактического режима службы.
 Карточки и `grigdesk-ctl deepseek install` используют выбранный сервером режим `api` или `coding-plan`.

@@ -57,7 +57,7 @@ TestCase {
     }
 
     function list() {
-        channel.received({target: "server", tabs: [task, chat]})
+        channel.received({tabs: [task, chat]})
     }
 
     function frame() {
@@ -88,7 +88,7 @@ TestCase {
 
     /**
      * Старый кадр не выдаёт права на соседнюю задачу. Переключение порта
-     * очищает очередь, выбранный сервер, владельцев и изображение.
+     * очищает очередь, список вкладок и изображение.
      */
     function test_lateFrame() {
         session.watching = true
@@ -103,7 +103,7 @@ TestCase {
         compare(channel.last.tabId, task.tabId)
         session.port = 0
         frame()
-        compare(session.target, "")
+        verify(!session.listed)
         compare(session.selected, "")
         compare(session.tabs.length, 0)
         compare(session.image, "")
@@ -119,7 +119,7 @@ TestCase {
         list()
         frame()
         session.refresh()
-        channel.received({target: "server", tabs: [task]})
+        channel.received({tabs: [task]})
         compare(session.selected, "")
         verify(session.selectionLost)
         verify(!session.canInput)
@@ -141,7 +141,7 @@ TestCase {
         session.watching = true
         channel.received({error: "expired"})
         compare(session.failure, "browserUnsupported")
-        compare(session.target, "")
+        verify(!session.listed)
         verify(!session.polling.running)
         session.refresh()
         list()
@@ -173,9 +173,35 @@ TestCase {
         compare(session.failure, "browserUnknown")
         session.clearFailure()
         compare(session.failure, "")
-        verify(session.send("mode"))
-        channel.received({error: "expired"})
-        compare(session.failure, "browserModeChanged")
+    }
+
+    /**
+     * Получив пустой список, можно сразу создать вкладку в выбранном чате.
+     * После закрытия продолжаем опрос и сохраняем право открыть новую.
+     */
+    function test_emptyListAndPrepare() {
+        session.watching = true
+        verify(!session.listed)
+        channel.received({tabs: []})
+        verify(session.listed)
+        compare(session.tabs.length, 0)
+        const url = "https://example.test/"
+        verify(session.send("prepare", {url}))
+        compare(channel.last.chatId, "chosen")
+        compare(channel.last.url, url)
+        channel.received({tab: chat})
+        compare(channel.last.kind, "status")
+        channel.received({tabs: [chat]})
+        frame()
+        verify(session.send("close"))
+        channel.received({closed: true})
+        compare(channel.last.kind, "status")
+        channel.received({tabs: []})
+        verify(session.listed)
+        compare(session.selected, "")
+        compare(session.image, "")
+        verify(!session.canInput)
+        verify(session.send("prepare", {url}))
     }
 
     /**

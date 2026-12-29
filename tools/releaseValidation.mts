@@ -16,8 +16,8 @@ const CLASSIC_WORKFLOWS = new Set([
 const CLASSIC_JOBS = new Map<string, readonly string[]>([
   ['План и допуск выпуска', []],
   ['Сервер, shared и руководство', ['Общий прогон серверных проверок']],
-  ['Web-проверки', ['Общий прогон web-проверок']],
-  ['Сборка и подпись', ['Общая сборка web', 'Ключ подписи', 'Сборка комплекта', 'Deb-пакет',
+  ['Проверки Qt', ['Общий прогон проверок Qt']],
+  ['Сборка и подпись', ['Сборка клиента Qt', 'Ключ подписи', 'Сборка комплекта', 'Deb-пакет',
     'Свидетельство проверок']],
   ['Проверка готовых пакетов', ['Проверка готовых пакетов']],
   ['Публикация на сайт', []],
@@ -43,7 +43,7 @@ const ORCHESTRATION = new Set([
   'docs/grigdesk/server/README.md',
 ]);
 const CHECKS = [
-  'Общий прогон серверных проверок', 'Общий прогон web-проверок', 'Общая сборка web',
+  'Общий прогон серверных проверок', 'Общий прогон проверок Qt', 'Сборка клиента Qt',
   'Ключ подписи', 'Сборка комплекта', 'Deb-пакет', 'Свидетельство проверок',
 ];
 const COMMIT = /^[a-f0-9]{40}$/u;
@@ -400,7 +400,7 @@ export async function decodePipelineReceipt(value: unknown, recipeText: string,
 }
 
 /**
- * Полный кандидат требует успешных исходов всех обязательных server/web стадий.
+ * Полный кандидат требует успешных исходов всех обязательных server/qt стадий.
  * Один build-only receipt с правильным digest не доказывает выполнение тестов.
  */
 export async function verifyPipelineReceipts(directory: string, root: string): Promise<void> {
@@ -436,7 +436,7 @@ export async function verifyPipelineReceipts(directory: string, root: string): P
   }
 
   for (const stage of recipe.stages.filter((entry) =>
-    ['server', 'web'].includes(entry.group) && entry.required !== false)) {
+    ['server', 'qt'].includes(entry.group) && entry.required !== false)) {
     if (outcomes[stage.id]?.status !== 'success' || outcomes[stage.id]?.exitCode !== 0) {
       throw new Error('release_pipeline_receipt_missing');
     }

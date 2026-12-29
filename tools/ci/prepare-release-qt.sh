@@ -1,15 +1,42 @@
 #!/usr/bin/env bash
-# Одинаковый SDK в двух заданиях GitHub Actions для Linux x64.
-# В локальной сборке используется заранее установленный SDK.
+# Зависимости устанавливаются только на одноразовый runner, до передачи ключа выпуска.
+# Локальная сборка получает готовый Qt из GRIGDESK_QT_PREFIX или системного CMake.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && $(uname -m) == x86_64 ]]
 
-sudo apt-get install -y --no-install-recommends \
-  cmake ninja-build python3-venv libgl-dev libglx-dev libopengl-dev \
-  libxcb-cursor0 libxkbcommon-x11-0 libpulse0
-python3 -m venv "$RUNNER_TEMP/aqt"
-"$RUNNER_TEMP/aqt/bin/python" -m pip install --disable-pip-version-check 'aqtinstall==3.3.0'
-"$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop 6.10.2 linux_gcc_64 \
-  -O "$RUNNER_TEMP/qt" --timeout 45 --modules qtmultimedia \
-  --archives icu qtbase qtdeclarative qtsvg qttools qtmultimedia
-echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/6.10.2/gcc_64" >> "$GITHUB_ENV"
+[[ $# -ge 1 && $# -le 2 && $1 == --disposable-environment ]]
+[[ $# == 1 || $2 == --runtime-only ]]
+[[ ${RUNNER_TEMP:-} == /* && -n ${GITHUB_ENV:-} ]]
+case "$(uname -m)" in
+  x86_64) host=linux; arch=linux_gcc_64 ;;
+  aarch64 | arm64) host=linux_arm64; arch=linux_gcc_arm64 ;;
+  *) echo "Неподдерживаемая архитектура Linux: $(uname -m)" >&2; exit 1 ;;
+esac
+
+runtime=$(node --input-type=module -e '
+  import { qtRuntimePackages } from "./tools/linuxOfflinePackage.mts";
+  console.log(qtRuntimePackages.join(" "));
+')
+read -r -a packages <<< "$runtime"
+[[ ${#packages[@]} -gt 0 ]]
+sudo apt-get update
+if [[ ${2:-} == --runtime-only ]]; then
+  sudo apt-get install -y --no-install-recommends "${packages[@]}"
+  exit 0
+fi
+sudo apt-get install -y --no-install-recommends "${packages[@]}" \
+  build-essential cmake ninja-build python3-venv squashfs-tools desktop-file-utils \
+  libgl-dev libegl-dev libxkbcommon-dev
+
+base=$(mktemp -d "$RUNNER_TEMP/grigdesk-qt-XXXXXXXX")
+python3 -m venv "$base/aqt"
+"$base/aqt/bin/pip" install --no-cache-dir --disable-pip-version-check 'aqtinstall==3.3.0'
+(
+  cd "$base"
+  "$base/aqt/bin/aqt" install-qt "$host" desktop 6.10.2 "$arch" -O "$base/Qt" --modules qtmultimedia
+)
+prefixes=("$base"/Qt/6.10.2/*)
+prefix=${prefixes[0]}
+[[ ${#prefixes[@]} == 1 && -x "$prefix/bin/qt-cmake" ]]
+[[ -f "$prefix/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake" ]]
+bash tools/ci/prepare-appimage-runtime.sh "$base/appimage-tools"
+printf '%s\n' "GRIGDESK_APPIMAGE_TOOLS_PATH=$base/appimage-tools" "GRIGDESK_QT_PREFIX=$prefix" >> "$GITHUB_ENV"

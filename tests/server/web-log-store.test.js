@@ -8,16 +8,11 @@ import v8 from 'node:v8';
 import vm from 'node:vm';
 
 import { createWebLogStore } from '../../server/src/lib/webLog/store.ts';
-import { createWebLog } from '../../web/src/shared/webLog.ts';
+import { webLogEntry } from './helpers/webLog.mts';
 import { readWebLog } from '../../server/src/lib/webLog/reader.ts';
 
 function entry() {
-  const log = createWebLog({ now: () => new Date('2026-09-23T00:00:00Z'),
-    monotonicNow: () => 0, pageId: 'page-aaaaaaaaaaaaaaaa',
-    tabId: 'tab-bbbbbbbbbbbbbbbb', version: 'dev',
-    context: () => ({ route: '/chats', vis: 'visible', boot: null }) });
-  log.record('app.pagehide', { persisted: false });
-  return log.snapshot().entries[0];
+  return webLogEntry('app.pagehide', { persisted: false });
 }
 
 test('сервер добавляет rx, ротирует конкурентные записи и продолжает после рестарта', async (t) => {

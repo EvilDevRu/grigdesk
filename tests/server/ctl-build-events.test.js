@@ -8,25 +8,26 @@ import {
   fixture, expectedBuildCalls, expectedAllPhases, assertInterleavedPhases,
 } from './helpers/ctlBuildFixture.js';
 
-const server = ['server.node', 'server.build', 'server.install'];
-const web = ['web.dependencies', 'web.build'];
-const window = ['window.package', 'window.install'];
-const tasks = ['tracker.deps', 'tracker.build', 'pipeline.build', 'routes.deps', 'routes.build'];
-const voice = ['voice.deps', 'voice.build'];
+const server = ['server.dependencies', 'factory.build', 'server.node', 'server.build', 'server.install'];
+const qt = ['qt.configure', 'qt.build'];
 
 /**
- * Общие зависимости и установка окружают четыре независимые цепочки.
+ * После общих зависимостей сборщик запускает независимые цепочки.
  * Внутри каждой start/end строго упорядочены; между цепочками порядок не задан.
  */
 function assertAllEvents(actual) {
   const events = (steps) => steps.flatMap((id) => [`start\t${id}`, `end\t${id}\t0`]);
-  const before = events(['web.dependencies']);
-  const after = events(['window.install']);
-  const tracks = [server, ['web.build', 'window.package'], tasks, voice].map(events);
+  const before = events(['server.dependencies']);
+  const stages = [server.slice(1), ['utilities.build']];
+
+  if (process.platform === 'linux') {
+    stages.push(qt);
+  }
+
+  const tracks = stages.map(events);
 
   assert.deepEqual(actual.slice(0, before.length), before);
-  assert.deepEqual(actual.slice(-after.length), after);
-  assert.deepEqual([...actual].sort(), [...before, ...tracks.flat(), ...after].sort());
+  assert.deepEqual([...actual].sort(), [...before, ...tracks.flat()].sort());
 
   for (const track of tracks) {
     assert.deepEqual(actual.filter((event) => track.includes(event)), track);
@@ -35,11 +36,11 @@ function assertAllEvents(actual) {
 
 /**
  * FD 3 отделён от пользовательского вывода и захватывается с момента spawn.
- * Ребёнок запускает прежнюю оболочку только на изолированных командах фикстуры.
+ * Ребёнок запускает команду Go только на изолированных командах фикстуры.
  */
 function observedBuild(box, target, observed = true) {
   return new Promise((resolve, reject) => {
-    const child = spawn('/bin/bash', [path.join(box.root, 'bin/grigdesk-ctl'), 'build', target], {
+    const child = spawn(box.ctl, ['build', target], {
       cwd: '/',
       env: {
         ...box.env,
@@ -71,10 +72,9 @@ function observedBuild(box, target, observed = true) {
 }
 
 for (const [target, steps] of [
-  ['all', [...server, ...web, ...window]],
+  ['all', [...server, ...qt]],
   ['server', server],
-  ['web', web],
-  ['window', [...web, ...window]],
+  ...process.platform === 'linux' ? [['window', qt], ['qt', qt]] : [],
   ['apk', ['apk.build']],
 ]) {
   test(`BE-STEPS: ${target}, реальные границы fd 3 и прежний argv`, async (t) => {
@@ -96,7 +96,7 @@ for (const [target, steps] of [
     assert.doesNotMatch(result.stdout + result.stderr, /start\t|end\t|hint\t/u);
 
     if (steps.includes('server.install')) {
-      assert.match(result.events, target === 'all' ? /hint\tqueued-server\n/u : /hint\tselect-server\n/u);
+      assert.match(result.events, /hint\tselect-server\n/u);
     }
   });
 }
@@ -114,13 +114,14 @@ test('BE-STEPS: отказ APK завершает свою стадию исхо
 });
 
 for (const [stage, command, argument, code, count] of [
-  ['server.node', null, null, 1, 1],
-  ['server.build', 'npm', 'build:binary', 21, 2],
-  ['server.install', 'npm', 'install:binary', 22, 3],
-  ['web.dependencies', 'npm', 'install', 26, 1],
-  ['web.build', 'npm', 'build', 23, 2],
-  ['window.package', 'npm', 'dist', 24, 3],
-  ['window.install', 'desktop', 'install', 25, 4],
+  ['server.node', null, null, 1, 2],
+  ['server.build', 'npm', 'build:binary', 21, 3],
+  ['server.install', 'npm', 'install:binary', 22, 4],
+  ['server.dependencies', 'npm', 'install', 26, 1],
+  ...process.platform === 'linux' ? [
+    ['qt.configure', 'cmake', '-S', 24, 1],
+    ['qt.build', 'cmake', '--build', 25, 2],
+  ] : [],
 ]) {
   test(`BE-STEPS: отказ ${stage}, end с кодом и без будущих фаз`, async (t) => {
     const box = await fixture(t);
@@ -131,13 +132,16 @@ for (const [stage, command, argument, code, count] of [
       await box.fail(command, argument, code);
     }
 
-    if (stage === 'web.dependencies') {
+    if (stage === 'server.dependencies') {
       await fs.rm(path.join(box.root, 'server/node_modules'), { recursive: true });
     }
 
-    const target = stage.startsWith('server.') ? 'server' : 'window';
+    const target = stage.split('.')[0];
     const result = await observedBuild(box, target);
-    const steps = target === 'server' ? server : [...web, ...window];
+    const steps = {
+      server,
+      qt,
+    }[target];
     const index = steps.indexOf(stage);
     const expected = steps.slice(0, index).flatMap((id) => [`start\t${id}`, `end\t${id}\t0`]);
 

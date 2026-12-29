@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { rootCertificates } from 'node:tls';
 
+import { HELP_LOCALES } from '../../../shared/help/helpContracts.ts';
+import { compileHelpSources } from '../../../shared/node/helpSources.ts';
 import { createRegistryPlugin, type BuildOptions } from '../../../server/scripts/sea/bundle.mts';
 import { createModuleUrlsPlugin } from '../../../server/scripts/sea/moduleUrls.mts';
 import { copyResources, type ResourceManifest } from '../../../server/scripts/sea/resources.mts';
@@ -119,7 +121,32 @@ for (const name of ['package.json', 'package-lock.json']) {
 }
 
 const version = (await readFile(path.join(runtime, 'VERSION'), 'utf8')).trim();
-const contentId = createHash('sha256').update(await readFile(bundle)).digest('hex');
+const hash = createHash('sha256').update(await readFile(bundle));
+
+// Пробный сервер работает в режиме исходников. Записываем только поля проверенного
+// каталога и сами статьи. Другие файлы рабочей копии не должны попасть в архив.
+for (const locale of HELP_LOCALES) {
+  const guide = await compileHelpSources(root, { version, commit: 'source' }, locale);
+  const target = path.join(runtime, 'docs/grigdesk/guide', locale);
+  const catalog = guide.articles.map(({ id, file, title, section, keywords }) => ({
+    id,
+    file,
+    title,
+    section,
+    keywords,
+  }));
+
+  await mkdir(target, { recursive: true });
+  await writeFile(path.join(target, 'catalog.json'), JSON.stringify(catalog) + '\n');
+
+  for (const article of guide.articles) {
+    await writeFile(path.join(target, article.file), article.markdown);
+  }
+
+  hash.update(guide.revision);
+}
+
+const contentId = hash.digest('hex');
 const identity = {
   schema: 1,
   packagingVersion: 1,

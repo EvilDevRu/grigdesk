@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { sealUiRelease } from '../../../../desktop/src/uiRelease.ts';
-import { startPipe } from '../../../../desktop/src/pipe/pipeServer.ts';
-import { createUpstream } from '../../../../desktop/src/pipe/upstream.ts';
-import { API_VERSION } from '../../../../shared/client/apiVersion.ts';
 import { AuthStore } from '../../../../server/src/lib/authStore.ts';
 import { environment, freePort, ready, tracked, within } from './common.mts';
 
@@ -30,10 +26,6 @@ while (mobilePort === port) {
   mobilePort = await freePort();
 }
 
-await mkdir('/D/ui-source', { recursive: true });
-await writeFile('/D/ui-source/index.html', '<!doctype html><h1>sea-protocol-ui</h1>');
-await sealUiRelease('/D/ui-source');
-
 const origin = `http://127.0.0.1:${port}`;
 const env = {
   ...environment(),
@@ -42,7 +34,6 @@ const env = {
 };
 const run = tracked(path.join(root, 'server/grigdesk-server'), [], env);
 const headers = { cookie, Origin: origin };
-let pipe: Awaited<ReturnType<typeof startPipe>> | undefined;
 
 try {
   await ready(run, port);
@@ -85,29 +76,20 @@ try {
   assert.equal(page.status, 200);
   assert.match(await page.text(), /GrigDesk открывается в приложении/);
 
-  const upstream = createUpstream({
-    address: origin,
-    windowKey: () => readFile('/D/window-auth/key', 'utf8'),
+  const session = await fetch(origin + '/api/auth/window-session', {
+    method: 'POST',
+    headers: { 'x-grigdesk-window-key': (await readFile('/D/window-auth/key', 'utf8')).trim() },
   });
 
-  pipe = await startPipe({
-    port: 0,
-    uiDir: '/D/ui-source',
-    secret: 'synthetic-sea-pipe-secret',
-    appApi: API_VERSION,
-    upstream,
+  assert.equal(session.status, 200);
+
+  const localCookie = session.headers.getSetCookie().find((item) => item.startsWith('grigdesk_sid='));
+
+  assert.ok(localCookie);
+
+  const devices = await fetch(origin + '/api/devices', {
+    headers: { cookie: localCookie.split(';')[0]! },
   });
-
-  const pipeHeaders = { cookie: 'grigdesk_pipe=synthetic-sea-pipe-secret' };
-  const packagedUi = await fetch(pipe.origin, { headers: pipeHeaders });
-
-  assert.equal((await fetch(pipe.origin)).status, 403);
-  assert.equal(packagedUi.status, 200);
-  assert.match(await packagedUi.text(), /sea-protocol-ui/);
-  await upstream.probe();
-  assert.equal(upstream.state().status, 'online', JSON.stringify(upstream.state()));
-
-  const devices = await fetch(`${pipe.origin}/api/devices`, { headers: pipeHeaders });
 
   assert.equal(devices.status, 200);
   assert.deepEqual((await devices.json() as { devices: unknown[] }).devices, []);
@@ -170,11 +152,11 @@ try {
 
   assert.equal(version.updateCapability.kind, 'package');
 
-  for (const route of ['apply', 'update', 'web-rebuild']) {
+  for (const route of ['apply', 'update']) {
     const response = await fetch(`${origin}/api/system/${route}`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify(route === 'web-rebuild' ? {} : {
+      body: JSON.stringify({
         expectedCheckoutSha: 'a'.repeat(40), ...(route === 'update' ? { targetTag: 'v1.2.3' } : {}),
       }),
     });
@@ -187,8 +169,7 @@ try {
   console.log(JSON.stringify({
     unauthorized: true,
     apiOnly: true,
-    packagedPipeUi: true,
-    pipeDevices: true,
+    windowDevices: true,
     deviceCli: true,
     apiVersion: true,
     sessionSse: true,
@@ -197,7 +178,6 @@ try {
     anonymousCodes,
   }));
 } finally {
-  await pipe?.close();
 
   const stopped = await run.stop();
 

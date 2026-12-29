@@ -67,7 +67,7 @@ HTTP и SSE `providers-usage` возвращают полную карту вс�
 Актуальная кнопка передаёт `{ providerId }`; ручная проверка работает и при false.
 Фактический режим сверяется по GET prefs и полю `autoRefresh` снимка квот, а не по
 неприменённому черновику настроек. Устройство и выбранный сервер тоже должны совпадать.
-Контракт пакета — [интерфейс внутри приложения](../web/packaged-ui.md).
+Контракт пакета — [интерфейс внутри приложения](../overview/unified-client.md).
 
 Prefs GET/ACK и usage/SSE используют общий revision guard providers store. Меньшая ревизия
 не откатывает принятый режим или карту квот. Ответ старого сервера без metadata не стирает
@@ -116,8 +116,8 @@ in-flight теряют право записывать снимки, backoff, и
 usage/access/runtime-тесты и mounted settings-usage-policy/provider-usage-error.
 В живой проверке через авторизованный Vite-интерфейс ручная кнопка Codex получила свежий
 успешный снимок при false. Повтор запроса прежнего клиента без id подтвердил 400
-`provider_required`. Автоматика при true и установка обновлённых desktop/Android-пакетов
+`provider_required`. Автоматика при true и установка обновлённого APK
 в этой проверке не запускались.
 
 Связанные контракты: [живые квоты](live-account-quotas.md),
-[прогноз](usage-forecast-reference.md), [общие черновики prefs](../web/settings-preferences.md).
+[прогноз](usage-forecast-reference.md), [История. общие черновики prefs](../ui-history/settings-preferences.md).

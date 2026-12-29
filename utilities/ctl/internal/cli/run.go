@@ -115,17 +115,10 @@ func dispatch(ctx context.Context, args arguments, settings service.Settings, tt
 	switch args.kind {
 	case "artifacts-cleanup":
 		return cleanup.Run(ctx, settings, args.tail, terminal)
-	case "open":
-		window := service.OpenWindow(settings, terminal)
-		if service.WindowStartsServer(settings) {
-			return window
+	case "open", "open-qt":
+		if settings.Portable {
+			return service.OpenPortableWindow(settings, terminal)
 		}
-		server := service.Server(ctx, settings, service.Action{Name: "start"}, terminal)
-		if window != 0 {
-			return window
-		}
-		return server
-	case "open-qt":
 		return source.OpenQt(settings, terminal)
 	case "server":
 		switch args.action.Name {

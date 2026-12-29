@@ -1,27 +1,18 @@
 # Machines and connections
 
-Desktop and Android applications share an interface; the selected machine performs actions.
+The selected machine's server runs your actions and stores data. To pair another
+device, open the machine menu on a computer that is already connected.
 
 ## Before you begin
 
-For remote work the server must be running and reachable through the configured direct or relay route.
-Install the full Android application separately.
+Keep the server running. Check that the new device can reach the server directly
+or through the relay. Keep the QR code and pairing string private.
 
 ## What to do
 
-1. Open machines and select the local installation or add a remote one.
-2. On the server, choose Connect device in the top bar or in Server access.
-   Use the QR code or click the copy icon next to the pairing string.
-   For direct pairing with the desktop app, choose Connect computer in the device list.
-3. Scan/paste it in the client, verify the machine and confirm.
-4. Wait for connection. After temporary failure, Connect now and inspect route status.
-5. Revoke devices on the server when needed. Revoking the current device disconnects it.
-
-The server saves its certificate when direct access is first enabled. After an update,
-the app uses the existing pairing and the saved server certificate.
-
-In the Android probe APK, select **This device** and choose **Connect now** to restart
-the local server if its process has exited. The workspace opens when the server is ready.
+Choose Phone for a QR code or Computer for a direct pairing string.
+On the new device choose Add machine. After pairing, verify the server name
+and check that your projects are available.
 
 ## Connecting in GrigDesk Qt
 
@@ -52,13 +43,10 @@ if it expires. To revoke access for a paired device, open Settings → Connectio
 
 ### Set up remote access through a VPS in Qt
 
-Leave your home machine on. Both the home machine and your phone need access to the
-relay port. The operating system chooses the route. The relay works with or without a VPN.
-On a direct connection, the VPS can see your home network's public IP address.
-
-If an earlier version showed “Waiting for VPN”, update the home server, open Remote
-access, select Continue for the same job and choose Check link. You can do this
-without reinstalling the relay or entering the SSH password again.
+Keep the home machine on. Both it and the phone need access to the relay port.
+For a public relay, some server versions require a VPN. If you see Waiting for VPN,
+restore VPN access on the home machine, open Remote access, resume the same job
+and select Check link.
 
 Use a VPS running Ubuntu or Debian x86-64 with systemd and glibc 2.28 or later.
 Check SSH access and allow incoming connections on a free TCP port for the relay,
@@ -165,42 +153,15 @@ access, open Settings → Connections → Devices on the server.
 
 ## Remote access and replacing a VPS
 
-On the home server, open Settings → Connections → Server access → Remote access
-or run `grigdesk-ctl relay setup`.
-Verify the home machine: console and window share its job list, including first setup.
-Enter a name, SSH address, username and password/key file.
-Verify the SSH fingerprint against a trusted source, review Ubuntu/Debian x64 with systemd checks and confirm changes.
-The VPS needs neither Docker nor Node.
-If the wizard cannot retrieve the fingerprint, check the SSH address and whether the VPS
-is reachable, then retry the check in the same job.
+Open Remote access in the machine menu. In the home server's terminal, use
+`grigdesk-ctl relay setup` for the wizard and `grigdesk-ctl relay status` to check connectivity.
 
-`grigdesk-ctl relay status` reports connection states for configured relays.
-For manual installation, expand **Configure relay** on the **Server access** page,
-add the relay address, and download `relay.env`. The file contains a private key.
-Set its permissions to `0600`. A manually started relay listens on port 7443 by default.
-To listen on port 8443, for example, add `RELAY_PORT=8443` to the file.
-The setup wizard sets the port automatically. Follow the card instructions to run
-`grigdesk-relay` on the relay host. Pair the phone from the shared device access page.
-After channel verification, obtain QR and wait separately for the phone to connect.
-You may close and later reopen the same job; do not delete configuration for a temporary connection failure.
-In the console, use the arrow keys to select a job or “Use a new VPS”, then press Enter.
-Typing the job number or 0 for a new VPS also works. SSH method, key trust and installation
-use the same controls.
-If an old job awaits fingerprint, access or installation confirmation, end that wait with its separate confirmation
-before entering a new server. This does not cancel an already accepted installation.
-Escape closes only the wizard and returns focus to settings.
-
-For another VPS use Restore on new server or `grigdesk-ctl relay restore`.
-The home installation keeps identity, certificates and devices.
-With the same DNS/port, point DNS to the new VPS and recheck without new pairing.
-For a changed address, use Connection parameters → Change address → Update route by QR or string on the phone
-and confirm the selected machine's QR. Keys and trust remain.
-If unavailable, update the app in place without deleting data.
-If installation stops after replacing the executable on a VPS, reopen the job with Continue setup and choose
-Resume installation over SSH. Verify the existing VPS host key and confirm the selected release.
-If the job is waiting for DNS, point the domain to the right VPS and choose Check.
-If an old job was waiting for VPN, update the home server, select Continue setup and choose Check.
-Home identity and phone keys are preserved.
+For a planned move from a trusted VPS, run `grigdesk-ctl relay restore`.
+If the name and port are unchanged, point DNS at the new host and check connectivity.
+If the address changed, get a fresh string or QR code from the machine menu and
+update the connection on each device. After a disconnect, check DNS, the VPN
+and the relay port. For an interrupted installation, resume the existing job
+and verify the SSH fingerprint.
 
 ## Result
 
@@ -210,7 +171,7 @@ Update a remote server using its CLI. Connection loss never permits an automatic
 
 ## Limits and recovery
 
-Temporary shell unavailability preserves the machine and retries its state, with a message in the interface language.
+The client keeps the selected machine and retries after a temporary connection failure.
 Create expired pairings again and keep QR/strings private.
 A changed server identity requires owner verification.
 Selecting remote does not itself stop the local server.

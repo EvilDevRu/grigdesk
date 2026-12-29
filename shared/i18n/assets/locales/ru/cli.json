@@ -21,13 +21,7 @@
   },
   "open": "Открыть окно",
   "openDescription": "запустить GrigDesk",
-  "openLegacy": "Открыть окно (legacy)",
-  "openLegacyDescription": "запустить GrigDesk в Electron",
-  "openQt": "Открыть окно",
-  "openQtDescription": "запустить Qt-клиент GrigDesk",
-  "openWindowQuestion": "Открыть окно GrigDesk?",
   "skipOpen": "Не открывать",
-  "openWindowNavigation": "↑↓ выбор · Enter подтвердить · Д/Н · Esc не открывать",
   "status": "Состояние",
   "statusDescription": "сервер, окно, посредник, связи",
   "server": "Сервер",
@@ -36,7 +30,7 @@
   "devices": "Устройства",
   "devicesDescription": "привязать телефон по QR, список, отозвать",
   "build": "Сборка",
-  "buildDescription": "сервер, веб, окно, tasks, voice, APK, переносимый комплект",
+  "buildDescription": "сервер, Qt-клиент, утилиты Go и Android APK",
   "development": "Разработка",
   "developmentDescription": "dev-режим, зависимости, run и Harness",
   "exit": "Выход",
@@ -58,13 +52,9 @@
   "namePrompt": "Введите имя устройства (Esc — отмена):",
   "idPrompt": "Введите id устройства (Esc — отмена):",
   "all": "Всё",
-  "allDescription": "(server, desktop, tasks, voice) — параллельная сборка и установка",
+  "allDescription": "сервер, утилиты Go и Qt-клиент на Linux",
   "serverOnly": "Только сервер",
   "serverOnlyDescription": "собрать и установить серверный ELF",
-  "web": "Только веб",
-  "webDescription": "подготовить зависимости и собрать веб",
-  "window": "Окно вместе с вебом",
-  "windowDescription": "собрать веб, упаковать и установить окно",
   "deepseek": "DeepSeek Harness",
   "deepseekInstall": "Установить DeepSeek Harness",
   "deepseekInstallPrompt": "Установить выпуск DeepSeek Harness {tag}?",
@@ -82,7 +72,7 @@
     "deepseek_package_unavailable": "Пакет DSH недоступен по сохранённому пути."
   },
   "apk": "Android APK",
-  "apkDescription": "собрать приложение со встроенным вебом",
+  "apkDescription": "собрать Qt-клиент для Android",
   "qt": "Qt-клиент",
   "qtDescription": "собрать настольное приложение из client/",
   "qtClient": {
@@ -95,11 +85,11 @@
     "opening": "Qt-клиент открывается."
   },
   "dev": "Dev-режим",
-  "devDescription": "сервер и веб с обновлением при правке",
+  "devDescription": "сервер с перезапуском при правке",
   "deps": "Зависимости",
   "depsDescription": "подготовить зависимости разработки",
   "run": "Run",
-  "runDescription": "собрать веб и запустить сервер",
+  "runDescription": "запустить сервер из исходников",
   "source": "исходники",
   "portable": "переносимый комплект",
   "release": "готовая поставка",
@@ -113,18 +103,6 @@
   "buildDone": "Сборка завершена",
   "buildFailed": "Сборка не выполнена (код {code}). {log}",
   "interrupted": "прервано",
-  "total": "Общее время: {time}",
-  "summaryAll": "Поставлены сервер, веб, окно, tasks и voice.",
-  "summaryServer": "Поставлен сервер: {path}",
-  "summaryWeb": "Собран веб: {path}",
-  "summaryWindow": "Поставлено окно: {path}; веб собран.",
-  "summaryApk": "Собран APK: {path}",
-  "reopen": "Закройте окно и откройте снова — запустится новый код.",
-  "webHint": "Окно покажет новый веб после grigdesk-ctl build window.",
-  "selectServer": "Для выбора этого сервера окном: grigdesk-ctl desktop use-server {path}",
-  "serverQueued": "При следующем запуске окно выберет сервер этой сборки.",
-  "serverNotSelected": "Окно сохраняет выбор другой установки сервера; новый сервер ещё не выбран.",
-  "historyError": "Не удалось сохранить длительности: {reason}",
   "states": {
     "ready": "работает",
     "starting": "запускается",
@@ -145,36 +123,19 @@
       "build": "Qt: сборка клиента"
     },
     "apk": {
-      "build": "APK: сборка веба и Android-приложения"
+      "build": "APK: сборка Qt для Android"
     },
     "server": {
+      "dependencies": "Сервер: зависимости",
       "node": "Сервер: подготовка Node",
       "build": "Сервер: сборка",
       "install": "Сервер: установка"
     },
-    "web": {
-      "dependencies": "Веб: зависимости",
-      "build": "Веб: сборка"
+    "factory": {
+      "build": "Сборка Factory"
     },
-    "window": {
-      "dependencies": "Окно: зависимости",
-      "package": "Окно: упаковка",
-      "install": "Окно: установка"
-    },
-    "tracker": {
-      "deps": "Tasks: зависимости",
-      "build": "Tasks: сборка"
-    },
-    "pipeline": {
-      "build": "Конвейер: сборка CLI"
-    },
-    "routes": {
-      "deps": "Маршруты: зависимости",
-      "build": "Маршруты: сборка CLI"
-    },
-    "voice": {
-      "deps": "Voice: зависимости",
-      "build": "Voice: сборка"
+    "utilities": {
+      "build": "Сборка утилит Go"
     }
   },
   "screens": {
@@ -218,8 +179,8 @@
       "startServer": "Запустить сервер: grigdesk-ctl server start",
       "serverLog": "Журнал сервера: grigdesk-ctl server logs",
       "installServer": "Установить службу: deploy/install.sh --no-autostart",
-      "installWindow": "Установить окно: grigdesk-ctl desktop install",
-      "openWindow": "Открыть окно: grigdesk-ctl",
+      "installWindow": "Собрать Qt-клиент: grigdesk-ctl build qt",
+      "openWindow": "Открыть окно: grigdesk-ctl open",
       "startRelay": "Запустить посредника: grigdesk-ctl relay start",
       "relayLog": "Журнал посредника: grigdesk-ctl relay logs",
       "selectRelay": "Выбрать посредника: GRIGDESK_RELAY_PROJECT в .env"
@@ -476,31 +437,24 @@
     "buildDescription": "полный релизный прогон в отдельной копии",
     "linuxX64": "Linux x64",
     "linuxX64Description": "полный релизный прогон в отдельной копии",
-    "windowsX64": "Windows x64",
-    "windowsX64Description": "локальный офлайн-ZIP с окном и сервером, для упаковки нужен Wine",
     "android": "Android APK",
-    "androidDescription": "debug-сборка приложения со встроенным интерфейсом",
-    "macos": "macOS Apple Silicon",
+    "androidDescription": "отладочная сборка клиента Qt для телефона",
     "linuxArm64": "Linux ARM64",
-    "windowsArm64": "Windows ARM64",
     "unavailable": "недоступно",
     "unavailableDescription": "Сборка этой цели из меню недоступна.",
     "progress": {
       "snapshot": "Снимок исходников",
       "setup": "Подготовка Node.js и рабочих копий",
-      "windows": "Упаковка Windows x64",
       "acceptance": "Проверка установки",
       "record": "Запись проверенного кандидата",
       "scope": {
         "server": "Сервер",
-        "web": "Веб",
+        "qt": "Qt",
         "build": "Сборка"
       },
       "stages": {
         "bundle-install": "Общие зависимости",
-        "server-install": "Зависимости сервера",
         "qwen-test-cli": "Qwen CLI для тестов",
-        "web-install": "Зависимости веба",
         "server-browser": "Chromium для тестов",
         "server-environment": "Проверка окружения",
         "server-tests": "Серверные тесты",
@@ -510,11 +464,11 @@
         "routes-tests": "Тесты маршрутов",
         "installer-tests": "Тесты установщика",
         "distribution-cli-tests": "Тесты команд дистрибутива",
-        "web-environment": "Проверка окружения",
-        "web-tests": "Веб-тесты",
-        "web-build": "Сборка веба",
         "bundle": "Упаковка дистрибутива",
-        "deb": "Сборка DEB-пакета"
+        "deb": "Сборка DEB-пакета",
+        "qt-environment": "Проверка окружения Qt",
+        "qt-tests": "Проверка Qt",
+        "qt-build": "Сборка Qt"
       }
     },
     "check": "Проверить кандидат",

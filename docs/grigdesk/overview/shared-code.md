@@ -14,15 +14,14 @@
 - `shared/node/<тема>.ts` — общие функции только для Node. Браузер не импортирует их напрямую или транзитивно.
 - `server/src/lib/` — серверные сервисы, права, файловое состояние, lifecycle и интеграции,
   которым не нужен общий контракт с другими пакетами.
-- `web/src/shared/` — представление, DOM, Vue и клиентский lifecycle. Общая арифметика и
-  валидация без зависимости от окна могут жить в `shared/`.
+- `client/core/` — подключение, состояние и данные разделов Qt на Go.
+- `client/ui/` — страницы, общие элементы QML и переходы между ними.
 - `tests/helpers/<тема>/` и `tests/*/helpers/` — фикстуры и поддержка тестов. Тестовые
   помощники не становятся зависимостью продукта и не кладутся в `shared/`.
 
-Одинаковое имя файла не означает общий модуль: `shared/chat/chatHistoryStepReuse.ts`
-содержит протокол, а `web/src/shared/chatHistoryStepReuse.ts` — состояние конкретного
-экземпляра Vue store. При переносе разрешай относительный импорт от файла-импортёра;
-замена подстроки `shared/` не различает эти границы.
+Состояние конкретного окна живёт в клиенте. Общие структуры для Go и контракты
+TypeScript должны согласовываться с API. Их совместимость проверяют примеры
+в `tests/qt/` с настоящими ответами тестового сервера.
 
 В `shared/` нет импортов собственного кода за его пределами и сторонних пакетов. Node built-ins
 разрешены только в `shared/node/`; зависимости пакетов со своим `node_modules` передаются
@@ -31,7 +30,7 @@
 `shared/package.json` сохраняет ESM-границу. Общего barrel на все области нет: потребитель
 импортирует нужный модуль, чтобы не включать посторонние области в сборку.
 
-## Отдельный клиент Go и Qt Quick
+## Клиент на Go и Qt Quick
 
 Повторное использование между Linux и Android описано в [архитектуре клиента](qt-client.md).
 В `client/core/application/registry.go` регистрируются разделы и их обработчики.
@@ -142,9 +141,9 @@
 | `plugins/sandboxes/` | Контракт стендов и песочниц | Node, браузер |
 | `plugins/showcase/` | Презентации: сцены, цепочки, таймлайн, озвучка и синхронизация | Node, браузер |
 | `plugins/ssh/` | Контракты SSH, сессий и доверия ключам хостов | Node, браузер |
-| `desktop/` | Описание установки, типы DeviceIdentity/IdentityStore, контракт окон и путь ключа доступа | Node, браузер |
-| `i18n/` | Чистый переводчик, descriptors, каталоги RU/EN, LocaleSource и Intl; [контракт](../web/interface-language.md) | Node, браузер |
-| `browser/` | Настройки, вкладки, DOM и `grigdesk_browser` для [окна](../web/browser-workspace.md) и [сервера](../server/agent-browser.md) | Node, браузер |
+| `runtime/desktopRuntime.ts`, `runtime/windowKeyPath.ts` | Описание локального сервера и путь ключа окна | Node |
+| `i18n/` | Чистый переводчик, descriptors, каталоги RU/EN, LocaleSource и Intl; [История. контракт](../ui-history/interface-language.md) | Node, браузер |
+| `browser/` | Типы команд, ограничения и доступ к [серверному браузеру](../server/agent-browser.md) | Node, браузер |
 | `client/` | Подключение приложений: версия API, строка привязки, API оболочки | Node, браузер |
 | `mobile/` | DTO и проверка публичных параметров задания установки ретранслятора | Node, браузер |
 | `help/` | Корпус справки, ограниченный поиск, порционное чтение и контекстные ссылки | Node, браузер |
@@ -163,9 +162,6 @@
 
 | Модуль | Назначение |
 |---|---|
-| `web/src/ui.ts` → `UiActivityBadge` | [Точка или число, кольцо работы, пульсация и масштаб](../web/activity-badge.md) для чатов и верхней панели |
-| `web/src/shared/providerModelSelect.ts` | Допуск доступного исполнителя и непрозрачные значения селекта; `ProviderModelSelect.vue` объединяет представление моделей чата, арбитра и плагинов |
-| `web/src/features/providers/providerLocale.ts:providerAvailability`, `providerChatReadiness` | Статус подключения и отдельная готовность чата по установке, доступу и моделям; настройки и подвал выбора модели используют общую проекцию |
 | `server/src/lib/modelTokenLimits.ts` | `resolveModelTokenLimits` независимо выбирает проверенные окно и потолок ответа по приоритету источников. `openAiModelTokenLimits` читает записи OpenAI-совместимого `/models` |
 | `server/src/lib/modelsDev.ts` | `readModelsDevCatalog` читает публичные данные провайдера по точному ID и адресу Chat Completions. Общий кэш объединяет запросы, при временном отказе сохраняет только лимиты |
 | `qwen/catalog.ts` | Паспорт модели и уровни усилия. Лимиты из `tokenLimits.ts` и `modelTokenLimits.ts` |
@@ -173,14 +169,14 @@
 | `server/src/lib/chat/visionModel.ts` | Выбор vision-модели из живого каталога провайдера по `inputModalities`: первая чат-пригодная запись, без модели в UI |
 | `server/src/lib/chat/visionRoots.ts:chatVisionRoots` | Корни vision-инструмента: рабочая область разговора, вложения и только собственные артефакты запусков; общая папка артефактов прав чтения не даёт |
 | `shared/runtime/storageCleanup.ts` | Контракты [хранилища проекта](../server/project-storage.md), действия, предел выбора, пороги и расчёт свободного места для хода |
-| `shared/node/storageFolders.ts` | Проверка и удаление тем и запусков по дескрипторам, учёт общих inode при выборе через окно, ctl и автоочистке |
+| `shared/node/storageFolders.ts` | Проверка и удаление тем и запусков по дескрипторам, учёт общих inode в серверном API, ctl и при автоматической очистке |
 | `shared/node/artifactLocks.ts` | Блокировки сборок, проверка владельцев, исключения для файлов зависимостей и защита связанных ворктри |
 | `server/src/lib/storageCleanup.ts` | [Общий сервис окна и ctl](../server/storage-cleanup.md), снимки, расчёт, проверка подтверждения, исполнение и журнал |
 | `server/src/lib/qwen/workspace.ts:resolveQwenWorkspace` | Общая для адаптера и runtime проверка физических рабочих корней Qwen, сортировка и удаление повторов, отказ корня внутри скрываемых `.env`/`.qwen` |
 | `server/src/lib/qwen/steps.ts:createQwenSteps`, `createQwenTextSteps` | Раздельные буферы участников, parent инструментов, id смыслового блока и однократный flush при границе/выходе; общий `foldChatSteps` отображает legacy-дельты по capability адаптера |
-| `browser/browserTabs.ts`, `browser/browserProtocol.ts`, `browser/pageSnapshot.ts` | Общие эпохи доступа, таймер простоя, изолированный мир страницы и DOM-команды Chromium и Electron |
-| `browser/serverBrowserContracts.ts` | Публичные режимы, вкладки, снимки и закрытый набор действий человека из панели Qt |
-| `browser/browserContract.ts`, `browser/browserActions.ts`, `browser/browserTool.ts`, `browser/browserLimits.ts` | Безопасные defaults/URL, распознавание адресной строки и поиск, закрытые actions, provider-neutral tool schema и срок простоя агентских вкладок |
+| `browser/serverBrowserContracts.ts` | Список серверных вкладок, снимки и закрытый набор действий человека из панели Qt |
+| `browser/browserContract.ts`, `browser/browserActions.ts`, `browser/browserTool.ts`, `browser/browserLimits.ts` | Проверка адресов HTTP(S), допустимые действия, схема инструмента и срок простоя вкладок |
+| `server/src/lib/browser/browserResult.ts` | Публичные коды отказов, поля ответа и проверка снимков для чата, CLI и MCP |
 | `plugins/providerUsageResources.ts` | Проверка JSON-ресурсов фонового плагина, безопасных ссылок и собственных переводов для всплывашки исполнителя |
 | `plugins/sandboxes/serviceHost.ts` | Проверка имени хоста стенда без схемы, порта и пути; профиль на сервере и ссылки в браузере |
 | `chat/chatPermissionModes.ts` | Маркер явного выбора режима конкретного чата и server-owned action-матрица work tools |
@@ -198,15 +194,13 @@
 | `node/logArchives.ts` | Потоковый gzip, восстановление raw, импорт прежнего .1 и снимки чтения по inode |
 | `node/rotatingLog.ts` | Общий Writable для stdout/stderr: ротация по размеру и пределы числа, возраста и объёма архивов |
 | `tools/goReleaseUtility.mts` | [Сборка семи утилит на Go](go-utilities-build.md), включая ретранслятор, и проверка версии, платформы и среды выполнения каждого файла выпуска |
-| `node/cliBuildArgs.ts` | Разбор каталогов сборки CLI с собственным package/cache и проверкой до эффектов |
 | `node/seaBuild.ts` | Имя архива Node, SEA config и потоковая загрузка; инструменты сборки остаются у пакетов |
 | `node/nodeRuntime.ts` | Манифест Node 24, кэш архива с SHA-256, `SEA_FUSE`, защита файлов под контролем Git и атомарная публикация серверного SEA |
 | `node/seaRuntime.ts` | Проверка готового R без boot: startup для окна, полный хеш для выбора пакета |
 | `runtime/serverBinary.ts` | Чистый decoder публичной metadata одиночного ELF: identity, Node/ABI, capabilities, без приватного индекса |
 | `node/serverBinaryRuntime.ts` | Пробы ELF, prepare/release и удержание preparation при запуске; [контракт launcher](../server/server-binary.md#launcher-ipc-и-кэш) |
 | `node/packagedEnvironment.ts` | Окружение детей SEA: свой Node запасным, Python без pyc, глобальный npm вне R; с готовыми каталогами CLI — общий порядок PATH |
-| `node/bundleLayout.ts` | Синхронные marker/receipt readers установки; ранний серверный граф не импортирует асинхронный discovery |
-| `node/portableWindowPath.ts` | Асинхронный поиск физического AppImage для desktop portable runtime, вне раннего серверного графа |
+| `node/bundleLayout.ts` | Чтение квитанции и определение корня установки до загрузки конфигурации сервера |
 | `node/cliPathOrder.ts` | Синхронный [порядок PATH packaged-запуска](../server/server-binary-path.md) без файлового discovery в раннем графе |
 | `node/userCliPaths.ts` | Однократный поиск CLI: явный список, умолчания, nvm без shell rc; совместимый экспорт порядка PATH |
 | `node/packageTests.ts` | Выбор *.test.mts и запуск пакетов Б24/DeepSeek через общий сторож памяти |
@@ -229,22 +223,26 @@
 | `lib/canonicalJson.ts` | Сортировка ключей JSON для отпечатков; порядок массивов сохраняется |
 
 Структуру, внешние зависимости и циклы между областями держит
-`tests/docs/shared-layout.test.mts`; он также проверяет недостижимость `shared/node/` из web.
+`tests/docs/shared-layout.test.mts`.
 Платформенные глобали общего кода проверяет рекурсивный сторож миграции.
 
 Общие функции одной области не требуют нового межпакетного модуля. Проверка WAV и
 атомарная публикация звука принадлежат `utilities/voice/internal/wav`.
 
-
 ## Выпуск и обычная установка
 
 `shared/runtime/productReleaseVersion.ts` сравнивает X.Y.Z и X.Y.Z-dev.N отдельно от
-stable-only v1 и plugin comparator. `installedUpdateContracts.ts` и
-`releaseCompatibility.ts` содержат чистые правила v2/API; `applicationUpdateContracts.ts` —
-optional shell snapshot. Общие trust/channel, private layout/journal, архивы и prepare/apply
-расположены в `shared/node`. Они не импортируют server, desktop или CLI.
-`installedServer.ts` проверяет владельцев, активность и drain; `installedUpdateWorker.ts`
-связывает handoff, boot proofs и восстановление. `installedProcess.ts` запускает helper
-и новые процессы вне cgroup прежнего владельца. `bundleLayout.ts` содержит синхронный reader receipt без зависимостей updater для boot
-resolver серверного I. Desktop discovery AppImage живёт отдельно в `portableWindowPath.ts`.
-[Контракт и границы приёмки](../server/installed-release-updates.md).
+stable-only v1 и plugin comparator. `installedUpdateContracts.ts` описывает компоненты,
+версии и требования к API. Совместимость при переключении проверяет Go maintenance.
+Проверки прежнего формата хранятся в `tests/fixtures/release-v2/`. Там собраны
+запуск и откат версии 2, чтение её поколений, проверка источника выпуска,
+блокировка установки и проверка архива приложения macOS.
+Тестовый CLI распознаёт переносимый комплект в `tests/fixtures/legacy-ctl/cli/window.ts`.
+
+Общие проверки канала и подписи, чтение установки и журналы расположены
+в `shared/node`. `bundleLayout.ts` читает описание установленного выпуска
+на раннем этапе запуска сервера. `installedServer.ts` проверяет владельцев,
+активность и готовность к остановке. Подготовку и применение нового поколения
+выполняет `utilities/maintenance/`. Окно для Linux собирает `tools/buildQtRelease.mts`.
+
+См. [контракт обновления и границы приёмки](../server/installed-release-updates.md).

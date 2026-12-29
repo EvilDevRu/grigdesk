@@ -196,7 +196,7 @@ func Models(data []byte) []directory.Model {
 }
 
 // При холодном старте проверка локальных исполнителей может занять до двух минут.
-// Срок ожидания моделей совпадает с REGISTRY_WAIT_TIMEOUT_MS в web/src/stores/providers.ts.
+// Для чтения всего каталога оставляем запас на очередь и получение списка моделей.
 func Timeout(query Query) time.Duration {
 	if query.Kind == "list" {
 		return 3 * time.Minute

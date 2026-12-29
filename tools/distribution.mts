@@ -27,8 +27,7 @@ const USAGE = [
   'grigdesk-ctl dist — подготовка и проверка дистрибутива из исходников',
   '',
   'Использование:',
-  '  dist build [--target linux-x64|windows-x64] [--channel release|dev]',
-  '  Windows x64: локальный ZIP канала dev, требуется Wine.',
+  '  dist build [--target linux-x64] [--channel release|dev]',
   '  dist check --from <каталог> [--commit <SHA40>]',
   '  dist check --local-run <UUID>',
   '  dist install --from <каталог> [--commit <SHA40>] --mode local|remote|server',
@@ -442,7 +441,7 @@ async function main(argv: string[]): Promise<number> {
 
   // dist работает только из исходников: markers проверяются до любых эффектов,
   // кроме справки (см. приложение F — установленный/portable dist даёт код 2).
-  for (const marker of ['server/src/app.ts', 'web/package.json', 'desktop/package.json',
+  for (const marker of ['server/src/app.ts', 'client/CMakeLists.txt',
     'tools/distribution.mts']) {
     if (!await fs.stat(path.join(process.cwd(), marker)).then(() => true, () => false)) {
       process.stderr.write('Команда dist доступна в установке из исходников.\n');
@@ -529,23 +528,14 @@ async function main(argv: string[]): Promise<number> {
     const target = valueOf(argv, '--target');
     const channel = valueOf(argv, '--channel');
 
-    if (target && target !== 'windows-x64'
-      && (target !== 'linux-x64' || selectDistributionTarget(process.platform, process.arch) !== target)) {
+    if (target && (target !== 'linux-x64'
+      || selectDistributionTarget(process.platform, process.arch) !== target)) {
       throw new Error('dist_target_unsupported');
-    }
-    if (target === 'windows-x64' && channel && channel !== 'dev') {
-      throw new Error('dist_windows_requires_dev');
     }
 
     const progress = createDistributionProgress();
 
     try {
-      if (target === 'windows-x64') {
-        const { runDistributionWindowsBuild } = await import('./distributionWindows.mts');
-
-        return await runDistributionWindowsBuild(process.cwd(), progress);
-      }
-
       return await runDistributionBuild(process.cwd(), channel ?? 'release', defaultRunsRoot(), progress);
     } finally {
       progress?.close();

@@ -72,7 +72,7 @@ Showcase и действия профиля — shared. Два shared читат
 ## Существующие проверки контракта
 
 - [Страница и раздача](../../../tests/server/plugins-web-page.test.js).
-- [Клиентский каталог страниц](../../../tests/web/plugin-web-page-tools.test.js).
+- Клиентский каталог страниц (история, `plugin-web-page-tools.test.js`).
 - [Session-only доступ песочниц](../../../tests/server/sandbox-http-gate.test.js).
 - [Activity guard](../../../tests/server/sandbox-activity-guard.test.js).
 - [Действия профиля](../../../tests/server/sandbox-actions.test.js).

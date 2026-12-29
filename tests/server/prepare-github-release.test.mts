@@ -21,10 +21,7 @@ test('GH-STABLE-ASSETS: оператор получает девять конк�
     'grigdesk-install',
     'grigdesk-1.2.3-linux-x64-offline.zip',
     'grigdesk_1.2.3_amd64.deb',
-    'grigdesk-1.2.3-macos-arm64-offline.zip',
     'grigdesk-1.2.3-linux-arm64-offline.zip',
-    'grigdesk-1.2.3-windows-x64-offline.zip',
-    'grigdesk-1.2.3-windows-arm64-offline.zip',
     'grigdesk-1.2.3-android-arm64.apk',
     'grigdesk-1.2.3-android-x86_64.apk',
   ];
@@ -69,7 +66,7 @@ test('GH-STABLE-ASSETS: оператор получает девять конк�
   }
 
   assert.ok(prepared.notes.en.indexOf('linux-arm64-offline.zip')
-    < prepared.notes.en.indexOf('macos-arm64-offline.zip'));
+    < prepared.notes.en.indexOf('android-arm64.apk'));
   assert.ok(prepared.assets[2]?.label.includes('Офлайн'));
   assert.ok(!prepared.notes.en.includes('release-acceptance.json'));
 

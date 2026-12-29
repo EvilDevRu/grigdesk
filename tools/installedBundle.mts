@@ -8,17 +8,31 @@ import {
   RELEASE_DISTRIBUTION_SOURCE, type ReleaseDistributionSource,
 } from '../shared/runtime/releaseChannelContracts.ts';
 import { buildReleaseIdentity, type ReleaseChannel } from '../shared/runtime/productReleaseVersion.ts';
-import { decodeReleaseChannelIndex, MAC_APP_ARCHIVE, MAC_APP_TREE, type ReleaseArtifact, type ReleasePayload }
+import { decodeReleaseChannelIndex, type ReleaseArtifact, type ReleasePayload }
   from '../shared/runtime/installedUpdateContracts.ts';
-import { macDesktopTreeBytes } from '../shared/node/macosAppArchive.ts';
 import { readProductBuildVersion } from '../shared/node/releaseBuild.ts';
 import { releaseSignedBytes } from '../shared/node/releaseTrust.ts';
 import { sha256, sha256File } from '../shared/node/hash.ts';
 import { acquireDirectoryLock } from '../shared/node/directoryLock.ts';
 import { auditStage } from '../server/scripts/sea/stage.mts';
+import { qtBuildEnvironment } from './releaseEnvironment.mts';
 import { buildReleaseUtility } from './goReleaseUtility.mts';
-import { renderBootstrap } from './installBootstrap.mts';
-import type { BundleOptions, BundleBuildInput } from './bundleSteps.mts';
+import { linuxGlibc, renderBootstrap } from './installBootstrap.mts';
+
+type Stage = 'server' | 'tracker' | 'pipeline' | 'routes' | 'voice' | 'relay' | 'window';
+
+export interface BundleBuildInput {
+  outDir: string;
+  cacheDir: string;
+  env: NodeJS.ProcessEnv;
+}
+
+export interface BundleOptions {
+  root: string;
+  env?: NodeJS.ProcessEnv;
+  builders: Record<Stage, (input: BundleBuildInput) => Promise<string>>;
+  sign?(content: string): Promise<string>;
+}
 
 const execute = promisify(execFile);
 
@@ -90,7 +104,7 @@ async function stagedFile(file: string): Promise<StageFile> {
  * Сборка завершается полной описью без закрытого ключа. Дорогие
  * builders и compression helper находятся на этой стороне границы.
  */
-export async function stageInstalledBundle(options: BundleOptions, work: string): Promise<string> {
+async function stageInstalledBundle(options: BundleOptions, work: string): Promise<string> {
   const root = path.resolve(options.root);
 
   const version = await readProductBuildVersion(root, options.env ?? process.env);
@@ -99,18 +113,12 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
   const identity = buildReleaseIdentity(channel, version, commit);
   const notes = releaseNotes((options.env ?? process.env).GRIGDESK_RELEASE_NOTES_JSON);
   const origin = new URL((options.env ?? process.env).GRIGDESK_RELEASE_ORIGIN ?? 'https://grigdesk.com');
-  const platform: ReleasePayload['platform'] = process.platform === 'darwin'
-    ? {
-      os: 'darwin',
-      arch: 'arm64',
-      minMacOS: '15.0',
-    } : {
-      os: 'linux',
-      arch: process.arch === 'arm64' ? 'arm64' : 'x64',
-      glibc: '2.28',
-    };
-  const releasePath = platform.os === 'darwin' ? 'releases/darwin-arm64'
-    : platform.arch === 'arm64' ? 'releases/linux-arm64' : 'releases';
+  const platform: ReleasePayload['platform'] = {
+    os: 'linux',
+    arch: process.arch === 'arm64' ? 'arm64' : 'x64',
+    glibc: linuxGlibc[process.arch === 'arm64' ? 'arm64' : 'x64'],
+  };
+  const releasePath = platform.arch === 'arm64' ? 'releases/linux-arm64' : 'releases';
 
   if (process.platform !== platform.os || process.arch !== platform.arch) {
     throw new Error('release_platform_incompatible');
@@ -137,19 +145,12 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
     GRIGDESK_RELEASE_CHANNEL: channel,
     GRIGDESK_RELEASE_COMMIT: commit,
     GRIGDESK_RELEASE_ID: identity.releaseId,
+    GRIGDESK_APPIMAGE_TOOLS_PATH: (options.env ?? process.env).GRIGDESK_APPIMAGE_TOOLS_PATH,
+    GRIGDESK_QT_PREFIX: (options.env ?? process.env).GRIGDESK_QT_PREFIX,
   };
 
   for (const key of ['GRIGDESK_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'TMPDIR']) {
     await fs.mkdir(env[key]!, { recursive: true, mode: 0o700 });
-  }
-
-  if (process.platform === 'darwin') {
-    const parent = options.env ?? process.env;
-
-    env.GRIGDESK_BUILD_PROCESS_HELPER = parent.GRIGDESK_BUILD_PROCESS_HELPER;
-    env.GRIGDESK_BUILD_PROCESS_HELPER_SHA256 = parent.GRIGDESK_BUILD_PROCESS_HELPER_SHA256;
-    env.GRIGDESK_TEST_SETSID_BIN = parent.GRIGDESK_TEST_SETSID_BIN;
-    env.GRIGDESK_BUILD_SETSID_SHA256 = parent.GRIGDESK_BUILD_SETSID_SHA256;
   }
 
   const files: Record<string, string> = {
@@ -159,7 +160,7 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
     routes: 'server/bin/routes',
     voice: 'server/bin/voice',
     relay: 'server/bin/grigdesk-relay',
-    window: platform.os === 'darwin' ? 'desktop/' + MAC_APP_ARCHIVE : 'desktop/GrigDesk',
+    window: 'desktop/GrigDesk',
   };
 
   for (const name of Object.keys(files) as (keyof typeof options.builders)[]) {
@@ -176,7 +177,7 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
     const input: BundleBuildInput = {
       outDir: path.join(work, 'build', name),
       cacheDir: path.join(work, 'cache', name),
-      env,
+      env: name === 'window' ? { ...env, ...await qtBuildEnvironment(root, options.env) } : env,
     };
 
     await fs.mkdir(input.outDir, { recursive: true });
@@ -190,15 +191,7 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
     }
 
     await fs.copyFile(output, path.join(work, files[name]!));
-    await fs.chmod(path.join(work, files[name]!), name === 'window' && platform.os === 'darwin'
-      ? 0o444 : 0o555);
-
-    if (name === 'window' && platform.os === 'darwin') {
-      const destination = path.join(work, 'desktop', MAC_APP_TREE);
-
-      await fs.copyFile(path.join(path.dirname(output), MAC_APP_TREE), destination);
-      await fs.chmod(destination, 0o444);
-    }
+    await fs.chmod(path.join(work, files[name]!), 0o555);
   }
 
   await buildReleaseUtility('grigdesk-ctl', {
@@ -210,7 +203,7 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
   });
 
   const artifacts = {} as ReleasePayload['artifacts'];
-  const tar = platform.os === 'darwin' ? '/opt/homebrew/opt/gnu-tar/bin/gtar' : 'tar';
+  const tar = 'tar';
 
   for (const component of ['desktop', 'server', 'control'] as const) {
     const directory = path.join(work, component);
@@ -249,8 +242,6 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
       }
 
       artifact.packageId = metadata.packageId;
-    } else if (component === 'desktop' && platform.os === 'darwin') {
-      artifact.unpackedBundleBytes = await macDesktopTreeBytes(path.join(directory, MAC_APP_TREE));
     }
 
     artifacts[component] = artifact;
@@ -331,7 +322,7 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
  * Verify stage связывает точную ожидaемую опись и bytes перед первым
  * обращением к signer. JSON stage не может добавить путь для подписи.
  */
-export async function sealInstalledBundle(
+async function sealInstalledBundle(
   work: string, target: string, expectedDigest: string,
   sign: NonNullable<BundleOptions['sign']>,
   expected?: BundleSealExpectation,
@@ -403,7 +394,7 @@ export async function sealInstalledBundle(
     version: payload.version,
     channel,
     origin: description.origin,
-    ...(payload.platform.os === 'darwin' ? { platform: 'darwin-arm64' as const } : {}),
+    ...(payload.platform.arch === 'arm64' ? { platform: 'linux-arm64' as const } : {}),
     ...(description.delivery !== 'channel' ? { delivery: description.delivery } : {}),
     manifestDigest,
     indexSha256: sha256(indexBytes),

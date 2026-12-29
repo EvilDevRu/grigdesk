@@ -79,13 +79,18 @@ protected:
     /**
      * Клик должен проходить через геометрию окна. Прямой вызов сигнала
      * скрыл бы перекрытие кнопки и ошибки переключения раскладки.
+     * Пока окно меняет раскладку, ответ сервера может заново создать
+     * кнопку или временно заблокировать её до обновления данных.
      */
     void click(const QString &name) {
         QTRY_VERIFY2(item(name), qPrintable(name));
         QTest::qWait(45);
+        const auto ready = [&] {
+            auto *target = item(name);
+            return target && target->isVisible() && target->isEnabled();
+        };
+        QTRY_VERIFY2(ready(), qPrintable(name));
         auto *target = item(name);
-        QVERIFY2(target && target->isVisible(), qPrintable(name));
-        QVERIFY2(target->isEnabled(), qPrintable(name));
         const auto center = target->mapToScene(target->boundingRect().center()).toPoint();
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
     }

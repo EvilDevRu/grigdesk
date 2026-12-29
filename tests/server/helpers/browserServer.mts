@@ -12,7 +12,6 @@ import { AuthStore } from '../../../server/src/lib/authStore.ts';
 import { createBrowserService } from '../../../server/src/lib/browser/browserService.ts';
 import type { FactoryBrowserAuthority } from '../../../server/src/lib/browser/factoryBrowserIdentity.ts';
 import { browserRelaySocket } from '../../../server/src/lib/browser/factoryBrowserRuntime.ts';
-import { PrefsStore } from '../../../server/src/lib/prefsStore.ts';
 import browserModule from '../../../server/src/modules/browser/index.ts';
 import authPlugin from '../../../server/src/plugins/auth.ts';
 
@@ -22,11 +21,11 @@ const Fastify = require('fastify');
 export const real = process.env.GRIGDESK_TEST_SERVER_CHROMIUM === '1';
 
 /**
- * Изолированные настройки, владелец и сессия позволяют проверять те же пути,
+ * Изолированные данные, владелец и сессия позволяют проверять те же пути,
  * что у клиента. Тест не обращается к работающей установке или платным моделям.
  * Порт 1 включает фильтрацию сети без пересечения с портом локального сайта.
  */
-export async function serverBrowserFixture(t: TestContext, enabled = false,
+export async function serverBrowserFixture(t: TestContext,
   authority?: FactoryBrowserAuthority, port = 1,
 ) {
   const root = await mkdtemp(path.join(await realpath(tmpdir()), 'server-browser-'));
@@ -36,14 +35,7 @@ export async function serverBrowserFixture(t: TestContext, enabled = false,
     legacyAccountPath: path.join(root, 'account.json'),
   });
   const cookie = 'grigdesk_sid=' + authStore.createSession().id;
-  const prefs = new PrefsStore({ prefsPath: path.join(root, 'prefs.json') });
-
-  if (enabled) {
-    prefs.write({ browserAgentMode: 'server' });
-  }
-
   const service = await createBrowserService({
-    prefs,
     dataHome: root,
     artifactsDir: root,
     port,
@@ -59,7 +51,6 @@ export async function serverBrowserFixture(t: TestContext, enabled = false,
   let current = true;
 
   const unregisterChat = service.owners.register('chat', {
-    list: async () => [],
     owner: async (key) => key === 'own' && current ? owner : key === 'other' ? other : null,
   });
 

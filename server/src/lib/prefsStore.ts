@@ -7,7 +7,6 @@ import { SPEECH_DEFAULTS, normalizeSpeechSettings } from './speechSettings.ts';
 import { readTitleSettings, TITLE_DEFAULTS, updateTitleSettings } from './chat/titleSettings.ts';
 
 const DEFAULTS = {
-  browserAgentMode: 'legacy',
   // Перед любым запуском (триаж, конвейер) подтягивать свежий код в репозитории
   // проекта: fetch всегда, pull --ff-only только на чистом master.
   gitRefreshBeforeRun: true,
@@ -87,7 +86,7 @@ const DEFAULTS = {
 
 // Снятые режимы доступа не выдаются и не переносятся при следующей записи prefs.
 // Сырое чтение остаётся прежним: диск меняется только после успешного write().
-const REMOVED_PREF_KEYS = ['accessLocalHttps', 'accessGateway'];
+const REMOVED_PREF_KEYS = ['accessLocalHttps', 'accessGateway', 'browserAgentMode'];
 
 // Настройки GrigDesk целиком: актуальные ключи DEFAULTS и сохранённые соседние значения.
 export type GrigDeskPrefs = Record<string, unknown>;

@@ -10,8 +10,10 @@ GET или HEAD неизвестного документа с Accept:text/html 
 
 /api/* и WebSocket закрывает общий гард. /shots/* сохраняется и требует входа, включая
 закодированный префикс. Страницы включённых плагинов /api/ext/<id>/web/ продолжают работать
-под тем же гардом. [Vite dev](../web/browser-grigdesk-auth.md) передаёт /api и /shots
-через локальный транспорт с собственной сессией по ключу окна.
+под тем же гардом для совместимых потребителей. [Окно Qt](../overview/qt-client.md)
+хранит интерфейс в собственных ресурсах. Для [местного входа](desktop-only-access.md)
+используется транспорт ядра Go. Встроенное руководство читает `/api/help`.
 
-Проверки: ui-releases.test.js, plugins-web-page.test.js, api-same-origin.test.mts.
+Проверки в `tests/server/` охватывают `ui-releases.test.js`, `plugins-web-page.test.js` и
+`desktop-only-access.test.js`.
 Перезапуск установленного сервера после обновления окна выполняет человек.

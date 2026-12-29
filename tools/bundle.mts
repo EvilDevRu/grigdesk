@@ -1,15 +1,13 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { writeBuildStepEvent } from '../shared/node/buildStepEvents.ts';
-import { configureDarwinBuildProcessHelper } from '../shared/node/processIdentity.ts';
 import { buildReleaseUtility } from './goReleaseUtility.mts';
-import { buildDesktopRelease } from './buildDesktopRelease.mts';
-import { executeInstalledBundle, stageInstalledBundle } from './installedBundle.mts';
-import type { BundleBuildInput, BundleOptions } from './bundleSteps.mts';
+import { buildQtRelease } from './buildQtRelease.mts';
+import { executeInstalledBundle } from './installedBundle.mts';
+import type { BundleBuildInput, BundleOptions } from './installedBundle.mts';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -77,16 +75,8 @@ export async function run(command: string, args: string[], input: BundleBuildInp
  * В состав входят приложение, сервер и собственные утилиты GrigDesk.
  */
 async function main(): Promise<void> {
-  await configureDarwinBuildProcessHelper();
-
-  const stage = process.argv[2] === '--stage-installed' && process.argv.length === 5;
-
-  if (!stage && process.argv.length !== 2) {
+  if (process.argv.length !== 2) {
     throw new Error('Использование: grigdesk-ctl bundle');
-  }
-
-  if (stage && process.env.GRIGDESK_RELEASE_SIGNING_KEY) {
-    throw new Error('release_signing_key_in_build_environment');
   }
 
   const options: BundleOptions = {
@@ -106,7 +96,6 @@ async function main(): Promise<void> {
         },
       }
       : {}),
-    onStep: process.env.GRIGDESK_CTL_BUILD_OBSERVED === '1' ? writeBuildStepEvent : undefined,
     builders: {
       async server(input) {
         await run(process.execPath, [path.join(root, 'server/scripts/ctlBuild.mts'),
@@ -126,27 +115,10 @@ async function main(): Promise<void> {
       voice: goBuilder('voice'),
       relay: goBuilder('grigdesk-relay'),
       async window(input) {
-        return buildDesktopRelease({ ...input, root }, { run });
+        return buildQtRelease({ ...input, root }, run);
       },
     },
   };
-
-  if (stage) {
-    const directory = process.argv[3]!;
-    const receipt = process.argv[4]!;
-
-    if (!path.isAbsolute(directory) || !path.isAbsolute(receipt)) {
-      throw new Error('release_staging_path_invalid');
-    }
-
-    await mkdir(directory, { mode: 0o700 });
-
-    const digest = await stageInstalledBundle(options, directory);
-
-    await writeFile(receipt, digest + '\n', { mode: 0o600, flag: 'wx' });
-
-    return;
-  }
 
   await executeInstalledBundle(options);
 

@@ -10,7 +10,10 @@ import { requiredApi } from './helpers/menuFixture.mts';
 // status завершённого шага даёт весь вес, текущий ограничен 95%, общий успех — 100%.
 test('BP-WEIGHTS: неравные веса, переходы, превышение оценки, монотонность и 100 только после успеха',
   async () => {
-    const estimate = await requiredApi('cli/buildState.ts', 'estimateBuildProgress');
+    const estimate = await requiredApi(
+      'tests/fixtures/legacy-ctl/cli/buildState.ts',
+      'estimateBuildProgress',
+    );
     const samples = [
       {
         done: 0,
@@ -116,7 +119,10 @@ test('BP-WEIGHTS: неравные веса, переходы, превышен�
   });
 
 test('BP-WEIGHTS: первый запуск использует грубые веса из таблицы плана', async () => {
-  const estimate = await requiredApi('cli/buildState.ts', 'estimateBuildProgress');
+  const estimate = await requiredApi(
+      'tests/fixtures/legacy-ctl/cli/buildState.ts',
+      'estimateBuildProgress',
+    );
   const result = estimate({
     steps: [
       {
@@ -148,10 +154,10 @@ test('BP-HISTORY: успешные веса по варианту/id, ошибк
   const read = await requiredApi('tests/fixtures/legacy-ctl/cli/buildLog.ts', 'readBuildTimings');
   const save = await requiredApi('tests/fixtures/legacy-ctl/cli/buildLog.ts', 'saveBuildTimings');
   const home = await mkdtemp(path.join(os.tmpdir(), 'ctl-build-history-'));
-  const steps = [{ id: 'web.dependencies', durationMs: 1000 }, { id: 'web.build', durationMs: 9000 }];
+  const steps = [{ id: 'qt.configure', durationMs: 1000 }, { id: 'qt.build', durationMs: 9000 }];
   const input = {
     dataHome: home,
-    variant: 'web',
+    variant: 'qt',
     ids: steps.map((step) => step.id),
   };
 

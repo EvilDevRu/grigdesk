@@ -215,29 +215,22 @@ GrigDesk. У сообщения с меткой прерывания чат пр
 Автозапуск — состояние самого юнита плюс linger: `enable` без linger поднимает сервер только
 при входе в сессию, с linger — при включении машины, до входа. Оба читает и переключает
 `server/src/lib/launcher.ts` (`GET /api/system/launcher`, `PUT /api/system/launcher/autostart`),
-а показывает карточка «Настройки → Сервер». Переключение идёт `enable`/`disable` БЕЗ `--now`:
+а показывает раздел «Система» в настройках. Переключение идёт `enable`/`disable` БЕЗ `--now`:
 решение о старте после перезагрузки не трогает живой процесс. `loginctl enable-linger`
 вызывается только когда linger ещё нет, и его отказ (без сессии право не выдаётся) не
 отменяет операцию — режим честно остаётся «при входе», о чём карточка и говорит. Состояние
 `unit: missing` означает, что юнита нет вовсе: переключать нечего, нужен `deploy/install.sh`.
 
-Ярлык GrigDesk — один `.desktop` на рабочем столе и в меню приложений; обе копии пишет
-`deploy/shortcut.sh` (`install`/`remove`/`status`), и это единственная реализация: её зовут и
-установщик по ответу человека, и кнопка в настройках через
-`POST`/`DELETE /api/system/launcher/shortcut`. Если установлены AppImage окна и его
-`runtime.json`, `Exec` ведёт прямо в AppImage: окно само проверяет и при необходимости
-запускает [свой сервер](../server/desktop-owned-server.md), Node в PATH не нужен. До установки
-новой сборки (переходный режим) `Exec` ведёт в `deploy/shortcut.sh open` и несёт
-`GRIGDESK_NODE_DIR` — сессия рабочего стола не знает nvm-каталог Node. Действие `open` ставит этот
-каталог первым в PATH и
-вызывает `bin/grigdesk-ctl open`: команда запускает установленное
-[локальное окно](../web/desktop-window.md) с адресом `127.0.0.1`, а без `runtime.json` затем
-запрашивает `systemctl --user start --no-block`. Отказ единой команды показывает уведомление с
-причиной из stderr; отсутствие окна даёт подсказку `grigdesk-ctl desktop install`. Ярлык,
-созданный до установки, ведёт в `deploy/shortcut.sh open`; установка окна сама переписывает его
-Exec (`deploy/shortcut.sh refresh`), вручную — `deploy/shortcut.sh install` или кнопка в настройках.
+Ярлык GrigDesk на рабочем столе и в меню приложений создаёт `deploy/shortcut.sh`.
+Доступны `install`, `remove`, `status` и `open`. Поле `Exec` вызывает этот же
+скрипт с аргументом `open`. В рабочей копии он выбирает `bin/utilities/ctl`,
+для комплекта с `release.json` — `bin/grigdesk-ctl`. CLI запускает окно Qt.
+API сервера читает состояние ярлыка через `GET /api/system/launcher`.
+Команды `POST` и `DELETE` по пути `/api/system/launcher/shortcut` вызывают
+`install` и `remove` на той машине, где работает сервер. Веб-форма управляет
+только автозапуском службы.
 
-`grigdesk-ctl desktop install` пишет `runtime.json` (корень копии и Node), затем атомарно копирует
-готовый AppImage в `bin/grigdesk-app` копии; сборку команда не запускает.
-`grigdesk-ctl desktop remove` удаляет окно и `runtime.json`, профиль и настройки окна сохраняются. [Единая команда](../server/grigdesk-cli.md) описывает
-состояния, коды и защиту хода агента.
+Из исходников сначала собери [Qt](../server/ctl-build.md#настольный-qt-клиент)
+через `grigdesk-ctl build qt`. При запуске клиент сам проверяет состояние
+[местного сервера](../server/desktop-owned-server.md).
+[Единая команда](../server/grigdesk-cli.md) описывает коды и защиту хода агента.

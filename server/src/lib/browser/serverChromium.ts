@@ -6,7 +6,7 @@ import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core'
 import type { BrowserAction } from '../../../../shared/browser/browserActions.ts';
 import { browserUrl } from '../../../../shared/browser/browserContract.ts';
 import { BROWSER_TAB_IDLE_TIMEOUT_MS } from '../../../../shared/browser/browserLimits.ts';
-import { createBrowserProtocol } from '../../../../shared/browser/browserProtocol.ts';
+import { createBrowserProtocol } from './browserProtocol.ts';
 import type { HumanInput } from '../../../../shared/browser/serverBrowserContracts.ts';
 
 const viewport = { width: 1280, height: 800 };
@@ -24,7 +24,7 @@ interface PageHooks {
  * Сервер запускает только известный исполняемый файл. Клиент и агент
  * не передают ни команду, ни путь к программе, ни флаги процесса.
  */
-export async function chromiumExecutable(): Promise<string> {
+async function chromiumExecutable(): Promise<string> {
   const preferred = process.env.GRIGDESK_AGENT_BROWSER;
   const { chromium } = await import('playwright-core');
   const candidates = preferred ? [preferred] : [
@@ -311,8 +311,8 @@ async function restrictNetwork(context: BrowserContext, page: Page, cdp: CDPSess
 }
 
 /**
- * Контекст выделен только этой вкладке. Для агента исполняются те же
- * изолированные DOM-команды, что и в Electron. Навигация обнуляет ссылки.
+ * Для вкладки выделяется отдельный контекст, команды агента исполняются в isolated world.
+ * Навигация обнуляет ссылки на элементы прежнего документа.
  */
 export async function createChromiumPage(
   context: BrowserContext,

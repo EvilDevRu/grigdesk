@@ -363,7 +363,7 @@ test('PIPELINE-RECIPE-ORDER: зависимости подготовки не б
   })) });
 
   for (const groups of [['prepare-server', 'prepare-build', 'server'],
-    ['prepare-web', 'prepare-build', 'web'], ['prepare-build', 'prepare-web', 'build']]) {
+    ['prepare-qt', 'prepare-build', 'qt'], ['prepare-build', 'prepare-qt', 'build']]) {
     const result = await runStages({
       recipe,
       groups,

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import authPlugin from '../../server/src/plugins/auth.ts';
 import webLogModule from '../../server/src/modules/web-log/index.ts';
 import { createApiRouteRegistry } from '../../server/src/lib/webLog/apiRoutes.ts';
-import { createWebLog } from '../../web/src/shared/webLog.ts';
+import { webLogEntry, webLogMark } from './helpers/webLog.mts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -24,11 +24,9 @@ test('приёмник закрыт auth guard и пишет только очи
   await app.register(webLogModule, { dir, policy: { level: async () => 'verbose' },
     now: () => new Date('2026-09-23T11:00:00Z') });
 
-  const log = createWebLog({ now: () => new Date(), monotonicNow: () => 0,
-    pageId: 'page-aaaaaaaaaaaaaaaa', tabId: 'tab-bbbbbbbbbbbbbbbb', version: 'dev',
-    context: () => ({ route: '/projects/private?token=secret', vis: 'visible', boot: null }) });
-  log.record('app.pagehide', { persisted: false });
-  const entry = log.snapshot().entries[0];
+  const entry = webLogEntry('app.pagehide', { persisted: false }, {
+    route: '/projects/private?token=secret',
+  });
   const body = { v: 1, entries: [{ ...entry, injected: 'secret',
     data: { persisted: false, private: 'secret' } }] };
 
@@ -90,22 +88,9 @@ test('HTTP-скачивание объединяет gzip-части и акти
     segmentBytes: 400,
   });
 
-  const log = createWebLog({
-    now: () => new Date('2026-09-23T11:00:00Z'),
-    monotonicNow: () => 0,
-    pageId: 'page-aaaaaaaaaaaaaaaa',
-    tabId: 'tab-bbbbbbbbbbbbbbbb',
-    version: 'dev',
-    context: () => ({
-      route: '/chats',
-      vis: 'visible',
-      boot: null,
-    }),
+  const entry = webLogEntry('app.pagehide', { persisted: false }, {
+    t: '2026-09-23T11:00:00.000Z',
   });
-
-  log.record('app.pagehide', { persisted: false });
-
-  const entry = log.snapshot().entries[0];
   const headers = { cookie: 'grigdesk_sid=test-session' };
   const posted = await app.inject({
     method: 'POST',
@@ -141,13 +126,10 @@ test('сервер проверяет глобальный уровень для
   await app.register(webLogModule, { dir, policy: { level: async () => level },
     now: () => new Date('2026-09-23T11:00:00Z') });
 
-  const log = createWebLog({ now: () => new Date('2026-09-23T10:00:00Z'),
-    monotonicNow: () => 0, pageId: 'page-aaaaaaaaaaaaaaaa',
-    tabId: 'tab-bbbbbbbbbbbbbbbb', version: 'dev',
-    context: () => ({ route: '/chats', vis: 'visible', boot: null }) });
-  log.record('ui.focus', { target: { tag: 'INPUT', context: 'other' } });
-  log.mark('Сбой', null);
-  const entries = log.snapshot().entries;
+  const focus = webLogEntry('ui.focus', { target: { tag: 'INPUT', context: 'other' } }, {
+    t: '2026-09-23T10:00:00.000Z',
+  });
+  const entries = [focus, webLogMark(focus)];
   const headers = { cookie: 'grigdesk_sid=test-session' };
   const post = (entry) => app.inject({ method: 'POST', url: '/api/web-log', headers,
     payload: { v: 1, entries: [entry] } });
@@ -194,14 +176,22 @@ test('каталог шаблонов /api закрыт auth guard, а приё�
   assert.ok(listed.json().routes.includes('/api/web-log/routes'));
   assert.equal(listed.json().routes.includes('/outside'), false);
 
-  const log = createWebLog({ now: () => new Date(), monotonicNow: () => 0,
-    pageId: 'page-aaaaaaaaaaaaaaaa', tabId: 'tab-bbbbbbbbbbbbbbbb', version: 'dev',
-    context: () => ({ route: '/chats', vis: 'visible', boot: null }) });
-  for (const path of ['/api/tasks/:id/graph', '/api/tasks/12345/graph']) {
-    log.record('api.fail', { method: 'GET', path, status: 502, ms: 3, attempt: 1, willRetry: false });
-  }
-  const posted = await app.inject({ method: 'POST', url: '/api/web-log', headers,
-    payload: { v: 1, entries: log.snapshot().entries } });
+  const entries = ['/api/tasks/:id/graph', '/api/tasks/12345/graph'].map((path, index) =>
+    webLogEntry('api.fail', {
+      method: 'GET',
+      path,
+      status: 502,
+      ms: 3,
+      attempt: 1,
+      willRetry: false,
+    }, { seq: index + 1 }));
+  const posted = await app.inject({
+    method: 'POST',
+    url: '/api/web-log',
+    headers,
+    payload: { v: 1, entries },
+  });
+
   assert.equal(posted.statusCode, 200);
 
   const stored = (await readFile(path.join(dir, '2026-09-23.ndjson'), 'utf8'))

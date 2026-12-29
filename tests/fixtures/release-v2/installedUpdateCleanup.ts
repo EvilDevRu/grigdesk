@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import { acquireInstalledUpdateLock } from './installationPolicy.ts';
 import { parseProductVersion } from '../../../shared/runtime/productReleaseVersion.ts';
-import { acquireInstalledUpdateLock, readInstalledPointer } from '../../../shared/node/installedLayout.ts';
+import { readInstalledPointer } from '../../../shared/node/installedLayout.ts';
 import type { InstallationReceipt } from '../../../shared/node/installedLayout.ts';
 import type { InstalledUpdateJob } from '../../../shared/node/installedUpdateState.ts';
 

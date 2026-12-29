@@ -1,0 +1,39 @@
+// Сохраняем отдельный идентификатор старой пробы. Qt и исполнимые файлы
+// используют одну копию libc++, которую выбирает androiddeployqt.
+def probeRoot = new File(file('probe-root').getText('UTF-8'))
+def probeAbi = android.defaultConfig.ndk.abiFilters.first()
+def probeFiles = layout.buildDirectory.dir('generated/probe')
+def prepareProbe = tasks.register('prepareProbe', Sync) {
+    from(new File(probeRoot, "jniLibs/${probeAbi}")) {
+        include 'lib*.so'
+        exclude 'libc++_shared.so'
+        into "libs/${probeAbi}"
+    }
+    from(new File(probeRoot, 'assets')) {
+        include 'runtime.zip', "python-${probeAbi}.zip"
+        into 'assets'
+    }
+    into probeFiles
+}
+tasks.named('preBuild').configure {
+    dependsOn prepareProbe
+}
+
+android {
+    defaultConfig {
+        applicationId = 'local.grigdesk.mobile.probe'
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDir probeFiles.map { it.dir('libs') }
+            assets.srcDir probeFiles.map { it.dir('assets') }
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // Модули сервера содержат исполняемые секции и встроенные ресурсы.
+            keepDebugSymbols += '**/libdeepseek.so'
+        }
+    }
+}

@@ -22,7 +22,6 @@ type browserScope struct {
 	run                    Run
 	provider, node, helper string
 	socket, directory      string
-	mode                   string
 	env, identity          []string
 	token                  *os.File
 	unregister             func() error
@@ -95,11 +94,8 @@ func (run Run) prepareBrowser(provider string, deferred bool) (*browserScope, er
 }
 
 // applyPermit передаёт агенту только mailbox и команду проверенного helper.
-// При legacy mode аргументы, инструкции и окружение остаются исходными.
+// Готовность relay подтверждена до передачи окружения и инструкций.
 func (scope *browserScope) applyPermit(launch *host.ProcessLaunch) {
-	if scope.mode != "grigdesk" {
-		return
-	}
 	launch.Env = append(launch.Env, scope.env...)
 	if scope.provider == "kimi" || scope.provider == "claude" {
 		args := append([]string{}, launch.Args...)
@@ -118,7 +114,7 @@ func (scope *browserScope) promptHint() string {
 // Неуспешный запуск закрывает writer снаружи и не удерживает goroutine.
 func (scope *browserScope) writePrompt(writer *os.File, prompt io.Reader) {
 	defer writer.Close()
-	if _, err := io.Copy(writer, prompt); err == nil && scope.mode == "grigdesk" {
+	if _, err := io.Copy(writer, prompt); err == nil {
 		_, _ = io.WriteString(writer, scope.promptHint()+"\n")
 	}
 }
@@ -211,7 +207,7 @@ func (scope *browserScope) start(ctx context.Context, owner host.TreeOwner) erro
 	return scope.waitReady(ctx)
 }
 
-// waitReady использует обычную криптографическую проверку mailbox командой mode.
+// waitReady ждёт подтверждения запуска от relay текущей попытки.
 // Неподтверждённый relay не разрешает запуск модели.
 func (scope *browserScope) waitReady(ctx context.Context) error {
 	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -221,31 +217,24 @@ func (scope *browserScope) waitReady(ctx context.Context) error {
 	ready := filepath.Join(scope.directory, "host.ready")
 	for {
 		if _, err := os.Lstat(ready); err == nil {
-			return scope.confirmMode(bounded, false)
+			return scope.confirmReady(bounded)
 		}
 		select {
 		case <-bounded.Done():
 			return fmt.Errorf("browser_transport_dead")
 		case <-scope.relayExited:
-			return scope.confirmMode(bounded, true)
+			return fmt.Errorf("browser_transport_dead")
 		case <-tick.C:
 		}
 	}
 }
 
-// confirmMode читает подписанное состояние из mailbox перед допуском провайдера.
-// Legacy допускает штатный выход relay, режим GrigDesk требует живой процесс.
-func (scope *browserScope) confirmMode(ctx context.Context, exited bool) error {
-	mode := scope.command(ctx, "mode", false)
-	if mode.RC != 0 {
+// confirmReady проверяет запись host.ready и срок её действия через helper.
+// Если relay вышел за время проверки, допуск этапу не выдаётся.
+func (scope *browserScope) confirmReady(ctx context.Context) error {
+	result := scope.command(ctx, "ready", false)
+	if result.RC != 0 || result.OutputOverflow || strings.TrimSpace(string(result.Stdout)) != "ready" {
 		return fmt.Errorf("browser_ready_invalid")
-	}
-	scope.mode = strings.TrimSpace(string(mode.Stdout))
-	if scope.mode == "legacy" {
-		return nil
-	}
-	if scope.mode != "grigdesk" || exited {
-		return fmt.Errorf("browser_transport_dead")
 	}
 	select {
 	case <-scope.relayExited:

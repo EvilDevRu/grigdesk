@@ -20,11 +20,11 @@ test('RW-1: workflow релиза запускается вручную, соб�
   assert.match(text, /group: grigdesk-release\s*\n/);
   assert.match(text, /server\/build\/node-runtime\.json/u);
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-server,prepare-build,server'));
-  assert.ok(text.includes(pipelineEntry + ' --groups prepare-web,prepare-build,web'));
+  assert.ok(text.includes(pipelineEntry + ' --groups prepare-qt,prepare-build,qt'));
   assert.doesNotMatch(text, /npm --prefix mobile ci/u);
   assert.match(text, /go-version: '1\.27\.4'/u);
   assert.doesNotMatch(text, /npm --prefix deepseek ci/u);
-  assert.match(text, /npm --prefix desktop ci/);
+  assert.match(text, /prepare-release-qt\.sh/);
   assert.match(text, /tools\/bundle\.mts/);
   assert.match(text, /tools\/buildDeb\.mts/);
   assert.match(text, /tools\/release-publish\.mts "\$PWD"/);
@@ -73,7 +73,7 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   const yaml = await import('../../server/node_modules/yaml/dist/index.js');
   const workflow = yaml.parse(source);
   const inputs = workflow.on.workflow_dispatch.inputs;
-  const { plan, server, web, build, verify, publish } = workflow.jobs;
+  const { plan, server, qt, build, verify, publish } = workflow.jobs;
 
   assert.deepEqual(inputs.channel.options, ['release', 'dev']);
   assert.deepEqual(inputs.test_mode.options, ['full', 'skip']);
@@ -82,7 +82,7 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   assert.equal(inputs.skip_reason.type, 'string');
   assert.equal(workflow.permissions.actions, 'read');
   assert.equal(workflow.on.push, undefined);
-  assert.deepEqual(build.needs, ['plan', 'server', 'web']);
+  assert.deepEqual(build.needs, ['plan', 'server', 'qt']);
 
   const zipStep = build.steps.findIndex((step) => step.name === 'Офлайн-ZIP стабильного Linux x64');
   const debStep = build.steps.findIndex((step) => step.name === 'Deb-пакет');
@@ -107,7 +107,7 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
     /git merge-base --is-ancestor "\$GITHUB_SHA" refs\/remotes\/origin\/main/u);
   assert.equal(plan.outputs.run_tests, '${{ steps.checks.outputs.run_tests }}');
 
-  for (const job of [server, web]) {
+  for (const job of [server, qt]) {
     assert.deepEqual(job.needs, ['plan']);
     assert.equal(job.if, "${{ needs.plan.outputs.run_tests == 'true' }}");
     assert.doesNotMatch(yaml.stringify(job), /secrets\.|tools\/bundle|release-publish/u);
@@ -125,7 +125,7 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
 
   assert.ok(gate >= 0 && gate < dependencies && dependencies < key && key < bundle);
   assert.equal(build.steps[gate].env.SERVER_RESULT, '${{ needs.server.result }}');
-  assert.equal(build.steps[gate].env.WEB_RESULT, '${{ needs.web.result }}');
+  assert.equal(build.steps[gate].env.QT_RESULT, '${{ needs.qt.result }}');
   assert.match(build.steps[gate].run, /releaseChecks\.mts gate/u);
   assert.equal(build.steps[bundle].env.GRIGDESK_RELEASE_NOTES_JSON, undefined);
   assert.ok(build.steps.some((step) => /releaseChecks\.mts notes/u.test(step.run ?? '')));
@@ -157,26 +157,34 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
 
   assert.match(serverRun.run, /--groups prepare-server,prepare-build,server/u);
   assert.equal(server.steps.some((step) => step['continue-on-error']), false);
-  assert.equal(web.steps.find((step) =>
-    step.name === 'Общий прогон web-проверок')['continue-on-error'], undefined);
+  assert.equal(qt.steps.find((step) =>
+    step.name === 'Общий прогон проверок Qt')['continue-on-error'], undefined);
 
-  const desktopPreparation = 'tools/ci/prepare-release-desktop.sh';
-  const desktopStep = build.steps.findIndex((step) => (step.run ?? '').includes(desktopPreparation));
+  const qtPreparation = 'tools/ci/prepare-release-qt.sh';
+  const qtStep = build.steps.findIndex((step) => (step.run ?? '').includes(qtPreparation));
   const bundleStep = build.steps.findIndex((step) => step.name === 'Сборка комплекта');
-  const localBundle = await fs.readFile(path.join(repository, 'tools/buildDesktopRelease.mts'), 'utf8');
+  const localBundle = await fs.readFile(path.join(repository, 'tools/buildQtRelease.mts'), 'utf8');
 
-  assert.ok(desktopStep >= 0 && desktopStep < bundleStep);
-  assert.ok(localBundle.includes(desktopPreparation));
+  assert.ok(qtStep >= 0 && qtStep < bundleStep);
 
-  const qtSetup = 'bash tools/ci/prepare-release-qt.sh';
-  const qtStep = build.steps.findIndex((step) => step.run === qtSetup);
+  const runtimeStep = verify.steps.findIndex((step) => (step.run ?? '').includes('--runtime-only'));
+  const checkStep = verify.steps.findIndex((step) => (step.run ?? '').includes('tools/verifyRelease.mts'));
 
-  assert.ok(qtStep >= 0 && qtStep < desktopStep);
-  assert.ok(workflow.jobs.linux_candidate_build.steps.some((step) => step.run === qtSetup));
+  assert.ok(runtimeStep >= 0 && runtimeStep < checkStep);
+  assert.ok(verify.steps[runtimeStep].run.includes(qtPreparation));
+
+  const provisioningQt = await fs.readFile(path.join(repository, qtPreparation), 'utf8');
+
+  assert.match(provisioningQt, /prepare-appimage-runtime\.sh/u);
+  assert.match(provisioningQt, /linux_gcc_arm64/u);
+  assert.match(provisioningQt, /qtRuntimePackages/u);
+  assert.match(provisioningQt, /--modules qtmultimedia/u);
+  assert.match(localBundle, /prepare-appimage-runtime\.sh/u);
+  assert.match(localBundle, /grigdesk-qt/u);
 
   const provisioning = await fs.readFile(path.join(repository, 'tools/ci/provision-ubuntu.sh'), 'utf8');
 
-  for (const job of [server, web]) {
+  for (const job of [server, qt]) {
     const setup = job.steps.findIndex((step) => step.name === 'Общая подготовка одноразового runner');
     const testIndex = job.steps.findIndex((step) => /releasePipeline\.mts/u.test(step.run ?? ''));
 
@@ -201,20 +209,12 @@ test('RW-PLATFORMS: переключатели задают сборку и во
   const doc = yaml.parse(workflow);
   const inputs = doc.on.workflow_dispatch.inputs;
   const selection = doc.jobs.plan.steps.find((step) => step.id === 'accepted');
-  const {
-    linux_candidate_build: linuxBuild,
-    linux_candidate_verify: linuxVerify,
-    macos_build: macBuild,
-    macos_verify: macVerify,
-    candidate_artifacts: output,
-  } = doc.jobs;
+  const platforms = Object.keys(inputs).filter((key) => inputs[key].type === 'boolean' && key !== 'publish');
 
-  for (const checkbox of [inputs.linux, inputs.macos]) {
-    assert.equal(checkbox.type, 'boolean');
-    assert.equal(checkbox.default, true);
-  }
-
-  assert.equal(inputs.platforms, undefined);
+  assert.deepEqual(platforms, ['linux', 'linux-arm64', 'android']);
+  assert.equal(inputs.linux.default, true);
+  assert.equal(inputs['linux-arm64'].default, false);
+  assert.equal(inputs.android.default, false);
   assert.equal(inputs.channel.default, 'dev');
   assert.equal(doc.jobs.plan.steps[0], selection);
 
@@ -223,75 +223,19 @@ test('RW-PLATFORMS: переключатели задают сборку и во
 
   t.after(() => fs.rm(temporary, { recursive: true, force: true }));
 
-  for (const [linux, macos, expected] of [
-    ['true', 'true', 'linux-and-macos'],
-    ['true', 'false', 'linux'],
-    ['false', 'true', 'macos'],
-    ['false', 'false', null],
-  ]) {
-    await fs.writeFile(selectedFile, '');
-
-    const observed = spawnSync('/bin/bash', ['-e', '-c', selection.run], {
-      env: {
-        BUILD_LINUX: linux,
-        BUILD_MACOS: macos,
-        GITHUB_OUTPUT: selectedFile,
-      },
+  for (const [linux, expected] of [['true', 0], ['false', 1]]) {
+    const result = spawnSync('/bin/bash', ['-e', '-c', selection.run], {
+      env: { BUILD_LINUX: linux, GITHUB_OUTPUT: selectedFile },
       encoding: 'utf8',
     });
 
-    assert.equal(observed.status, expected ? 0 : 1, observed.stderr);
-    assert.equal(await fs.readFile(selectedFile, 'utf8'), expected ? `platforms=${expected}\n` : '');
-
-    if (!expected) {
-      assert.match(observed.stdout, /^::error::/u);
-    }
+    assert.equal(result.status, expected);
   }
 
-  for (const build of [linuxBuild, macBuild]) {
-    assert.deepEqual(build.needs, ['plan', 'server', 'web']);
-    assert.equal(build.environment, 'platform-candidate');
-    assert.equal(build.steps.filter((step) => /secrets\./u.test(JSON.stringify(step))).length, 1);
-  }
-
-  for (const linux of [linuxBuild, linuxVerify]) {
-    assert.equal(linux.if, "${{ success() && needs.plan.outputs.platforms == 'linux-and-macos' }}");
-  }
-
-  for (const mac of [macBuild, macVerify]) {
-    assert.match(mac.if, /success\(\).*platforms == 'macos'.*\|\|\s+.*platforms == 'linux-and-macos'/u);
-  }
-
-  assert.equal(linuxBuild['runs-on'], 'ubuntu-24.04');
-  assert.equal(linuxVerify['runs-on'], 'ubuntu-24.04');
-  assert.equal(macBuild['runs-on'], 'macos-15');
-  assert.equal(macVerify['runs-on'], 'macos-15');
-  assert.deepEqual(linuxVerify.needs, ['plan', 'linux_candidate_build']);
-  assert.deepEqual(macVerify.needs, ['plan', 'macos_build']);
-  assert.deepEqual(output.needs, ['plan', 'linux_candidate_verify', 'macos_verify']);
-  assert.match(output.if, /!cancelled\(\).*needs\.plan\.result == 'success'/u);
-  assert.match(output.if, /needs\.macos_verify\.result == 'success'/u);
-  assert.match(output.if, /platforms == 'macos' && needs.linux_candidate_verify.result == 'skipped'/u);
-  assert.match(output.if,
-    /platforms == 'linux-and-macos' && needs.linux_candidate_verify.result == 'success'/u);
-
-  for (const job of [linuxVerify, macVerify, output]) {
-    assert.doesNotMatch(JSON.stringify(job), /secrets\./u);
-    assert.equal(job['continue-on-error'], undefined);
-  }
-
-  for (const platform of ['linux-x64', 'darwin-arm64']) {
-    const upload = output.steps.find((step) => step.with?.path === `verified-candidates/${platform}`);
-    const selected = "${{ needs.plan.outputs.platforms == 'linux-and-macos' }}";
-
-    assert.match(upload?.uses ?? '', /^actions\/upload-artifact@/u);
-    assert.equal(upload.with['if-no-files-found'], 'error');
-    assert.equal(upload.if, platform === 'linux-x64' ? selected : undefined);
-  }
-
-  for (const name of ['build', 'verify', 'publish']) {
-    assert.match(doc.jobs[name].if, /needs\.plan\.outputs\.platforms == 'linux'/u);
-  }
+  assert.equal(await fs.readFile(selectedFile, 'utf8'), 'platforms=linux\n');
+  assert.deepEqual(doc.jobs.build.needs, ['plan', 'server', 'qt']);
+  assert.deepEqual(doc.jobs.verify.needs, ['plan', 'build']);
+  assert.match(doc.jobs.publish.if, /inputs.channel == 'dev'/u);
 });
 
 test('RELEASE-WORKFLOW-PIPELINE: тестовые и сборочные job-ы идут общим рецептом', async () => {
@@ -303,19 +247,19 @@ test('RELEASE-WORKFLOW-PIPELINE: тестовые и сборочные job-ы �
 
   assert.ok(runnings.length >= 3, 'job-ы не вызывают общий runner');
   assert.ok(runnings.some((line) => line.includes('--groups prepare-server,prepare-build,server')));
-  assert.ok(runnings.some((line) => line.includes('--groups prepare-web,prepare-build,web')));
+  assert.ok(runnings.some((line) => line.includes('--groups prepare-qt,prepare-build,qt')));
   assert.ok(runnings.some((line) => line.includes('--groups build')));
 
-  for (const jobName of ['server', 'web']) {
+  for (const jobName of ['server', 'qt']) {
     const steps = doc.jobs[jobName].steps.map((step) => step.run ?? '');
 
     assert.ok(!steps.some((run) => run.includes('npm --prefix server test')
-      || run.includes('npm --prefix web test')),
+      || run.includes('bash tools/ci/run-qt.sh test')),
     `${jobName} содержит собственный список тестов`);
   }
 
   assert.ok(doc.jobs.build.needs.includes('server'));
-  assert.ok(doc.jobs.build.needs.includes('web'));
+  assert.ok(doc.jobs.build.needs.includes('qt'));
   assert.ok(doc.jobs.verify.needs.includes('build'));
 
   // Сборка комплекта и свидетельство проверок остаются шагами build-job.
@@ -554,17 +498,14 @@ test('PROMOTE-PROOF-ROUTE: inspect доступен, publish принимает 
   assert.match(historical.stderr, /stable_promotion_mode_required/u);
 });
 
-test('RW-STABLE-ALL: стабильный комплект зависит от проверок семи целей', async (t) => {
+test('RW-STABLE-ALL: стабильный комплект зависит от проверок четырёх целей', async (t) => {
   const yaml = await import('../../server/node_modules/yaml/dist/index.js');
   const workflow = yaml.parse(await fs.readFile(
     path.join(repository, '.github/workflows/grigdesk-release.yml'), 'utf8'));
   const { jobs } = workflow;
   const stable = jobs.stable_assets;
   const nativeTargets = {
-    macos_stable_verify: ['darwin-arm64', 'macos-15'],
     linux_arm64_verify: ['linux-arm64', 'ubuntu-24.04-arm'],
-    windows_x64_verify: ['windows-x64', 'windows-2025'],
-    windows_arm64_verify: ['windows-arm64', 'windows-11-arm'],
     android_verify: ['android', 'ubuntu-24.04'],
   };
 
@@ -595,8 +536,6 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
 
   assert.match(jobs.build.if, /stable-all/u);
   assert.match(jobs.verify.if, /stable-all/u);
-  assert.doesNotMatch(jobs.linux_candidate_build.if, /stable-all/u);
-  assert.doesNotMatch(jobs.candidate_artifacts.if, /stable-all/u);
 
   const native = yaml.parse(await fs.readFile(
     path.join(repository, '.github/workflows/grigdesk-stable-native.yml'), 'utf8'));
@@ -619,12 +558,17 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
 
   t.after(() => fs.rm(temporary, { recursive: true, force: true }));
 
+  const runtime = native.jobs.verify.steps.find((step) => (step.run ?? '').includes('--runtime-only'));
+
+  assert.match(runtime.run, /prepare-release-qt\.sh/u);
+  assert.match(runtime.if, /linux-arm64/u);
+
   const adapterGate = native.jobs.build.steps.find((step) => step.name === 'Входы нативной платформы');
   const absent = spawnSync('/bin/bash', ['-e', '-c', adapterGate.run], {
     cwd: temporary,
     env: {
       STABLE_PLAN_ARTIFACT_ID: '42',
-      STABLE_NATIVE_TARGET: 'windows-arm64',
+      STABLE_NATIVE_TARGET: 'linux-arm64',
     },
     encoding: 'utf8',
   });
@@ -635,10 +579,7 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   const output = path.join(temporary, 'output');
   const env = {
     BUILD_LINUX: 'true',
-    BUILD_MACOS: 'true',
     BUILD_LINUX_ARM64: 'true',
-    BUILD_WINDOWS_X64: 'true',
-    BUILD_WINDOWS_ARM64: 'true',
     BUILD_ANDROID: 'true',
     CHANNEL: 'release',
     GITHUB_OUTPUT: output,

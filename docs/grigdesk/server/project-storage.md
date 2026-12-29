@@ -1,7 +1,8 @@
 # Артефакты и лимиты проекта
 
-Сервер Linux сообщает `projectStorage` в `/api/system`. Входы в интерфейсе находятся
-в [окне ресурсов](../web/computer-resources.md) и паспорте проекта. Общий замер и
+Сервер Linux сообщает `projectStorage` в `/api/system`. Клиент Qt в
+[панели ресурсов](../overview/computer-resources.md) читает показатели нагрузки и разделов.
+Ниже приведён контракт серверного API. Общий замер и
 [уборка по возрасту](storage-cleanup.md) сохраняют прежние правила для медиафайлов.
 
 ## Границы операции
@@ -154,10 +155,7 @@
 ## Проверки
 
 Серверные сценарии расположены в `tests/server/storage-cleanup.test.js` и
-`tests/server/chat-artifact-runs.test.js`. Компоненты покрывают
-`tests/web/project-storage-dialog.component.test.mts` и `tests/web/projects-view.component.test.js`.
-Браузерная проверка выполнялась с отдельным временным хранилищем. Удаление пользовательских
-данных, платный запуск модели и заполнение настоящего диска не проверялись.
+`tests/server/chat-artifact-runs.test.js`.
 
 Для [нагрузочной проверки](../testing/README.md) на Linux задайте
 `GRIGDESK_TEST_LARGE_STORAGE=1`. Временное хранилище получает два запуска по 250 100

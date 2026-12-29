@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 
-import { build } from '../../../web/node_modules/esbuild/lib/main.js';
+import { build } from '../../../server/node_modules/esbuild/lib/main.js';
 import { sourceMenu, repository } from './menuFixture.mts';
 import { startPty } from './pty.mts';
 

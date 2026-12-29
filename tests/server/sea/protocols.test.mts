@@ -4,7 +4,7 @@ import test from 'node:test';
 import { isolatedRelease } from './isolation.mts';
 import { pluginBootFixture } from '../helpers/pluginBootFixture.js';
 
-test('SEA-PROTOCOLS-01: API/SSE/WS, труба UI и устройства сохраняют auth, PTY отвечает (нестабильный)', {
+test('SEA-PROTOCOLS-01: API/SSE/WS, вход по ключу и устройства сохраняют auth, PTY отвечает (нестабильный)', {
   timeout: 150000,
 }, async (t) => {
   const fixture = await isolatedRelease(t);
@@ -12,8 +12,7 @@ test('SEA-PROTOCOLS-01: API/SSE/WS, труба UI и устройства сох
 
   assert.equal(report.unauthorized, true);
   assert.equal(report.apiOnly, true);
-  assert.equal(report.packagedPipeUi, true);
-  assert.equal(report.pipeDevices, true);
+  assert.equal(report.windowDevices, true);
   assert.equal(report.deviceCli, true);
   assert.equal(report.apiVersion, true);
   assert.equal(report.sessionSse, true);

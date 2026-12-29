@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { buildServerEnv } from '../../desktop/src/runtimeConfig.ts';
+import { packagedChildEnvironment } from '../../shared/node/packagedEnvironment.ts';
 import { packagedLaunchEnvironment } from '../../server/src/lib/seaLaunch.ts';
 import { discoverUserCliDirectories, userCliPath } from '../../shared/node/userCliPaths.ts';
 
@@ -249,16 +249,14 @@ test('SB08-child: GUI PATH и nvm-only codex исполняются настоя
     home: fixture.home,
     dataHome: fixture.data,
   });
-  const env = buildServerEnv({
-    parent: {
+  const env = packagedChildEnvironment({
+    env: {
       PATH: '/usr/bin:/bin',
       HOME: fixture.home,
       GRIGDESK_HOME: fixture.data,
     },
-    dotenv: {},
     node: fixture.node,
     home: fixture.home,
-    sea: true,
     cli: {
       ...cli,
       installationBin: fixture.installationBin,
@@ -287,12 +285,10 @@ test('SB08-child: сохранённый Node сильнее nvm, без nvm о�
     home: fixture.home,
     dataHome: fixture.data,
   });
-  const withSaved = buildServerEnv({
-    parent: { PATH: '/usr/bin:/bin', GRIGDESK_HOME: fixture.data },
-    dotenv: {},
+  const withSaved = packagedChildEnvironment({
+    env: { PATH: '/usr/bin:/bin', GRIGDESK_HOME: fixture.data },
     node: fixture.node,
     home: fixture.home,
-    sea: true,
     cli: {
       ...cli,
       installationBin: fixture.installationBin,
@@ -300,12 +296,10 @@ test('SB08-child: сохранённый Node сильнее nvm, без nvm о�
     },
   });
   const empty = await packagedCliFixture(t, { nvm: false });
-  const bare = buildServerEnv({
-    parent: { PATH: '/usr/bin:/bin', GRIGDESK_HOME: empty.data },
-    dotenv: {},
+  const bare = packagedChildEnvironment({
+    env: { PATH: '/usr/bin:/bin', GRIGDESK_HOME: empty.data },
     node: empty.node,
     home: empty.home,
-    sea: true,
     cli: {
       ...await discoverUserCliDirectories({
         env: {},
@@ -405,7 +399,7 @@ function ptyProbe(fixture, shell) {
   ].join('\n');
 }
 
-test('SB15: desktop/manual/unit/factory/PTY находят nvm-only codex одним PATH', async (t) => {
+test('SB15: manual/unit/factory/PTY находят nvm-only codex одним PATH', async (t) => {
   const fixture = await packagedCliFixture(t);
   const root = path.resolve(path.dirname(fixture.node), '../../..');
   const envFile = path.join(fixture.data, '.env');
@@ -433,24 +427,8 @@ test('SB15: desktop/manual/unit/factory/PTY находят nvm-only codex одн
       JOURNAL_STREAM: '8:1',
     },
   });
-  const desktop = buildServerEnv({
-    parent: gui,
-    dotenv: {},
-    node: fixture.node,
-    home: fixture.home,
-    sea: true,
-    cli: {
-      ...await discoverUserCliDirectories({
-        env: gui,
-        home: fixture.home,
-        dataHome: fixture.data,
-      }),
-      installationBin: fixture.installationBin,
-      saved: [],
-    },
-  });
 
-  for (const [name, env] of [['desktop', desktop], ['manual', manual], ['unit', unit]]) {
+  for (const [name, env] of [['manual', manual], ['unit', unit]]) {
     const result = await runCommand('codex', [], env, fixture.outside);
 
     assert.equal(result.code, 0, `${name}: ${result.stderr}`);

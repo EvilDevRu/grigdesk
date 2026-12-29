@@ -25,7 +25,7 @@ jobs:
       - name: Системные инструменты
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libfuse2t64 bubblewrap python3 p7zip-full build-essential
+          sudo apt-get install -y bubblewrap python3 p7zip-full build-essential
 
       - name: Pinned Node 24.21.0 linux-arm64
         run: |
@@ -37,10 +37,9 @@ jobs:
           tar -xJf node.tar.xz -C "$RUNNER_TEMP/node-pin" --strip-components=1
           echo "$RUNNER_TEMP/node-pin/bin" >> "$GITHUB_PATH"
 
-      - name: Зависимости server и desktop
+      - name: Зависимости сервера
         run: |
           npm --prefix server ci
-          npm --prefix desktop ci
 
       - name: Пробный SEA и dlopen на VM-раннере
         run: |
@@ -104,33 +103,6 @@ jobs:
             "$RUNNER_TEMP/node-pin/bin/node" \
             spike/sea-probe \
             spike/build/Release/spike_addon.node | tee spike/glibc-floor.json
-
-      - name: AppImage arm64 и запуск под xvfb
-        continue-on-error: true
-        run: |
-          version=$(node -p 'require("./desktop/node_modules/electron/package.json").version')
-          archive="electron-v$version-linux-arm64.zip"
-          checksum=$(node -p 'require("./desktop/node_modules/electron/checksums.json")[process.argv[1]]' "$archive")
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/electron/electron/releases/download/v$version/$archive"
-          printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check --strict
-          unzip -q "$archive" -d desktop/node_modules/electron/dist
-          printf 'electron' > desktop/node_modules/electron/path.txt
-          npm --prefix desktop run build
-          (cd desktop && npx electron-builder --linux AppImage --arm64 --publish never)
-          image=$(find desktop/dist -name '*.AppImage' | head -1)
-          test -n "$image"
-          echo "AppImage: $image"
-          xvfb-run -a "$image" --appimage-extract-and-run --no-sandbox &
-          pid=$!
-          sleep 20
-          if kill -0 "$pid" 2>/dev/null; then
-            echo "appimage-alive-ok"
-            kill "$pid"
-          else
-            echo "appimage-exited-early"
-            exit 1
-          fi
 
       - name: Engine smoke и несущие утилиты
         run: |

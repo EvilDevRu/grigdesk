@@ -10,7 +10,7 @@ web-транспорте DSH ([GLM](glm-turn-runtime.md)), Qwen — native send-
 
 ## Путь и состояние
 
-`GET /api/chat/store` публикует `inTurnProtocol: 1`, реестр провайдеров — `inTurn`
+`GET /api/chat/store/list` публикует `inTurnProtocol: 1`, реестр провайдеров — `inTurn`
 конкретного адаптера. `chat-turn-start` и `GET /api/chat/active` дают `runId` и состояние
 канала. Без обоих подтверждений композер не предлагает немедленную отправку. Основная
 кнопка и Enter при готовом активном ходе отправляют текст в

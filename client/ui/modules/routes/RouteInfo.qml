@@ -33,7 +33,6 @@ RouteForm {
                 }
             }
             Paragraph {
-                visible: !info.feed.book?.legacy
                 text: info.labels.routeProfileSource + "   ·   "
                     + (info.feed.book?.source.mode === "editor" ? info.labels.routeFromEditor
                         : info.labels.routeFromFile)

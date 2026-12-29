@@ -48,12 +48,6 @@ user_data=${XDG_CONFIG_HOME:-$HOME/.config}/GrigDesk
 bin_dir=$HOME/.local/bin
 applications_dir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 unit_dir=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
-if [ "$release_platform" = darwin-arm64 ]; then
-  root="$HOME/Library/Application Support/GrigDesk/program"
-  user_data="$HOME/Library/Application Support/GrigDesk/profile"
-  applications_dir=$HOME/Applications
-  unit_dir=$HOME/Library/LaunchAgents
-fi
 source_dir=
 yes=0
 launch=0
@@ -120,40 +114,34 @@ case "${mode:-}" in
   *) die invalid ;;
 esac
 
-if [ "$release_platform" = darwin-arm64 ]; then
-  platform_tools='sw_vers shasum'
-else
-  platform_tools='getconf curl sha256sum realpath tr'
-fi
-# set -f защищает разбиение фиксированного списка команд от pathname expansion.
-for required in uname gzip mktemp wc head cp df awk dirname env chmod rm $platform_tools; do
+for required in uname gzip mktemp wc head cp df awk dirname env chmod rm getconf curl sha256sum realpath; do
   if ! command -v "$required" >/dev/null 2>&1; then
     message missingTools >&2
     printf ': %s\n' "$required" >&2
     exit 2
   fi
 done
-if [ "$release_platform" = darwin-arm64 ]; then
-  [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die platformMac
-  macos=$(/usr/bin/sw_vers -productVersion) || die platformMac
-  printf '%s\n' "$macos" | LC_ALL=C awk '
-    /^[0-9]+\.[0-9]+(\.[0-9]+)?$/ && ($1 + 0) >= 15 { good = 1 }
-    END { exit !good }
-  ' || die platformMac
-else
-  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || die platform
-  glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null) || die platform
-  case "$glibc" in 'glibc '*) glibc=${glibc#glibc } ;; *) die platform ;; esac
-  glibc_major=${glibc%%.*}
-  glibc_minor=${glibc#*.}
-  case "$glibc_major$glibc_minor" in ''|*[!0-9.]*) die platform ;; esac
-  case "$glibc_minor" in *.*) die platform ;; esac
-  if [ "$glibc_major" -lt 2 ] || { [ "$glibc_major" -eq 2 ] && [ "$glibc_minor" -lt 28 ]; }; then
-    die platform
-  fi
+# Архитектуру и минимальную glibc фиксирует сборщик сервера.
+# Путь к файлам ARM64 совпадает с путём в подписанном индексе.
+release_path=releases
+case "$release_platform:$(uname -s):$(uname -m)" in
+  linux-x64:Linux:x86_64) ;;
+  linux-arm64:Linux:aarch64|linux-arm64:Linux:arm64) release_path=releases/linux-arm64 ;;
+  *) die platform ;;
+esac
+required_glibc=@@GLIBC@@
+glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null) || die platform
+case "$glibc" in 'glibc '*) glibc=${glibc#glibc } ;; *) die platform ;; esac
+glibc_major=${glibc%%.*}
+glibc_minor=${glibc#*.}
+case "$glibc_major$glibc_minor" in ''|*[!0-9.]*) die platform ;; esac
+case "$glibc_minor" in *.*) die platform ;; esac
+if [ "$glibc_major" -lt "${required_glibc%%.*}" ] ||
+  { [ "$glibc_major" -eq "${required_glibc%%.*}" ] && [ "$glibc_minor" -lt "${required_glibc#*.}" ]; }; then
+  die platform
 fi
 
-if [ "$release_platform" = darwin-arm64 ] || [ "$release_delivery" != channel ]; then
+if [ "$release_delivery" != channel ]; then
   [ -n "$source_dir" ] || die sourceRequired
 fi
 
@@ -167,43 +155,13 @@ validate_path() {
   fi
 }
 
-# Разрешает точки и повторные разделители лексически. Физический путь со
-# ссылками проверит helper, когда будет известен полученный из аргументов root.
-lexical_path() {
-  if [ "$release_platform" != darwin-arm64 ]; then
-    realpath -ms -- "$1"
-    return
-  fi
-
-  printf '%s\n' "$1" | LC_ALL=C awk -F / '
-    {
-      depth = 0
-      for (i = 1; i <= NF; i++) {
-        if ($i == "..") {
-          if (depth > 0) { depth-- }
-        } else if (length($i) && $i != ".") {
-          parts[++depth] = $i
-        }
-      }
-      if (!depth) { printf "/" }
-      for (i = 1; i <= depth; i++) { printf "/%s", parts[i] }
-      printf "\n"
-    }
-  '
-}
-
 for selected_path in "$root" "$data_home" "$user_data" "$bin_dir" "$applications_dir" "$unit_dir"; do
   validate_path "$selected_path"
 done
 
-root=$(lexical_path "$root")
-data_home=$(lexical_path "$data_home")
-user_data=$(lexical_path "$user_data")
-if [ "$release_platform" = darwin-arm64 ]; then
-  bin_dir=$(lexical_path "$bin_dir")
-  applications_dir=$(lexical_path "$applications_dir")
-  unit_dir=$(lexical_path "$unit_dir")
-fi
+root=$(realpath -ms -- "$root")
+data_home=$(realpath -ms -- "$data_home")
+user_data=$(realpath -ms -- "$user_data")
 [ "$root" != / ] || die invalid
 case "$data_home/" in "$root/"*) die invalid ;; esac
 case "$user_data/" in "$root/"*) die invalid ;; esac
@@ -219,11 +177,7 @@ if [ "$yes" = 0 ]; then
   fi
   exec 3<>/dev/tty
   if [ -z "$mode" ]; then
-    if [ "$release_platform" = linux-x64 ]; then
-      message modePromptQt >&3
-    else
-      message modePrompt >&3
-    fi
+    message modePrompt >&3
     printf ' ' >&3
     IFS= read -r answer <&3 || die invalid
     case "$answer" in
@@ -243,13 +197,18 @@ if [ "$yes" = 0 ]; then
   [ -z "$answer" ] || data_home=$answer
   validate_path "$root"
   validate_path "$data_home"
-  root=$(lexical_path "$root")
-  data_home=$(lexical_path "$data_home")
+  root=$(realpath -ms -- "$root")
+  data_home=$(realpath -ms -- "$data_home")
   case "$data_home/" in "$root/"*) die invalid ;; esac
 fi
 
 # Автоматический запуск без терминала обязан явно назвать режим.
 [ -n "$mode" ] || die invalid
+# У Qt 6.10.2 для Linux x64 есть ссылки на символы GLIBC_2.34.
+# Самостоятельный сервер устанавливается и на более раннюю glibc.
+if [ "$mode" != server ] && [ "$glibc_major" -eq 2 ] && [ "$glibc_minor" -lt 34 ]; then
+  die platformQt
+fi
 [ "$mode" != server ] || [ "$launch" = 0 ] || die invalid
 [ "$root" != / ] || die invalid
 case "$user_data/" in "$root/"*) die invalid ;; esac
@@ -276,54 +235,24 @@ needed_kib=$(( (download_bytes + helper_size + 1048576) / 1024 ))
 for space_probe in "$(dirname "$root")" \
   "${XDG_CACHE_HOME:-$HOME/.cache}" "${TMPDIR:-/tmp}"; do
   space_probe=$(existing_parent "$space_probe")
-  if [ "$release_platform" = darwin-arm64 ]; then
-    space_available=$(df -Pk "$space_probe" 2>/dev/null | awk 'NR == 2 {print $4}') || die missingTools
-  else
-    space_available=$(df -Pk -- "$space_probe" 2>/dev/null | awk 'NR == 2 {print $4}') || die missingTools
-  fi
+  space_available=$(df -Pk -- "$space_probe" 2>/dev/null | awk 'NR == 2 {print $4}') || die missingTools
   [ -n "$space_available" ] || die missingTools
   [ "$space_available" -ge "$needed_kib" ] || die space
 done
 
-if [ "$release_platform" = linux-x64 ]; then
-  # Самостоятельный сервер поддерживает прежний минимум. У Qt 6.10.2
-  # для Linux x64 есть ссылки на символы GLIBC_2.34.
-  if [ "$mode" != server ] && [ "$glibc_major" -eq 2 ] && [ "$glibc_minor" -lt 34 ]; then
-    die platformQt
-  fi
-  display_ready=0
-  fuse_ready=0
-  [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || display_ready=1
-  if command -v ldconfig >/dev/null 2>&1; then
-    if ldconfig -p 2>/dev/null | awk '/libfuse[.]so[.]2/ { found=1 } END { exit !found }'; then
-      fuse_ready=1
-    fi
-  fi
+# У runtime AppImage два штатных способа запуска. Режим с распаковкой
+# обходится без монтирования образа и подходит для изолированной среды.
+image_ready=0
+if [ "${APPIMAGE_EXTRACT_AND_RUN:-}" = 1 ] ||
+  { [ -r /dev/fuse ] && [ -w /dev/fuse ] &&
+    { command -v fusermount3 >/dev/null 2>&1 || command -v fusermount >/dev/null 2>&1; }; }; then
+  image_ready=1
 fi
-if [ "$release_platform" = linux-x64 ] && [ "$mode" != server ] \
-  && { [ "$display_ready" = 0 ] || [ "$fuse_ready" = 0 ]; }; then
+if [ "$mode" != server ] && { [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || [ "$image_ready" = 0 ]; }; then
   if [ "$launch" = 1 ]; then
     die launchUnavailable
   fi
   message launchWarning >&2
-  printf '\n' >&2
-  distro=unknown
-  if [ -r /etc/os-release ]; then
-    while IFS='=' read -r distro_key distro_value; do
-      case "$distro_key" in
-        ID|ID_LIKE)
-          distro_value=$(printf '%s' "$distro_value" | tr -d "\"'")
-          for distro_id in $distro_value; do
-            case "$distro_id" in
-              ubuntu|debian|fedora|arch) [ "$distro" != unknown ] || distro=$distro_id ;;
-              opensuse*) [ "$distro" != unknown ] || distro=opensuse ;;
-            esac
-          done
-          ;;
-      esac
-    done < /etc/os-release
-  fi
-  message "depHint.$distro" >&2
   printf '\n' >&2
 fi
 
@@ -347,20 +276,10 @@ fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/grigdesk-install.XXXXXXXX") || die temporaryFailed
 trap 'rm -rf "$work"' EXIT
 
-# Команда хеширования зависит от ОС. Вызывающие сравнивают только первые
-# 64 hex-символа вывода, без интерпретации суффикса имени файла.
-hash_file() {
-  if [ "$release_platform" = darwin-arm64 ]; then
-    /usr/bin/shasum -a 256 "$1"
-  else
-    sha256sum "$1"
-  fi
-}
-
 # Отдельное согласие закрепляет байты текущего указателя перед загрузкой.
 if [ "$migrate" = 1 ] && [ "$yes" = 0 ]; then
   [ -f "$root/current.json" ] && [ ! -L "$root/current.json" ] || die invalid
-  actual_current=$(hash_file "$root/current.json")
+  actual_current=$(sha256sum "$root/current.json")
   actual_current=${actual_current%% *}
   [ -z "$expected_current_sha" ] || [ "$expected_current_sha" = "$actual_current" ] || die integrity
   expected_current_sha=$actual_current
@@ -396,7 +315,7 @@ obtain() {
       obtain_attempt=$((obtain_attempt + 1))
       if curl --proto '=https' --tlsv1.2 --fail --show-error --progress-bar \
         --connect-timeout 15 --max-time 600 --output "$obtain_destination" \
-        "$release_origin/releases/$release_version/$obtain_file"; then
+        "$release_origin/$release_path/$release_version/$obtain_file"; then
         break
       fi
       [ "$obtain_attempt" -lt 3 ] || die network
@@ -404,7 +323,7 @@ obtain() {
   fi
   obtain_actual_size=$(wc -c < "$obtain_destination" | awk '{print $1}')
   [ "$obtain_actual_size" = "$obtain_size" ] || die integrity
-  obtain_actual_hash=$(hash_file "$obtain_destination")
+  obtain_actual_hash=$(sha256sum "$obtain_destination")
   obtain_actual_hash=${obtain_actual_hash%% *}
   [ "$obtain_actual_hash" = "$obtain_hash" ] || die integrity
 }
@@ -413,7 +332,7 @@ obtain "$release_channel.json" "$index_hash" "$index_size" "$work/release.json"
 obtain grigdesk-maintenance.gz "$compressed_hash" "$compressed_size" "$work/helper.gz"
 gzip -dc "$work/helper.gz" | head -c "$((helper_size + 1))" > "$work/helper"
 helper_actual_size=$(wc -c < "$work/helper" | awk '{print $1}')
-helper_actual_hash=$(hash_file "$work/helper")
+helper_actual_hash=$(sha256sum "$work/helper")
 helper_actual_hash=${helper_actual_hash%% *}
 [ "$helper_actual_size" = "$helper_size" ] && [ "$helper_actual_hash" = "$helper_hash" ] \
   || die integrity
@@ -425,12 +344,12 @@ set -- install-online --release "$work/release.json" --mode "$mode" --root "$roo
 [ -z "$source_dir" ] || set -- "$@" --source-dir "$source_dir"
 [ "$migrate" = 0 ] || set -- "$@" --migrate-to-go --expected-current-sha "$expected_current_sha"
 result=0
-env -u NODE_OPTIONS -u NODE_PATH -u APPIMAGE -u APPDIR -u ELECTRON_RUN_AS_NODE \
+env -u NODE_OPTIONS -u NODE_PATH -u APPIMAGE -u APPDIR \
   "$work/helper" "$@" || result=$?
 case "$result" in
   0) ;;
   10)
-    if [ "$release_platform" = linux-x64 ] && [ "$mode" = local ]; then
+    if [ "$mode" = local ]; then
       message updatePreparedQt
     else
       message updatePrepared

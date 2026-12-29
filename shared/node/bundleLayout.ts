@@ -1,16 +1,11 @@
 import { constants, realpathSync, lstatSync, openSync, fstatSync, readFileSync, closeSync } from 'node:fs';
-import { createPublicKey } from 'node:crypto';
 import path from 'node:path';
 
 import type { ReleaseChannel } from '../runtime/productReleaseVersion.ts';
-import {
-  RELEASE_DISTRIBUTION_SOURCE, RELEASE_SIGNING_PUBLIC_KEY, type ReleaseDistributionSource,
-} from '../runtime/releaseChannelContracts.ts';
-import { sha256 } from './hash.ts';
+import type { ReleaseDistributionSource } from '../runtime/releaseChannelContracts.ts';
 
-export const bundleMarker = 'bin/bundle.json';
 export const MAC_APP_DIRECTORY = 'grigdesk.app';
-export const MAC_APP_EXECUTABLE = 'grigdesk.app/Contents/MacOS/grigdesk';
+export const MAC_APP_EXECUTABLE = `${MAC_APP_DIRECTORY}/Contents/MacOS/grigdesk`;
 
 /**
  * Внутренний путь executable зависит от платформы окна.
@@ -23,20 +18,6 @@ export function installedExecutableSuffix(
     : platform === 'darwin' ? MAC_APP_EXECUTABLE : 'GrigDesk';
 }
 
-/**
- * Marker отличает переносимый комплект от исходников и прежней поставки R.
- * Само чтение не готовит сервер и не меняет пользовательские настройки.
- */
-export function isPortableBundle(root: string): boolean {
-  try {
-    const marker = JSON.parse(readFileSync(path.join(root, bundleMarker), 'utf8'));
-
-    return marker.format === 1 && marker.kind === 'portable';
-  } catch {
-    return false;
-  }
-}
-
 interface InstallationReceiptFields {
   installationId: string;
   uid: number;
@@ -47,60 +28,13 @@ interface InstallationReceiptFields {
   userData: string;
 }
 
-type InstallationTrust = { format: 1 } | {
+export type InstallationTrust = { format: 1 } | {
   format: 2;
   source: Exclude<ReleaseDistributionSource, 'channel'>;
   trustKeySha256: string;
 };
 
 export type InstallationReceipt = InstallationReceiptFields & InstallationTrust;
-
-/**
- * Хеш вычисляется из нормализованного SPKI PEM. Иной тип ключа
- * отклоняется, даже если Node умеет импортировать его как public key.
- */
-export function installedReleaseKeyFingerprint(publicKeyPem = RELEASE_SIGNING_PUBLIC_KEY): string {
-  const key = createPublicKey(publicKeyPem);
-
-  if (key.asymmetricKeyType !== 'ed25519') {
-    throw new Error('installation_release_trust_mismatch');
-  }
-
-  return sha256(String(key.export({ type: 'spki', format: 'pem' })));
-}
-
-/**
- * Источник доставки закрепляется в собранном приложении. У сетевого
- * выпуска сохраняется форма v1, у двух offline источников — форма v2.
- */
-export function installationTrustFields(
-  source: ReleaseDistributionSource = RELEASE_DISTRIBUTION_SOURCE, publicKeyPem?: string,
-): InstallationTrust {
-  if (source === 'channel') {
-    return { format: 1 };
-  }
-
-  return {
-    format: 2,
-    source,
-    trustKeySha256: installedReleaseKeyFingerprint(publicKeyPem),
-  };
-}
-
-/**
- * При смене канала, подготовке или применении нельзя перейти на другое
- * происхождение пакета или на ключ другой сборки.
- */
-export function assertInstallationReleaseTrust(
-  receipt: InstallationReceipt, publicKeyPem?: string,
-): void {
-  const expected = installationTrustFields(RELEASE_DISTRIBUTION_SOURCE, publicKeyPem);
-
-  if (expected.format !== receipt.format || expected.format === 2 && receipt.format === 2
-      && (expected.source !== receipt.source || expected.trustKeySha256 !== receipt.trustKeySha256)) {
-    throw new Error('installation_release_trust_mismatch');
-  }
-}
 
 /**
  * Receipt привязывает управление к физической папке и пользователю установки.

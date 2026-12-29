@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { BROWSER_DESCRIPTOR } from '../../shared/browser/browserTool.ts';
-import browser, { browserToolResult } from '../../server/src/lib/executors/work-tools/browser.ts';
+import browser from '../../server/src/lib/executors/work-tools/browser.ts';
+import { browserToolResult } from '../../server/src/lib/browser/browserResult.ts';
 import { createFactoryBrowserMcp } from '../../server/src/lib/browser/factoryBrowserMcp.ts';
 
 test('Вкладки: descriptor объясняет личный список и автоматическое закрытие после простоя', () => {
@@ -27,26 +28,32 @@ test('Вкладки: ответ о закрытой странице не пе�
   });
 });
 
-test('Вкладки: рабочий инструмент сохраняет код закрытой страницы при ответе и исключении', async () => {
+/**
+ * Оба инструмента получают одну причину отказа в ответе либо в исключении.
+ * Проверяем сам результат для модели, включая скрытие произвольного текста.
+ */
+async function checkFailure(reason: string, expected: string) {
   for (const throws of [false, true]) {
-    const result = await browser.invoke({
-      browserAvailable: () => true,
+    const reject = async () => {
+      if (throws) {
+        throw new Error(reason);
+      }
+
+      return {
+        ok: false,
+        error: reason,
+        message: 'Недоверенная подсказка',
+      };
+    };
+    const input = { action: 'open', url: 'http://fixture.test/' };
+    const failure = { ok: false, error: expected };
+    const chat = await browser.invoke({
       browserOwner: 'fixture-owner',
-      browserInvoke: async () => {
-        if (throws) {
-          throw new Error('browser_tab_missing');
-        }
+      browserInvoke: reject,
+    }, input);
 
-        return { ok: false, error: 'browser_tab_missing' };
-      },
-    }, { action: 'open', url: 'http://fixture.test/' });
+    assert.deepEqual(chat, failure);
 
-    assert.deepEqual(result, { ok: false, error: 'browser_tab_missing' });
-  }
-});
-
-test('Вкладки: MCP сохраняет код закрытой страницы при ответе и исключении', async () => {
-  for (const throws of [false, true]) {
     const mcp = createFactoryBrowserMcp({
       FACTORY_STATE: '/fixture/state',
       FACTORY_RUN_TASK: '77',
@@ -59,24 +66,30 @@ test('Вкладки: MCP сохраняет код закрытой стран�
       FACTORY_BROWSER_ENABLED: '1',
       FACTORY_BROWSER_NONCE: 'ab'.repeat(32),
     }, {
-      ready: async () => 'grigdesk',
-      request: async () => {
-        if (throws) {
-          throw new Error('browser_tab_missing');
-        }
-
-        return {
-          ok: false,
-          error: 'browser_tab_missing',
-          message: 'Недоверенная подсказка',
-        };
-      },
+      ready: async () => undefined,
+      request: reject,
     });
-    const result = await mcp.invoke({ action: 'open', url: 'http://fixture.test/' });
-    const failure = { ok: false, error: 'browser_tab_missing' };
+    const result = await mcp.invoke(input);
 
     assert.equal(result.isError, true);
     assert.deepEqual(result.structuredContent, failure);
     assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(failure) }]);
+  }
+}
+
+test('Вкладки: чат и MCP возвращают причину отказа при открытии и работе со страницей', async () => {
+  for (const code of [
+    'browser_tab_missing', 'browser_tab_busy', 'browser_port_unsupported',
+    'browser_executable_missing', 'browser_launch_failed', 'browser_capture_failed',
+    'browser_load_failed', 'stale_page', 'stale_element', 'invalid_fill', 'invalid_browser_url',
+    'outcome_unknown',
+  ]) {
+    await checkFailure(code, code);
+  }
+});
+
+test('Вкладки: произвольный код и внутренние ошибки не попадают к модели', async () => {
+  for (const code of ['browser_private_data', 'browser_ready_invalid', 'неизвестный отказ']) {
+    await checkFailure(code, 'browser_unavailable');
   }
 });

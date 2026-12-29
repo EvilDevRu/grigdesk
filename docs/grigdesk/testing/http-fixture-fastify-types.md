@@ -1,9 +1,7 @@
 # Расширения Fastify в изолированных HTTP-фикстурах
 
-Веб-проверки «Спросить агента» импортируют настоящий серверный модуль чата через
-`tests/server/helpers/chat-turns.js`, без `server/src/app.ts`. Поэтому импорты
-`@fastify/multipart` и `@fastify/websocket` из сборки приложения не попадают в программу
-`web/tsconfig.tests.json`.
+Тесты с HTTP-фикстурой чата импортируют серверные модули отдельно от
+`server/src/app.ts`. Поэтому полагаться на побочные эффекты его импортов нельзя.
 
 `server/src/lib/fastifyDecorations.ts` подключает объявления этих пакетов через
 `import type {}`. Эта общая точка уже включена в программу типов HTTP-фикстур.
@@ -16,5 +14,5 @@
 по-прежнему нужен соответствующий плагин. Дублировать объявления Fastify или ослаблять
 строгую проверку типов не требуется.
 
-Команды проверки: `npm --prefix web run typecheck:tests` и
+Команды проверки: `npm --prefix server run typecheck:tests` и
 `npm --prefix server run typecheck`.

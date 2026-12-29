@@ -71,7 +71,7 @@ function translationsOf(raw: unknown): ProviderPluginResource['translations'] {
 }
 
 /**
- * Фоновый плагин отдаёт данные для общего блока исполнителя, а не Vue-код.
+ * Фоновый плагин передаёт только данные для общего блока исполнителя.
  * Ресурс допускает лишь HTTPS-ссылки: произвольные команды и настройки отбрасываются.
  */
 export function parseProviderPluginUsage(pluginId: string, value: unknown): ProviderPluginResource[] {

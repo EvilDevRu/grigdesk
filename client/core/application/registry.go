@@ -137,6 +137,7 @@ func register(sections []section) registry {
 		"settings":    api.BindTimed(settings.Handle, settings.Timeout),
 		"catalog":     api.BindTimed(catalog.Load, catalog.Timeout),
 		"usage":       api.BindTimed(catalog.Usage, catalog.UsageTimeout),
+		"guide":       api.Bind(workspace.Guide),
 		"resources":   api.Bind(workspace.Resources),
 
 		"resetForecast": api.List(catalog.ResetForecast),

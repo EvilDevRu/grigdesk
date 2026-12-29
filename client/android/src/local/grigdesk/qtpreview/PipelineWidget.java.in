@@ -1,0 +1,280 @@
+package local.grigdesk.qtpreview;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.format.DateFormat;
+import android.widget.RemoteViews;
+
+import java.util.Date;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import @android_id@.R;
+
+/**
+ * Домашний экран получает три числа и статус. Сетевой запрос выполняет то же ядро Go,
+ * что и в окне Qt. Запуск приложения и отдельная копия профиля для этого не нужны.
+ */
+public final class PipelineWidget extends AppWidgetProvider {
+    private static final String REFRESH = "@android_id@.WIDGET_REFRESH";
+    private static final int PERIODIC = 13420;
+    private static final int MANUAL = 13421;
+    private static final long MIN_GAP = 10_000;
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final AtomicBoolean requested = new AtomicBoolean();
+    private static long generation;
+    private static long earliest;
+    private static boolean reading;
+    private static boolean trailing;
+
+    private static native String read(String directory, String identity);
+
+    private static SharedPreferences settings(Context context) {
+        return context.getSharedPreferences("pipeline-widget", Context.MODE_PRIVATE);
+    }
+
+    private static int[] widgets(Context context) {
+        return AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(new ComponentName(context, PipelineWidget.class));
+    }
+
+    /**
+     * Вызов из рабочего окна Qt. Выбор машины инвалидирует старое чтение
+     * до запуска нового задания. Задания без установленных виджетов не планируем.
+     */
+    public static synchronized void refresh(Context context, String language, boolean reset) {
+        if (language != null) {
+            settings(context).edit().putString("language", language).apply();
+        }
+        if (reset) {
+            generation++;
+        }
+        if (widgets(context).length == 0) {
+            return;
+        }
+
+        if (reset) {
+            render(context, null, R.string.gd_widgetLoading);
+        }
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        ComponentName service = new ComponentName(context, Update.class);
+        if (scheduler.getPendingJob(PERIODIC) == null) {
+            scheduler.schedule(new JobInfo.Builder(PERIODIC, service).setPeriodic(900_000).build());
+        }
+
+        if (reading) {
+            trailing = true;
+        } else if (scheduler.getPendingJob(MANUAL) == null) {
+            long delay = Math.max(0, earliest - SystemClock.elapsedRealtime());
+            scheduler.schedule(new JobInfo.Builder(MANUAL, service)
+                .setMinimumLatency(delay)
+                .setOverrideDeadline(delay + 5_000)
+                .build());
+        }
+    }
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        refresh(context, null, true);
+    }
+
+    @Override
+    public void onDisabled(Context context) {
+        synchronized (PipelineWidget.class) {
+            generation++;
+            trailing = false;
+            JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+            scheduler.cancel(PERIODIC);
+            scheduler.cancel(MANUAL);
+        }
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (REFRESH.equals(intent.getAction())) {
+            refresh(context, null, false);
+        } else {
+            super.onReceive(context, intent);
+        }
+    }
+
+    private static int message(String state) {
+        switch (state) {
+            case "widgetNoMachine":
+                return R.string.gd_widgetNoMachine;
+            case "widgetPair":
+                return R.string.gd_widgetPair;
+            case "widgetUnlock":
+                return R.string.gd_widgetUnlock;
+            case "widgetUpdate":
+                return R.string.gd_widgetUpdate;
+            default:
+                return R.string.gd_widgetOffline;
+        }
+    }
+
+    /**
+     * При ошибке удаляем прошлые числа. В Android передаём только готовые
+     * переводы и счётчики. Кнопки не содержат адрес сервера и данные подключения.
+     */
+    private static void render(Context context, JSONObject summary, int state) {
+        String language = settings(context).getString("language", "ru");
+        Configuration config = new Configuration(context.getResources().getConfiguration());
+        config.setLocale(Locale.forLanguageTag(language));
+        Context labels = context.createConfigurationContext(config);
+        RemoteViews view = new RemoteViews(context.getPackageName(), R.layout.pipeline_widget);
+        view.setTextViewText(R.id.widget_title, labels.getString(R.string.gd_pipeline));
+        view.setTextViewText(R.id.widget_running_label, labels.getString(R.string.gd_widgetRunning));
+        view.setTextViewText(R.id.widget_waiting_label, labels.getString(R.string.gd_pipeWaiting));
+        view.setTextViewText(R.id.widget_stalled_label, labels.getString(R.string.gd_pipeStops));
+        view.setContentDescription(R.id.widget_refresh, labels.getString(R.string.gd_widgetRefresh));
+
+        String status = state == 0 ? DateFormat.getTimeFormat(labels).format(new Date()) : labels.getString(state);
+        view.setTextViewText(R.id.widget_state, status);
+        view.setTextViewText(R.id.widget_running, counter(summary, "running"));
+        view.setTextViewText(R.id.widget_waiting, counter(summary, "waiting"));
+        view.setTextViewText(R.id.widget_stalled, counter(summary, "stalled"));
+
+        Intent update = new Intent(context, PipelineWidget.class).setAction(REFRESH);
+        Intent open = new Intent(context, Open.class);
+        view.setOnClickPendingIntent(R.id.widget_refresh,
+            PendingIntent.getBroadcast(context, 0, update, PendingIntent.FLAG_IMMUTABLE));
+        view.setOnClickPendingIntent(R.id.widget_root,
+            PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
+
+        AppWidgetManager.getInstance(context).updateAppWidget(widgets(context), view);
+    }
+
+    private static String counter(JSONObject summary, String key) {
+        return summary == null ? "—" : Integer.toString(summary.optInt(key));
+    }
+
+    /**
+     * Одноразовое действие от системного виджета забирается только открытым
+     * рабочим окном после входа и загрузки каталога разделов.
+     */
+    public static boolean takeRequest() {
+        return requested.getAndSet(false);
+    }
+
+    public static final class Open extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (launch != null) {
+                requested.set(true);
+                launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(launch);
+            }
+            finish();
+        }
+    }
+
+    public static final class Update extends JobService {
+        private JobParameters current;
+
+        /**
+         * Периодическое задание и ручное обновление используют одну очередь.
+         * Запрос во время чтения сохраняет одно обновление после его завершения.
+         */
+        @Override
+        public boolean onStartJob(JobParameters params) {
+            synchronized (PipelineWidget.class) {
+                if (params.getJobId() == PERIODIC) {
+                    refresh(this, null, false);
+                    return false;
+                }
+                if (widgets(this).length == 0) {
+                    return false;
+                }
+
+                current = params;
+                reading = true;
+                earliest = SystemClock.elapsedRealtime() + MIN_GAP;
+                long ticket = generation;
+                worker.execute(() -> query(params, ticket));
+                return true;
+            }
+        }
+
+        /**
+         * Работает и при закрытом окне. Отказ системного хранилища или
+         * отсутствие библиотеки исключают публикацию устаревших счётчиков.
+         */
+        private void query(JobParameters params, long ticket) {
+            JSONObject result;
+            try {
+                System.loadLibrary("grigdesk_core");
+                String identity = DeviceVault.access(this, "");
+                result = new JSONObject(read(getFilesDir().getAbsolutePath(), identity));
+            } catch (JSONException | RuntimeException | LinkageError failure) {
+                result = null;
+            }
+
+            JSONObject output = result;
+            new Handler(Looper.getMainLooper()).post(() -> complete(params, ticket, output));
+        }
+
+        /**
+         * После остановки задания система может запустить следующее до ответа сети.
+         * Только действующее задание и исходное поколение могут обновить виджет.
+         */
+        private void complete(JobParameters params, long ticket, JSONObject result) {
+            synchronized (PipelineWidget.class) {
+                if (params != current) {
+                    return;
+                }
+                current = null;
+                reading = false;
+                if (ticket == generation && widgets(this).length != 0) {
+                    String state = result == null ? "" : result.optString("state");
+                    if ("ok".equals(state)) {
+                        render(this, result, 0);
+                    } else {
+                        render(this, null, message(state));
+                    }
+                }
+                jobFinished(params, false);
+
+                if (trailing) {
+                    trailing = false;
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> refresh(this, null, false), 300);
+                }
+            }
+        }
+
+        @Override
+        public boolean onStopJob(JobParameters params) {
+            synchronized (PipelineWidget.class) {
+                if (params == current) {
+                    current = null;
+                    reading = false;
+                    trailing = false;
+                    return true;
+                }
+                return false;
+            }
+        }
+    }
+}

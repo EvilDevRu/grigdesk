@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -360,7 +361,7 @@ test('Чат маршрутов принадлежит одному профил
       profilesDir,
       routesDir: path.join(root, 'routes'),
       routesAuthoringDir: path.join(root, 'authoring'),
-      factoryBin: path.resolve('bin/factory'),
+      factoryBin: testFactoryBinary(),
     },
   });
   const { app } = fixture;

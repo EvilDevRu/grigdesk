@@ -1,6 +1,6 @@
 # Состав внешнего Harness
 
-Автономный файл из [grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh) содержит launcher,
+Автономный файл из [grigdesk-dsh](../../../server/deepseek-distribution.json) содержит launcher,
 worker Node, скомпилированное поколение Harness с ACP/web, плагины хоста, нативные модули
 и лицензионные тексты. Producer фиксирует lock и состав выпуска. GrigDesk проверяет
 capabilities и входы допуска по публичным [metadata](deepseek-binary-metadata.md),

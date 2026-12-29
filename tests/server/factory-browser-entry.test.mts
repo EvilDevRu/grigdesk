@@ -11,11 +11,12 @@ import {
 } from '../../server/src/lib/browser/factoryBrowserCli.ts';
 import { BROWSER_READY_LEASE_MS, writeBrowserReady } from '../../server/src/lib/browser/browserMailbox.ts';
 
-test('CLI01: закрытые modes/flags и scoped context без secret argv', () => {
-  assert.equal(parseBrowserCli(['request', '--input-json', '{"action":"list"}']).mode, 'request');
+test('CLI01: допустимые команды и флаги, контекст запуска без секрета в argv', () => {
+  assert.equal(parseBrowserCli(['request', '--input-json', '{"action":"list"}']).command, 'request');
 
   for (const argv of [
-    ['unknown'], ['key', '--token', 'secret'], ['request', '--token', 'secret'],
+    ['unknown'], ['mode'], ['key'], ['constructor'], ['ready', '--token', 'secret'],
+    ['request', '--token', 'secret'],
     ['request', '--input-json', '{}', '--input-json', '{}'], ['request', '--input-json'],
   ]) {
     assert.throws(() => parseBrowserCli(argv), /browser_cli_invalid/u);
@@ -106,7 +107,7 @@ test('CLI03: отсутствие host.ready и смерть relay имеют о
   const mailbox = new URL('../../server/src/lib/browser/browserMailbox.ts', import.meta.url).href;
   const context = browserMailboxContext(env);
 
-  for (const scenario of ['missing-directory', 'missing', 'dead', 'legacy', 'live'] as const) {
+  for (const scenario of ['missing-directory', 'missing', 'dead', 'live'] as const) {
     const unavailable = ['missing-directory', 'missing', 'dead'].includes(scenario);
 
     if (scenario === 'missing') {
@@ -117,19 +118,19 @@ test('CLI03: отсутствие host.ready и смерть relay имеют о
     if (scenario === 'dead') {
       const producer = spawn(process.execPath, ['--input-type=module', '-e', `
         const {writeBrowserReady} = await import(process.argv[1]);
-        await writeBrowserReady(JSON.parse(process.argv[2]), 'grigdesk');
+        await writeBrowserReady(JSON.parse(process.argv[2]));
       `, mailbox, JSON.stringify(context)], { env, stdio: 'ignore' });
 
       await new Promise((resolve) => producer.once('close', resolve));
       await delay(BROWSER_READY_LEASE_MS + 25);
-    } else if (scenario === 'legacy' || scenario === 'live') {
-      await writeBrowserReady(context, scenario === 'legacy' ? 'legacy' : 'grigdesk');
+    } else if (scenario === 'live') {
+      await writeBrowserReady(context);
     }
 
     const child = spawn(process.execPath, ['--input-type=module', '-e', `
       const {main} = await import(process.argv[1]);
       await main(${unavailable
-        ? "['request', '--input-json', '{\"action\":\"list\"}']" : "['mode']"});
+        ? "['request', '--input-json', '{\"action\":\"list\"}']" : "['ready']"});
     `, module], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
@@ -149,7 +150,7 @@ test('CLI03: отсутствие host.ready и смерть relay имеют о
       assert.equal(stdout, '', scenario);
     } else {
       assert.equal(exit, 0, stderr);
-      assert.equal(stdout, `${scenario === 'legacy' ? 'legacy' : 'grigdesk'}\n`);
+      assert.equal(stdout, 'ready\n');
     }
   }
 });

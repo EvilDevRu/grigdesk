@@ -53,7 +53,7 @@ TestCase {
         session: form,
         labels: book.labels,
         section: "tools",
-        tab: 1
+        tab: 0
     })
     Component {
         id: pluginForm

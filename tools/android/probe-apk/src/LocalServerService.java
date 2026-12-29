@@ -94,7 +94,12 @@ public class LocalServerService extends Service {
 
         if (service == null) {
             launchFailed = false;
-            context.startForegroundService(new Intent(context, LocalServerService.class));
+            try {
+                context.startForegroundService(new Intent(context, LocalServerService.class));
+            } catch (IllegalStateException | SecurityException error) {
+                launchFailed = true;
+                Log.e("GrigDeskProbe", "Не удалось запустить службу", error);
+            }
         }
         else {
             service.requestServerStart();
@@ -171,6 +176,30 @@ public class LocalServerService extends Service {
             }
 
             return key;
+        }
+    }
+
+    /**
+     * Вызов из моста Qt проверяет состояние службы без выдачи ключа.
+     * Положительный ответ возможен только для собственного живого процесса.
+     */
+    public static int status() {
+        if (running()) {
+            return 1;
+        }
+
+        return launchFailed() ? -1 : 0;
+    }
+
+    /**
+     * При смене процесса ключ может отсутствовать между двумя проверками.
+     * Возвращаем отказ текущей попытки, не передавая в Qt детали пути.
+     */
+    public static String windowKey() {
+        try {
+            return readWindowKey();
+        } catch (IOException error) {
+            return null;
         }
     }
 

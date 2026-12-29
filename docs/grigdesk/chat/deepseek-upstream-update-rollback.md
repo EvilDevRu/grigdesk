@@ -1,7 +1,7 @@
 # Смена upstream Harness и возврат выпуска
 
 Фиксация upstream, приёмка исходников и публикация новой поставки выполняются в
-[grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh). После публикации подходящий выпуск
+[grigdesk-dsh](../../../server/deepseek-distribution.json). После публикации подходящий выпуск
 становится доступен в GrigDesk, когда получает тег `latest` в npm. Его можно установить независимо
 от версии выпуска GrigDesk в пределах совместимого host-контракта.
 

@@ -77,7 +77,7 @@ export async function collectBuildProcesses(
  * Перед каждым сигналом проверяется живой принадлежащий нам участник группы.
  * Группа CLI и совпавшие по номеру новые процессы никогда не получают сигнал.
  */
-export async function signalBuildProcesses(
+async function signalBuildProcesses(
   processes: readonly BuildProcess[], signal: NodeJS.Signals,
 ): Promise<number> {
   const parent = await identity(process.pid);

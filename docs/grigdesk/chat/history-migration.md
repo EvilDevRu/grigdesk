@@ -73,9 +73,6 @@ node server/scripts/chatStorage.mts verify --chats-dir "$training/saved-v2"
 для выполнения этих действий не запускается. Пример использования контракта
 подготовки и освобождения в `tests/server/binary/chat-storage.test.mts`.
 
-В [автономной поставке Windows](../server/windows-offline-installation.md#история-при-смене-версии)
-начало команды из корня серверного архива — `.\runtime\node.exe .\server\scripts\chatStorage.mts`.
-Сохраняйте штатный `bin\factory.exe` для защищённой записи на Windows.
 При использовании [мобильного клиента](../mobile/packaged-chat-history.md)
 миграцию проводит администратор сервера, на который настроено подключение.
 

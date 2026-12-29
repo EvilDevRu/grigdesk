@@ -7,7 +7,7 @@
 [gate проверки installer-хуков](provider-install-hooks-review-gate.md).
 Для Linux x64 графа `@qwen-code/qwen-code@0.27.2` обнаружены 14 пакетов и один
 пакет с install-хуком: `@qwen-code/audio-capture@0.27.2`.
-Без его проверенного профиля prepare возвращает `installer_strategy_unverified`.
+При отсутствии проверенного профиля операция `prepare` возвращает `installer_strategy_unverified`.
 
 ## Отказ подготовки 0.27.3
 

@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
+import { legacyCtlManifest } from '../helpers/legacyCtlManifest.mts';
 import { buildHelper } from '../../server/scripts/sea/helpers.mts';
 import { sha256File } from '../../shared/node/hash.ts';
 
@@ -79,16 +80,7 @@ async function fixture(t) {
     'exec "$FIXTURE_NODE" "$@"',
   ].join('\n'), { mode: 0o555 });
 
-  const manifestFile = path.join(SOURCE, 'server/build/helpers.json');
-  const sourceManifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
-
-  sourceManifest.helpers.push({
-    id: 'grigdesk-cli',
-    entry: 'tests/fixtures/legacy-ctl/cli/main.ts',
-    entryKind: 'script',
-    exports: [],
-    description: 'Фикстура для исторического server ELF.',
-  });
+  const sourceManifest = await legacyCtlManifest();
 
   for (const id of ['grigdesk-cli', 'data-home-check']) {
     await buildHelper({
@@ -387,7 +379,8 @@ async function freePort() {
 test('SB28-CLI-ROOT: окно из I/bin и standalone unit cwd I', async (t) => {
   const box = await fixture(t);
 
-  await fs.writeFile(path.join(box.root, 'bin/grigdesk-app'), '#!/bin/bash\nexit 0\n',
+  await fs.mkdir(path.join(box.root, 'bin/qt-client'), { recursive: true });
+  await fs.writeFile(path.join(box.root, 'bin/qt-client/grigdesk-qt'), '#!/bin/bash\nexit 0\n',
     { mode: 0o755 });
   await fs.writeFile(path.join(box.env.PATH, 'systemctl'), [
     '#!/bin/bash',
@@ -426,7 +419,8 @@ test('SB28-CLI-LEGACY: прежний R сохраняет окно в R/bin и 
   ].join('\n'), { mode: 0o755 });
   await fs.writeFile(path.join(box.root, 'server/grigdesk-server'), '#!/bin/bash\nexit 0\n',
     { mode: 0o755 });
-  await fs.writeFile(path.join(box.root, 'bin/grigdesk-app'), '#!/bin/bash\nexit 0\n',
+  await fs.mkdir(path.join(box.root, 'bin/qt-client'), { recursive: true });
+  await fs.writeFile(path.join(box.root, 'bin/qt-client/grigdesk-qt'), '#!/bin/bash\nexit 0\n',
     { mode: 0o755 });
   await fs.writeFile(path.join(box.env.PATH, 'systemctl'), [
     '#!/bin/bash',

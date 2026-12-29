@@ -1,7 +1,7 @@
 # Разрешение FAMILY по каталогу CLI: алиасы Codex исчезли из каталога
 
-Проверено 30.11.2026 на стенде конвейера: задача `1022` профиля `arsenkin`, узел `PLAN`,
-исполнитель Codex, политика `MODEL_DEFAULT_CODEX_FAMILY=sol`, `VERSION=latest`, `EFFORT=xhigh`,
+Условия воспроизведения на стенде конвейера включают узел `PLAN`,
+исполнителя Codex и политику `MODEL_DEFAULT_CODEX_FAMILY=sol`, `VERSION=latest`, `EFFORT=xhigh`,
 `SPEED=ultrafast`.
 
 ## Симптом
@@ -56,7 +56,7 @@ Codex (`codex-cli 0.172.0`) у всех моделей `aliases: null` — ал�
 
 Правка 01.12.2026: резолвер вынесен в общий `runner.ResolveCatalogModel` и применяется
 не только в `Dispatch`, но и в exact CLI настроек этапа (`internal/cli/stage_runner_settings.go`).
-До этого карточка узла расходилась с запуском: профиль `MODEL_DEFAULT_CODEX_FAMILY=sol` без
+До этого карточка узла расходилась с запуском. Параметр `MODEL_DEFAULT_CODEX_FAMILY=sol` без
 `EXACT` показывал в окне узла `sol`, запуск шёл на `gpt-9.1-sol`, а «Сохранить» с изменённым
 только effort отвечало 409 `model_unavailable: модель "sol" недоступна` — валидатор искал
 `sol` среди точных id и алиасов (у Codex алиасов нет).

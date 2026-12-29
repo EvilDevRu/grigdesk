@@ -30,7 +30,6 @@ export interface VerifyInstallationOptions {
   trust: DistributionTrust;
   modes?: ('local' | 'remote' | 'server')[];
   installRoot: string;
-  xvfb?: boolean;
   signal?: AbortSignal;
   nativeTools?: NodeJS.ProcessEnv;
   onScopeState?(state: VerificationScopeState): void;
@@ -52,7 +51,7 @@ export interface InstallationModeProof {
   components: { desktop: boolean; server: boolean };
   probes: {
     server: boolean;
-    desktop: 'xvfb' | 'direct' | 'not-installed';
+    desktop: 'direct' | 'not-installed';
     launchd?: 'real-service' | 'manual-only';
   };
 }
@@ -514,7 +513,9 @@ export async function verifyInstallation(directory: string, expectedCommit: stri
       let executable = desktopBinary;
       let probeEnv: NodeJS.ProcessEnv = env;
 
-      if (platform === 'linux' && process.env.APPIMAGE_EXTRACT_AND_RUN === '1') {
+      // Формат 3 проверяем тем же способом, что и при обновлении. Права
+      // на монтирование FUSE и графическая сессия на runner не требуются.
+      if (platform === 'linux' && verified.envelope.format === 3) {
         await command(desktopBinary, ['--appimage-extract'], {
           cwd: env.TMPDIR,
           env,
@@ -534,18 +535,12 @@ export async function verifyInstallation(directory: string, expectedCommit: stri
         };
       }
 
-      const xvfbAvailable = platform === 'linux' && await command('bash', ['-c', 'command -v xvfb-run'], {})
-        .then(() => true, () => false);
-      const useXvfb = options.xvfb !== false && xvfbAvailable;
-      const argv = useXvfb
-        ? ['xvfb-run', '-a', executable, '--grigdesk-release-probe']
-        : [executable, '--grigdesk-release-probe'];
-      const probe = await command(argv[0]!, argv.slice(1),
-        {
-          env: probeEnv,
-          timeout: 180_000,
-          maxBuffer: 1024 * 1024
-        });
+      // Qt запускает offscreen-проверку QML без графической сессии.
+      const probe = await command(executable, ['--grigdesk-release-probe'], {
+        env: probeEnv,
+        timeout: 180_000,
+        maxBuffer: 1024 * 1024,
+      });
 
       const records = probe.stdout.split('\n').filter((line) => line.startsWith('{"version":'));
 
@@ -554,7 +549,7 @@ export async function verifyInstallation(directory: string, expectedCommit: stri
         version: verified.envelope.payload.version,
         releaseId: verified.envelope.payload.releaseId,
       });
-      probes.desktop = useXvfb ? 'xvfb' : 'direct';
+      probes.desktop = 'direct';
     }
 
     proofs.push({

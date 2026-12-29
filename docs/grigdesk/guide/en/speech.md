@@ -4,16 +4,19 @@ Dictation enters text. Meetings processes audio/video into transcripts and tasks
 
 ## Before you begin
 
-Grant microphone access on your device. Prepare the server environment and model in Speech settings
-for server recognition; browser recognition availability depends on the device.
+Dictation requires a connected server with speech recognition configured.
+Your device records the audio and the selected server transcribes it.
+On Linux, make sure `parec` is available. On Android, allow GrigDesk to
+record audio the first time you tap the microphone.
 
 ## What to do
 
-1. Check recognition readiness in Speech, install offered components and wait for the model download.
-2. Start the composer's microphone, speak, stop recording and review text before sending.
-3. Open video/meetings and add a recording; several files can form one meeting.
-4. Wait for transcription and analysis, review topics/frames, edit tasks and choose project/assignee.
-5. Check task splitting and attached materials before confirming creation.
+1. Open a chat and tap the microphone next to the message box. If recording did
+   not start after you granted permission, tap the microphone again.
+2. Dictate your text and tap Stop. Recording is limited to one minute.
+   Leave the chat or minimize the app to cancel a recording.
+3. Review the draft. The transcript is appended in the conversation where you
+   started recording. You decide when to send the message.
 
 ### Working with a meeting in the Qt client
 
@@ -42,11 +45,10 @@ Text is editable and tasks are created after human review. Meeting analysis surv
 ## Limits and recovery
 
 Model downloads need network and disk space. Use the stated settings reason for Python/dependency failures.
-Browser and server recognition have different capabilities; unavailable recognition is not success.
 Presentation narration uses the voice package. Install Piper/Silero with the section’s button;
 cloud Qwen uses keys from the server environment. Choose a voice in the video editor.
 
-In the Android probe APK with a local machine, choose a model under Settings → Speech,
+In the Android probe APK with speech components and a local machine, choose a model under Settings → Speech,
 select Install, and confirm. The model downloads to the device and runs offline on the CPU.
 To set up speech again later, choose Update.
 

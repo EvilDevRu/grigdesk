@@ -24,15 +24,6 @@ When DeepSeek, GLM or Qwen supports `/compact` in the current session, the agent
 in that session after compaction. Otherwise the server requests a summary for a new session.
 If the command fails after starting, the server does not retry compaction automatically.
 
-## What to do in the web interface
-
-1. Open the session-context tooltip and check the source and freshness.
-2. Near the working threshold, click the indicator and confirm compaction.
-   Native compact preserves the session; other executors start fresh memory with a summary.
-3. Wait for a new measurement. The old size is not the summary's size.
-4. To reset memory fully, Alt-click the control and confirm. Visible messages remain.
-5. A different executor starts with clean memory. Before changing working folder, choose whether to carry a summary.
-
 ## Result
 
 Memory is freed using the confirmed method. The live turn status separately shows activity,

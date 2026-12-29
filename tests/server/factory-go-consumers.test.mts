@@ -559,17 +559,12 @@ for (const provider of ['deepseek', 'glm', 'kimi', 'claude', 'codex'] as const) 
   }, (t) => exerciseNativeBrowser(t, provider));
 }
 
-test('Go запускает этап без browser capability при legacy mode', {
-  skip: process.platform !== 'linux' || !process.env.FACTORY_TEST_DEEPSEEK_BIN,
-}, (t) => exerciseNativeBrowser(t, 'deepseek', 'legacy'));
-
 /**
  * Маршрут, ворота и relay общие для CLI и ACP.
  * Модели заменены тестовыми CLI или локальным endpoint.
  */
 async function exerciseNativeBrowser(
   t: TestContext, provider: 'deepseek' | 'glm' | 'kimi' | 'claude' | 'codex',
-  browserMode: 'grigdesk' | 'legacy' = 'grigdesk',
 ) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'factory-go-http-acp-'));
 
@@ -584,7 +579,6 @@ async function exerciseNativeBrowser(
   });
 
   const withBrowser = process.platform === 'linux';
-  const expectBrowser = withBrowser && browserMode === 'grigdesk';
   const cli = provider !== 'deepseek' && provider !== 'glm';
   const selectedModels = {
     glm: '["zai","glm-5.3"]',
@@ -639,7 +633,6 @@ async function exerciseNativeBrowser(
     const relay = await startBrowserSocket({
       file: socket,
       owner: async (proof) => (await factoryBrowserOwner(authority, proof)).key,
-      probe: () => ({ mode: browserMode, available: expectBrowser }),
       invoke: async (owner, input) => {
         assert.equal(owner, '71');
         assert.deepEqual(input, { action: 'list' });
@@ -668,14 +661,19 @@ async function exerciseNativeBrowser(
     await fs.writeFile(path.join(scripts, `${provider}Runner.mts`), [
       "process.env.DEEPSEEK_API_KEY = 'synthetic-loopback-only';",
       `process.env.GRIGDESK_DEEPSEEK_TEST_COMPILED_MCP = ${JSON.stringify(helper.file)};`,
-      `process.env.GRIGDESK_DEEPSEEK_TEST_EXPECT_BROWSER = '${expectBrowser ? '1' : '0'}';`,
+      `process.env.GRIGDESK_DEEPSEEK_TEST_EXPECT_BROWSER = '${withBrowser ? '1' : '0'}';`,
       `await import(${JSON.stringify(fixture.href)});`,
     ].join('\n'));
   }
 
+  // Подготовленный кэш подходит только тому же тестовому ELF.
+  // Распаковка с нуля не должна расходовать время ожидания ответа модели.
+  const deepseekBin = process.env.FACTORY_TEST_DEEPSEEK_BIN!;
+  const prepared = !cli && deepseekBin === process.env.GRIGDESK_TEST_DEEPSEEK_BINARY
+    ? process.env.GRIGDESK_TEST_DEEPSEEK_CACHE_DIR : undefined;
   const runtime = {
-    deepseekBin: process.env.FACTORY_TEST_DEEPSEEK_BIN!,
-    deepseekCacheDir: path.join(root, 'dsh-cache'),
+    deepseekBin,
+    deepseekCacheDir: prepared ?? path.join(root, 'dsh-cache'),
   };
   const first = await fx.open(runtime);
   const started = await first.inject({
@@ -765,10 +763,10 @@ async function exerciseNativeBrowser(
   const startedModel = events.trim().split('\n').map((line) => JSON.parse(line))
     .find((row) => row.event === `${provider}_start`)?.model;
 
-  const expectedCount = cli ? '0\n' : expectBrowser ? '4\n' : '3\n';
+  const expectedCount = cli ? '0\n' : withBrowser ? '4\n' : '3\n';
 
   assert.equal(requestCount, expectedCount);
-  assert.equal(browserCalls, expectBrowser ? 1 : 0);
+  assert.equal(browserCalls, withBrowser ? 1 : 0);
   assert.equal(await fs.readFile(path.join(root, 'command.count'), 'utf8'), '1\n');
 
   const { registry } = await fx.adapter.readRegistry('71');
@@ -810,6 +808,12 @@ async function prepareCliBrowserFixture(
   if (provider === 'kimi') {
     await fs.mkdir(home, { mode: 0o700 });
     await fs.writeFile(path.join(home, 'config.toml'), '[thinking]\neffort = "high"\n');
+  } else {
+    // Перед запуском Claude и Codex фабрика сверяет модель со штатным каталогом установки.
+    const metadata = path.join(path.dirname(browser), 'factory-runner-models.mjs');
+    const catalog = { schema: 1, models: [{ id: model, efforts: ['high'] }] };
+
+    await fs.writeFile(metadata, `console.log(${JSON.stringify(JSON.stringify(catalog))});\n`);
   }
 
   const binary = provider === 'codex'

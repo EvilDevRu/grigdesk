@@ -109,7 +109,7 @@ private slots:
         click("connectionClose");
     }
 
-    // Прежний сервер может вернуть waiting_vpn в статусе канала.
+    // Сервер может вернуть waiting_vpn в статусе канала.
     // После восстановления запрашиваем строку без повторной установки.
     void existingRelay() {
         RelayFixture fixture;
@@ -339,12 +339,13 @@ private slots:
         click("connectionClose");
     }
 
-    // Прежний сервер возвращал причину сбоя ip. После обновления сервера
-    // тот же мастер предлагает повторную проверку без требований к VPN.
+    // Сервер различает ожидание VPN и ошибку чтения маршрута.
+    // Отдельно проверяем возобновление без требования включить VPN.
     void routeCheck_data() {
         QTest::addColumn<QString>("code");
         QTest::addColumn<QString>("hintText");
-        QTest::newRow("legacy") << QString("vpn_route_format") << QString("прочитать ответ команды ip");
+        QTest::newRow("vpn") << QString("waiting_vpn") << QString("Восстановите VPN");
+        QTest::newRow("format") << QString("vpn_route_format") << QString("прочитать ответ команды ip");
         QTest::newRow("resume") << QString("relay_recheck_required") << QString("Проверить связь");
     }
 

@@ -11,12 +11,11 @@ import { once } from 'node:events';
 import { canonicalJson } from '../shared/lib/canonicalJson.ts';
 import { collectBuildProcesses, terminateBuildProcesses, type BuildProcess }
   from '../cli/buildProcesses.ts';
+
 import { runDarwinBuildProcess } from '../cli/darwinBuildProcesses.ts';
 import { configureDarwinBuildProcessHelper } from '../shared/node/processIdentity.ts';
 import { readTargetNodeRuntime, serverNodeRuntimeManifest } from '../shared/node/nodeRuntime.ts';
 import { readDarwinBuildSetsid } from './darwinBuildTools.mts';
-import { assertRuntimePinDirectory, checkRuntimePinOutcomes, readRuntimePinJson }
-  from './ci/runtimePinEvidence.mts';
 
 export interface RecipeStage {
   id: string;
@@ -60,8 +59,8 @@ export interface PipelineResult {
 }
 
 /**
- * A successful aggregate cannot stand in for an omitted mandatory build stage.
- * Uses the selected groups from the pinned recipe.
+ * Проверяем результат каждой обязательной стадии выбранных групп рецепта.
+ * Пропущенная стадия не даёт разрешения на выпуск даже при общем коде 0.
  */
 export function requireBuildOutcomes(
   recipe: ReleaseRecipe, groups: readonly string[], result: PipelineResult,
@@ -131,27 +130,16 @@ export function recipeDigest(recipe: ReleaseRecipe, runnerBytes: Buffer): string
  * Отпечаток рецепта покрывает также окружение, provisioning и управление процессами.
  * CI и локальный ctl читают ровно тот же набор файлов из собственного снимка.
  */
-export async function recipeImplementationBytes(root: string, darwin = false): Promise<Buffer> {
+export async function recipeImplementationBytes(root: string): Promise<Buffer> {
   const files = ['tools/releasePipeline.mts', 'tools/releaseEnvironment.mts',
-    'tools/ci/provision-ubuntu.sh', 'tools/ci/run-release-server-tests.sh',
-    'tools/ci/prepare-release-desktop.sh', 'tools/buildDesktopRelease.mts', 'cli/buildProcesses.ts',
+    'tools/ci/provision-ubuntu.sh', 'tools/ci/run-release-server-tests.sh', 'tools/ci/run-qt.sh',
+    'tools/ci/prepare-appimage-runtime.sh', 'cli/buildProcesses.ts',
     'go.mod', 'go.sum', 'tools/build-go-utilities.sh', 'tests/run-go-utilities.sh',
-    'tools/goReleaseUtility.mts',
+    'tools/goReleaseUtility.mts', 'tools/buildQtRelease.mts', 'tools/ci/prepare-release-qt.sh',
+    'client/CMakeLists.txt', 'client/terminal/Terminal.cmake', 'tools/bundle.mts',
+    'tools/linuxOfflinePackage.mts',
     'tools/installedBundle.mts', 'tools/verifyGoReleaseSize.mts', 'tools/verifyGoReleaseEvidence.mts'];
   const chunks: Buffer[] = [];
-
-  if (darwin) {
-    files.push('cli/darwinBuildProcesses.ts', 'shared/node/processIdentity.ts',
-      'tools/darwinBuildTools.mts', 'tools/macos/process-identity.c', 'tools/macos/runner-fds.h',
-      'tools/macos/setsid.c', 'tools/ci/runtimePinEvidence.mts',
-      'tools/ci/runtime-pin-reporter.mjs', 'tools/ci/run-macos-runtime-pin-tests.mts',
-      'tools/ci/Brewfile.macos', 'server/build/node-runtime-darwin-arm64.json',
-      'tools/ci/stage-platform-candidate.mts', 'tools/ci/mac-candidate-bootstrap.mts',
-      'tools/verifyInstallation.mts');
-  } else {
-    files.push('tools/ci/build-qt-appimage.sh', 'tools/ci/prepare-release-qt.sh',
-      'client/CMakeLists.txt', 'client/terminal/Terminal.cmake');
-  }
 
   for (const file of files) {
     chunks.push(Buffer.from(file + '\0'), await fs.readFile(path.join(root, file)));
@@ -187,16 +175,11 @@ export async function runStages(input: {
   observer?: PipelineObserver;
   signal?: AbortSignal;
   darwinToolchain?: { nodeVersion: string; npmVersion: string };
-  candidateRecipe?: boolean;
-  sourceReceiptIdentity?: {
-    commit: string;
-    sourceDigest: string;
-    recipeDigest: string;
-  };
 }): Promise<PipelineResult> {
   const recipe = decodeRecipe(input.recipe);
-  const project = path.resolve(import.meta.dirname, '..');
   const darwin = process.platform === 'darwin';
+  const controller = new AbortController();
+  let setsid: string | undefined;
 
   if (input.groups?.some((group) => !recipe.stages.some((stage) => stage.group === group))) {
     throw new Error('pipeline_group_unknown');
@@ -210,18 +193,6 @@ export async function runStages(input: {
   let trackingInFlight: Promise<void> | null = null;
   let currentChildPid: number | null = null;
   let terminate: Promise<void> | null = null;
-  let setsid: string | undefined;
-  let runtimePinDirectory: string | undefined;
-  const sourceStage = darwin ? recipe.stages.find((stage) => stage.id === 'mac-runtime-pin-source'
-    && (input.groups === undefined || input.groups.includes(stage.group))) : undefined;
-  const controller = new AbortController();
-
-  if (sourceStage && (!/^[a-f0-9]{40}$/u.test(input.sourceReceiptIdentity?.commit ?? '')
-    || !/^[a-f0-9]{64}$/u.test(input.sourceReceiptIdentity?.sourceDigest ?? '')
-    || !/^[a-f0-9]{64}$/u.test(input.sourceReceiptIdentity?.recipeDigest ?? '')
-    || input.sourceReceiptIdentity?.sourceDigest !== input.sourceDigest)) {
-    throw new Error('mac_runtime_pin_source_identity_invalid');
-  }
 
   await fs.mkdir(path.dirname(input.logFile), { recursive: true, mode: 0o700 });
 
@@ -268,7 +239,7 @@ export async function runStages(input: {
     onSignal(value === 130 || value?.code === 130 ? 'SIGINT' : 'SIGTERM');
   };
 
-  if (darwin && input.signal) {
+  if (input.signal) {
     input.signal.addEventListener('abort', onAbort, { once: true });
 
     if (input.signal.aborted) {
@@ -281,7 +252,7 @@ export async function runStages(input: {
 
   /**
    * Журнал получает исходные байты в обоих режимах вывода.
-   * В Darwin вывод ограничивается deadline даже при зависшем downstream.
+   * Неполные символы UTF-8 объединяются перед отправкой наблюдателю.
    */
   const capture = async (stream: AsyncIterable<Buffer>, channel: 'stdout' | 'stderr',
     signal?: AbortSignal) => {
@@ -328,14 +299,6 @@ export async function runStages(input: {
         NODE_TEST_HEAP_MB: String(stage.memory.heapMb),
       } : {},
     };
-
-    if (stage === sourceStage) {
-      const receiptRoot = await fs.realpath(input.receiptDir);
-
-      runtimePinDirectory = await fs.mkdtemp(path.join(receiptRoot, 'runtime-pin-'));
-      await assertRuntimePinDirectory(runtimePinDirectory);
-      env.GRIGDESK_RUNTIME_PIN_REPORT_DIR = runtimePinDirectory;
-    }
 
     if (reason !== null) {
       return blockedStage(stage, 'cancelled');
@@ -463,10 +426,6 @@ export async function runStages(input: {
   };
 
   try {
-    if (sourceStage) {
-      await fs.mkdir(input.receiptDir, { recursive: true, mode: 0o700 });
-    }
-
     if (darwin && reason === null) {
       const pin = await readTargetNodeRuntime(path.join(input.cwd, serverNodeRuntimeManifest('darwin-arm64')),
         'darwin-arm64');
@@ -481,22 +440,20 @@ export async function runStages(input: {
     }
 
     for (const stage of recipe.stages) {
-      if (!darwin && stage.group.startsWith('mac-')
-        || stage.group === 'candidate-build' && !input.candidateRecipe
-        || input.groups !== undefined && !input.groups.includes(stage.group)) {
+      if (input.groups !== undefined && !input.groups.includes(stage.group)) {
         outcomes[stage.id] = blockedStage(stage, 'skipped');
-
-        continue;
-      }
-
-      if (reason !== null) {
-        outcomes[stage.id] = blockedStage(stage, 'cancelled');
 
         continue;
       }
 
       if (darwin && !cleanupConfirmed) {
         outcomes[stage.id] = blockedStage(stage, 'blocked');
+
+        continue;
+      }
+
+      if (reason !== null) {
+        outcomes[stage.id] = blockedStage(stage, 'cancelled');
 
         continue;
       }
@@ -515,24 +472,6 @@ export async function runStages(input: {
 
       outcomes[stage.id] = await runStage(stage);
 
-      if (stage === sourceStage && outcomes[stage.id]!.status === 'success' && reason === null) {
-        try {
-          const file = path.join(runtimePinDirectory ?? '', 'runtime-pin-outcomes.json');
-          const outcomes = checkRuntimePinOutcomes('source', await readRuntimePinJson(file, true));
-
-          await fs.writeFile(path.join(input.receiptDir, 'mac-runtime-pin-source.json'), canonicalJson({
-            format: 1,
-            ...input.sourceReceiptIdentity,
-            stage: stage.id,
-            code: 0,
-            outcomes,
-          }) + '\n', { flag: 'wx', mode: 0o600 });
-        } catch (error) {
-          outcomes[stage.id]!.status = 'failed';
-          await log.write(String(error) + '\n');
-        }
-      }
-
       input.observer?.finish(outcomes[stage.id]!);
     }
 
@@ -541,8 +480,8 @@ export async function runStages(input: {
     }
 
     if (darwin) {
-      const digest = input.sourceReceiptIdentity?.recipeDigest
-        ?? recipeDigest(recipe, await recipeImplementationBytes(project, true));
+      const digest = recipeDigest(recipe,
+        await recipeImplementationBytes(path.resolve(import.meta.dirname, '..')));
 
       await fs.mkdir(input.receiptDir, { recursive: true, mode: 0o700 });
 
@@ -596,7 +535,7 @@ export async function runStages(input: {
     outcomes
   };
   const digest = recipeDigest(recipe,
-    await recipeImplementationBytes(path.resolve(import.meta.dirname, '..'), input.candidateRecipe));
+    await recipeImplementationBytes(path.resolve(import.meta.dirname, '..')));
 
   const probe = async (command: string) => promisify(execFile)(command, ['--version'], {
     env: input.env,
@@ -635,16 +574,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     cwd: process.cwd(),
     env: process.env,
     groups,
-    candidateRecipe: process.env.GRIGDESK_RELEASE_DUAL === '1',
-    sourceReceiptIdentity: process.env.GRIGDESK_RELEASE_RECIPE_DIGEST ? {
-      commit: process.env.GRIGDESK_RELEASE_COMMIT ?? '',
-      sourceDigest: process.env.GRIGDESK_RELEASE_SOURCE_DIGEST ?? '',
-      recipeDigest: process.env.GRIGDESK_RELEASE_RECIPE_DIGEST,
-    } : undefined,
-    darwinToolchain: process.platform === 'darwin' ? {
-      nodeVersion: process.env.GRIGDESK_RELEASE_NODE_VERSION ?? '',
-      npmVersion: process.env.GRIGDESK_RELEASE_NPM_VERSION ?? '',
-    } : undefined,
     sourceDigest: process.env.GRIGDESK_RELEASE_SOURCE_DIGEST,
     logFile: process.env.GRIGDESK_PIPELINE_LOG ?? 'pipeline.log',
     receiptDir: process.env.GRIGDESK_PIPELINE_RECEIPTS ?? '.'

@@ -340,11 +340,10 @@ approval gate, close the task panel, and reopen it. Check the stage and journal,
 the decision, and continue. The journal should show one result for the completed check.
 Once the route finishes, its card shows that it is done.
 
-To check DeepSeek, MiniMax Code, or Qwen on a Linux build with the Go engine, choose a stage that
-allows browser access. Enable [browser access](browser.md) before the stage starts.
-In server mode the stage can use `grigdesk_browser` even with the client closed.
+To check DeepSeek, MiniMax Code or Qwen on a Linux build with the Go engine, choose a stage that
+allows [browser access](browser.md). The stage can use `grigdesk_browser` even with
+the client closed. Opening the first page starts Chromium on the server.
 Select the task number in the Qt Agent browser panel to view the page.
-In Electron mode keep the application window open.
 
 On Linux, a GLM stage with human interaction enabled shows its question in the stage
 window with a waiting status. Answer or skip the question to continue the current turn.

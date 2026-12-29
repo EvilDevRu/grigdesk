@@ -4,7 +4,6 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createPrivateKey, sign } from 'node:crypto';
 
 import { artifactsPath, dataHome, dataPath } from '../shared/runtime/dataHome.ts';
 import type { createDistributionProgress } from '../cli/distributionProgress.ts';
@@ -18,20 +17,16 @@ import {
   runStages, decodeRecipe, recipeDigest, recipeImplementationBytes, requireBuildOutcomes,
 } from './releasePipeline.mts';
 import {
-  prepareReleaseToolchain, qtBuildEnvironment, requireDarwinBuildHost, resolveReleaseGoDirectory,
-  selectDistributionTarget,
+  prepareReleaseToolchain, qtBuildEnvironment, resolveReleaseGoDirectory, selectDistributionTarget,
 } from './releaseEnvironment.mts';
 import { apiContractFingerprint } from './api-version.mjs';
-import { prepareDarwinBuildTools } from './darwinBuildTools.mts';
-import { configureDarwinBuildProcessHelper } from '../shared/node/processIdentity.ts';
 
 const execute = promisify(execFile);
 const pipelines = [
   ['server', ['prepare-server', 'prepare-build', 'server']],
-  ['web', ['prepare-web', 'prepare-build', 'web']],
-  ['build', ['prepare-build', 'prepare-web', 'build']],
+  ['qt', ['prepare-qt', 'prepare-build', 'qt']],
+  ['build', ['prepare-build', 'prepare-qt', 'build']],
 ] as const;
-const darwinPipelines = [['build', ['mac-prepare', 'mac-check', 'mac-build']]] as const;
 
 /**
  * Каждый scope получает собственные HOME/XDG/cache и фиксированный PATH toolchain.
@@ -54,6 +49,7 @@ async function stageEnvironment(scope: string, toolchain: string, version: strin
     XDG_RUNTIME_DIR: path.join(home, 'runtime'),
     TMPDIR: temporary,
     PLAYWRIGHT_BROWSERS_PATH: path.join(home, 'browsers'),
+    GRIGDESK_QT_PREFIX: process.env.GRIGDESK_QT_PREFIX,
     GRIGDESK_RELEASE_VERSION: version,
     GRIGDESK_RELEASE_CHANNEL: channel,
     GRIGDESK_RELEASE_COMMIT: commit,
@@ -83,18 +79,19 @@ export async function runDistributionBuild(
     throw new Error('dist_channel_invalid');
   }
 
-  const darwin = selectDistributionTarget(process.platform, process.arch) === 'darwin-arm64';
+  if (selectDistributionTarget(process.platform, process.arch) !== 'linux-x64') {
+    throw new Error('dist_target_unsupported');
+  }
+
   const controller = new AbortController();
   const interrupt = () => controller.abort(130);
   const terminate = () => controller.abort(143);
 
-  if (darwin) {
-    process.on('SIGINT', interrupt);
-    process.on('SIGTERM', terminate);
-  }
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', terminate);
 
   try {
-    return await buildDistribution(root, channel, runsDir, darwin, controller.signal, progress);
+    return await buildDistribution(root, channel, runsDir, controller.signal, progress);
   } catch (error) {
     if (controller.signal.aborted) {
       return controller.signal.reason as number;
@@ -111,15 +108,10 @@ export async function runDistributionBuild(
  * Собирает из одного снимка и сохраняет квитанции.
  * Публикует запись запуска после проверки байтов и готовой установки.
  */
-async function buildDistribution(root: string, channel: string, runsDir: string, darwin: boolean,
+async function buildDistribution(root: string, channel: string, runsDir: string,
   signal: AbortSignal, progress?: ReturnType<typeof createDistributionProgress>): Promise<number> {
   const home = { env: process.env, home: os.homedir() };
   const artifacts = artifactsPath(home);
-  const ancestor = await fs.stat(artifacts).then(() => artifacts, () => root);
-
-  if (darwin) {
-    await requireDarwinBuildHost(ancestor);
-  }
 
   signal.throwIfAborted();
   progress?.phase('snapshot');
@@ -147,16 +139,13 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
 
   const recipe = decodeRecipe(JSON.parse(await fs.readFile(
     path.join(snapshot.cloneRoot, 'tools/releaseRecipe.json'), 'utf8')));
-  const digest = recipeDigest(recipe, await recipeImplementationBytes(snapshot.cloneRoot, darwin));
+  const digest = recipeDigest(recipe, await recipeImplementationBytes(snapshot.cloneRoot));
   const artifactsRoot = path.join(runDir, 'release-artifacts');
-  let candidate = artifactsRoot;
+  const dists = dataPath(dataHome(home), 'dists');
 
-  if (!darwin) {
-    const dists = dataPath(dataHome(home), 'dists');
+  await fs.mkdir(dists, { recursive: true, mode: 0o700 });
 
-    await fs.mkdir(dists, { recursive: true, mode: 0o700 });
-    candidate = path.join(await fs.realpath(dists), path.basename(runDir), path.basename(artifactsRoot));
-  }
+  const candidate = path.join(await fs.realpath(dists), path.basename(runDir), path.basename(artifactsRoot));
 
   const created = await createRunRecord(runsDir, {
     realArtifactsRoot: candidate,
@@ -185,11 +174,9 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
   };
 
   // Четыре собственные фазы, упаковка bundle и deb плюс выбранные стадии рецепта каждой копии.
-  const selectedPipelines = darwin ? darwinPipelines : pipelines;
-
-  progress?.plan(selectedPipelines.reduce((count, [, groups]) =>
+  progress?.plan(pipelines.reduce((count, [, groups]) =>
     count + recipe.stages.filter((stage) => groups.some((group) => group === stage.group)).length,
-  darwin ? 4 : 6));
+  6));
   progress?.close();
   process.stdout.write(`Запуск: ${created.runId}\nЖурналы: ${runDir}\n`
     + `sourceDigest: ${snapshot.sourceDigest}\nrecipeDigest: ${digest}\n`);
@@ -201,21 +188,11 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
     const toolchain = await prepareReleaseToolchain(snapshot.cloneRoot, runDir,
       process.env.GRIGDESK_DIST_NODE_CACHE ?? path.join(artifacts, 'dist-node-cache'), signal);
     const scopes = new Map<string, { root: string; env: NodeJS.ProcessEnv }>();
-    const toolsRoot = path.join(runsDir, created.runId, 'verification-tools');
-
-    if (darwin) {
-      await fs.mkdir(toolsRoot, { mode: 0o700 });
-    }
-
-    const darwinTools = darwin ? await prepareDarwinBuildTools({
-      sourceRoot: snapshot.cloneRoot,
-      toolsRoot: await fs.realpath(toolsRoot),
-      signal,
-    }) : null;
-
     const buildPath = [toolchain.bin, await resolveReleaseGoDirectory()].join(':');
 
-    for (const name of darwin ? ['build', 'verify'] : ['server', 'web', 'build', 'verify']) {
+    const qtEnvironment = await qtBuildEnvironment(root);
+
+    for (const name of ['server', 'qt', 'build', 'verify']) {
       signal.throwIfAborted();
 
       const scope = path.join(runDir, name);
@@ -226,22 +203,11 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
 
       const contractsFile = path.join(scopeRoot, 'shared/runtime/releaseChannelContracts.ts');
       const contracts = await fs.readFile(contractsFile, 'utf8');
-      let substituted = contracts.replace(/export const RELEASE_SIGNING_PUBLIC_KEY = [^;]+;/u,
+      const substituted = contracts.replace(/export const RELEASE_SIGNING_PUBLIC_KEY = [^;]+;/u,
         `export const RELEASE_SIGNING_PUBLIC_KEY = ${JSON.stringify(created.record.publicKeyPem)};`);
 
       if (substituted === contracts) {
         throw new Error('dist_test_key_anchor_missing');
-      }
-
-      if (darwin) {
-        const sourceAnchor = /RELEASE_DISTRIBUTION_SOURCE: ReleaseDistributionSource = 'channel';/u;
-
-        if (!sourceAnchor.test(substituted)) {
-          throw new Error('dist_test_source_anchor_missing');
-        }
-
-        substituted = substituted.replace(sourceAnchor,
-          "RELEASE_DISTRIBUTION_SOURCE: ReleaseDistributionSource = 'local-test';");
       }
 
       await fs.writeFile(contractsFile, substituted);
@@ -253,51 +219,21 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
         originalApiVersion.replace(originalFingerprint, scopedFingerprint));
 
       // Постоянные выходы живут в artifacts; короткий scratch нужен Unix IPC.
-      const temporary = await fs.mkdtemp(darwin ? '/private/tmp/gd-dist-' : '/tmp/gd-dist-');
+      const temporary = await fs.mkdtemp('/tmp/gd-dist-');
 
       temporaryDirectories.set(temporary, true);
 
       const env = await stageEnvironment(scope, buildPath, version, channel, snapshot.commit, temporary);
 
-      if (darwinTools) {
-        const { prepareDarwinFactoryEnvironment } = await import('../server/src/lib/factoryDarwinRuntime.ts');
-
-        env.GOMODCACHE = path.join(env.XDG_CACHE_HOME!, 'go-modules');
-        env.GRIGDESK_BUILD_PROCESS_HELPER = darwinTools.processIdentity.path;
-        env.GRIGDESK_BUILD_PROCESS_HELPER_SHA256 = darwinTools.processIdentity.sha256;
-        env.GRIGDESK_TEST_SETSID_BIN = darwinTools.setsid.path;
-        env.GRIGDESK_BUILD_SETSID_SHA256 = darwinTools.setsid.sha256;
-        env.GRIGDESK_BUNDLE_STAGE = path.join(scope, 'unsigned');
-        env.GRIGDESK_BUNDLE_RECEIPT = path.join(scope, 'unsigned.sha256');
-
-        await configureDarwinBuildProcessHelper(env);
-
-        const engine = await prepareDarwinFactoryEnvironment({
-          root: scopeRoot,
-          packaged: false,
-          controlRoot: path.join(scope, 'factory'),
-          node: toolchain.node,
-          env,
-        });
-
-        env.PATH = [buildPath, engine.PATH, '/opt/homebrew/bin'].join(':');
-      }
-
       scopes.set(name, {
         root: scopeRoot,
-        env,
+        env: name === 'qt' || name === 'build' ? { ...env, ...qtEnvironment } : env,
       });
     }
 
     progress?.completed();
 
-    const sourceReceiptIdentity = {
-      commit: snapshot.commit,
-      sourceDigest: snapshot.sourceDigest,
-      recipeDigest: digest,
-    };
-
-    for (const [name, groups] of selectedPipelines) {
+    for (const [name, groups] of pipelines) {
       signal.throwIfAborted();
 
       const scope = scopes.get(name)!;
@@ -314,12 +250,6 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
         logFile,
         receiptDir: path.join(runDir, 'receipts'),
         observer: progress?.observer(logFile, name),
-        candidateRecipe: darwin,
-        sourceReceiptIdentity: darwin ? sourceReceiptIdentity : undefined,
-        darwinToolchain: darwin ? {
-          nodeVersion: toolchain.nodeVersion,
-          npmVersion: toolchain.npmVersion,
-        } : undefined,
         signal,
       });
 
@@ -332,69 +262,50 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
         return pipeline.code;
       }
 
-      if (darwin) {
-        requireBuildOutcomes(recipe, groups, pipeline);
-      }
+      requireBuildOutcomes(recipe, groups, pipeline);
     }
 
     const build = scopes.get('build')!;
 
     signal.throwIfAborted();
 
-    if (darwin) {
-      const { sealInstalledBundle } = await import(pathToFileURL(path.join(build.root,
-        'tools/installedBundle.mts')).href) as typeof import('./installedBundle.mts');
-      const stagingDigest = (await fs.readFile(build.env.GRIGDESK_BUNDLE_RECEIPT!, 'utf8')).trim();
+    const bundleLog = path.join(runDir, 'bundle.log');
 
-      const privateKeyFile = path.join(runsDir, created.runId, 'private.pem');
-      const staging = build.env.GRIGDESK_BUNDLE_STAGE!;
+    temporaryDirectories.set(build.env.TMPDIR!, false);
 
-      await sealInstalledBundle(staging, artifactsRoot, stagingDigest, async (text) => {
-        signal.throwIfAborted();
-
-        const key = createPrivateKey(await fs.readFile(privateKeyFile, 'utf8'));
-
-        return sign(null, Buffer.from(text), key).toString('base64');
-      });
-    } else {
-      const bundleLog = path.join(runDir, 'bundle.log');
-
-      temporaryDirectories.set(build.env.TMPDIR!, false);
-
-      const bundle = await runStages({
-        recipe: { format: 1, stages: [
-          {
-            id: 'bundle',
-            group: 'candidate',
-            argv: [toolchain.node, 'tools/bundle.mts'],
-            env: {
-              ...await qtBuildEnvironment(root),
-              GRIGDESK_RELEASE_SIGNING_KEY: path.join(runsDir, created.runId, 'private.pem'),
-              GRIGDESK_CTL_BUILD_OBSERVED: '1',
-            },
+    const bundle = await runStages({
+      recipe: { format: 1, stages: [
+        {
+          id: 'bundle',
+          group: 'candidate',
+          argv: [toolchain.node, 'tools/bundle.mts'],
+          env: {
+            GRIGDESK_RELEASE_SIGNING_KEY: path.join(runsDir, created.runId, 'private.pem'),
+            GRIGDESK_CTL_BUILD_OBSERVED: '1',
           },
-          {
-            id: 'deb',
-            group: 'deb',
-            needs: ['candidate'],
-            argv: [toolchain.node, 'tools/buildDeb.mts', build.root],
-          },
-        ] },
-        cwd: build.root,
-        env: build.env,
-        logFile: bundleLog,
-        receiptDir: path.join(runDir, 'receipts'),
-        observer: progress?.observer(bundleLog),
-      });
+        },
+        {
+          id: 'deb',
+          group: 'deb',
+          needs: ['candidate'],
+          argv: [toolchain.node, 'tools/buildDeb.mts', build.root],
+        },
+      ] },
+      cwd: build.root,
+      env: build.env,
+      logFile: bundleLog,
+      signal,
+      receiptDir: path.join(runDir, 'receipts'),
+      observer: progress?.observer(bundleLog),
+    });
 
-      temporaryDirectories.set(build.env.TMPDIR!, bundle.cleanupConfirmed);
+    temporaryDirectories.set(build.env.TMPDIR!, bundle.cleanupConfirmed);
 
-      if (bundle.code !== 0) {
-        return bundle.code;
-      }
-
-      await fs.rename(path.join(build.root, 'release-artifacts'), artifactsRoot);
+    if (bundle.code !== 0) {
+      return bundle.code;
     }
+
+    await fs.rename(path.join(build.root, 'release-artifacts'), artifactsRoot);
 
     signal.throwIfAborted();
     progress?.phase('acceptance');
@@ -415,7 +326,6 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
       },
       installRoot,
       signal,
-      nativeTools: darwin ? verify.env : undefined,
       onScopeState: (state: import('./verifyInstallation.mts').VerificationScopeState) => {
         const clean = state === 'idle' || state === 'clean';
 
@@ -461,18 +371,12 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
     signal.throwIfAborted();
     await removeScratchDirectories();
 
-    if (!darwin) {
-      signal.throwIfAborted();
-      await publishDistributionOutput(artifactsRoot, candidate);
-    }
+    signal.throwIfAborted();
+    await publishDistributionOutput(artifactsRoot, candidate);
 
     await completeRunRecord(runsDir, created.runId, 'verified', inventory, {
       manifestDigest,
       signal,
-      verificationTools: darwinTools ? {
-        processIdentity: darwinTools.processIdentity.sha256,
-        setsid: darwinTools.setsid.sha256,
-      } : undefined,
     });
     verified = true;
     progress?.success();

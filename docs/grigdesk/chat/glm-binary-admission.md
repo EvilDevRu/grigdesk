@@ -1,7 +1,7 @@
 # Допуск GLM в бинарной поставке
 
 Выпускной допуск хранится в metadata автономного Harness из
-[grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh). Формула compatibility учитывает
+[grigdesk-dsh](../../../server/deepseek-distribution.json). Формула compatibility учитывает
 режим `api` или `coding-plan`, ревизии профиля и политики, commit upstream, composition,
 dependency lock и модельный плагин. Любое изменение входов требует новой записи для
 соответствующего режима и нового файла выпуска.

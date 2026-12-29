@@ -29,7 +29,6 @@ const NAMED_KEY_CODES = new Set([
 // Сочетания, которые перехватывает браузер или рабочий стол. Клавишу до GrigDesk они
 // просто не доведут, поэтому настройка обязана отказать сразу, а не молча не работать.
 const RESERVED = new Map([
-  ['Ctrl+Alt+KeyS', 'settings.reservedShortcut1'],
   ['Ctrl+KeyT', 'settings.reservedShortcut2'],
   ['Ctrl+KeyN', 'settings.reservedShortcut3'],
   ['Ctrl+KeyW', 'settings.reservedShortcut4'],

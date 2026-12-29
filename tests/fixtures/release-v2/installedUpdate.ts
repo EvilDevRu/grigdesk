@@ -2,23 +2,23 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+import { acquireInstalledUpdateLock, assertInstallationReleaseTrust } from './installationPolicy.ts';
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
 import { compareProductVersions } from '../../../shared/runtime/productReleaseVersion.ts';
 import type { ReleaseChannel } from '../../../shared/runtime/productReleaseVersion.ts';
 import type { ReleaseArtifact, ReleaseEnvelope } from '../../../shared/runtime/installedUpdateContracts.ts';
-import { checkReleaseCompatibility } from '../../../shared/runtime/releaseCompatibility.ts';
+import { checkReleaseCompatibility } from './releaseCompatibility.ts';
 import { sha256File } from '../../../shared/node/hash.ts';
 import { assertReleasePlatform, ReleaseChannelService } from '../../../shared/node/releaseChannel.ts';
 import { verifyReleaseEnvelope } from '../../../shared/node/releaseTrust.ts';
 import { downloadReleaseArtifact, extractReleaseArtifact, releaseArtifactDiskBytes }
   from '../../../shared/node/releaseArchive.ts';
-import { materializeMacDesktop } from '../../../shared/node/macosAppArchive.ts';
+import { materializeMacDesktop } from './macosAppArchive.ts';
 import {
-  acquireInstalledUpdateLock, readInstallation, readInstalledPointer, assertInstallationPath,
+  readInstallation, readInstalledPointer, assertInstallationPath,
   readInstallationJson,
 } from '../../../shared/node/installedLayout.ts';
 import type { InstallationReceipt } from '../../../shared/node/installedLayout.ts';
-import { assertInstallationReleaseTrust } from '../../../shared/node/bundleLayout.ts';
 import { copyInstallFile, lstatOrNull } from '../../../shared/node/binaryInstall.ts';
 import { syncDirectory } from '../../../shared/node/files.ts';
 import { verifyInstalledGeneration } from './installedUpdateApply.ts';

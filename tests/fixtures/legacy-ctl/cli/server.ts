@@ -6,8 +6,8 @@ import { runtimeInstallationRoot, runtimeRoot } from '../../../../server/src/lib
 
 import { dataHome, dataPath } from '../../../../shared/runtime/dataHome.ts';
 
-import { probeGrigDesk } from '../../../../shared/runtime/grigDeskReadiness.ts';
-import type { GrigDeskProbe } from '../../../../shared/runtime/grigDeskReadiness.ts';
+import { probeGrigDesk } from './grigDeskReadiness.ts';
+import type { GrigDeskProbe } from './grigDeskReadiness.ts';
 import type { CliArgs } from './args.ts';
 import type { Settings } from './commands.ts';
 import { printable, renderText } from './status.ts';

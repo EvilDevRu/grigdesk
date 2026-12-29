@@ -106,10 +106,9 @@ test('SEA-UPDATE-03: сервер отвергает source-мутации до 
       assertIdle: record('idle'),
       getJob: async () => null,
     },
-    webRebuilder: record('npm'),
   });
 
-  for (const url of ['/api/system/apply', '/api/system/update', '/api/system/web-rebuild']) {
+  for (const url of ['/api/system/apply', '/api/system/update']) {
     const response = await app.inject({
       method: 'POST',
       url,

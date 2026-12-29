@@ -1,5 +1,5 @@
 // Сервер обслуживает API, страницы плагинов и закрытые артефакты приёмки.
-// Полный интерфейс приложения хранится в оболочке и не зависит от web/dist сервера.
+// Окно Qt содержит интерфейс приложения и получает данные через API.
 import fp from 'fastify-plugin';
 import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';

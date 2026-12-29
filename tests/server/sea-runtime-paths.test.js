@@ -449,7 +449,7 @@ test('SEA-RP-10: library-helper отдаёт файл модуля для имп
   assert.throws(() => helperModuleFor(source, libraries, 'data-home-check'),
     /Helper data-home-check не библиотека/);
 
-  // Сверяем API публикации профиля, включая чтение снимка редактором маршрута.
+  // Настоящий каталог дерева: модуль существует и отдаёт публичный API для профилей.
   const file = helperModule('routes-publish-kit');
   const kit = await import(pathToFileURL(file).href);
 

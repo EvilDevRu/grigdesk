@@ -4,8 +4,6 @@ import { test } from 'node:test';
 import { runKimiServerTurn } from '../../server/src/lib/kimi/serverTurn.ts';
 import { STEP_IMAGE_TEXT } from '../../shared/chat/chatSteps.ts';
 import { kimiUsageWire } from '../helpers/kimiUsageWire.mjs';
-import { compileVue, webFile } from '../web/helpers/compile-vue.js';
-import { createUiBrowser } from '../web/helpers/ui-components.js';
 
 const calls = [
   {
@@ -455,7 +453,7 @@ test('К: итог инструмента обрезан и не показыв�
   }
 });
 
-test('К1–К5: живой серверный поток, итог и JSON читаются одинаково настоящим StepList', async (t) => {
+test('К1–К5: живой серверный поток, итог и JSON сохраняют одни и те же действия', async (t) => {
   const checkpoint = Promise.withResolvers();
   const liveSteps = [];
   let resume;
@@ -480,62 +478,22 @@ test('К1–К5: живой серверный поток, итог и JSON чи
 
   await checkpoint.promise;
 
-  const browser = await createUiBrowser();
+  const during = structuredClone(liveSteps);
 
-  t.after(() => browser.close());
+  resume();
 
-  const StepList = await compileVue(webFile('src/views/chat/StepList.vue'));
-  const { mount } = await import(
-    '../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'
-  );
-  let outcome;
+  const outcome = await running;
 
-  // Барьер спроса удерживает настоящий ход: это mount до turn.ended, а не смена флага после итога.
-  // Шаги собираются тем же callback, который в продукте питает SSE и сохранение.
-  for (const mode of ['live', 'completed', 'json']) {
-    const live = mode === 'live';
+  assert.equal(outcome.error, undefined);
 
-    if (!live && !outcome) {
-      resume();
-      outcome = await running;
-      assert.equal(outcome.error, undefined);
-    }
+  for (const data of [during, outcome.steps, JSON.parse(JSON.stringify(outcome.steps))]) {
+    const tools = data.filter((step) => step.k === 'tool');
 
-    const data = live ? liveSteps : mode === 'completed' ? outcome.steps
-      : JSON.parse(JSON.stringify(outcome.steps));
-    const wrapper = mount(StepList, {
-      props: { live, steps: data },
-      attachTo: browser.document.querySelector('#mount'),
-    });
+    assert.equal(tools.length, calls.length);
+    assert.deepEqual(tools.map((step) => step.id), calls.map((call) => call.toolCallId));
 
-    try {
-      if (!live) {
-        await wrapper.find('.summary-disclosure').trigger('click');
-      }
-
-      assert.equal(wrapper.findAll('.step.think').length, 2);
-      assert.equal(wrapper.findAll('.step.res').length, 0);
-
-      const rows = wrapper.findAll('.step.tool');
-
-      assert.equal(rows.length, 6);
-      assert.deepEqual(rows.map((row) => row.find('.mark').text()), ['✓', '✕', '✓', '✓', '✓', '✓']);
-
-      for (const [index, row] of rows.entries()) {
-        assert.ok(row.find('.nm').text().trim());
-        assert.ok(row.find('.ttl').text().trim());
-        await row.find('.head').trigger('click');
-        assert.ok(row.text().includes(`Итог ${calls[index].toolCallId}`));
-      }
-
-      assert.equal(rows[0].find('.body.command').text(), 'printf baseline');
-      assert.equal(rows[1].find('.path').text(), 'fixture.txt');
-      assert.ok(rows[2].find('.changes').text().includes('старое'));
-      assert.ok(rows[2].find('.changes').text().includes('новое'));
-      assert.equal(rows[4].find('.nm').text(), 'fixture · lookup');
-      assert.equal(rows[5].find('.nm').text(), 'FixtureUnknown');
-    } finally {
-      wrapper.unmount();
+    for (const call of calls) {
+      assert.ok(JSON.stringify(data).includes(`Итог ${call.toolCallId}`));
     }
   }
 

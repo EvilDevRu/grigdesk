@@ -2,12 +2,11 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import { runtimeInstallationRoot } from '../../../../server/src/lib/runtimePaths.ts';
-import { isPortableBundle } from '../../../../shared/node/bundleLayout.ts';
 import { insideUnit, runCli } from './commands.ts';
 import { UNIT } from './server.ts';
 import { readText, runAttached } from './system.ts';
 import { runMenu } from './menu.ts';
-import { runBuildProgress } from './buildProgress.ts';
+import { isPortableBundle } from './window.ts';
 import { runPresentedCommand } from './presentation.ts';
 
 /**
@@ -30,13 +29,13 @@ export async function canUseInteractive(): Promise<boolean> {
  */
 export function sourceInstallation(root: string): boolean {
   return !isPortableBundle(root) && !existsSync(path.join(root, 'release.json'))
-    && ['server/src/app.ts', 'web/package.json', 'desktop/package.json']
+    && ['server/src/app.ts', 'client/CMakeLists.txt']
       .every((file) => existsSync(path.join(root, file)));
 }
 
 /**
  * Единственный вход выбирает новый экран только для человеческого терминала.
- * Внутренний build всегда делегируется старой оболочке без рекурсивного UI.
+ * Сборка проверяется через исполняемую команду Go.
  */
 export async function runEntry(argv: readonly string[]): Promise<number> {
   const root = runtimeInstallationRoot();
@@ -48,19 +47,6 @@ export async function runEntry(argv: readonly string[]): Promise<number> {
 
   if (argv[0] === 'artifacts-cleanup') {
     return runCli(argv);
-  }
-
-  if (argv[0] === 'build' && argv.length <= 2
-    && ['all', 'server', 'web', 'window', 'deepseek', 'apk'].includes(argv[1] ?? 'all')
-    && sourceInstallation(root)) {
-    if (interactive && process.env.GRIGDESK_CTL_BUILD_CHILD !== '1') {
-      return runBuildProgress(root, argv[1] ?? 'all');
-    }
-
-    return runAttached('/bin/bash', [path.join(root, 'bin/grigdesk-ctl'), ...argv], {
-      ...process.env,
-      GRIGDESK_CTL_BUILD_CHILD: '1',
-    });
   }
 
   if (argv[0] === 'dist' && sourceInstallation(root)) {

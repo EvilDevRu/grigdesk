@@ -14,7 +14,7 @@ const currentTree = 'e'.repeat(40);
 const priorTree = 'f'.repeat(40);
 const legacyWorkflow = '327853e9c7720731964077c47570ca1e0be46f6b';
 const names = [
-  'Общий прогон серверных проверок', 'Общий прогон web-проверок', 'Общая сборка web',
+  'Общий прогон серверных проверок', 'Общий прогон проверок Qt', 'Сборка клиента Qt',
   'Ключ подписи', 'Сборка комплекта', 'Deb-пакет', 'Свидетельство проверок',
 ];
 
@@ -30,7 +30,7 @@ function fixture() {
     sha,
   });
   const product = [entry('VERSION'), entry('server/src/app.ts'),
-    entry('tests/web/client-phone.test.js'), entry('docs/grigdesk/guide/ru/chats.md')];
+    entry('tests/qt/tst_connections.qml'), entry('docs/grigdesk/guide/ru/chats.md')];
   const data = {
     '/actions/runs/42': {
       id: 42,
@@ -144,7 +144,7 @@ function classicJobs(paired = true) {
   return [
     job('План и допуск выпуска', []),
     job('Сервер, shared и руководство', names.slice(0, 1)),
-    job('Web-проверки', names.slice(1, 2)),
+    job('Проверки Qt', names.slice(1, 2)),
     job('Сборка и подпись', names.slice(2)),
     job('Проверка готовых пакетов', ['Проверка готовых пакетов']),
     skipped('Публикация на сайт'),

@@ -63,6 +63,36 @@ class RoutesTest final : public WindowTest {
 
 private slots:
     /**
+     * Сервер отдаёт карту только после повтора. В обеих раскладках
+     * до получения карты видна причина отказа и нельзя создать маршрут.
+     */
+    void serverNeedsMap() {
+        const int port = qEnvironmentVariableIntValue("GRIGDESK_QT_ROUTES_PORT");
+        if (!port || !qEnvironmentVariableIsSet("GRIGDESK_WINDOW_KEY_PATH")) {
+            QSKIP("Нужна отдельная серверная фикстура маршрутов");
+        }
+        QQmlApplicationEngine engine;
+        connectFixture(engine, port);
+        QVERIFY(window);
+        click("rail-routes");
+        for (const int width : {1360, 392}) {
+            window->resize(width, 800);
+            QTRY_VERIFY(!itemBounds("route-empty-message").isEmpty());
+            QTRY_VERIFY(item("route-empty-message") && item("route-empty-message")
+                            ->property("text").toString().contains("обновите сервер GrigDesk"));
+            QVERIFY(itemBounds("route-new").isEmpty());
+            QVERIFY(itemBounds("section-search").isEmpty());
+            snapshot(QStringLiteral("route-no-map-%1").arg(width));
+        }
+        QTRY_VERIFY(!itemBounds("route-empty-action").isEmpty());
+        QCOMPARE(item("route-empty-action")->property("text").toString(), "Повторить");
+        click("route-empty-action");
+        QTRY_VERIFY(!itemBounds("section-row-0").isEmpty());
+        QTRY_VERIFY(!itemBounds("route-new").isEmpty());
+        QVERIFY(itemBounds("route-empty-message").isEmpty());
+    }
+
+    /**
      * В сетевом сценарии авторство и публикация идут через настоящий модуль
      * редактора. Управляемый исполнитель видит только тестовый чат проекта.
      */

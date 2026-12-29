@@ -14,12 +14,6 @@ import (
 	"grigdesk.local/tools/utilities/ctl/internal/service"
 )
 
-const qtReady = ".ctl-ready"
-
-func qtBuildDir(root string) string {
-	return filepath.Join(root, "bin", "qt-client")
-}
-
 // qtCMake выбирает CMake из подготовленного набора инструментов этой копии.
 // Системная установка по-прежнему обнаруживается через PATH.
 func qtCMake(root string) (string, error) {
@@ -64,7 +58,7 @@ func (runner *builder) qt(ctx context.Context) int {
 		return runner.term.Fail(runner.lang.Text("qtClient.noCMake"), 1)
 	}
 
-	dir := qtBuildDir(root)
+	dir := service.QtBuildDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return runner.term.Fail(err.Error(), 1)
 	}
@@ -74,7 +68,7 @@ func (runner *builder) qt(ctx context.Context) int {
 	}
 	defer lock.Close()
 
-	ready := filepath.Join(dir, qtReady)
+	ready := filepath.Join(dir, service.QtReady)
 	if err := os.Remove(ready); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return runner.term.Fail(err.Error(), 1)
 	}
@@ -94,7 +88,7 @@ func (runner *builder) qt(ctx context.Context) int {
 	}
 
 	app := filepath.Join(dir, "grigdesk-qt")
-	if info, err := os.Stat(app); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+	if !service.QtFilesReady(root) {
 		return runner.term.Fail(runner.lang.Text("qtClient.missing"), 1)
 	}
 	if err := os.WriteFile(ready, nil, 0o644); err != nil {
@@ -111,7 +105,7 @@ func OpenQt(settings service.Settings, term service.Terminal) int {
 		return term.Fail(lang.Text("qtClient.linuxOnly"), 2)
 	}
 
-	dir := qtBuildDir(settings.Root)
+	dir := service.QtBuildDir(settings.Root)
 	lock, err := lockQtBuild(dir, syscall.LOCK_SH)
 	if errors.Is(err, os.ErrNotExist) {
 		return term.Fail(lang.Text("qtClient.missing"), 1)
@@ -121,7 +115,7 @@ func OpenQt(settings service.Settings, term service.Terminal) int {
 	}
 	defer lock.Close()
 
-	if _, err := os.Stat(filepath.Join(dir, qtReady)); err != nil {
+	if !service.QtAvailable(settings.Root) {
 		return term.Fail(lang.Text("qtClient.missing"), 1)
 	}
 	if settings.Env["DISPLAY"] == "" && settings.Env["WAYLAND_DISPLAY"] == "" {

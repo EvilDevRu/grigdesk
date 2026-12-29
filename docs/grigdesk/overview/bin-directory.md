@@ -20,17 +20,14 @@
 | `bin/deepseek.grigdesk-deepseek.json` | квитанция прежнего установщика DeepSeek, обычный файл 0600; только признак внешней копии, содержимое не читается |
 | `bin/utilities/maintenance` | нативный helper для подписанной поставки |
 | `bin/utilities/relay` | собранный посредник, вне git ([сборка](../mobile/relay-binary.md)) |
-| `bin/grigdesk-app` | установленное окно: AppImage из `desktop/release` без расширения в имени, вне git; кладёт `grigdesk-ctl desktop install` ([установка](../web/desktop-window.md)) |
-| `bin/grigdesk.png` | иконка ярлыка; копия `web/public/icon-512.png` |
+| `bin/qt-client/` | [Сборка Qt](qt-client.md#linux), включая `grigdesk-qt` и `libgrigdesk_core.so` |
+| `bin/grigdesk.png` | иконка ярлыка и окна, создаваемая `client/brand/generate.py` |
 
-В папке исходников `bin/utilities/ctl build [all|server|web|window|factory|apk]` собирает и ставит
-компоненты; без цели — сервер, окно, tasks и voice параллельными треками. `factory` собирает локальный движок. При `all` сборка фабрики предшествует упаковке сервера.
-`apk` отдельно собирает Android-приложение со встроенным вебом
-через `tools/mobile build`. Установленный рядом ELF не перехватывает
-`dev|build|deps|mobile|release`: эти команды используют исходники и Node разработчика.
-Готовый `release.json` и ELF без исходников сохраняют прежний отказ команд разработки.
-Сборка не перезапускает процессы; полная сборка сохраняет выбор сервера для следующего запуска окна:
-[порядок, кэш и отказы](../server/ctl-build.md).
+В папке исходников `bin/utilities/ctl build [all|server|qt|window|factory|apk]`
+собирает выбранную цель. На Linux `all` запускает цепочки сервера, Qt
+и Go-утилит. `window` означает `qt`. Отдельная цель `apk` собирает тот же клиент для Android.
+Команда `bin/utilities/ctl open` запускает Qt. Сборка не перезапускает работающие
+процессы. См. [порядок, кэш и отказы](../server/ctl-build.md).
 
 В checkout `bin/utilities/ctl` появляется после явной сборки Go, как и остальные утилиты:
 
@@ -43,22 +40,12 @@ tools/build-go-utilities.sh "$PWD/bin/utilities"
 физическому пути. Например, `grigdesk-ctl pipeline` в checkout использует `bin/utilities/pipeline`,
 а в регистрации — проверенный `current.server/bin/pipeline`.
 
-На Apple Silicon `grigdesk-ctl build all` и пункт «Сборка → Всё» запускают
-`dist build --channel dev`. Нативный рецепт включает приложение macOS, сервер,
-maintenance и Go CLI. Он собирается из отдельного снимка исходников. После
-успешной приёмки команда выдаёт UUID для `dist check` и `dist install`.
-Приватная запись этого UUID закрепляет хеши нативных инструментов проверки.
-До публикации результата SIGINT и SIGTERM завершают сборку без verified-записи.
-При отмене `dist check` очистка сверяет исходный plist, порт из временной папки
-данных и PID со временем старта сервера, подтверждённого командой Start.
-При утрате подтверждения команда печатает путь к временной установке и журналам.
-
 `bash tools/server-sea-check` явно собирает прежний SEA-каталог и выполняет его изолированную
 приёмку. Обычные `tools/release-check` и `tools/release` этот gate не вызывают:
 [разделение путей выпуска](../server/sea-release-gate.md). Сборка и приёмка
 [сервера одним ELF](../server/server-binary.md#сборка-и-приёмка) тоже выполняются отдельно.
 
-Человек зовёт их через единую команду: `grigdesk-ctl desktop install`, `grigdesk-ctl mobile build`,
+Обычные команды пользователя — `grigdesk-ctl build qt`, `grigdesk-ctl build apk`,
 `grigdesk-ctl release patch`. По пути, без единой команды, вызываются `tools/relay build`,
 `tools/release-check`, `tools/upgrade-publish-contract` и `deploy/restart.sh`.
 

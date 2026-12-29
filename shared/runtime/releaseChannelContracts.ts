@@ -6,8 +6,7 @@ export interface ChannelCompat {
 
 /**
  * Историческая запись переносного комплекта: сайт её больше не публикует и клиенты
- * не читают. Тип и декодер остаются валидаторами локального выхода executeBundle
- * и внедряемых заглушек packaged-сервиса в тестах.
+ * не читают. Тип и декодер используются в тестах совместимости.
  */
 export interface ChannelEntry {
   version: string;
@@ -116,4 +115,13 @@ export function decodeChannelEntry(value: unknown): ChannelEntry {
       glibc: compat.glibc
     },
   };
+}
+
+/**
+ * Незавершённая offline-подготовка продолжается только исходным installer.
+ * Ready и этапы применения остаются доступны штатному управлению.
+ */
+export function candidateNeedsInstaller(source?: ReleaseDistributionSource, stage?: string): boolean {
+  return source === 'candidate-file'
+    && ['queued', 'verifying', 'downloading', 'preparing', 'failed'].includes(stage ?? '');
 }

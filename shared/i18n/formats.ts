@@ -1,7 +1,7 @@
 import { locales, translator, type LocaleSource } from './catalogs.ts';
 
 /**
- * Порт локали позволяет чистому helper читать актуальный язык без зависимости от Vue.
+ * Язык можно передавать напрямую или читать из актуального состояния вызывающей стороны.
  * Пропущенный аргумент сохраняет русский контракт прежних прямых вызовов.
  */
 export function intlLocale(locale: LocaleSource = 'ru'): string {

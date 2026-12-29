@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { desktopRuntimePath, parseRuntimeDescriptor } from '../../shared/desktop/desktopRuntime.ts';
+import { desktopRuntimePath, parseRuntimeDescriptor } from '../../shared/runtime/desktopRuntime.ts';
 import {
   ensureNodeArchive, readTargetNodeRuntime, seaHostTarget, serverNodeRuntimeManifest,
 } from '../../shared/node/nodeRuntime.ts';
@@ -30,7 +30,7 @@ export async function prepareBuildRuntime(cacheDir: string, options: {
 }
 
 /**
- * Читает только публичное описание установки окна через общий decoder и формулу пути.
+ * Читает только публичное описание локального сервера через общий decoder и формулу пути.
  * Отсутствующее или непригодное описание требует подсказки, но никогда не переписывается.
  */
 export async function desktopUsesBinary(input: {
@@ -45,16 +45,15 @@ export async function desktopUsesBinary(input: {
 }
 
 /**
- * Shell разделяет подготовку сборщика, проверку текущего выбора и публикацию намерения.
- * Последнее действие вызывается только после всех успешных стадий полной установки.
+ * Сборщик проверяет текущий выбор сервера после подготовки двоичных файлов.
+ * Только явная команда выбора меняет настройки клиента.
  */
 async function main(): Promise<void> {
   const [command, value, ...extra] = process.argv.slice(2);
-  const commands = ['prepare-runtime', 'check-desktop', 'queue-desktop'];
+  const commands = ['prepare-runtime', 'check-desktop'];
 
   if (!value || extra.length > 0 || !commands.includes(command ?? '')) {
-    process.stderr.write('Ожидается prepare-runtime <cache>, check-desktop <ELF>, '
-      + 'queue-desktop <ELF>\n');
+    process.stderr.write('Ожидается prepare-runtime <cache> или check-desktop <ELF>\n');
     process.exitCode = 2;
 
     return;
@@ -62,15 +61,6 @@ async function main(): Promise<void> {
 
   if (command === 'prepare-runtime') {
     await prepareBuildRuntime(value);
-  } else if (command === 'queue-desktop') {
-    const { queueBuiltServer } = await import('../src/lib/builtServerSelection.ts');
-    const result = await queueBuiltServer({
-      env: process.env,
-      home: process.env.HOME ?? '',
-      root: path.dirname(path.dirname(value)),
-    });
-
-    process.stdout.write(`${result}\n`);
   } else {
     process.exitCode = await desktopUsesBinary({
       env: process.env,

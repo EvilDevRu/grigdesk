@@ -30,6 +30,7 @@ ColumnLayout {
     // не становится текстом ошибки или ключом переводимого сообщения.
     function reason(code, fallback = labels.relayFailure) {
         const messages = {
+            waiting_vpn: labels.relayRestoreVpn,
             vpn_route_command: labels.relayRouteCommand,
             vpn_route_timeout: labels.relayRouteTimeout,
             vpn_route_format: labels.relayRouteFormat,
@@ -185,7 +186,8 @@ ColumnLayout {
                     : pane.labels.relayTrustTitle,
                 awaiting_confirmation: pane.labels.relayReview,
                 awaiting_dns: pane.labels.relayWaitingDns,
-                waiting_vpn: pane.labels.relayRouteUnverified,
+                waiting_vpn: pane.job?.error?.code === "waiting_vpn"
+                    ? pane.labels.relayWaitingVpn : pane.labels.relayRouteUnverified,
                 failed: pane.labels.relayFailed,
                 interrupted: pane.labels.relayInterrupted,
                 recovery_required: pane.labels.relayRecovery

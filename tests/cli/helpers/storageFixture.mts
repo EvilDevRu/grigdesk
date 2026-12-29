@@ -14,7 +14,7 @@ import { down } from './menuFixture.mts';
 import type { startPty } from './pty.mts';
 import { createSandbox } from './sandbox.mts';
 
-export const enterCleanup = down.repeat(7 + Number(process.platform === 'linux')) + '\r';
+export const enterCleanup = down.repeat(7) + '\r';
 
 /**
  * Проверяем реальный Go-клиент и маршруты хранилища в изолированном HOME.

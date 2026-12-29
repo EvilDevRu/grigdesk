@@ -121,7 +121,7 @@ func render(snapshot Snapshot, color bool) string {
 		case "closed":
 			hints = append(hints, "Открыть: grigdesk-ctl open")
 		case "not_installed":
-			hints = append(hints, "Установить окно: grigdesk-ctl desktop install")
+			hints = append(hints, "Собрать окно: grigdesk-ctl build qt")
 		}
 	}
 	if relay := snapshot.Relay; relay != nil {

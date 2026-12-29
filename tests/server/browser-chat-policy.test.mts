@@ -12,7 +12,6 @@ test('BR-C03: общий readonly enum и raw dispatch не допускают m
       const tools = createWorkTools({
         permissionMode: mode,
         browserOwner: '["chat",null,"own",null]',
-        browserAvailable: () => true,
         browserInvoke: async (...args: unknown[]) => {
           calls.push(args);
 
@@ -54,7 +53,6 @@ test('BR-C04: default actions полны, прежний Codex plan SSH/DB polic
 
 test('BR-C05: DS классификация browser actions из shared table и exact descriptor only', () => {
   const tools = createWorkTools({
-    browserAvailable: () => true,
     browserOwner: 'own',
     browserInvoke: async () => ({ ok: true })
   });

@@ -2,41 +2,44 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-test('W6: неизменённые контракты окна остаются в документации после перехода на трубу', async () => {
-  const startup = await readFile(
-    new URL('../../docs/grigdesk/web/desktop-startup.md', import.meta.url), 'utf8');
-  const window = await readFile(
-    new URL('../../docs/grigdesk/web/desktop-window.md', import.meta.url), 'utf8');
+test('обе платформы используют одно дерево Qt и отдельные команды сборки', async () => {
+  const overview = await readFile(
+    new URL('../../docs/grigdesk/overview/unified-client.md', import.meta.url), 'utf8');
+  const build = await readFile(
+    new URL('../../docs/grigdesk/server/ctl-build.md', import.meta.url), 'utf8');
 
-  for (const fact of ['## Заставка', 'SIGTERM', '## Второй экземпляр', '## Проверки']) {
-    assert.ok(startup.includes(fact), fact);
+  for (const fact of ['qt-client.md#linux', 'qt-client.md#android', 'Qt Quick', '`client/`', 'build apk']) {
+    assert.ok(overview.includes(fact), fact);
   }
-  for (const fact of ['## Установка и ярлык', 'GrigDeskSettings/1', 'storageProtection',
-    'runAsNode', '## Сохранённые модули прежнего клиента', '## Команды проверок']) {
-    assert.ok(window.includes(fact), fact);
+
+  assert.doesNotMatch(build, /build web|web\/package\.json|WebView/);
+  assert.doesNotMatch(overview, /WebView|Vite/);
+
+  for (const fact of ['build qt', 'grigdesk-ctl open', 'bin/qt-client/grigdesk-qt', 'libgrigdesk_core.so']) {
+    assert.ok(build.includes(fact), fact);
   }
 });
 
-
-test('A12: выпуск нового приложения описывает client и существующий ключ без повышения версии', async () => {
+test('выпуск Qt APK описывает проверку пакета, подпись и переход с прежнего Android', async () => {
   const release = await readFile(
     new URL('../../docs/grigdesk/mobile/release-check.md', import.meta.url), 'utf8');
   const transition = await readFile(
     new URL('../../docs/grigdesk/mobile/app-rename-transition.md', import.meta.url), 'utf8');
 
-  assert.match(release, /:client:assembleRelease/);
-  assert.doesNotMatch(release, /android\/app\/build/);
-  assert.doesNotMatch(transition, /Release сверяет рост versionCode/);
+  assert.match(release, /tools\/mobile release/);
+  assert.match(release, /apksigner/);
+  assert.doesNotMatch(release, /:client:assembleRelease|android\/app\/build/);
+  assert.match(transition, /local\.grigdesk\.qtpreview/);
+  assert.match(transition, /local\.grigdesk\.mobile/);
   assert.match(transition, /grigdesk-mobile-release\.apk/);
 });
 
-test('D5: документация пакета описывает DW-P1 и DW-P5 после возврата проверок', async () => {
-  const document = await readFile(
-    new URL('../../docs/grigdesk/testing/desktop-window-package.md', import.meta.url), 'utf8');
+test('проверка дистрибутива Qt связана с запуском интерфейса и версией комплекта', async () => {
+  const checks = await readFile(
+    new URL('../../docs/grigdesk/testing/unified-client-checks.md', import.meta.url), 'utf8');
 
-  assert.match(document, /DW-P1/);
-  assert.match(document, /DW-P5/);
-  assert.match(document, /runtime\.json/);
-  assert.match(document, /--grigdesk-url/);
-  assert.doesNotMatch(document, /Node в renderer\nдополнительно проверяется dev E2E/);
+  assert.match(checks, /ctest --test-dir/);
+  assert.match(checks, /release-qt-build\.test\.mts/);
+  assert.match(checks, /--grigdesk-release-probe/);
+  assert.match(checks, /tests\/qt\/\*\.test\.mjs/);
 });

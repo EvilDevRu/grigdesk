@@ -1,5 +1,8 @@
 # Веб-тест монтирует SFC дважды — а работает со сторами первого теста
 
+> **История.** Здесь описаны тесты прежнего клиента и их окружение.
+> Актуальные команды приведены в [проверках Qt](unified-client-checks.md).
+
 **Где:** `tests/web/*.component.test.js` — все, кто компилирует `.vue` через `compileScript`
 и грузит результат как `data:`-модуль.
 
@@ -38,7 +41,7 @@ Vue/pinia/DOM это лучше заглушки: тест проверяет т
 
 ```js
 const PURE_MODULE_URL = pathToFileURL(fileURLToPath(
-  new URL('../../web/src/shared/<pure-module>.js', import.meta.url),
+  new URL('../../ui-history/src/shared/<pure-module>.js', import.meta.url),
 )).href;
 // …
 .replace("from '../shared/<pure-module>.js';", `from "${PURE_MODULE_URL}";`)

@@ -1,5 +1,8 @@
 # Локальное распознавание в Android WebView
 
+**История.** Материал о распознавании в браузере.
+Для диктовки и записи в Qt используйте [руководство](../guide/ru/speech.md).
+
 Наличие `SpeechRecognition.available` и `processLocally` не доказывает, что встроенный
 Android WebView обслуживает локальное распознавание. Наблюдавшийся WebView объявлял оба
 API, но первый вызов `available({ processLocally: true })` завершал renderer: журнал

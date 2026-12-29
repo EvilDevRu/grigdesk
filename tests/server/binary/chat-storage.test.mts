@@ -10,7 +10,8 @@ import { setTimeout as pause } from 'node:timers/promises';
 
 import { binarySmokeEnvironment } from '../../../server/scripts/binary/smoke.mts';
 import { prepareServerBinary, releaseServerPreparation } from '../../../shared/node/serverBinaryRuntime.ts';
-import type { PreparedServerRuntime } from '../../../shared/node/serverBinaryRuntime.ts';
+
+type PreparedServerRuntime = Awaited<ReturnType<typeof prepareServerBinary>>;
 
 const binary = process.env.GRIGDESK_TEST_SERVER_BINARY;
 const endpoint = '/api/chat/store/chat/fixture';

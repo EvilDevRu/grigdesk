@@ -3,11 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+import { installationTrustFields } from './installationPolicy.ts';
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
 import { shellQuote } from '../../../shared/lib/shellQuote.ts';
-import { desktopRuntimePath } from '../../../shared/desktop/desktopRuntime.ts';
+import { desktopRuntimePath } from '../../../shared/runtime/desktopRuntime.ts';
 import { copyInstallFile, lstatOrNull } from '../../../shared/node/binaryInstall.ts';
-import { installationTrustFields } from '../../../shared/node/bundleLayout.ts';
 import { darwinServiceRegistration } from '../../../shared/node/darwinServiceRegistration.ts';
 import { syncDirectory } from '../../../shared/node/files.ts';
 import { sha256, sha256File } from '../../../shared/node/hash.ts';
@@ -19,7 +19,7 @@ import type {
   InstallationFileProof, InstallationReceipt, InstalledPointer,
 } from '../../../shared/node/installedLayout.ts';
 import { verifyInstalledGeneration } from './installedUpdateApply.ts';
-import { materializeMacDesktop } from '../../../shared/node/macosAppArchive.ts';
+import { materializeMacDesktop } from './macosAppArchive.ts';
 import { publishDarwinInstallStage } from '../../../shared/node/processIdentity.ts';
 import { extractReleaseArtifact, releaseArtifactDiskBytes } from '../../../shared/node/releaseArchive.ts';
 import { assertInstallParents } from './installPaths.mts';

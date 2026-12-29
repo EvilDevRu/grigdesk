@@ -66,7 +66,6 @@ export function environment(): NodeJS.ProcessEnv {
     GRIGDESK_MODELS_PATH: '/D/state/models.json',
     GRIGDESK_USAGE_FORECAST_PATH: '/D/state/usage-forecast.json',
     GRIGDESK_WEB_LOG_DIR: '/D/web-log',
-    GRIGDESK_UI_RELEASES_DIR: '/D/ui-releases',
     GRIGDESK_PREFS_PATH: '/D/state/prefs.json',
     GRIGDESK_AUTH_ACCOUNT: '/D/state/auth.json',
     GRIGDESK_AUTH_SESSIONS: '/D/state/sessions.json',

@@ -1,255 +1,111 @@
 # Installing the application
 
-Choose your operating system and processor on the [GrigDesk website](https://grigdesk.com)
-or the GitHub release page. Available downloads vary by release.
+GrigDesk uses Qt for its Linux window. Choose a package for your processor and decide
+where to run the server. You only need the client to connect to another computer.
 
-[Linux](installation.md#linux) · [Windows](installation.md#windows) ·
-[macOS](installation.md#macos) · [Android](installation.md#android) ·
-[Qt client](installation.md#grigdesk-qt-client)
+## Before you begin
 
-## Linux
+- On Linux x64 the Qt window requires glibc 2.34 or later. A standalone server requires
+  glibc 2.28. On ARM64 the minimum is 2.39. Run `uname -m` to check your architecture
+  and `getconf GNU_LIBC_VERSION` to check your library version.
+- Install curl, gzip and coreutils. The distribution includes Qt, `grigdesk-ctl` and
+  the components you select. You do not need a system installation of Node.js or npm.
+- The client needs a graphical session and the system libraries for OpenGL, EGL,
+  X11/XCB, Wayland, D-Bus and PulseAudio. Installing the .deb with apt brings in
+  these dependencies automatically. The AppImage normally mounts with FUSE.
+  If mounting is unavailable, run `APPIMAGE_EXTRACT_AND_RUN=1 grigdesk` from a terminal
+  in that session. The server can run without a display.
+- Before replacing an installation, finish active work and [back up your data](data-and-backups.md).
+  See [Updates](updates.md) if you are migrating from an earlier format.
 
-The full release targets x64 and ARM64 with separate offline ZIPs. On x64 you can also
-use `grigdesk-install` or the Debian package. For ARM64, check the release notes for
-the matching archive and installation instructions.
+## Installing from the website
 
-### Linux x64 installer
+1. Download `grigdesk-install` from [GrigDesk](https://grigdesk.com) or a verified
+   project release. This method requires an internet connection.
+2. In a terminal, open the download directory and run `sh ./grigdesk-install`.
+3. Choose a mode. `local` installs the client and server on this computer,
+   `remote` installs the client alone, and `server` installs the server alone.
+4. Choose separate program and data directories. Check the version, paths and
+   download size. After confirmation, the installer verifies file sizes, checksums
+   and the release signature.
+5. Open GrigDesk from the applications menu or run `grigdesk`. If `~/.local/bin`
+   is outside your `PATH`, run `~/.local/bin/grigdesk`. For a server installation,
+   run `grigdesk-ctl server start --wait`.
 
-Linux x64 releases with the installer script use Qt for the desktop app.
-Choose `local` for the Qt client and the server, or `remote` for the client alone.
-The client needs glibc 2.34 or later, a graphical environment and FUSE 2.
-In `server` mode, glibc 2.28 is sufficient. The server runs without a window or Qt libraries.
-The offline ZIP and Debian package for the same release include the same client.
-The online script requires internet access, curl, gzip, and coreutils. It reports missing
-dependencies without installing them. GrigDesk itself needs no source checkout, Node.js, or npm.
-
-Before migrating from a portable installation, close its window and server and keep the data folder.
-If you have a registered installation, check the migration instructions below first.
-
-Download `grigdesk-install` and open a terminal in the download folder. To install the desktop
-app and local server, run the following commands. For the client alone, replace `local` with `remote`.
-For a headless server, use `server`.
-
-```sh
-chmod +x grigdesk-install
-./grigdesk-install install local
-```
-
-- **Standalone installer (0.2.0).** The executable includes the earlier Electron app and the server.
-  Run it directly as shown above. Invoking it with `sh` will fail.
-- **Online script.** Choose separate program and data folders. Review the version, paths,
-  and download size. The script downloads the selected components only after you confirm.
-  To choose a mode interactively, run `sh ./grigdesk-install` instead.
-
-In `local` or `remote` mode, open GrigDesk from the applications menu and
-[set up your first agent](getting-started.md). In `server` mode, start the service manually.
-The installer registers the service without enabling or starting it.
-
-### Offline ZIP and .deb for Linux x64
-
-For releases with offline assets, choose your package from the release downloads. Install the
-Linux x64 dependencies before going offline. Both packages work without source
-code or system Node/npm.
-
-- **ZIP.** Extract `grigdesk-X.Y.Z-linux-x64-offline.zip`, open a terminal in the extracted
-  directory and run `sh ./grigdesk-install --source-dir "$PWD"`. Installation uses your
-  profile without sudo.
-- **Debian / Ubuntu.** Run `sudo apt install ./grigdesk_X.Y.Z_amd64.deb`. Open GrigDesk from
-  the application menu as your regular user. The first launch installs into your profile using
-  the files in the package. Later launches open the installed app.
-
-Removing the .deb keeps the application and user data. To prepare an update while offline,
-run the installer from a second, newer ZIP with the same profile. The regular website update
-channel is available once you reconnect, without apt or sudo. The dev .deb needs an internet
-connection on first launch.
-
-### Migration and automation with the online installer
-
-The v3 package format includes `control.tar.gz` with the `grigdesk-ctl` command.
-Close the registered installation’s window and server before its first switch to Go.
-Use `--migrate-to-go` for separate terminal confirmation. For automation, use
-`--yes --migrate-to-go --expected-current-sha <sha256>` for the existing `current.json`.
-
-For a new unattended installation, specify the mode and confirm with `--yes`.
+When installing over SSH, you can supply the mode and paths in advance. This example
+installs a standalone server.
 
 ```sh
-sh ./grigdesk-install --yes --mode server --root /chosen/program --data-home /chosen/data
+sh ./grigdesk-install --yes --mode server --root "$HOME/.local/lib/grigdesk" --data-home "$HOME/.grigdesk"
 ```
 
-`install local|remote|server` remains supported, as do the absolute path flags `--root`, `--data-home`,
-`--user-data`, `--bin-dir`, `--applications-dir` and `--unit-dir`. Spaces are supported.
-`--launch` opens the window after local/remote installation and requires GUI/FUSE beforehand.
-Without it, installation over SSH is allowed, with a warning about later window launch requirements.
-If FUSE is unavailable, run `APPIMAGE_EXTRACT_AND_RUN=1 grigdesk` in a graphical session
-after installation. The AppImage will extract into a temporary directory.
+Use absolute paths with `--root`, `--data-home`, `--user-data`, `--bin-dir`,
+`--applications-dir` and `--unit-dir`. The `--launch` flag opens a window immediately
+after a `local` or `remote` installation. The `--user-data` option sets the folder for the
+installed client's machine list. It defaults to `$XDG_CONFIG_HOME/GrigDesk` or
+`~/.config/GrigDesk` if the variable is unset. Configure access to external agents separately.
 
-The script pins exact hashes and sizes for the index and helper. The helper verifies the signed release
-before installing components. Failed integrity checks prevent execution.
-The old `--verify` command does not apply to the shell script: installation includes verification.
+## Offline ZIP and .deb for Linux x64
 
-## Windows
+If the release includes offline packages, download one and install the system
+dependencies before disconnecting.
 
-Check **Settings → System → About → System type** to choose the x64 or ARM64 offline ZIP.
-Extract the entire archive, open PowerShell in that folder and run the installer.
+- **ZIP**. Extract `grigdesk-X.Y.Z-linux-x64-offline.zip`, enter the extracted
+  directory and run `sh ./grigdesk-install --source-dir "$PWD"` without sudo.
+- **Debian and Ubuntu**. Run `sudo apt install ./grigdesk_X.Y.Z_amd64.deb`.
+  Open GrigDesk from the applications menu as your regular user. The first launch
+  installs the application in your profile. The dev channel network .deb requires
+  internet access. Removing the system package preserves your user installation and data.
 
-```powershell
-.\grigdesk-install.ps1
-```
+## Building from source
 
-Confirm the installation. The script uses the files next to it and installs GrigDesk in
-`%LOCALAPPDATA%\GrigDesk` by default. Use `-Yes` for automation. For Linux tools, use WSL 2.
-
-Open GrigDesk from the Start menu. On first launch, the window selects the local
-profile and starts the bundled server. Remove the program via Installed apps.
-Server data is stored separately under `%USERPROFILE%\.grigdesk`.
-
-### Windows factory preview from source
-
-To test the factory from source on Windows x64 or ARM64, install Go 1.27.4
-and run `npm --prefix server run build:factory` at the repository root.
-The command builds `bin/factory.exe`. Starting the source server with
-`npm start` also builds the factory.
-Profile hooks use Bash from Git for Windows. For a custom installation,
-set `FACTORY_WINDOWS_BASH` to the absolute path to `bash.exe`.
-
-Native checks without WSL2 passed on x64 and ARM64 for a pre-published
-command route. On both architectures, the server started from source and the
-editor published a draft and replayed its receipt. Browser transport for Windows
-pipeline stages is being developed separately.
-
-## macOS
-
-On a Mac with Apple silicon and macOS 15 or later, choose the `macos-arm64` offline ZIP.
-Extract the archive, open Terminal in the extracted folder and run the installer.
+In a fresh Linux checkout, build the utilities from the project root using Go 1.27.4.
 
 ```sh
-sh ./grigdesk-install --source-dir "$PWD"
+bash tools/build-go-utilities.sh "$PWD/bin/utilities"
 ```
 
-Choose `local` for the desktop app and server, `remote` for the client alone or `server`
-for a headless server. Installation uses the downloaded files and macOS
-system tools. Use a dedicated data folder with an absolute path that contains no spaces.
-Keep the program and data folders outside each other. The home folder itself is reserved.
-If installation is interrupted, repeat the command with the same files, mode and paths.
-For server modes, run `grigdesk-ctl server start --wait` to start the service,
-`grigdesk-ctl server stop` to stop it, or `grigdesk-ctl server logs` to view its log.
-For automation, `grigdesk-ctl server start --json` waits for readiness and returns the server status as JSON.
-For window modes, run `grigdesk-ctl open` to open the application.
-On macOS, the local window and `grigdesk-ctl device` commands use the key stored
-in this installation's data folder.
+If `grigdesk-ctl` is missing from PATH or points to a different installation, use
+`bin/utilities/ctl` from this checkout. To build through the menu, run
+`grigdesk-ctl` in a terminal and select Build → Qt client. Use the arrow
+keys to move, Enter to open an item, and Esc to go back. Ctrl+C cancels the build.
+You can also run the commands directly.
 
-For a development build, **Run workflow** in GitHub Actions selects Linux x64 and macOS
-by default. Clear Linux to get just the Mac candidate as an Actions artifact.
+```sh
+grigdesk-ctl build qt
+grigdesk-ctl open
+```
 
-## Android
-
-For a phone or tablet with Android 11 or later and an ARM64 processor, choose the
-`android-arm64` APK. Use `android-x86_64` for an x86_64 emulator. Install and update
-the APK separately from the desktop app. Open GrigDesk and [pair your computer](connections.md)
-using its QR code or pairing string. The selected computer runs the agents.
-
-### Local server in the Android probe build
-
-Open the Android probe APK from its app icon. On first launch, the window starts
-the local server, selects This device, and connects automatically when the server
-is ready. On a cold start, wait for the “Starting server…” window to close.
-The same window appears on return to the app if the local connection needs to be restored.
-If startup fails or takes longer than two minutes, the main window opens with the
-current connection status. The probe APK supports resuming a saved command route on Android ARM64.
-
-## After installation
-
-On your computer, open GrigDesk and [set up your first agent](getting-started.md).
-In `remote` mode, the installer skips the local server.
-[Connect to the machine](connections.md) that holds your projects.
-
-## Command menu
-
-Run `grigdesk-ctl` without arguments in a terminal. The header shows the version, server
-and window status. Use the arrow keys to highlight an item, Enter to select it, and Esc
-to go back. Builds started from the menu display progress and their results on the same screen.
-Press Ctrl+C to cancel the build, then Enter or Esc at the result to return to the selected target.
-Confirmation screens start on Cancel. Set `NO_COLOR=1` for text without color.
-With `TERM=dumb`, progress stages appear on separate lines.
-
-The **Application** section of the **Build** menu lists the GrigDesk targets.
-Android APK and the Linux Qt client are listed below under **Separate builds**.
-
-In a Linux checkout, select **Build → Qt client** or run `grigdesk-ctl build qt`.
-You need CMake, Ninja, a C++17 compiler, Go with cgo, OpenGL headers, and Qt 6.9 or
-later with Quick, Concurrent and DBus. If Qt is outside the system paths, set
-`CMAKE_PREFIX_PATH` to the Qt SDK prefix. To use a local toolchain without setting
-`PATH`, put the CMake executable or wrapper at `bin/qt-toolchain/bin/cmake` inside the checkout.
-
-After building, select **Open window** or run `grigdesk-ctl open-qt`. The Qt client
-checks the port configured in `ctl`. If the local server registered for that port
-is stopped, the client starts it. To launch Electron, select **Open window (legacy)**
-or run `grigdesk-ctl open`.
+Install CMake, Ninja, a C++17 compiler, Go with cgo, OpenGL headers, and Qt 6.9+
+with Quick, Concurrent and DBus. Set `CMAKE_PREFIX_PATH` for an external SDK.
+For a project toolchain, place CMake or a wrapper at `bin/qt-toolchain/bin/cmake`.
+The `build window` command builds the same client. Both `open` and `open-qt` use
+the local port from the `ctl` settings. To try the interface offline,
+run `bin/qt-client/grigdesk-qt --demo`. To update the shortcuts for this checkout in
+the applications menu and on the desktop, run `bash deploy/shortcut.sh install`.
 
 ## Checking a candidate from source
 
-On Linux x64, open **Distribution** in the `grigdesk-ctl` menu and select a target.
+On Linux x64, the Distribution menu can build a Linux x64 candidate or a debug
+Android APK. The Linux build prints a UUID and a log path. The APK option runs
+the same build as `grigdesk-ctl build apk`. AppImage builds also require
+`mksquashfs` and the pinned AppImage runtime. You can restart an interrupted build.
 
-- **Linux x64** runs the full release recipe in a source snapshot and prints a UUID.
-- **Windows x64** builds a local offline ZIP and prints its path. The build machine needs
-  Wine with support for 32-bit NSIS programs. Run the installer from the ZIP on Windows.
-- **Android APK** runs the same debug build as `grigdesk-ctl build apk`.
+Use `grigdesk-ctl dist check --local-run <UUID>` to check a local candidate against its
+build record. For an official package, run `grigdesk-ctl dist check --from /artifact/directory`.
+The check uses three temporary profiles. If signature verification fails, keep the log
+and obtain a fresh package from a trusted source.
 
-Builds are saved under `~/.grigdesk/dists/` by default. The Linux bundle is in
-`dist-build-*/release-artifacts/`, the Windows ZIP is in `dist-windows-*/`, and the
-Android build writes `grigdesk-mobile-debug.apk` directly in `dists/`.
+## Android
 
-The local Linux x64 distribution menu cannot build **macOS Apple silicon**, **Linux ARM64**
-or **Windows ARM64**. Release downloads are built separately.
-The terminal command and the **Linux x64** menu item show the share of completed stages, the current stage and its
-latest output line. The log directory appears after the snapshot is prepared, and the bar
-reaches 100% once the verified candidate is recorded. On Linux the native server tests
-use a dedicated scope in the user systemd manager. Building the AppImage requires curl, unzip, and 7z.
-
-For Linux and macOS, `dist check` installs all three modes in temporary profiles.
-`--from` accepts an Actions artifact directory and uses the official product key.
-`--local-run` accepts a UUID printed by a native build and uses its private run record.
-
-```sh
-grigdesk-ctl dist check --from /artifact/directory
-grigdesk-ctl dist check --local-run <UUID>
-```
-
-On Apple Silicon, **Build → All** and `grigdesk-ctl build all` run
-`dist build --channel dev`. This requires macOS 15 or later, the Xcode tools,
-native Node, and the Homebrew formulas in `tools/ci/Brewfile.macos`.
-The build checks its environment. On a new machine or after a setup error, you can run
-`bin/utilities/ctl dist doctor` from the repository root and review `ok` and `checks`
-in the JSON report. After verification, use the run UUID
-with `dist install --local-run <UUID>` and specify the installation mode and paths.
-Official candidates have their own signing key.
-
-Verification uses isolated working folders. On macOS, Ctrl+C waits for the server started by that check.
-This includes a service that is still starting.
-If ownership or shutdown cannot be confirmed, the command prints the retained installation and log path.
-Preparation caches are stored separately from verification results.
-
-## Limits and recovery
-
-Verified archives stay in a private cache. After an interrupted download, the incomplete file is downloaded
-again in full. An unknown or incomplete installation folder is preserved: keep its files and failure reason.
-Repeating a completed installation uses the regular updater and keeps the previous maintenance helper.
-Do not remove data or registration to get around a collision.
-
-The website keeps the two most recent lightweight releases per channel. If a long-saved script can no longer
-find its pinned files, download a new script from the official website.
-A clean VM, real window and official Actions candidate require separate owner acceptance.
-
-## GrigDesk Qt client
-
-After installing with the Linux script, open GrigDesk from the applications menu or run
-`grigdesk`. For the standalone Qt build, run `bin/grigdesk-qt` from the extracted archive.
-The installed client stores settings, drafts and saved computers in the `qt` subfolder of
-the desktop profile. When moving from Electron, you may need to pair remote computers again.
-The `--lang ru|en` option sets the language for the current launch only and leaves the saved profile language intact.
-Install the APK alongside the main app on ARM64 devices with Android 11 or later.
-If you see two GrigDesk icons, choose the lavender swift on a blue and purple background
-with a bright arc. Your Android launcher determines the shape of the icon.
+1. Choose an APK for Android 11 or later. Most recent phones use ARM64.
+   A separate build is available for x86_64 devices.
+2. If building from source on Linux, run `tools/mobile doctor` to check your tools.
+   Run `grigdesk-ctl build apk` for ARM64 or `GRIGDESK_ANDROID_ABI=x86_64 grigdesk-ctl build apk`
+   for x86_64. The command prints the path to the completed APK.
+3. Open the APK on your device, verify its source and install GrigDesk.
+   Open [connections](connections.md) and scan the QR code on a trusted computer
+   or paste the pairing string.
 
 On the Android pairing screen, select **Try without connecting**. Open a sample chat
 or choose **Sections** → **Board** or **Pipeline**. To return to pairing, go to the
@@ -263,11 +119,26 @@ and public Qt editions install separately. Pair your computer again on first lau
 of the public edition. The privacy policy is available on the pairing screen and
 under **About**, where you can also read component licenses in the public edition.
 
-Find the Qt technical build number (`0.3.x`) under Settings → About.
-On Linux, run `bin/grigdesk-qt --version` to see the same number. The main app
-and server have their own version numbers.
+When you start dictation, Android asks for microphone access. You can still type
+messages if you decline.
 
-In `remote` mode, add your computer on the connection screen. In `local` mode, wait for
+The standard APK connects to a computer. A separate experimental build starts
+a local server on the device when you open the window. Initial startup can take
+up to two minutes.
+
+## GrigDesk Qt client
+
+On Linux the installed client keeps settings, drafts and machines in the `qt` folder
+of its window profile. To see the technical Qt build number in the `0.3.x` series,
+run `grigdesk --version` or open Settings → About. In a checkout, use
+`bin/qt-client/grigdesk-qt --version`. To see the product release, run `grigdesk-ctl status --json`.
+The `--lang ru|en` option applies to this launch only.
+
+Press F1 or open Help from Settings. Type a few search words and select an article.
+In a narrow window, the back arrow returns to the list. When connected, you see
+the selected server's guide. Demo mode uses the guide bundled with the app.
+
+Open the client normally. On Linux with a local GrigDesk server installed, wait for
 the startup window to close. On first launch the client connects to this computer
 and starts its server if necessary. Later launches return to your chosen machine.
 
@@ -396,8 +267,9 @@ open a table and run a query. Select the current database card above the workspa
 to switch connections. To allow agent requests, choose a chat and a duration.
 Demo lets you try both approval steps offline using sample data.
 
-To choose the local port on Linux for one launch, run `bin/grigdesk-qt --local 8140`
-with your own port. To explore the client offline, run `bin/grigdesk-qt --demo`.
+To choose the local port for one launch on Linux, run `grigdesk --local 8140`
+with your own port. To explore the installed client offline, run `grigdesk --demo`.
+In a source checkout, use `bin/qt-client/grigdesk-qt` with the same arguments.
 Demo changes last until you close the window. It displays attachment names only
 and does not run agents.
 

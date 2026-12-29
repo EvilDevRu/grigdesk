@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import { legacyCtlManifest } from '../helpers/legacyCtlManifest.mts';
 import { buildHelper } from '../../server/scripts/sea/helpers.mts';
 import { sourceMenu, repository, menuTitle, launchMenu } from './helpers/menuFixture.mts';
 import { startPty, assertRestored } from './helpers/pty.mts';
@@ -16,25 +17,28 @@ for (const kind of ['portable', 'release', 'installed']) {
 
       await buildHelper({
         root: repository,
-        manifestPath: path.join(repository, 'server/build/helpers.json'),
+        manifest: await legacyCtlManifest(),
         id: 'grigdesk-cli',
         outDir: path.join(initial, 'server/runtime/helpers'),
         workDir: path.join(box.home, 'helper-work'),
       });
       await cp(path.join(box.root, 'VERSION'), path.join(initial, 'VERSION'));
       await mkdir(path.join(initial, 'bin'), { recursive: true });
-      await cp(path.join(box.root, 'bin/grigdesk-app'), path.join(initial, 'bin/grigdesk-app'));
+      await cp(
+        path.join(box.root, 'bin/qt-client/grigdesk-qt'),
+        path.join(initial, 'bin/qt-client/grigdesk-qt'),
+      );
 
       if (kind === 'portable') {
         await writeFile(path.join(initial, 'bin/bundle.json'), JSON.stringify({ format: 1, kind }));
-        await cp(path.join(box.root, 'bin/grigdesk-app'), path.join(initial, 'GrigDesk'));
+        await cp(path.join(box.root, 'bin/qt-client/grigdesk-qt'), path.join(initial, 'GrigDesk'));
       } else if (kind === 'release') {
         await writeFile(path.join(initial, 'release.json'), '{}');
       }
 
       // Случайные маркеры исходников не должны открывать разработку готовой поставки.
       for (const name of kind === 'installed' ? []
-        : ['server/src/app.ts', 'web/package.json', 'desktop/package.json']) {
+        : ['server/src/app.ts', 'client/CMakeLists.txt']) {
         await mkdir(path.dirname(path.join(initial, name)), { recursive: true });
         await writeFile(path.join(initial, name), '{}');
       }
@@ -68,7 +72,7 @@ for (const kind of ['portable', 'release', 'installed']) {
       assertRestored(result, session.output());
       await box.waitFor(() => box.calls().some((call) => call.startsWith('app ')));
 
-      const expected = kind === 'portable' ? 'app ' : `app --grigdesk-url=http://127.0.0.1:${box.port}/`;
+      const expected = kind === 'portable' ? 'app ' : `app --local ${box.port}`;
 
       assert.ok(box.calls().includes(expected));
     });
@@ -82,14 +86,14 @@ test('MP-MOVED барьер: собранный helper без TTY показыв
 
   await buildHelper({
     root: repository,
-    manifestPath: path.join(repository, 'server/build/helpers.json'),
+    manifest: await legacyCtlManifest(),
     id: 'grigdesk-cli',
     outDir: path.join(initial, 'server/runtime/helpers'),
     workDir: path.join(box.home, 'helper-work'),
   });
   await cp(path.join(box.root, 'VERSION'), path.join(initial, 'VERSION'));
   await mkdir(path.join(initial, 'bin'), { recursive: true });
-  await cp(path.join(box.root, 'bin/grigdesk-app'), path.join(initial, 'bin/grigdesk-app'));
+  await cp(path.join(box.root, 'bin/qt-client/grigdesk-qt'), path.join(initial, 'bin/qt-client/grigdesk-qt'));
   await rename(initial, moved);
 
   const session = startPty(t, {

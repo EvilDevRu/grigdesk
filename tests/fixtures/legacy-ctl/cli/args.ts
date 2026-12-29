@@ -39,8 +39,7 @@ export type CliArgs = {
 export const HELP_TEXT = `GrigDesk — окно и управление локальными компонентами
 
 grigdesk-ctl                     Меню в терминале, иначе справка
-grigdesk-ctl open [--force]       Открыть окно GrigDesk; сервер поднимает само окно
-                                (без runtime.json — через службу)
+grigdesk-ctl open [--force]       Открыть Qt-клиент
 grigdesk-ctl status [--json]
 grigdesk-ctl server start [--wait]
 grigdesk-ctl server stop [--force]
@@ -65,8 +64,8 @@ grigdesk-ctl artifacts-cleanup [--dry-run] [--older-than 7d] [--keep-generations
                                 Срок: положительное целое с m (минуты), h (часы), d (сутки)
 grigdesk-ctl desktop … | tracker … | pipeline … | voice … | mobile … | release …
 grigdesk-ctl desktop use-server <ELF|R>  Выбрать серверный ELF или прежний SEA-комплект для окна
-grigdesk-ctl build [all|server|web|window|apk]
-                                Без аргументов: сервер, окно, tasks и voice (all)
+grigdesk-ctl build [all|server|window|apk]
+                                Без аргументов: сервер, веб, клиент Qt и утилиты Go (all)
                                 apk: Android-приложение со встроенным вебом
 grigdesk-ctl dist build | doctor
                                 Релизный прогон в снимке исходников или диагностика среды

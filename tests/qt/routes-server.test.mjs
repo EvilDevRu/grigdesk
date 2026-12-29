@@ -188,6 +188,18 @@ test('Qt: описание процесса → агент редактора �
   const cookie = 'grigdesk_sid=' + randomBytes(24).toString('base64url');
   const actions = [];
 
+  // Установка из конфигурации обязана использоваться и под блокировкой публикации.
+  // Даже готовая сборка в исходниках не должна скрывать потерю выбранного runtime.
+  const previous = process.env.GRIGDESK_FACTORY_BIN;
+
+  process.env.GRIGDESK_FACTORY_BIN = path.resolve('bin/unconfigured-route-engine');
+  t.after(() => {
+    if (previous === undefined) {
+      delete process.env.GRIGDESK_FACTORY_BIN;
+    } else {
+      process.env.GRIGDESK_FACTORY_BIN = previous;
+    }
+  });
   agent.executor.acceptsSystemInstructions = true;
 
   const { app, root } = await chatAppFixture(t, {
@@ -269,6 +281,39 @@ function launchMap() {
     }],
   };
 }
+
+test('Qt: без карты маршрутов нужен новый сервер, после повтора загружается каталог', {
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_ROUTES с путём к qt_routes_test',
+}, async (t) => {
+  const key = randomBytes(32).toString('base64url');
+  const cookie = 'grigdesk_sid=' + randomBytes(24).toString('base64url');
+  const actions = [];
+  let attempts = 0;
+  const { app, root } = await chatAppFixture(t, {
+    executor: controlledExecutor().executor,
+    prefs,
+    withSsePlugin: true,
+    beforeChat: async (server) => {
+      registerWindow(server, key, cookie, actions);
+      server.get(rootUrl + '/editor/map', async (_, reply) => {
+        if (++attempts === 1) {
+          return reply.code(404).send({ error: 'Not Found' });
+        }
+
+        return { ...launchMap(), profile };
+      });
+      server.get(rootUrl + '/environment', async () => ({ profile, environment: null }));
+    },
+  });
+
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  await openWindow(root, key, app.server.address().port, 'serverNeedsMap');
+  assert.deepEqual(actions.filter(item => item.includes('/api/routes/')), [
+    'GET ' + rootUrl + '/editor/map',
+    'GET ' + rootUrl + '/editor/map',
+    'GET ' + rootUrl + '/environment',
+  ]);
+});
 
 /**
  * В окне выбираем A, хотя основным трекером сервера остался B с тем же номером.

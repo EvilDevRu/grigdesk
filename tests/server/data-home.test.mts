@@ -71,7 +71,6 @@ const expectedLayout = {
   cliToken: 'state/cli-token',
   lock: 'state/server.lock',
   pluginData: 'state/plugins',
-  uiReleases: 'state/ui-releases',
   deepseekRuntime: 'runtimes/deepseek',
   serverRuntime: 'runtimes/server',
   mobileApk: 'state/mobile-apk',
@@ -276,12 +275,12 @@ test('DH-13: общая фикстура задаёт папку данных', 
   assert.equal(isolatedEnv(root, 12345).GRIGDESK_HOME, root);
 });
 
-test('DH-14: копия boot-фикстуры изолирует папку данных и версии интерфейса', () => {
+test('DH-14: копия boot-фикстуры изолирует папку данных и состояние обновления', () => {
   const source = readFileSync(new URL('./app-boot-smoke.test.js', import.meta.url), 'utf8');
   const builder = source.slice(source.indexOf('function isolatedEnv('), source.indexOf('async function'));
 
   assert.match(builder, /GRIGDESK_HOME:\s*root/);
-  assert.match(builder, /GRIGDESK_UI_RELEASES_DIR:\s*path\.join\(root,/);
+  assert.match(builder, /GRIGDESK_UPDATE_STATE_PATH:\s*path\.join\(root,/);
 });
 
 test('DH-15 release service требует явный statePath до любых действий', async () => {
@@ -320,7 +319,7 @@ test('DH-16 дочерние процессы получают общую пап
 
 
 test('DH-18…21 описание установки различает версии 1 и 2', async () => {
-  const { parseRuntimeDescriptor } = await import('../../shared/desktop/desktopRuntime.ts');
+  const { parseRuntimeDescriptor } = await import('../../shared/runtime/desktopRuntime.ts');
   const old = {
     version: 1,
     root: '/code',

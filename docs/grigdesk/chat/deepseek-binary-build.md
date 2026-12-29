@@ -1,7 +1,7 @@
 # Выпуск автономного DeepSeek Harness
 
 Сборка, upstream snapshot, worker Node, патчи, лицензии и допуски GLM принадлежат
-[grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh). GrigDesk получает готовый выпуск
+[grigdesk-dsh](../../../server/deepseek-distribution.json). GrigDesk получает готовый выпуск
 по запросу пользователя из карточки или командой `grigdesk-ctl deepseek install`.
 Сервер и приложение выпускаются независимо от Harness. Для интеграционных проверок
 GrigDesk путь к готовому файлу передаётся явно.

@@ -81,7 +81,7 @@ for (const legacy of [false, true]) {
     }
     assert.equal(await git(root, 'rev-parse', 'HEAD'), first);
     assert.equal(await git(root, 'show-ref'), refsBefore);
-    assert.equal(await readFile(path.join(root, 'web', 'dist', 'index.html'), 'utf8'), 'old\n');
+    assert.equal(await readFile(path.join(root, 'server/node_modules/release.txt'), 'utf8'), 'old\n');
     assert.equal(await readFile(path.join(root, 'server', 'node_modules', 'old.txt'), 'utf8'), 'old\n');
     await assert.rejects(readFile(path.join(root, 'server', '.state', 'restarted')), { code: 'ENOENT' });
   });
@@ -103,7 +103,7 @@ test('worker prepares a tagged release, fast-forwards exact SHA and waits for ne
   }
   assert.equal(await git(root, 'rev-parse', 'HEAD'), second);
   assert.equal((await readPersistentState(statePath)).job.status, 'restarting');
-  assert.equal((await readFile(path.join(root, 'web', 'dist', 'index.html'), 'utf8')).trim(), 'two');
+  assert.equal((await readFile(path.join(root, 'server/node_modules/release.txt'), 'utf8')).trim(), 'two');
 
   const service = new GrigDeskReleaseService({ rootDir: root, statePath });
   const status = await service.getStatus({ fresh: true });
@@ -111,10 +111,11 @@ test('worker prepares a tagged release, fast-forwards exact SHA and waits for ne
   service.stop();
 });
 
-test('build failure happens before merge and leaves main at the old release', async (t) => {
+test('dependency failure happens before merge and leaves main at the old release', async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-worker-fail.'));
   t.after(() => rm(temp, { recursive: true, force: true }));
-  const { root, first, second } = await fixtureRepository(temp, { brokenBuild: true });
+
+  const { root, first, second } = await fixtureRepository(temp, { brokenInstall: true });
   const { id, statePath } = await queueJob(root, first, second);
 
   await assert.rejects(exec(process.execPath, [worker, '--root', root, '--state', statePath, '--job', id, '--mode', 'script'], {
@@ -123,7 +124,7 @@ test('build failure happens before merge and leaves main at the old release', as
   assert.equal(await git(root, 'rev-parse', 'HEAD'), first);
   const state = await readPersistentState(statePath);
   assert.equal(state.job.status, 'failed');
-  assert.equal(state.job.error.code, 'web_build_failed');
+  assert.equal(state.job.error.code, 'server_dependencies_failed');
 });
 
 test('local apply builds the exact clean checkout without changing any git ref', async (t) => {
@@ -138,7 +139,7 @@ test('local apply builds the exact clean checkout without changing any git ref',
   });
   assert.equal(await git(root, 'rev-parse', 'HEAD'), first);
   assert.equal(await git(root, 'show-ref'), refsBefore);
-  assert.equal((await readFile(path.join(root, 'web', 'dist', 'index.html'), 'utf8')).trim(), 'one');
+  assert.equal((await readFile(path.join(root, 'server/node_modules/release.txt'), 'utf8')).trim(), 'one');
   assert.equal((await readPersistentState(statePath)).job.status, 'restarting');
 });
 
@@ -262,7 +263,9 @@ test('UP-02 desktop worker публикует релиз и делает оди�
   }]);
   assert.equal(fixture.job.status, 'restarting');
   assert.equal(await git(fixture.root, 'rev-parse', 'HEAD'), fixture.second);
-  assert.equal((await readFile(path.join(fixture.root, 'web/dist/index.html'), 'utf8')).trim(), 'two');
+  assert.equal((await readFile(
+    path.join(fixture.root, 'server/node_modules/release.txt'), 'utf8',
+  )).trim(), 'two');
   await assert.rejects(readFile(path.join(fixture.root, 'server/.state/restarted')), { code: 'ENOENT' });
 });
 

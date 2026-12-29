@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import { fixtureGo } from '../../helpers/goBuildFixture.mts';
 import { helperFixture, runFile, SOURCE_ROOT } from './helperFixture.mts';
 
 test('SEA-SELECT-HELPER: собранный CLI выбирает пакет из чужого cwd и очищает env проверки', async (t) => {
@@ -30,7 +31,6 @@ test('SEA-SELECT-HELPER: собранный CLI выбирает пакет из
     root: '/fixture/old',
     node: '/fixture/node',
   }));
-  await writeFile(path.join(path.dirname(descriptor), 'runtime-version'), '3\n');
 
   const result = await runFile(fixture.node, [fixture.entry('select-sea-server'), root], {
     cwd: '/',
@@ -53,11 +53,12 @@ test('SEA-SELECT-HELPER: собранный CLI выбирает пакет из
   });
 
   const backup = await readFile(`${descriptor}.previous`, 'utf8');
-  const sourceCli = await runFile('bash', [
-    path.join(SOURCE_ROOT, 'bin/utilities/ctl'), 'desktop', 'use-server', root,
+  const sourceCli = await runFile(fixtureGo('grigdesk-ctl'), [
+    'desktop', 'use-server', root,
   ], {
     cwd: '/',
     env: {
+      GRIGDESK_CTL_CHECKOUT_ROOT: SOURCE_ROOT,
       PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`,
       HOME: home,
       XDG_DATA_HOME: xdg,

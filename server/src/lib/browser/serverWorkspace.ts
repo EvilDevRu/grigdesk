@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserContext } from 'playwright-core';
 
 import { browserUrl } from '../../../../shared/browser/browserContract.ts';
-import { createBrowserTabs } from '../../../../shared/browser/browserTabs.ts';
-import type { BrowserTab } from '../../../../shared/browser/browserTabs.ts';
+import { createBrowserTabs } from './browserTabs.ts';
+import type { BrowserTab } from './browserTabs.ts';
 import type {
   ServerTabCommand, ServerTabFrame, ServerTabInfo,
 } from '../../../../shared/browser/serverBrowserContracts.ts';
 
 import type { createBrowserAccess } from './browserAccess.ts';
-import type { LocalBrowserHandler } from './browserBroker.ts';
+import type { BrowserHandler } from './browserBroker.ts';
 import { createChromiumPage, createChromiumPool } from './serverChromium.ts';
 
 type Page = Awaited<ReturnType<typeof createChromiumPage>>;
@@ -40,7 +40,7 @@ interface WorkspaceOptions {
  * источник без параметров, идентификатор чата или задачи и состояние управления.
  */
 function describe(tab: BrowserTab): ServerTabInfo {
-  const [kind, , key] = JSON.parse(tab.owner!) as [ServerTabInfo['kind'], unknown, string, unknown];
+  const [kind, , key] = JSON.parse(tab.owner) as [ServerTabInfo['kind'], unknown, string, unknown];
 
   return {
     tabId: tab.id,
@@ -64,23 +64,17 @@ function grant(tab: BrowserTab) {
 }
 
 /**
- * Состояние вкладок принадлежит одному включению серверного режима.
- * Отключение отзывает права до ожидания остановки процесса и контекстов.
+ * Вкладки живут до закрытия страницы или остановки сервера.
+ * Создание пула и чтение списка не запускают Chromium.
  */
 export function createServerWorkspace(options: WorkspaceOptions) {
+  let closed = false;
   const pool = options.pool ?? createChromiumPool();
   const entries = new Map<string, Entry>();
   const tabs = createBrowserTabs({
     id: randomUUID,
     create: createView,
-    changed() {
-      options.access.reconcile(tabs.list().map((tab) => ({
-        tabId: tab.id,
-        grantEpoch: tab.grantEpoch,
-        pageEpoch: tab.pageEpoch,
-        paused: tab.paused,
-      })));
-    },
+    changed: options.access.tabChanged,
   });
 
   /**
@@ -152,7 +146,6 @@ export function createServerWorkspace(options: WorkspaceOptions) {
 
           try {
             entry.frame = undefined;
-            tabs.beginNavigation(id);
             tabs.navigated(id, browserUrl(next));
           } catch {
             closed();
@@ -171,8 +164,6 @@ export function createServerWorkspace(options: WorkspaceOptions) {
     }
 
     return {
-      show() {},
-      hide() {},
       navigate: (url: string) => bounded(id, navigate(url)),
       destroy() {
         entries.delete(id);
@@ -186,11 +177,21 @@ export function createServerWorkspace(options: WorkspaceOptions) {
    * с перенаправлением на чужой origin может заново выдать только человек.
    */
   async function open(owner: string, url: string, check: () => Promise<void>, manual = false) {
+    if (closed) {
+      throw new Error('browser_unavailable');
+    }
+
+    // Фильтр закрывает порт API для всех сайтов. На стандартных
+    // портах HTTP(S) это помешало бы открыть и обычную страницу.
+    if (options.port === 80 || options.port === 443) {
+      throw new Error('browser_port_unsupported');
+    }
+
     let created: string | undefined;
 
     try {
-      const tab = await tabs.open(url, owner, !manual, {
-        authorized: !manual,
+      const tab = await tabs.open(url, owner, {
+        manual,
         created(id) {
           created = id;
           entries.get(id)!.check = check;
@@ -205,7 +206,15 @@ export function createServerWorkspace(options: WorkspaceOptions) {
         return { ok: false, error: 'access_revoked' };
       }
 
-      return { ok: true, ...grant(current) };
+      const result = grant(current);
+
+      // Выдача возникает вместе с новой вкладкой. Повторный open сохраняет её,
+      // запоздалый ответ из очереди не может восстановить доступ после паузы.
+      if (created && !manual) {
+        options.access.commitGrant(owner, result);
+      }
+
+      return { ok: true, ...result };
     } catch (error) {
       if (created && entries.has(created)) {
         tabs.close(created);
@@ -219,7 +228,7 @@ export function createServerWorkspace(options: WorkspaceOptions) {
    * Реестр доступа проверяет scope и grant до очереди и после ответа.
    * Здесь перед каждым эффектом дополнительно сверяем живую страницу и origin.
    */
-  const execute: LocalBrowserHandler = async (owner, input, epoch, check) => {
+  const execute: BrowserHandler = async (owner, input, epoch, check) => {
     if (input.action === 'list') {
       const visible = tabs.list().filter((tab) => tabs.allowed(tab.id, owner, tab.grantEpoch));
 
@@ -280,7 +289,7 @@ export function createServerWorkspace(options: WorkspaceOptions) {
 
     try {
       const { data, width, height } = await bounded(tab.id, page.capture());
-      const exists = await options.exists(tab.owner!);
+      const exists = await options.exists(tab.owner);
       const current = tabs.get(tab.id);
 
       if (!exists || tab.grantEpoch !== current.grantEpoch || tab.pageEpoch !== current.pageEpoch) {
@@ -313,7 +322,7 @@ export function createServerWorkspace(options: WorkspaceOptions) {
   async function control(input: ServerTabCommand) {
     const id = input.tabId;
     const entry = entries.get(id);
-    const owner = tabs.get(id).owner!;
+    const owner = tabs.get(id).owner;
 
     if (!entry?.page || !await options.exists(owner)) {
       throw new Error('browser_tab_missing');
@@ -333,16 +342,15 @@ export function createServerWorkspace(options: WorkspaceOptions) {
       entry.frame = undefined;
 
       if (input.action === 'close') {
-        tabs.close(id);
+        tabs.close(id, 'revoked');
 
         return { closed: true };
       }
 
       if (input.action === 'pause' && !tab.paused) {
-        tabs.pause(id, true);
-        tabs.touch(id);
+        tabs.pause(id);
       } else if (input.action === 'resume' && tab.paused && !tab.agentWorking && !entry.typing) {
-        tabs.grant(id, owner);
+        tabs.grant(id);
         options.access.commitGrant(owner, grant(tabs.get(id)));
       } else {
         throw new Error('browser_tab_busy');
@@ -402,7 +410,7 @@ export function createServerWorkspace(options: WorkspaceOptions) {
      */
     async list() {
       const rows = tabs.list();
-      const owners = new Set(rows.map((tab) => tab.owner!));
+      const owners = new Set(rows.map((tab) => tab.owner));
 
       for (const owner of owners) {
         if (!await options.exists(owner)) {
@@ -418,11 +426,10 @@ export function createServerWorkspace(options: WorkspaceOptions) {
         .map((tab) => tabs.get(tab.id)).filter((tab) => !tab.loading).map(describe);
     },
     close() {
+      closed = true;
       tabs.dispose();
 
       return pool.close();
     },
   };
 }
-
-export type ServerWorkspace = ReturnType<typeof createServerWorkspace>;

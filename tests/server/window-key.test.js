@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { windowKeyPath } from '../../shared/desktop/windowKeyPath.ts';
+import { windowKeyPath } from '../../shared/runtime/windowKeyPath.ts';
 import {
   registerWindowKeyLifecycle, windowKeyOwnerUid, writeWindowKey,
 } from '../../server/src/lib/windowKey.ts';

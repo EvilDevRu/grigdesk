@@ -3,7 +3,7 @@ import { cliTranslator } from './i18n.ts';
 import { terminalLabel, terminalText } from './terminal.ts';
 import type { PipelineObserver } from '../tools/releasePipeline.mts';
 
-type Phase = 'snapshot' | 'setup' | 'windows' | 'acceptance' | 'record';
+type Phase = 'snapshot' | 'setup' | 'acceptance' | 'record';
 
 /**
  * Терминал обновляет одну строку, а меню читает ту же строку из stderr через CR.
@@ -97,7 +97,7 @@ export function createDistributionProgress() {
      * Каждая копия пишет отдельный полный журнал. Его путь остаётся перед шкалой
      * и доступен при ошибке даже тогда, когда хвост стадии больше ширины терминала.
      */
-    observer(logFile: string, scope?: 'server' | 'web' | 'build'): PipelineObserver {
+    observer(logFile: string, scope?: 'server' | 'qt' | 'build'): PipelineObserver {
       close();
       process.stderr.write(t('log', { path: logFile }) + '\n');
 

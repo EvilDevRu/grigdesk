@@ -1,4 +1,5 @@
 #include "windowTest.h"
+#include "audio/speechPcm.h"
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
 #include "settingsFixture.h"
@@ -85,22 +86,16 @@ class ChatTest final : public WindowTest {
     }
 
     /**
-     * Проверяем обе ступени подтверждения режима. Форма для ручного
-     * открытия доступна только при включённом сервере и выбранном чате.
+     * Новую вкладку можно подготовить сразу в выбранном чате.
+     * После закрытия вкладки форма должна остаться доступной.
      */
     void browserControls(const QString &url) {
-        QTRY_VERIFY(item("browserEnable")->isVisible());
-        QTRY_VERIFY(item("browserEnable")->isEnabled());
-        click("browserEnable");
-        QTRY_VERIFY(item("browserConfirm")->isVisible());
-        snapshot("browser-start");
-        click("browserEnable");
-        QVERIFY(!item("browserConfirm")->isVisible());
-        QVERIFY(!item("browserPrepare")->isVisible());
-        click("browserEnable");
-        click("browserConfirm");
         QTRY_VERIFY(item("browserPrepare")->isVisible());
         QTRY_VERIFY(item("browserPrepare")->isEnabled());
+        QVERIFY(!item("browserFrame")->isVisible());
+        QVERIFY(!item("browserTabs")->isVisible());
+        QVERIFY(!item("browserPrepare")->property("text").toString().isEmpty());
+        snapshot("browser-empty");
         click("browserPrepare");
         QTRY_VERIFY(item("browserAddress")->isVisible());
         item("browserAddress")->setProperty("text", url);
@@ -108,16 +103,18 @@ class ChatTest final : public WindowTest {
         click("browserOpen");
         QTRY_VERIFY(item("browserInput")->isVisible());
         QTRY_VERIFY(item("browserCanvas")->property("enabled").toBool());
+        QVERIFY(item("browserTabs")->isVisible());
+        QVERIFY(item("browserPrepare")->property("text").toString().isEmpty());
         snapshot("browser-prepared");
         drag("dockDivider", 232);
         QTRY_VERIFY(item("browserOrigin")->isVisible());
         QVERIFY(item("browserOrigin")->property("text").toString().contains(QUrl(url).authority()));
         snapshot("browser-narrow");
-        click("browserEnable");
-        QTRY_VERIFY(item("browserConfirm")->isVisible());
-        click("browserConfirm");
-        QTRY_VERIFY(!item("browserPrepare")->isVisible());
+        QTRY_VERIFY(item("browserClose")->isEnabled());
+        click("browserClose");
+        QTRY_VERIFY(item("browserPrepare")->isVisible());
         QTRY_VERIFY(!item("browserFrame")->isVisible());
+        QTRY_VERIFY(!item("browserTabs")->isVisible());
     }
 
     /**
@@ -454,6 +451,88 @@ private slots:
         activate(landing);
         QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
         QVERIFY(item("tryDemo")->isEnabled());
+    }
+
+    /**
+     * Дробная частота и разорванные границы чтения не меняют длину диктовки.
+     * Минута даёт ровно 1 920 000 байт, лишние отсчёты не попадут в запрос.
+     */
+    void speechBuffer() {
+        SpeechPcm mono;
+        const auto extremes = QByteArray::fromHex("0080ff7f");
+        mono.append(extremes.left(1));
+        QVERIFY(mono.data().isEmpty());
+        mono.append(extremes.mid(1));
+        QCOMPARE(mono.data(), extremes);
+
+        SpeechPcm stereo(48000, 2);
+        const auto frames = QByteArray::fromHex("040002000400020004000200");
+        stereo.append(frames.left(7));
+        stereo.append(frames.mid(7));
+        QCOMPARE(stereo.data(), QByteArray::fromHex("0300"));
+
+        SpeechPcm fractional(44100, 1);
+        const auto second = QByteArray::fromHex("0080").repeated(44100);
+        for (int i = 0; i < second.size(); i += 251) {
+            fractional.append(second.mid(i, 251));
+        }
+        QCOMPARE(fractional.data(), QByteArray::fromHex("0080").repeated(16000));
+
+        for (int i = 0; i <= 60; ++i) {
+            mono.append(QByteArray(32000, 0));
+        }
+        QVERIFY(mono.full());
+        QCOMPARE(mono.data().size(), 1920000);
+    }
+
+    /**
+     * Окно получает статьи из ресурсов демонстрации без установленного сервера.
+     * Проверяем доступ с клавиатуры, возврат, поиск и навигацию касанием на телефоне.
+     */
+    void guideReader() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1330, 850);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTest::keyClick(window, Qt::Key_F1);
+        QTRY_VERIFY(item("guideSearch") && item("guideSearch")->isVisible());
+        QTRY_VERIFY(item("guideList")->property("count").toInt() > 20);
+        click("guide-installation");
+        QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Установка"));
+        snapshot("guide-linux");
+        click("guideBack");
+        QTRY_VERIFY(!item("guideBack")->isVisible());
+        item("guideSearch")->setProperty("text", "Docker");
+        click("guide-docker");
+        QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Docker"));
+        click("guideClose");
+        QTRY_VERIFY(!window->property("guideOpen").toBool());
+
+        window->resize(390, 844);
+        click("help");
+        QTRY_VERIFY(item("guideArticle") && item("guideArticle")->isVisible());
+        QVERIFY(!item("guideSearch")->isVisible());
+        click("guideContents");
+        QTRY_VERIFY(item("guideSearch")->isVisible());
+        QCOMPARE(item("guideSearch")->property("text").toString(), QString());
+        click("guide-installation");
+        QTRY_VERIFY(item("guideArticle")->isVisible());
+        snapshot("guide-phone");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("guideOpen").toBool());
+
+        window->resize(320, 568);
+        click("settings");
+        QTRY_VERIFY(item("settingsHelp") && item("settingsHelp")->isVisible());
+        click("settingsHelp");
+        QTRY_VERIFY(item("guideArticle") && item("guideArticle")->isVisible());
+        QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Настройки"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("guideOpen").toBool());
+        QVERIFY(item("settingsHelp")->isVisible());
     }
 
     /**
@@ -3523,6 +3602,11 @@ private slots:
         QTRY_VERIFY(item("sandbox-editor-1") && item("sandbox-editor-1")->isVisible());
         QVERIFY(!item("sandbox-removal")->isVisible());
         snapshot("sandbox-desktop");
+        click("sandbox-task");
+        QTRY_VERIFY(item("boardPage") && item("section-search"));
+        QTRY_COMPARE(item("section-search")->property("text").toString(), "#12");
+        click("rail-sandboxes");
+        QTRY_VERIFY(item("sandbox-pipeline") && item("sandbox-pipeline")->isVisible());
         click("sandbox-pipeline");
         QTRY_VERIFY(item("pipeline-action-down") && item("pipeline-action-down")->isEnabled());
         QTRY_COMPARE(item("pipeline-title")->property("text").toString(), "Мобильная версия");
@@ -5397,7 +5481,7 @@ private slots:
         const QList<QPair<QString, int>> sections = {
             {"appearance", 3}, {"sidebars", 2}, {"messages", 3}, {"editor", 2},
             {"alerts", 2}, {"shortcuts", 2},
-            {"automation", 6}, {"integrations", 5}, {"tools", 4}, {"speech", 3}, {"plugins", 2},
+            {"automation", 6}, {"integrations", 5}, {"tools", 3}, {"speech", 3}, {"plugins", 2},
             {"system", 5}, {"connection", 3}, {"agents", 7}, {"about", 3}
         };
         for (const auto &[name, count] : sections) {
@@ -5656,8 +5740,19 @@ private slots:
         QTRY_COMPARE(item("composer")->width(), 620);
         click("section-sidebars");
         snapshot("settings-menu");
+
+        // Между доской и песочницами стоят чаты. Один шаг меняет ровно двух
+        // соседей, а второй переносит доску за песочницы в том же предпросмотре.
+        const auto row = [this](const char *name) {
+            return itemBounds(name).center().y();
+        };
+        QTRY_VERIFY(row("rail-board") < row("rail-chats"));
+        QTRY_VERIFY(row("rail-chats") < row("rail-sandboxes"));
         click("down-board");
-        QTRY_VERIFY(item("rail-board")->mapToScene({}).y() > item("rail-sandboxes")->mapToScene({}).y());
+        QTRY_VERIFY(row("rail-chats") < row("rail-board"));
+        QTRY_VERIFY(row("rail-board") < row("rail-sandboxes"));
+        click("down-board");
+        QTRY_VERIFY(row("rail-sandboxes") < row("rail-board"));
         QTRY_VERIFY(item("rail-projects")->mapToScene({}).y() < item("rail-pipeline")->mapToScene({}).y());
         QTRY_VERIFY(item("rail-pipeline")->mapToScene({}).y() < item("rail-routes")->mapToScene({}).y());
         click("toggle-board");
@@ -5671,6 +5766,8 @@ private slots:
         QTRY_COMPARE(window->color(), original);
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
         QTRY_VERIFY(item("rail-board") && item("rail-shelf"));
+        QTRY_VERIFY(row("rail-board") < row("rail-chats"));
+        QTRY_VERIFY(row("rail-chats") < row("rail-sandboxes"));
         QTRY_COMPARE(item("conversation")->property("measure").toInt(), 780);
         QCOMPARE(item("composer")->width(), 780);
         QCOMPARE(item("thread")->width(), item("conversation")->width());
@@ -6803,7 +6900,7 @@ private slots:
         QTRY_COMPARE(item("browserLinks")->property("count").toInt(), 1);
         QVERIFY(item("toolPanel")->isVisible());
         QVERIFY(item("conversation")->isVisible());
-        QVERIFY(!item("browserEnable")->isVisible());
+        QVERIFY(!item("browserPrepare")->isVisible());
         snapshot("browser-dock");
         click("dock-close");
         QTRY_COMPARE(thread->property("count").toInt(), 3);

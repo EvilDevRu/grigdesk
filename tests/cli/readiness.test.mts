@@ -5,7 +5,7 @@ import type { Socket } from 'node:net';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-import { probeGrigDesk } from '../../shared/runtime/grigDeskReadiness.ts';
+import { probeGrigDesk } from '../fixtures/legacy-ctl/cli/grigDeskReadiness.ts';
 
 const body = {
   configured: true,

@@ -15,7 +15,6 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { RotatingLog } from '../../shared/node/rotatingLog.ts';
 import { logParts } from '../../shared/node/logArchives.ts';
 import { main as runLoggedServer } from '../../server/scripts/runLoggedServer.mts';
-import { spawnServer } from '../../desktop/src/serverProcess.ts';
 import { buildHelper } from '../../server/scripts/sea/helpers.mts';
 
 /**
@@ -177,40 +176,6 @@ test('после аварии восстанавливается raw, импор
   assert.doesNotMatch((await contents(dir, file)).toString(), /до аварии/u);
   assert.equal((await stat(path.join(dir, logParts(await readdir(dir), 'server.log')[0]!.name)))
     .mode & 0o777, 0o600);
-});
-
-test('desktop сохраняет IPC, обе трубы и вывод при ротации работающего ребёнка', async (t) => {
-  const { dir, file } = await fixture(t);
-
-  await mkdir(path.join(dir, 'server'));
-
-  const child = spawnServer({
-    root: dir,
-    serverCommand: process.execPath,
-    serverArgs: ['-e', 'process.stdout.write("out\\n".repeat(1000));'
-      + 'process.stderr.write("err\\n"); process.send("written");'],
-    env: {},
-  } as Parameters<typeof spawnServer>[0], 'pipe');
-  const writer = new RotatingLog(file, { maxBytes: 1024 });
-  const done = finished(writer);
-  const closed = once(child, 'close');
-
-  t.after(() => child.kill());
-  child.stdout!.pipe(writer, { end: false });
-  child.stderr!.pipe(writer, { end: false });
-
-  const [message] = await once(child, 'message');
-
-  assert.equal(message, 'written');
-  await closed;
-  writer.end();
-  await done;
-
-  const text = (await contents(dir, file)).toString();
-
-  assert.equal(text.match(/out\n/gu)?.length, 1000);
-  assert.equal(text.match(/err\n/gu)?.length, 1);
-  assert.ok(logParts(await readdir(dir), 'server.log').length > 1);
 });
 
 test('собранный helper выполняется один раз и сохраняет код завершения', async (t) => {

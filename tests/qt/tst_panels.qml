@@ -741,6 +741,14 @@ Item {
             view.fresh = false
             compare(view.choices.length, 3)
             verify(view.choices[1].id !== view.choices[2].id)
+            view.selection = ["b"]
+            view.kanban = true
+            page.findStand("7")
+            compare(view.rows.length, 2)
+            verify(!view.kanban)
+            verify(!view.selected)
+            page.findStand("123")
+            compare(view.rows.length, 0)
             view.search = "алена #7 a-123"
             compare(view.rows.length, 1)
             compare(view.rows[0].driver.id, "a")

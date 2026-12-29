@@ -100,7 +100,7 @@ func TestLinuxMarkers(t *testing.T) {
 	}
 }
 
-// Проверяем установку без Electron. У рабочего и запускающегося юнита
+// Проверяем установку только со службой. У рабочего и запускающегося юнита
 // второго запуска нет, при несовпадении каталога управление запрещено.
 func TestManagedService(t *testing.T) {
 	root := prepareLocal(t)
@@ -153,7 +153,7 @@ func TestInstalledLauncher(t *testing.T) {
 	home := prepareLocal(t)
 	root := home + "/app"
 	data := home + "/state"
-	const id = "76543210-0000-0000-0000-000000000001"
+	const id = "00000000-0000-4000-8000-000000000025"
 	const version = "generations/1.0.0"
 	save := func(path string, value any) {
 		t.Helper()

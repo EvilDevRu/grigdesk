@@ -182,6 +182,9 @@ test('PIPE-CONTROL: exact снимок и многострочный текст 
         expectedMobile: mobile
       }, '/api/tasks/7/resume'],
     [['goto', '7', 'PLAN'], {
+        expectedMobile: mobile, comment: ''
+      }, '/api/tasks/7/stage/PLAN/running'],
+    [['goto', '7', 'PLAN'], {
         expectedMobile: mobile, comment: 'Причина\nПолный текст'
       }, '/api/tasks/7/stage/PLAN/running'],
     [['gate', '7', 'GATE_PLAN', 'reject'], {
@@ -212,7 +215,7 @@ test('PIPE-CONTROL: exact снимок и многострочный текст 
   }
 
   assert.equal((await fx.run(['goto', '7', 'PLAN'], {
-    expectedMobile: mobile, comment: ''
+    expectedMobile: mobile, comment: ' '
   })).code, 2);
   assert.equal(fx.requests.length, count);
 });

@@ -26,8 +26,7 @@ If the project menu is open, pressing Esc closes that menu first.
 Click the branch name to list other working trees.
 In the main checkout, you can also view
 the latest commits of other branches if the server supports it. Viewing a commit leaves
-your checkout unchanged. To switch branches and start a test environment from a branch,
-open [Code and Git](code.md) in the main app. On Linux, you can start a manual sandbox
+your checkout unchanged. On Linux, you can start a manual sandbox
 in [Sandboxes](sandboxes.md#sandboxes-in-grigdesk-qt) and open its working tree in the editor.
 
 Expand a folder under Files and choose a file. The plus button above the tree creates an

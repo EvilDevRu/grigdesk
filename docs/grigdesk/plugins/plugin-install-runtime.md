@@ -71,7 +71,7 @@ job. После retention API честно даёт job_not_found.
 Это подключение модуля проверено отдельными Fastify fixtures с настоящими Git,
 HTTP sockets, streams и WebSocket. Boot проверен [отдельно](plugin-install-boot.md).
 Веб-интерфейс подключён к каталогу; его восстановление задания и неизвестного
-исхода описано в [контракте интерфейса](../web/plugin-install-ui.md).
+исхода описано в [История. контракте интерфейса](../ui-history/plugin-install-ui.md).
 
 Отказ scanner refresh не отменяет commit. Следующий GET каталога повторяет refresh
 при отдельной health ошибке; неудачная попытка сохраняет прежний список и SYSTEM.

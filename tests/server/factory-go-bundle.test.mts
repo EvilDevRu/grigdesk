@@ -26,7 +26,7 @@ test('build factory компилирует только движок и публ
 
   const checkout = path.join(root, 'checkout');
 
-  for (const marker of ['VERSION', 'server/src/app.ts', 'web/package.json', 'desktop/package.json']) {
+  for (const marker of ['VERSION', 'server/src/app.ts', 'client/CMakeLists.txt']) {
     const file = path.join(checkout, marker);
 
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -45,6 +45,7 @@ test('build factory компилирует только движок и публ
   await fs.copyFile(path.join(source, 'go.mod'), path.join(checkout, 'go.mod'));
   await fs.copyFile(path.join(source, 'go.sum'), path.join(checkout, 'go.sum'));
   await fs.mkdir(path.join(checkout, 'utilities'));
+  await fs.symlink(path.join(source, 'config'), path.join(checkout, 'config'));
   await fs.symlink(path.join(source, 'utilities/factory'), path.join(checkout, 'utilities/factory'));
 
   const detachedHome = path.join(root, 'home');

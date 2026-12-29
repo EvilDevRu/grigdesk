@@ -19,14 +19,18 @@ const MARKER = '# GRIGDESK_BOOTSTRAP:';
 
 const PLACEHOLDERS = new Set(['VERSION', 'CHANNEL', 'ORIGIN', 'INDEX_SHA256', 'INDEX_SIZE',
   'HELPER_SHA256', 'HELPER_SIZE', 'COMPRESSED_SHA256', 'COMPRESSED_SIZE', 'LOCAL_BYTES',
-  'REMOTE_BYTES', 'SERVER_BYTES', 'PLATFORM', 'DELIVERY']);
+  'REMOTE_BYTES', 'SERVER_BYTES', 'PLATFORM', 'GLIBC', 'DELIVERY']);
+
+// Индекс задаёт минимум автономного сервера. Для режима с окном
+// установщик и deb дополнительно учитывают зависимости Qt.
+export const linuxGlibc = { x64: '2.28', arm64: '2.39' } as const;
 
 export interface BootstrapMetadata {
   format: 1;
   version: string;
   channel: 'release' | 'dev';
   origin: string;
-  platform?: 'darwin-arm64';
+  platform?: 'linux-arm64' | 'darwin-arm64';
   delivery?: 'candidate-file' | 'local-test';
   manifestDigest: string;
   indexSha256: string;
@@ -86,6 +90,7 @@ export function renderBootstrap(metadata: BootstrapMetadata, template: string,
     CHANNEL: metadata.channel,
     ORIGIN: metadata.origin,
     PLATFORM: metadata.platform ?? 'linux-x64',
+    GLIBC: metadata.platform === 'linux-arm64' ? linuxGlibc.arm64 : linuxGlibc.x64,
     DELIVERY: metadata.delivery ?? 'channel',
     INDEX_SHA256: metadata.indexSha256,
     INDEX_SIZE: String(metadata.indexSize),
@@ -139,7 +144,8 @@ function decodeBootstrapMetadata(value: unknown): BootstrapMetadata {
 
   if (Object.keys(record).sort().join(',') !== expected || record.format !== 1
     || !['release', 'dev'].includes(record.channel as string)
-    || Object.hasOwn(record, 'platform') && record.platform !== 'darwin-arm64'
+    || Object.hasOwn(record, 'platform')
+      && record.platform !== 'darwin-arm64' && record.platform !== 'linux-arm64'
     || Object.hasOwn(record, 'delivery')
       && !['candidate-file', 'local-test'].includes(String(record.delivery))) {
     throw new Error('bootstrap_metadata_invalid');
@@ -318,8 +324,11 @@ export async function verifyBootstrapFiles(directory: string,
 
   const indexBytes = await fs.readFile(indexFile);
 
+  const platform = trust.envelope.payload.platform;
+  const target = platform.arch === 'arm64' ? `${platform.os}-arm64` : undefined;
+
   if (metadata.channel !== channel || metadata.version !== trust.envelope.payload.version
-    || metadata.platform !== (trust.envelope.payload.platform.os === 'darwin' ? 'darwin-arm64' : undefined)
+    || metadata.platform !== target
     || metadata.manifestDigest !== verifyReleaseEnvelope(trust.envelope, trust.publicKey)) {
     throw new Error('bootstrap_metadata_mismatch');
   }

@@ -35,7 +35,7 @@ Vue: `shared/chat/reasoning.ts` — `reasoningOffEffort`, `reasoningDepthEfforts
 | Codex | `supportedReasoningEfforts` из `model/list` для конкретной модели | только объявленный этой моделью `none` | `-c model_reasoning_effort="none"` |
 | GLM | живой ACP-каталог выбранного режима (`api` или `coding-plan`) | `off` у GLM-5.2 | `session/set_config_option reasoning_effort=off` |
 | Claude | версия CLI, модель и способ подключения | `alwaysThinkingEnabled:false` в настройках этого запуска, `MAX_THINKING_TOKENS=0`; с 2.1.166 также `--thinking disabled` | без `--effort` при выключении |
-| Kimi | закреплённый профиль `always_thinking` | нет | только объявленная глубина (`low`, `high`, `max` у K3) |
+| Kimi | режим `always_thinking` | нет | только объявленная глубина (`low`, `high`, `max` у K3) |
 | Tripo | 3D-исполнитель без чатового каталога LLM | не применимо | — |
 
 Qwen: сторонние модели того же подключения получают уровни наравне с `qwen*`.

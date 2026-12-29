@@ -28,7 +28,7 @@ func Root(executable, override string) (string, error) {
 			return "", errors.New("Не удалось открыть указанный checkout")
 		}
 	}
-	for _, marker := range []string{"VERSION", "server/src/app.ts", "web/package.json", "desktop/package.json"} {
+	for _, marker := range []string{"VERSION", "server/src/app.ts", "client/CMakeLists.txt"} {
 		info, err := os.Stat(filepath.Join(candidate, marker))
 		if err != nil || !info.Mode().IsRegular() {
 			return "", errors.New("Не удалось найти checkout GrigDesk")

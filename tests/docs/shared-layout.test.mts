@@ -8,7 +8,7 @@ import ts from '../../server/node_modules/typescript/lib/typescript.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const shared = join(root, 'shared');
-const sourceExtensions = new Set(['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs', '.vue']);
+const sourceExtensions = new Set(['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs']);
 
 /**
  * Обходит только исходники заданной области, не следуя символическим ссылкам.
@@ -36,48 +36,43 @@ function sourceFiles(directory: string): string[] {
 
 /**
  * Читает зависимости из синтаксиса, поэтому комментарии не становятся импортами.
- * У SFC разбирает только script; import type и динамические ссылки тоже учитываются.
+ * Учитывает также import type и динамические ссылки в выражениях.
  */
 function references(file: string, source = readFileSync(file, 'utf8')): string[] {
-  const scripts = file.endsWith('.vue')
-    ? [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '')
-    : [source];
   const found: string[] = [];
 
-  for (const script of scripts) {
-    const syntax = ts.createSourceFile(file, script, ts.ScriptTarget.Latest, true);
+  const syntax = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
 
-    // Только узлы зависимостей дают спецификатор: обычные строки не участвуют.
-    // Обход детей сохраняет вложенные import() и ссылки внутри типов.
-    function visit(node: ts.Node): void {
-      let spec: ts.Node | undefined;
+  // Только узлы зависимостей дают спецификатор: обычные строки не участвуют.
+  // Обход детей сохраняет вложенные import() и ссылки внутри типов.
+  function visit(node: ts.Node): void {
+    let spec: ts.Node | undefined;
 
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-        spec = node.moduleSpecifier;
-      } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
-        spec = node.moduleReference.expression;
-      } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-        spec = node.argument.literal;
-      } else if (ts.isCallExpression(node) && (
-        node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(syntax) === 'require'
-      )) {
-        spec = node.arguments[0];
-      } else if (ts.isNewExpression(node) && node.expression.getText(syntax) === 'URL'
-        && node.arguments?.[1]?.getText(syntax) === 'import.meta.url') {
-        spec = node.arguments[0];
-      }
-
-      if (spec && (ts.isStringLiteral(spec) || ts.isNoSubstitutionTemplateLiteral(spec))) {
-        found.push(spec.text);
-      } else if (spec) {
-        found.push('<вычисляемая зависимость>');
-      }
-
-      ts.forEachChild(node, visit);
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      spec = node.moduleSpecifier;
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      spec = node.moduleReference.expression;
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      spec = node.argument.literal;
+    } else if (ts.isCallExpression(node) && (
+      node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(syntax) === 'require'
+    )) {
+      spec = node.arguments[0];
+    } else if (ts.isNewExpression(node) && node.expression.getText(syntax) === 'URL'
+      && node.arguments?.[1]?.getText(syntax) === 'import.meta.url') {
+      spec = node.arguments[0];
     }
 
-    visit(syntax);
+    if (spec && (ts.isStringLiteral(spec) || ts.isNoSubstitutionTemplateLiteral(spec))) {
+      found.push(spec.text);
+    } else if (spec) {
+      found.push('<вычисляемая зависимость>');
+    }
+
+    ts.forEachChild(node, visit);
   }
+
+  visit(syntax);
 
   return found;
 }
@@ -93,19 +88,9 @@ function isInside(directory: string, file: string): boolean {
  * Каталог сам по себе не является модулем: в нём нужен индексный исходник.
  */
 function moduleFile(target: string): string | undefined {
-  return [target, `${target}.ts`, `${target}.js`, `${target}.vue`,
+  return [target, `${target}.ts`, `${target}.js`,
     join(target, 'index.ts'), join(target, 'index.js')]
     .find((file) => existsSync(file) && statSync(file).isFile());
-}
-
-/**
- * Query и fragment задают режим импорта Vite, а не имя исходного файла.
- * Убираем их до resolve, чтобы слеши в параметрах не меняли проверяемую границу Node.
- */
-function webDependencyPath(file: string, spec: string): string {
-  const path = spec.split(/[?#]/u, 1)[0] ?? '';
-
-  return spec.startsWith('.') ? resolve(dirname(file), path) : resolve(root, path);
 }
 
 function areaOf(file: string): string {
@@ -204,8 +189,8 @@ test('shared: граф областей не содержит циклов', () 
   assert.deepEqual(cycles(graph), []);
 });
 
-test('web: прямые и транзитивные зависимости не достигают shared/node', () => {
-  const queue = sourceFiles(join(root, 'web/src'));
+test('автономная справка: прямые и транзитивные зависимости не достигают shared/node', () => {
+  const queue = [join(root, 'server/scripts/help/reader.ts')];
   const visited = new Set<string>();
   const errors: string[] = [];
 
@@ -219,14 +204,16 @@ test('web: прямые и транзитивные зависимости не 
     visited.add(file);
 
     for (const spec of references(file)) {
-      const target = webDependencyPath(file, spec);
+      const target = resolve(dirname(file), spec);
 
-      if (isInside(join(shared, 'node'), target)) {
+      if (spec.startsWith('node:') || isInside(join(shared, 'node'), target)) {
         errors.push(`${relative(root, file)} → ${spec}`);
       } else if (spec.startsWith('.')) {
         const resolved = moduleFile(target);
 
-        if (resolved && sourceExtensions.has(extname(resolved))) {
+        if (!resolved) {
+          errors.push(relative(root, file) + ' → ' + spec);
+        } else if (sourceExtensions.has(extname(resolved))) {
           queue.push(resolved);
         }
       }
@@ -234,52 +221,6 @@ test('web: прямые и транзитивные зависимости не 
   }
 
   assert.deepEqual(errors, []);
-});
-
-test('web: относительные ссылки на оба shared разрешаются на диске', () => {
-  const errors: string[] = [];
-  const webShared = join(root, 'web/src/shared');
-
-  for (const file of sourceFiles(join(root, 'web/src'))) {
-    for (const spec of references(file).filter((value) => value.startsWith('.'))) {
-      const target = webDependencyPath(file, spec);
-
-      if ((isInside(shared, target) || isInside(webShared, target)) && !moduleFile(target)) {
-        errors.push(`${relative(root, file)} → ${spec}`);
-      }
-    }
-  }
-
-  assert.deepEqual(errors, []);
-});
-
-test('web: суффиксы Vite разрешаются в исходный файл, отсутствующие файлы сохраняют отказ', () => {
-  const file = join(root, 'web/src/shared/speechStream.ts');
-  const expected = join(root, 'web/src/shared/speechPcmWorklet.ts');
-
-  for (const suffix of ['', '?worker&url', '?url', '#processor', '?url=/../missing.ts#processor']) {
-    const target = webDependencyPath(file, `./speechPcmWorklet.ts${suffix}`);
-
-    assert.equal(target, expected);
-    assert.equal(moduleFile(target), expected);
-  }
-
-  const missing = webDependencyPath(file, './missing-worklet-fixture.ts?worker&url#processor');
-
-  assert.equal(moduleFile(missing), undefined);
-});
-
-test('web: query не скрывает Node-зависимость и не превращает обычный импорт в Node-путь', () => {
-  const file = join(root, 'web/src/shared/speechStream.ts');
-  const nodeDirectory = join(shared, 'node');
-  const forbidden = webDependencyPath(file, '../../../shared/node/files.ts?url=/../../hidden.ts');
-  const allowed = webDependencyPath(file, './speechPcmWorklet.ts?url=/../../../../shared/node/files.ts');
-
-  assert.equal(forbidden, join(nodeDirectory, 'files.ts'));
-  assert.equal(isInside(nodeDirectory, forbidden), true);
-  assert.equal(moduleFile(forbidden), forbidden);
-  assert.equal(allowed, join(root, 'web/src/shared/speechPcmWorklet.ts'));
-  assert.equal(isInside(nodeDirectory, allowed), false);
 });
 
 test('сторож видит import, export, динамический import, require, тип и URL', () => {
@@ -299,8 +240,7 @@ test('сторож видит import, export, динамический import, r
     './a.ts', './b.ts', './c.ts', './d.ts', './e.ts', './f.ts', './g.ts',
     '<вычисляемая зависимость>',
   ]);
-  assert.deepEqual(references('fixture.vue', `<template>import './ignored.ts'</template>
-<script setup lang="ts">import './a.ts';</script>`), ['./a.ts']);
+
 });
 
 test('сторож отличает цикл от общего зависимого узла', () => {
@@ -312,13 +252,4 @@ test('сторож отличает цикл от общего зависимо�
   assert.deepEqual(cycles(graph), []);
   graph.set('lib', new Set(['a']));
   assert.deepEqual(cycles(graph), ['a → b → lib → a']);
-});
-
-test('web: типовая программа не включает Node-модули по шаблону shared', () => {
-  const configFile = join(root, 'web/tsconfig.json');
-  const source = ts.readConfigFile(configFile, ts.sys.readFile);
-  const config = ts.parseJsonConfigFileContent(source.config, ts.sys, dirname(configFile));
-
-  assert.equal(source.error, undefined);
-  assert.deepEqual(config.fileNames.filter((file) => isInside(join(shared, 'node'), file)), []);
 });

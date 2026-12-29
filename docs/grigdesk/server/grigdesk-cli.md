@@ -2,16 +2,13 @@
 
 `grigdesk-ctl` в человеческом терминале показывает [меню команд](cli-terminal-menu.md).
 Без двух терминальных потоков команда выводит справку без открытия окна и запуска сервера
-([пустой вызов](cli-default-command.md)). Явный `open` открывает установленное окно.
-Окно с `runtime.json` установки само поднимает
-сервер ([сервер под приложением](desktop-owned-server.md)), и команда больше ничего не
-запрашивает. Без `runtime.json` (переходный режим до установки новой сборки) команда, как
-прежде, затем запрашивает запуск `grigdesk-server.service`.
+([пустой вызов](cli-default-command.md)). Команда `open` в исходной копии на Linux
+открывает [Qt](ctl-build.md#настольный-qt-клиент). При совпадении с регистрацией
+[запуском сервера](desktop-owned-server.md) управляет сам клиент.
 Команда собирается с Go 1.27.4. `deploy/install.sh` для исходной установки направляет ссылку
 `~/.local/bin/grigdesk-ctl` на `bin/utilities/ctl`. Чужой обычный файл сохраняется с предупреждением.
 Ссылки прежних имён команды (`grigdesk` и имя до переименования продукта) в том же каталоге
-удаляются, только если ведут в `bin/` этой копии. Установленное окно команда ищет в
-`<корень копии>/bin/grigdesk-app`.
+удаляются, только если ведут в `bin/` этой копии. Сборка клиента находится в `bin/qt-client/`.
 
 [Уборка артефактов](artifacts-cleanup.md) открывает предварительный расчёт на локальном
 сервере. Команда и меню используют те же проверки, что и окно. Для применения в скрипте
@@ -36,8 +33,8 @@
 | Команда | Поведение |
 | --- | --- |
 | `grigdesk-ctl` | Меню в терминале, иначе справка |
-| `grigdesk-ctl open [--force]` | Окно; без `runtime.json` — ещё запрос запуска службы |
-| `grigdesk-ctl open-qt [--force]` | Qt-клиент из Linux checkout; подключение к работающему локальному серверу |
+| `grigdesk-ctl open [--force]` | Запустить Qt из исходников или открыть окно установленного комплекта |
+| `grigdesk-ctl open-qt [--force]` | Тот же запуск Qt в исходной копии на Linux |
 | `grigdesk-ctl status [--json]` | Сервер, окно и связи посредников |
 | `grigdesk-ctl server start [--wait] [--json]` | `start --no-block`; работающий сервер сохраняется. В зарегистрированной установке `--json` ждёт готовности и возвращает статус сервера |
 | `grigdesk-ctl server stop [--force]` | Остановка с ожиданием systemd |
@@ -49,9 +46,11 @@
 | `grigdesk-ctl device add <имя> [--address host:port] [--json]` | Строка и QR привязки полного приложения |
 | `grigdesk-ctl device list [--json]` | Привязанные устройства и их scope |
 | `grigdesk-ctl device revoke <id>` | Отзыв сертификата и разрыв соединений |
-| `grigdesk-ctl desktop …`, `mobile …`, `release …` | Передача прежним скриптам |
+| `grigdesk-ctl desktop use-server <ELF или R>` | Выбрать [местный сервер Qt](server-binary-desktop.md) |
+| `grigdesk-ctl desktop use-source <root> --node <node>` | Выбрать сервер из исходников |
+| `grigdesk-ctl mobile …`, `release …` | Передача командам в `tools/` |
 | `grigdesk-ctl tracker …` | Собранный `bin/utilities/tracker` в рабочей копии ([команда tracker](../b24/binary-cli.md)) |
-| `grigdesk-ctl build [all\|server\|web\|window\|factory\|apk\|qt]` | Сборка и установка; `factory` — движок, `apk` — Android-приложение, `qt` — настольный Qt-клиент для Linux ([контракт](ctl-build.md)) |
+| `grigdesk-ctl build [all\|server\|web\|qt\|window\|factory\|apk]` | [Сборка](ctl-build.md), `window` означает `qt` |
 | `grigdesk-ctl dev`, `deps`, `run` | Прежние команды разработки |
 | `grigdesk-ctl --help`, `-h`, `help`; `--help` или `-h` в любой команде | Справка без внешних вызовов |
 | `grigdesk-ctl --version` | Версия собственной копии из VERSION |
@@ -63,7 +62,7 @@ device add/list и запуска сервера в зарегистрирова
 
 ## Состояния
 
-Готовность подтверждает общий `shared/runtime/grigDeskReadiness.ts`: GET `/api/auth/state`, status 200,
+Готовность проверяет `utilities/ctl/internal/service/server.go`. Нужен ответ 200 на GET `/api/auth/state` и
 JSON-объект с boolean `configured` и `authenticated`. Redirect, чужой HTTP и зависание
 готовностью не считаются. Закрытый порт отличается от занятого; владелец порта не завершается.
 
@@ -118,26 +117,24 @@ stdout содержит ровно один документ с конечным
 
 ## Сторож и окружение
 
-Процесс внутри сегмента cgroup `grigdesk-server.service` или scope окна
-`app-grigdesk-<pid>.scope` не может вызвать stop, restart или открытие окна без `--force`:
-это оборвало бы ход агента либо открыло окно из него. Scope создаёт сам Electron по
-`build.executableName` из `desktop/package.json`; сервер, поднятый окном, и ходы его агентов
-наследуют этот scope, а терминал человека живёт в своём. Песочница исполнителя (`bwrap`
-Codex) не скрывает cgroup, поэтому сторож видит ход и там. Сторож срабатывает до любых
-внешних команд и сетевых запросов. Ошибка чтения cgroup считается отсутствием
-принадлежности службе.
+Процесс внутри cgroup `grigdesk-server.service` или `app-grigdesk-<pid>.scope`
+не может вызвать stop, restart или открытие окна без `--force`. Это защищает
+ход агента от прерывания. Проверка выполняется до внешних команд и запросов.
+Ошибка чтения cgroup считается отсутствием принадлежности службе.
+Проверка состояния окна в рабочей копии Linux сопоставляет исполняемый файл
+`bin/qt-client/grigdesk-qt` с `/proc/<pid>/exe`. Одного имени процесса
+или ответа API недостаточно.
 
 Файл выбирается через `GRIGDESK_ENV_FILE`, иначе `<папка данных>/.env`.
 `GRIGDESK_HOME` и `GRIGDESK_ENV_FILE` внутри него запрещены. До переноса CLI использует
 [переходное чтение](data-home.md#команды-и-тесты).
 
-`.env` разбирается `util.parseEnv`, shell-подстановки остаются текстом. Наличие ключа в env
-важнее файла. Порт — `Number(GRIGDESK_PORT) || 8140`. `GRIGDESK_CLI_TOKEN_PATH` задаёт файл
+Переменные окружения приоритетнее файла настроек. По умолчанию порт равен 8140.
+`GRIGDESK_CLI_TOKEN_PATH` задаёт файл
 токена, default — `<папка данных>/state/cli-token`. Окно получает исходное окружение CLI и
 `GRIGDESK_WINDOW_KEY_PATH` из файла, если ключ не задан в env; прочие ключи файла не экспортируются.
 На macOS без явного пути и `XDG_RUNTIME_DIR` CLI читает
 `<папка данных>/state/window-auth/window-key-<порт>`.
-`GRIGDESK_DESKTOP_DATA_DIR` выбирает только абсолютный каталог профиля окна.
 
 Для тестов: `GRIGDESK_CLI_CGROUP_FILE` заменяет `/proc/self/cgroup`, `GRIGDESK_WAIT_SEC` меняет
 срок ожидания. Обычной работе эти переменные не нужны. Фикстура, запускающая CLI, обязана
@@ -146,12 +143,17 @@ Codex) не скрывает cgroup, поэтому сторож видит хо
 Обычные команды открывания и управления не убивают владельца порта, не собирают и не
 устанавливают приложение, не создают временный юнит и не запускают посредник автоматически.
 Явные прежние dev/build/deps/run сохраняют свою подготовку.
-При отсутствии службы нужен `deploy/install.sh --no-autostart`; при отсутствии окна —
-`grigdesk-ctl desktop install`. Ярлык показывает отказ уведомлением с причиной из stderr.
+Для службы используй `deploy/install.sh --no-autostart`. В рабочей копии без окна
+выполни `grigdesk-ctl build qt`. Если команды ещё нет в PATH, собери её через
+`bash tools/build-go-utilities.sh "$PWD/bin/utilities"` и используй `bin/utilities/ctl`.
+
+Для обновления старого ярлыка в меню и на рабочем столе из корня рабочей копии
+выполни `bash deploy/shortcut.sh install`. Состояние показывает `bash deploy/shortcut.sh status`.
+Ярлык вызывает `deploy/shortcut.sh open`. Удаляет его `bash deploy/shortcut.sh remove`.
 
 ## Проверки
 
-Команды device получают ключ через `shared/desktop/windowKeyPath.ts` и обменивают его на
+Команды device получают путь к ключу окна и обменивают его на
 `POST /api/auth/window-session?short=1`. Сессия живёт 600 секунд, cookie хранится только в
 памяти команды. CLI-токен для выдачи привязки не используется. Без ключа команда сообщает,
 что должна выполняться на машине с запущенным сервером; выключенный вход предлагает
@@ -162,16 +164,13 @@ Codex) не скрывает cgroup, поэтому сторож видит хо
 «Действует 10 минут, один раз». Проверки: `tests/cli/device.test.mts`,
 `tests/server/auth-window-session.test.js`; обычный обмен сохраняет прежние 400 дней.
 
-`tests/cli/{readiness,entry,server,open,relay-status,cli-link}.test.mts` проверяют чистые
-правила и CLI через [песочницу](../testing/cli-sandbox.md). Проверки ярлыка —
-`tests/server/{launch-script,shortcut-script,docker-launch}.test.js`; заставки —
-`tests/desktop/startup-controller.test.js`. Общий typecheck, граф входов и сторож
-миграции проверяются отдельно от этих сценариев.
-Переходный режим `open` — `tests/cli/open.test.mts` (CO-4…8): с исправным `runtime.json`
-ни systemctl, ни HTTP не вызываются.
+Проверки `tests/cli/checkout-go.test.mts`, `entry.test.mts`, `open.test.mts`
+и сценарии меню используют [песочницу](../testing/cli-sandbox.md).
+Ярлык проверяет `tests/server/shortcut-script.test.js`. Приложение с настоящей
+библиотекой ядра покрывают [тесты Qt](../testing/unified-client-checks.md).
 
 В [переносимом комплекте](portable-bundle.md) `open` находит корневой `GrigDesk`,
-не передаёт forced origin и всегда поручает запуск сервера окну, даже без runtime.json.
+а выбор машины остаётся за этим комплектом.
 Нативный ctl делегирует команды соседним файлам в `bin/`.
 
 ## Подготовка обновления обычной установки
@@ -180,7 +179,7 @@ Registered CLI принимает `server check-updates [--json]`, `server updat
 `server update [--restart] [--json]`, `server resume-update [--restart] [--json]`
 и `server update-channel release|dev`.
 Check/status/prepare читают установку напрямую и не требуют работающего API.
-Server-only подготовка не запускает остановленный сервер; local-пара направляется в приложение.
+Подготовка не запускает остановленный сервер. Для местной пары команда возвращает `pair_update_required`.
 Нативный maintenance выполняет операции над установленным сервером и журналом обновления.
 Сеть не задерживает первый render меню. --restart подтверждает применение; без TTY
 update оставляет ready. Stopped после применения остаётся stopped; start подтверждает runtime.
@@ -201,6 +200,6 @@ Source-команды выше сохраняются. [Контракт обы�
 явное подтверждение завершения ожидания; уже принятую установку это не отменяет.
 Затем мастер показывает host key и запрашивает подтверждение
 изменений. После принятия start закрытие консоли не отменяет установку. Состояние доступно
-также из desktop. Код 0 означает проверенный relay, 1 — отказ или непроверенный результат,
+также из интерфейса настроек. Код 0 означает проверенный relay, 1 — отказ или непроверенный результат,
 2 — неверный/закрытый ввод, 130 — Ctrl-C. Pending телефона не является ошибкой установки.
 SSH-секреты и cookie не сохраняются на диск. [Контракт задания](relay-setup.md).

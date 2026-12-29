@@ -20,7 +20,7 @@ const PROMPT_RULE = 'Для браузерной проверки использ
 
 /**
  * Настоящий chatModule работает с отдельным history и synthetic executor.
- * Для обычных тестов очередь имитирует ответ окна. Интеграционный тест
+ * Для обычных тестов очередь имитирует ответ Chromium. Интеграционный тест
  * подключает к тем же маршрутам серверный браузер с настоящей очередью.
  */
 async function fixture(t, provider = 'claude', help = undefined, service = null) {
@@ -34,16 +34,13 @@ async function fixture(t, provider = 'claude', help = undefined, service = null)
   const owners = createBrowserOwners();
   const calls = [];
   const runs = [];
-  let mode = 'grigdesk';
   let available = true;
-  let generation = 1;
   let trustedProject = 'sample';
   const access = createBrowserAccess({
-    generation: () => generation,
-    exists: async (owner) => mode === 'grigdesk' && await owners.exists(owner),
+    exists: owners.exists,
     /**
-     * Запоминает дошедшую до host команду для проверки выбранного owner.
-     * Открытие возвращает метаданные вкладки для штатной регистрации доступа.
+     * Запоминает дошедшую до браузера команду для проверки выбранного owner.
+     * Как и рабочая область, регистрирует новую вкладку до возврата ответа.
      */
     async queue(owner, input) {
       if (!available) {
@@ -53,12 +50,15 @@ async function fixture(t, provider = 'claude', help = undefined, service = null)
       calls.push({ owner, input });
 
       if (input.action === 'open') {
-        return {
-          ok: true,
+        const tab = {
           tabId: 'created',
           grantEpoch: 1,
           url: input.url,
         };
+
+        access.commitGrant(owner, tab);
+
+        return { ok: true, ...tab };
       }
 
       return { ok: true, tabs: [] };
@@ -66,15 +66,17 @@ async function fixture(t, provider = 'claude', help = undefined, service = null)
   });
   const browser = service ?? {
     owners,
-    routing: { mode: () => mode, set: (value) => {
-      mode = value;
-    } },
-    broker: { generation: () => generation, available: () => available },
     access,
     close: async () => {},
   };
   const executor = {
     id: provider,
+    chatAccess: async () => ({
+      imageInput: true,
+      webSearch: false,
+      projectMcpNames: [],
+      goalRoundLimit: 1,
+    }),
     workToolsTransport: provider === 'codex' ? 'dynamic' : 'mcp',
     modes: async () => ['default', 'auto', 'plan', 'read-only'].map((id) => ({ id })),
     workToolPolicy: (value) => provider === 'codex' && value === 'plan'
@@ -213,7 +215,6 @@ async function fixture(t, provider = 'claude', help = undefined, service = null)
     chat,
     host(value) {
       available = value;
-      generation += 1;
     },
     project(value) {
       trustedProject = value;
@@ -298,7 +299,7 @@ for (const provider of PROVIDERS) {
   });
 }
 
-test('BR-C07: mode/generation меняют scope; cached old tool проверяет current off немедленно', async (t) => {
+test('BR-C07: временный отказ браузера не меняет права и не требует новой сессии', async (t) => {
   const f = await fixture(t);
   const chat = await f.chat();
 
@@ -317,23 +318,38 @@ test('BR-C07: mode/generation меняют scope; cached old tool проверя
   assert.equal(Boolean(browserDescriptor(offline)), true);
   assert.equal(offline.message.includes(PROMPT_RULE), true);
   assert.equal(offline.message.includes(BROWSER_USAGE_GUIDANCE), true);
-  assert.notEqual(offline.workToolScopeKey, first.workToolScopeKey);
+  assert.equal(offline.workToolScopeKey, first.workToolScopeKey);
   assert.deepEqual(await offline.workTools.invoke('grigdesk_browser', { action: 'list' }),
     { ok: false, error: 'browser_unavailable' });
-  f.browser.routing.set('legacy');
   assert.deepEqual(await first.workTools.invoke('grigdesk_browser', { action: 'list' }),
     { ok: false, error: 'browser_unavailable' });
-  await f.turn(chat);
-
-  const legacy = f.runs.at(-1);
-
-  assert.equal(browserDescriptor(legacy), undefined);
-  assert.equal(legacy.message.includes(PROMPT_RULE), false);
-  assert.equal(legacy.message.includes(BROWSER_USAGE_GUIDANCE), false);
-  assert.notEqual(legacy.workToolScopeKey, offline.workToolScopeKey);
+  f.host(true);
+  assert.deepEqual(await first.workTools.invoke('grigdesk_browser', { action: 'list' }),
+    { ok: true, tabs: [] });
 });
 
-test('BR-C08: catalogue opaque ID и old closure используют тот же fresh trusted project', async (t) => {
+test('Сводка доступа различает пустой список и ошибку получения вкладок', async (t) => {
+  const f = await fixture(t);
+  const chat = await f.chat();
+  const url = `/api/chat/access/${chat.id}`;
+  const response = await f.app.inject({ url });
+
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(response.json().browser, 'ready');
+  assert.equal(response.json().browserTabs, 0);
+  assert.equal(Object.hasOwn(response.json(), 'browserReason'), false);
+  assert.equal(Object.hasOwn(response.json(), 'browserTabTitles'), false);
+  f.host(false);
+
+  const offline = await f.app.inject({ url });
+
+  assert.equal(offline.statusCode, 200, offline.body);
+  assert.equal(offline.json().browser, 'unavailable');
+  assert.equal(offline.json().browserTabs, 0);
+  assert.equal(Object.hasOwn(offline.json(), 'browserReason'), false);
+});
+
+test('BR-C08: смена проекта лишает ранее созданный инструмент доступа к вкладке', async (t) => {
   const f = await fixture(t);
   const chat = await f.chat('44');
 
@@ -341,37 +357,30 @@ test('BR-C08: catalogue opaque ID и old closure используют тот ж�
 
   const old = f.runs.at(-1).workTools;
   const canonical = JSON.stringify(['chat', 'sample', chat.id, null]);
-  const listed = await f.browser.owners.list();
-  const own = listed.find((row) => row.label === `Чат ${chat.id}`);
 
-  assert.ok(own);
-  assert.notEqual(own.id, canonical);
-  assert.equal(await f.browser.owners.resolve(own.id), canonical);
+  assert.equal(await f.browser.owners.chat(chat.id), canonical);
   f.project('other');
-  await assert.rejects(() => f.browser.owners.resolve(own.id), /browser_owner_forbidden/u);
   assert.equal(await f.browser.owners.exists(canonical), false);
   assert.equal((await old.invoke('grigdesk_browser', { action: 'list' })).ok, false);
   assert.equal(f.calls.length, 0);
 
-  const current = await f.browser.owners.list();
-
-  assert.equal(await f.browser.owners.resolve(current[0].id),
+  assert.equal(await f.browser.owners.chat(chat.id),
     JSON.stringify(['chat', 'other', chat.id, null]));
 });
 
 test('BR-C09: удалённый чат и chatModule onClose удаляют owner contribution', async (t) => {
   const f = await fixture(t);
   const chat = await f.chat();
-  const [listed] = await f.browser.owners.list();
+  const owner = await f.browser.owners.chat(chat.id);
 
-  assert.ok(listed);
+  assert.ok(await f.browser.owners.exists(owner));
 
   const removed = await f.app.inject({ method: 'DELETE', url: `/api/chat/store/chat/${chat.id}` });
 
   assert.equal(removed.statusCode, 200, removed.body);
-  await assert.rejects(() => f.browser.owners.resolve(listed.id), /browser_owner_forbidden/u);
+  await assert.rejects(() => f.browser.owners.chat(chat.id), /browser_owner_forbidden/u);
   await f.app.close();
-  assert.deepEqual(await f.browser.owners.list(), []);
+  assert.equal(await f.browser.owners.exists(owner), false);
 });
 
 test('Qwen получает доступ к сохранённому разговору до появления его шапки в общем списке', async (t) => {
@@ -379,7 +388,6 @@ test('Qwen получает доступ к сохранённому разго�
   const chat = await f.chat('44');
 
   t.mock.method(ChatHistoryStore.prototype, 'browserRecipients', async function* () {});
-  assert.deepEqual(await f.browser.owners.list(), []);
   await f.turn(chat);
 
   const tools = f.runs.at(-1).workTools;
@@ -424,7 +432,7 @@ for (const provider of PROVIDERS) {
     assert.match(run.message, /\[Справка GrigDesk\]/u);
     assert.match(run.message, /штатными инструментами и CLI/u);
     assert.match(run.message, /bin\/utilities\/ctl tracker/u);
-    assert.match(run.message, /Не запускай Vite, сборку или второй GrigDesk/u);
+    assert.match(run.message, /Не запускай сборку или второй GrigDesk/u);
     assert.match(run.message, /Dev-стенд нужен для проверки изменений интерфейса/u);
     assert.deepEqual(await run.workTools.invoke('grigdesk_help', {
       action: 'read', id: 'chats'
@@ -443,7 +451,7 @@ for (const provider of PROVIDERS) {
 
 test('Сохранённый чат видит переданную вкладку сервера в режиме чтения до смены проекта',
   { skip: !real, timeout: 30000 }, async (t) => {
-    const server = await serverBrowserFixture(t, true);
+    const server = await serverBrowserFixture(t);
     const url = await serverBrowserSite(t);
 
     server.unregisterChat();

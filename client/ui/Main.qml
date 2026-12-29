@@ -79,7 +79,9 @@ ApplicationWindow {
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
-    readonly property bool dialogOpen: !!exitDialog.phase || projectPrompt.visible || preferences.visible
+    readonly property alias guideOpen: guide.visible
+    readonly property bool dialogOpen: guideOpen || !!exitDialog.phase
+        || projectPrompt.visible || preferences.visible
         || worktreeDialog.visible || installDialog.visible
         || chatArea.editorDialog.visible || filmSetup.visible || sectionMenu.visible
         || mainBar.usagePanel.visible || mainBar.resourcePopup.visible || alerts.panel.visible
@@ -345,7 +347,11 @@ ApplicationWindow {
             }
             navigator.choose(item)
             if (section === "board" && target) {
-                sectionHost.board?.showTimers(target)
+                if (target.standNumber) {
+                    sectionHost.board?.findStand(target.standNumber)
+                } else {
+                    sectionHost.board?.showTimers(target)
+                }
             }
         }
         onReceived: (query, reply) => {
@@ -359,6 +365,7 @@ ApplicationWindow {
         registry: jobs
         reader: app.readers.pipeWrite
         onFinished: (query, reply) => {
+            app.updateWidget()
             if (navigator.section !== "pipeline" && (reply.error || reply.notice === "pipeSavedPaused")) {
                 bus.problem(runWriter.reason(reply.error || reply.notice), false)
             }
@@ -397,6 +404,7 @@ ApplicationWindow {
             app.failure = (saved ? app.labels.saved + " " : "") + message
         }
         onSettings: section => app.settings(section)
+        onOpenGuide: (article, fragment) => app.help(article, fragment)
         onOpenInbox: target => {
             const entry = navigator.allLeft.concat(navigator.tools).find(item => item.id === "inbox")
             if (!entry) {
@@ -560,6 +568,59 @@ ApplicationWindow {
         }
     }
 
+    // Подсказка открывается поверх рабочего раздела или редактируемых настроек.
+    // Ссылка из ответа агента задаёт только адрес внутри текущего руководства.
+    function help(id = "", fragment = "") {
+        const topic = preferences.visible ? "settings" : navigator.tool || navigator.section
+        const contexts = {
+            board: "tasks", pipeline: "pipelines", editor: "qt-editor", shelf: "tasks",
+            db: "plugins", ssh: "plugins", terminal: "plugins", telegram: "incoming",
+            inbox: "incoming", video: "speech", tools: "plugins"
+        }
+        guide.show(id || contexts[topic] || topic, fragment)
+    }
+
+    // Запрос от виджета не заменяет модальное окно и ждёт окончания входа.
+    // Для перехода используем тот же пункт, что и в основном меню клиента.
+    function openWidgetSection() {
+        if (Qt.platform.os !== "android" || !machines || !active || !connected
+                || dialogOpen || navigator.loading || navigator.error) {
+            return
+        }
+        const target = navigator.allLeft.find(item => item.id === "pipeline")
+        if (target && readers.navigation.takePipelineRequest()) {
+            navigator.choose(target)
+        }
+    }
+
+    function updateWidget() {
+        if (Qt.platform.os === "android" && machines && connected) {
+            readers.navigation.syncWidget(language, false)
+        }
+    }
+
+    onActiveChanged: {
+        if (active && machines) {
+            Qt.callLater(openWidgetSection)
+            Qt.callLater(updateWidget)
+        }
+    }
+    onDialogOpenChanged: {
+        if (!dialogOpen && machines) {
+            Qt.callLater(openWidgetSection)
+        }
+    }
+    onLanguageChanged: {
+        if (machines) {
+            Qt.callLater(updateWidget)
+        }
+    }
+    onConnectedChanged: {
+        if (!connected && guideOpen) {
+            guide.close()
+        }
+    }
+
     function settings(section) {
         preferences.show(section || 'appearance')
     }
@@ -586,6 +647,7 @@ ApplicationWindow {
         if (number === port) {
             return
         }
+        guide.close()
 
         installDialog.close()
         installer.reset()
@@ -695,7 +757,10 @@ ApplicationWindow {
             event.accepted = false
             return
         }
-        if (installDialog.visible) {
+        if (guideOpen && Qt.platform.os === "android") {
+            event.accepted = false
+            guide.back()
+        } else if (installDialog.visible) {
             event.accepted = false
             installDialog.close()
         } else if (worktreeDialog.writing) {
@@ -734,6 +799,12 @@ ApplicationWindow {
             event.accepted = false
             exitDialog.begin()
         }
+    }
+    Shortcut {
+        sequence: Commands.help
+        enabled: app.connected && !app.guideOpen && (!app.dialogOpen
+            || (preferences.visible && !preferences.actions.opened && !preferences.busy))
+        onActivated: app.help()
     }
     Shortcut {
         sequences: Commands.back
@@ -776,6 +847,11 @@ ApplicationWindow {
         desk: app
         unread: chatArea.unread
         sections: app.sections
+        onLoadingChanged: {
+            if (!loading) {
+                Qt.callLater(app.openWidgetSection)
+            }
+        }
         onSectionChanged: {
             if (app.prefs.restoreSection) {
                 app.profile.lastSection = section
@@ -1060,6 +1136,11 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    GuideDialog {
+        id: guide
+        desk: app
     }
 
     ChatNotifications {

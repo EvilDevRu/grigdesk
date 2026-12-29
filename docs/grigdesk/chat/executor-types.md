@@ -18,7 +18,7 @@
 
 Настройки содержат список исполнителей по типам и подробности выбранного объекта.
 Пустые группы пропускаются, порядок реестра внутри группы сохранён.
-[Выбор исполнителя](../web/executor-settings-accordion.md) сохраняет черновики общей
+[История. Выбор исполнителя](../ui-history/executor-settings-accordion.md) сохраняет черновики общей
 сессии при смене объекта и вкладки.
 
 Универсальная иконка видна при `chatEnabled !== false` и `available || installed`:
@@ -112,7 +112,7 @@ SSE перечитывает снимки; отключённой вкладке
 
 Знак из [Lobe Icons](https://github.com/lobehub/lobe-icons) использует `currentColor`;
 исходный путь, revision и полный MIT notice лежат в
-`web/public/third-party-notices.txt` и копируются стандартной сборкой в web/dist.
+`client/ui/theme/ProviderMarks.qml` и входят в ресурсы Qt.
 
 На сервере отбор проверяют `executor-types.test.js`, `tripo-provider.test.js` и тесты
 общего usage и credentials. В веб-окне `executor-types.component.test.js` проверяет

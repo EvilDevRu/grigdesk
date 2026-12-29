@@ -102,7 +102,7 @@ func extractedAppImage(pid int, executable string) string {
 }
 
 // heldAppImage подтверждает файл, удержанный проверенным fd запуска.
-// Electron может убрать APPIMAGE из начального окружения процесса при запуске.
+// Сверяем источник и для процесса, у которого в окружении нет APPIMAGE.
 func heldAppImage(proc, executable string) (string, error) {
 	if filepath.Base(executable) != "grigdesk" {
 		return "", nil

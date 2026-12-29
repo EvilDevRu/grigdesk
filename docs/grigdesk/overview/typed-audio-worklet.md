@@ -1,5 +1,8 @@
 # Отдельная среда AudioWorklet
 
+> **История.** Статья относится к прежней реализации клиентской части.
+> Актуальные границы описаны в [устройстве Qt](qt-client.md) и [каталоге общего кода](shared-code.md).
+
 `web/src/shared/speechPcmWorklet.ts` исполняется в host AudioWorklet отдельно от окна.
 Его локальные declare описывают настоящий AudioWorkletProcessor, порт, sampleRate
 и registerProcessor. Они не подменяют декларациями собственную реализацию приложения.

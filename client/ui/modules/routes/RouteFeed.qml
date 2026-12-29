@@ -15,7 +15,7 @@ QtObject {
     readonly property var catalog: desk.catalog
     readonly property bool demo: !desk.localMode
     readonly property bool busy: !!pending || session.running
-    readonly property bool canWrite: !!book && !book.legacy && !stale && !busy && desk.connected && !error
+    readonly property bool canWrite: !!book && !stale && !busy && desk.connected && !error
     readonly property bool editing: !!book?.draft
     readonly property bool preview: !!task && !!options?.expectedLaunch && !editing
     readonly property var projects: (task && options?.profiles?.length
@@ -75,11 +75,27 @@ QtObject {
         }
     }
 
-    function close() {
-        active = false
+    function stopWatching() {
         watcher.reset()
         watching = false
         again.stop()
+    }
+
+    // Без карты проекта прежние данные и подписка недействительны.
+    // Адрес запроса сохраняется, чтобы после обновления сервера работал повтор.
+    function clearCatalog() {
+        stopWatching()
+        book = null
+        environment = null
+        options = null
+        missed = false
+        stale = false
+        view.search = ""
+    }
+
+    function close() {
+        active = false
+        stopWatching()
         reader.reset()
         pending = null
         if (!task && !origin) {
@@ -93,20 +109,14 @@ QtObject {
     // Сброс происходит до отправки запроса. Поздний ответ с прошлого
     // профиля не может разрешить запись или подменить выбранный маршрут.
     function select(id, route = "") {
-        watcher.reset()
-        watching = false
-        again.stop()
+        clearCatalog()
         reader.reset()
         pending = null
         profile = id
-        book = null
-        environment = null
-        options = null
         draft = ""
         follow = null
         view.choice = route
         view.focus = ""
-        view.search = ""
         notice = ""
         show("")
         reload()
@@ -115,28 +125,20 @@ QtObject {
     // Состояние предыдущего компьютера не восстанавливается после смены
     // порта, в том числе при совпадении имён профилей и идентификаторов.
     function resetConnection() {
-        watcher.reset()
-        watching = false
-        reader.reset()
-        again.stop()
         active = false
+        clearCatalog()
+        reader.reset()
         pending = null
         task = null
         origin = null
-        options = null
-        book = null
-        environment = null
         profile = ""
         draft = ""
         follow = null
-        stale = false
-        missed = false
         error = ""
         notice = ""
         problem = ""
         view.choice = ""
         view.focus = ""
-        view.search = ""
         memory.profile = ""
         memory.route = ""
         show("")
@@ -166,7 +168,6 @@ QtObject {
     function read() {
         send({
             kind: "list",
-            route: view.choice,
             draft,
             catalog: preview ? options.catalogHash : "",
             task: preview ? task : null
@@ -176,9 +177,6 @@ QtObject {
     function open(id) {
         view.choice = id
         view.focus = ""
-        if (book?.legacy && !view.row?.nodes) {
-            read()
-        }
         show("")
     }
 
@@ -345,7 +343,7 @@ QtObject {
     }
 
     function subscribe() {
-        if (active && !demo && profile && desk.connected && !book?.legacy && !watching) {
+        if (active && !demo && profile && desk.connected && book && !watching) {
             watching = true
             watcher.fetch({module: "routes", kind: "watch", profile})
         }
@@ -372,6 +370,10 @@ QtObject {
             if (reply.error) {
                 feed.error = feed.message(reply)
                 feed.follow = null
+                if (reply.error === "routeOldServer") {
+                    feed.clearCatalog()
+                    feed.show("")
+                }
                 return
             }
             if (query.kind === "options") {

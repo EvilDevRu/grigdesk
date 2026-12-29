@@ -28,7 +28,7 @@ QtObject {
             "prefControl", "prefTasks", "prefChatTitles"]],
         ["integrations", "prefIntegrations", "integrate",
             ["prefTrackers", "github", "telegram", "ssh", "db"]],
-        ["tools", "tools", "terminal", ["browser", "docker", "prefGit", "showcase"]],
+        ["tools", "tools", "terminal", ["docker", "prefGit", "showcase"]],
         ["speech", "prefSpeech", "mic", ["prefVoice", "prefMeetings", "prefVoiceModels"]],
         ["plugins", "prefPlugins", "puzzle", ["prefInstalled", "prefCatalog"]],
         ["system", "system", "options", ["prefStart", "prefNetwork", "prefUpdates",

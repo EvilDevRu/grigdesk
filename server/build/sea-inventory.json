@@ -65,33 +65,6 @@
       "detail": "Инициализация серверных служб из CJS payload."
     },
     {
-      "file": "deploy/desktop.sh",
-      "construct": "shell-ref",
-      "target": "server/runtime/helpers/select-sea-server.mjs",
-      "count": 1,
-      "owner": "task-16",
-      "fate": "asset",
-      "detail": "Выбор и проверка SEA-комплекта окна; runtime командой --check-runtime, данные отдельно."
-    },
-    {
-      "file": "deploy/desktop.sh",
-      "construct": "shell-ref",
-      "target": "server/src/lib/selectSeaServer.ts",
-      "count": 1,
-      "owner": "task-16",
-      "fate": "asset",
-      "detail": "Общий выбор ELF/R/source; прямой CLI guard отключён в собранном helper."
-    },
-    {
-      "file": "deploy/desktop.sh",
-      "construct": "shell-ref",
-      "target": "shared/desktop/desktopRuntime.ts",
-      "count": 1,
-      "owner": "task-16",
-      "fate": "development-only",
-      "detail": "Source install сохраняет выбор SEA v3 общим parser; пакетный путь использует helper, этот TS ему не нужен."
-    },
-    {
       "file": "deploy/install.sh",
       "construct": "shell-ref",
       "target": "server/grigdesk-server",
@@ -243,15 +216,6 @@
       "owner": "task-14",
       "fate": "development-only",
       "detail": "Сборка и локальная проверка релиза, не входит в runtime."
-    },
-    {
-      "file": "server/scripts/ctlBuild.mts",
-      "construct": "dynamic-import",
-      "target": "../src/lib/builtServerSelection.ts",
-      "count": 1,
-      "owner": "task-19",
-      "fate": "development-only",
-      "detail": "Source queue-desktop после успешной полной сборки публикует намерение выбора окна; ctlBuild не входит в payload."
     },
     {
       "file": "server/scripts/ctlBuild.mts",
@@ -441,15 +405,6 @@
       "owner": "task-13",
       "fate": "development-only",
       "detail": "Проба production dependencies, native ABI и сбор лицензий выполняются только при сборке staging."
-    },
-    {
-      "file": "server/scripts/selectSeaServer.mts",
-      "construct": "import-meta",
-      "target": "url",
-      "count": 1,
-      "owner": "task-16",
-      "fate": "helper",
-      "detail": "Выбор и проверка SEA-комплекта окна; runtime командой --check-runtime, данные отдельно."
     },
     {
       "file": "server/scripts/showcaseBrowserInstall.mts",
@@ -1046,15 +1001,6 @@
       "detail": "package.json Playwright разрешается из server/node_modules комплекта."
     },
     {
-      "file": "server/src/lib/browser/serverChromium.ts",
-      "construct": "dynamic-import",
-      "target": "playwright-core",
-      "count": 2,
-      "owner": "task-9",
-      "fate": "package",
-      "detail": "Браузер сервера загружает Playwright из внешнего npm-пакета при первом использовании."
-    },
-    {
       "file": "server/src/lib/showcase/render/recorder.ts",
       "construct": "dynamic-import",
       "target": "playwright-core",
@@ -1226,15 +1172,6 @@
       "detail": "Standalone shell: проверенный ELF, свой Node и собранные helper-ы; source/v3 сохранены."
     },
     {
-      "file": "server/scripts/help/buildHelpSite.mts",
-      "construct": "exec-path",
-      "target": "",
-      "count": 1,
-      "owner": "task-13",
-      "fate": "development-only",
-      "detail": "Сборочная подготовка существующего Markdown renderer своим Node; не исполняется из payload."
-    },
-    {
       "file": "server/scripts/minimaxRunner.mts",
       "construct": "import-meta",
       "target": "url",
@@ -1287,6 +1224,42 @@
       "owner": "task-1",
       "fate": "asset",
       "detail": "Управляемый CLI-вход использует Python PTY, уже включённый в оба manifest ресурсов."
+    },
+    {
+      "file": "server/scripts/buildPluginTypes.mjs",
+      "construct": "exec-path",
+      "target": "",
+      "count": 1,
+      "owner": "task-19",
+      "fate": "development-only",
+      "detail": "Сборка деклараций серверных плагинов из корня исходников через TypeScript."
+    },
+    {
+      "file": "server/scripts/buildPluginTypes.mjs",
+      "construct": "import-meta",
+      "target": "url",
+      "count": 1,
+      "owner": "task-19",
+      "fate": "development-only",
+      "detail": "Сборка деклараций серверных плагинов из корня исходников через TypeScript."
+    },
+    {
+      "file": "server/scripts/buildPluginTypes.mjs",
+      "construct": "resource-ref",
+      "target": ".",
+      "count": 1,
+      "owner": "task-19",
+      "fate": "development-only",
+      "detail": "Сборка деклараций серверных плагинов из корня исходников через TypeScript."
+    },
+    {
+      "file": "server/scripts/check-code-readability.mjs",
+      "construct": "import-meta",
+      "target": "url",
+      "count": 2,
+      "owner": "task-19",
+      "fate": "development-only",
+      "detail": "Локальная проверка читаемости TypeScript и JavaScript в рабочей копии."
     }
   ],
   "resources": [
@@ -1755,12 +1728,12 @@
       "detail": "Исходный пользовательский корпус компилируется в help.json; исходные Markdown не копируются в payload."
     },
     {
-      "path": "web/help/",
+      "path": "server/scripts/help/",
       "kind": "dir",
       "expect": "source",
       "owner": "task-13",
       "fate": "development-only",
-      "detail": "Самостоятельный reader и ресурсы справки: сборка, полные лицензии и собственное поколение сервера."
+      "detail": "Сборщик руководства и отдельный сайт на esbuild. В поставку входит готовый результат."
     },
     {
       "path": "server/help/",

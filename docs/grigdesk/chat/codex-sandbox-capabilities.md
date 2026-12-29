@@ -20,10 +20,8 @@
 - В процессе стоят `NoNewPrivs: 1` и `Seccomp: 2`.
 - Окружение наследует `NODE_ENV=production`: `npm install` без `--include=dev` выкидывает
   devDependencies.
-- `npm`, установщик Electron и сборщики по умолчанию пишут кэш в `~/.npm` и `~/.cache` и
-  падают на записи. Кэши нужно направлять внутрь рабочего корня: `npm_config_cache`,
-  `electron_config_cache` (его читает установщик Electron), `ELECTRON_CACHE`,
-  `ELECTRON_BUILDER_CACHE`, `XDG_CACHE_HOME`.
+- Для `npm`, Go и Qt направляйте кэши в каталог артефактов текущей проверки.
+  Используйте `npm_config_cache`, `GOCACHE` и `XDG_CACHE_HOME`.
 
 **`systemd-run --user` проходит, хотя `systemctl --user` — нет.** Юнит при этом
 запускается менеджером пользователя **вне** песочницы, с полными правами. Это выход за

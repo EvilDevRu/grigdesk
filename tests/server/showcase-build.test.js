@@ -1037,6 +1037,9 @@ async function settle(item, runId) {
   await waitUntil(() => isBuildRunTerminal(item.buildRuns.read(runId).state) || item.childIds.has('voice'));
 
   if (!isBuildRunTerminal(item.buildRuns.read(runId).state)) {
+    // Координатор регистрирует child после возврата из synthesizeScenes.
+    // Завершаем текущий проход перед публикацией результата и следующим poll.
+    await item.ops.poll();
     await item.finish('voice', 'failed', 'тест остановил озвучку');
     await item.ops.poll();
     await waitUntil(() => isBuildRunTerminal(item.buildRuns.read(runId).state));

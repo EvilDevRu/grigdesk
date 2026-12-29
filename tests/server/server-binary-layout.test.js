@@ -135,8 +135,12 @@ test('SB06: dataHomeCheck по умолчанию проверяет I, явны
   assert.equal(source.status, 78, source.stderr);
 });
 
-test('SB06: внешние defaults и PATH используют I/bin, явный DeepSeek override сохраняется', async (t) => {
+test('SB06: DeepSeek и PATH используют I/bin при наличии квитанции, override сохраняется', async (t) => {
   const input = await fixture(t);
+  const binary = path.join(input.installation, 'bin/deepseek');
+
+  await fs.writeFile(binary, 'ELF', { mode: 0o755 });
+  await fs.writeFile(`${binary}.grigdesk-deepseek.json`, '{}');
   // config читает bundled Go-фабрику комплекта; стейджим её штатным сборщиком.
   await stageFactoryCandidate({
     root: input.root,
@@ -150,7 +154,7 @@ test('SB06: внешние defaults и PATH используют I/bin, явны
     'import { grigDeskCliPath } from "./server/src/lib/cliPath.ts";',
     'import { selectedDeepSeekBinary } from "./server/src/lib/deepseek/distribution.ts";',
     'process.stdout.write(JSON.stringify({',
-    '  bin: config.installationBin, selected: selectedDeepSeekBinary({}),',
+    '  bin: config.installationBin, selected: selectedDeepSeekBinary(config),',
     '  deepseek: config.deepseekBin,',
     '  path: grigDeskCliPath(config.rootDir, "/usr/bin", config.installationBin),',
     '}));',
@@ -168,7 +172,7 @@ test('SB06: внешние defaults и PATH используют I/bin, явны
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), {
       bin: path.join(input.installation, 'bin'),
-      selected: path.join(input.installation, 'bin/deepseek'),
+      selected: override ?? binary,
       deepseek: override ?? path.join(input.installation, 'bin/deepseek'),
       path: `${path.join(input.installation, 'bin')}:/usr/bin`,
     });

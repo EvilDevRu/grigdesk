@@ -5,7 +5,7 @@ Harness, web/ACP-мосты, native modules, плагин GLM и лицензи�
 `GRIGDESK_DEEPSEEK_BIN` принимают только совместимый ELF GrigDesk с metadata;
 stock `dsh`, поиск в PATH и режимы `installed`/`external` не поддерживаются.
 
-ELF собирает и публикует [grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh).
+ELF собирает и публикует [grigdesk-dsh](../../../server/deepseek-distribution.json).
 В GrigDesk откройте «Настройки → ИИ-исполнители → Исполнители → DeepSeek, GLM или Qwen → Обзор».
 Все три карточки обслуживают один пакет `@grigdesk/dsh` и используют путь ELF,
 возвращённый им через `current/deepseek`. Прежняя копия с квитанцией учитывается как внешняя. Команда `grigdesk-ctl deepseek install` открывает этот же план.

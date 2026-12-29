@@ -53,9 +53,11 @@ fs.appendFileSync(${JSON.stringify(hookMarker)}, 'ran\\n');
     files: { [hookFile]: sha256(hook) },
   }));
 
+  const hooks: Array<(typeof reviewed)[number] | (typeof profiles)[number]> = reviewed;
+
   for (const profile of profiles) {
-    reviewed.push(profile);
-    t.after(() => reviewed.splice(reviewed.indexOf(profile), 1));
+    hooks.push(profile);
+    t.after(() => hooks.splice(hooks.indexOf(profile), 1));
   }
 
   const tools = path.join(home, 'tools');
@@ -362,6 +364,7 @@ test('отказ проверки или отмена обновления со�
 
     const next = await resolveDeepSeekRuntimeAsync(config);
 
+    assert.ok(next.metadata);
     assert.equal(next.metadata.binaryVersion, '1.0.0');
     assert.equal(await fs.realpath(next.command), before);
     assert.equal((await readEnvFile(box.envPath)).GRIGDESK_DEEPSEEK_BIN, old.command);

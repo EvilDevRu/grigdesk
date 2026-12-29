@@ -27,6 +27,7 @@ QtObject {
     readonly property var allTasks: collect(feed.sources)
     readonly property var tasks: allTasks.filter(item => item.roles.length)
     readonly property var choices: projects()
+    readonly property string exactNumber: /^#[1-9]\d{0,18}$/.test(search.trim()) ? search.trim().slice(1) : ""
     readonly property var terms: normalize(search).trim().split(/\s+/).filter(Boolean)
     readonly property var eligible: tasks.filter(matches)
     readonly property var timerRows: allTasks.filter(tracking)
@@ -226,7 +227,7 @@ QtObject {
             && (!status || lanes[item.lane].id === status)
             && (!favorites || item.favorite) && (!fresh || item.fresh)
             && (!overdue || item.overdue)
-            && terms.every(term => item.haystack.includes(term))
+            && (exactNumber ? item.id === exactNumber : terms.every(term => item.haystack.includes(term)))
     }
 
     // Сортировка QML не сохраняет порядок равных элементов. При совпадении

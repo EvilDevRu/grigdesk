@@ -29,6 +29,7 @@ interface VerifiedStableProof {
 export async function prepareGithubRelease(directory: string, proof: VerifiedStableProof,
   identity: ReleaseIdentity) {
   const { commit, version, repository, runId, planDigest } = identity;
+  const names = stablePlatforms.flatMap((platform) => stableAssetNames(platform, version));
 
   if (!/^[\da-f]{40}$/u.test(commit) || !/^\d+\.\d+\.\d+$/u.test(version)
     || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/u.test(repository)
@@ -36,7 +37,7 @@ export async function prepareGithubRelease(directory: string, proof: VerifiedSta
     || !/^[1-9]\d*$/u.test(runId) || !/^[a-f0-9]{64}$/u.test(planDigest)
     || proof.runId !== runId || proof.planDigest !== planDigest
     || proof.signatureValid !== true || !Array.isArray(proof.assets)
-    || proof.assets.length !== 9) {
+    || proof.assets.length !== names.length) {
     throw new Error('github_asset_proof_invalid');
   }
 
@@ -44,14 +45,10 @@ export async function prepareGithubRelease(directory: string, proof: VerifiedSta
     ['Linux x64 · Сетевой установщик', 'Linux x64 · Online installer'],
     ['Linux x64 · Офлайн-комплект (.zip)', 'Linux x64 · Offline bundle (.zip)'],
     ['Linux x64 · Офлайн-пакет Debian / Ubuntu (.deb)', 'Linux x64 · Debian / Ubuntu offline (.deb)'],
-    ['macOS · Apple Silicon · Офлайн-комплект', 'macOS · Apple Silicon · Offline bundle'],
     ['Linux ARM64 · Офлайн-комплект', 'Linux ARM64 · Offline bundle'],
-    ['Windows x64 · Офлайн-комплект', 'Windows x64 · Offline bundle'],
-    ['Windows ARM64 · Офлайн-комплект', 'Windows ARM64 · Offline bundle'],
     ['Android ARM64 · APK с локальным сервером', 'Android ARM64 · APK with local server'],
     ['Android x86_64 · APK с локальным сервером', 'Android x86_64 · APK with local server'],
   ] as const;
-  const names = stablePlatforms.flatMap((platform) => stableAssetNames(platform, version));
   const tag = `v${version}`;
   const assets: (PublicReleaseFile & { label: string })[] = [];
   const notes = {
@@ -80,7 +77,7 @@ export async function prepareGithubRelease(directory: string, proof: VerifiedSta
 
   let family = '';
 
-  for (const index of [0, 1, 2, 4, 3, 5, 6, 7, 8]) {
+  for (const index of names.keys()) {
     const [ru, en] = labels[index]!;
     const nextFamily = en.split(' ')[0]!;
     const url = `https://github.com/${repository}/releases/download/${tag}/${assets[index]!.name}`;

@@ -5,19 +5,19 @@ import { promisify } from 'node:util';
 
 import { parseReleaseChannelIndex } from '../shared/runtime/installedUpdateContracts.ts';
 
-import { offlinePackageFiles } from './linuxOfflinePackage.mts';
+import { debDependencies, offlinePackageFiles } from './linuxOfflinePackage.mts';
 
 const execute = promisify(execFile);
 const installerCommand = '  exec /usr/lib/grigdesk/grigdesk-install install local --launch';
 
 /**
  * Загрузчик deb выполняет установку в пределах пользователя и передаёт управление
- * её лаунчеру. Обновления после бутстрапа идут штатным механизмом без root.
+ * её лаунчеру. Последующие запуски используют проверенную регистрацию без root.
  */
 const BOOTSTRAP = [
   '#!/bin/sh',
   '# GrigDesk deb-бутстрап: при первом запуске ставит комплект в пределах пользователя',
-  '# и передаёт управление его лаунчеру; дальше обновления идут штатно без root.',
+  '# и передаёт управление его лаунчеру.',
   'set -e',
   '',
   'if [ -z "$HOME" ]; then',
@@ -46,21 +46,6 @@ const DESKTOP_ENTRY = [
 export const OFFLINE_DEB_BOOTSTRAP = BOOTSTRAP.replace(installerCommand,
   installerCommand + ' --source-dir /usr/lib/grigdesk');
 export const DEB_DESKTOP_ENTRY = DESKTOP_ENTRY;
-
-/**
- * Первое открытие deb всегда ставит окно вместе с сервером. В индексе указан
- * общий минимум сервера, библиотека Qt для x64 требует более новую glibc.
- */
-export function debDependencies(glibc: string): string {
-  const [major, minor] = glibc.split('.').map(Number);
-  const minimum = major! < 2 || major === 2 && minor! < 34 ? '2.34' : glibc;
-
-  return `libc6 (>= ${minimum}), curl, gzip, coreutils, libfuse2t64 | libfuse2, `
-    + 'libgl1, libegl1, libopengl0, libgbm1, libfontconfig1, libdbus-1-3, libsecret-1-0, libpulse0, '
-    + 'libwayland-client0, libwayland-cursor0, libxkbcommon-x11-0, libx11-xcb1, libxrandr2, '
-    + 'libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-randr0, libxcb-shape0, '
-    + 'libxcb-sync1, libxcb-xfixes0';
-}
 
 type DebBuildInput = {
   root: string;
@@ -113,12 +98,12 @@ export async function buildDeb(input: DebBuildInput): Promise<string> {
     'Architecture: amd64',
     `Depends: ${debDependencies(payload.platform.glibc)}`,
     `Maintainer: EvilDevRu <3668960+EvilDevRu@users.noreply.github.com>`,
-    'Description: GrigDesk — рабочее место с локальным сервером',
+    'Description: GrigDesk — клиент Qt и сервер для Linux',
     input.offline
-      ? ' При первом запуске подписанный установщик использует локальные файлы пакета и'
-      : ' Пакет ставит загрузчик GrigDesk; при первом запуске подписанный installer',
-    ' разворачивает комплект в пределах пользователя (~/.local), дальше приложение',
-    ' обновляет себя само без прав администратора.',
+      ? ' При первом запуске установщик использует локальные файлы пакета.'
+      : ' При первом запуске установщик скачивает выбранные компоненты.',
+    ' Программа устанавливается в профиль пользователя. Можно выбрать только',
+    ' клиент, только сервер или оба компонента на одной машине.',
     '',
   ].join('\n');
 

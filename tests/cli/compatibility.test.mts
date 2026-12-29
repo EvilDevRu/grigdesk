@@ -89,23 +89,25 @@ test('COMP-03 барьер: точные help, ошибка, status JSON и plai
   await writeFile(npm, original.replace('process.exit(',
     'console.log("npm-out"); console.error("npm-err"); process.exit('), { mode: 0o755 });
 
-  const result = await build.run(['build', 'web']);
+  const result = await build.run(['build', 'server']);
 
   assert.deepEqual(result, {
     code: 0,
-    stdout: `npm-out\n→ Сборка web…\nnpm-out\nСобран веб: ${build.root}/web/dist\n`
-      + 'Окно покажет новый веб после grigdesk-ctl build window.\n',
-    stderr: 'npm-err\nnpm-err\n',
+    stdout: 'npm-out\nnpm-out\nnpm-out\n'
+      + 'Для выбора этого сервера окном: grigdesk-ctl desktop use-server '
+      + `"${build.root}/bin/grigdesk-server"\n`
+      + `Поставлен сервер: ${build.root}/bin/grigdesk-server\n`,
+    stderr: 'npm-err\nnpm-err\nnpm-err\n',
   });
-  assert.deepEqual(await build.calls(), expectedBuildCalls(build, 'web'));
-  await build.fail('npm', 'build', 23);
+  assert.deepEqual(await build.calls(), expectedBuildCalls(build, 'server'));
+  await build.fail('npm', 'build:binary', 23);
 
-  const failed = await build.run(['build', 'web']);
+  const failed = await build.run(['build', 'server']);
 
   assert.deepEqual(failed, {
     code: 23,
-    stdout: 'npm-out\n→ Сборка web…\nnpm-out\n',
-    stderr: 'npm-err\nnpm-err\nне удалось: web\n',
+    stdout: 'npm-out\nnpm-out\n',
+    stderr: 'npm-err\nnpm-err\n',
   });
 });
 
@@ -114,13 +116,14 @@ test('COMP-04 барьер: исходники с ELF и Node 20 показыв�
   const { mkdir, readFile } = await import('node:fs/promises');
   const box = await binaryFixture(t);
 
-  for (const marker of ['server/src/app.ts', 'web/package.json', 'desktop/package.json']) {
+  for (const marker of ['server/src/app.ts', 'client/CMakeLists.txt']) {
     await mkdir(path.dirname(path.join(box.root, marker)), { recursive: true });
     await writeFile(path.join(box.root, marker), '{}');
   }
 
   await writeFile(path.join(box.env.PATH, 'node'), '#!/bin/bash\necho 20.0.0\n', { mode: 0o755 });
-  await writeFile(path.join(box.root, 'bin/grigdesk-app'), [
+  await mkdir(path.join(box.root, 'bin/qt-client'), { recursive: true });
+  await writeFile(path.join(box.root, 'bin/qt-client/grigdesk-qt'), [
     '#!/bin/bash',
     'echo fixture-open >> "$STUB_LOG"',
   ].join('\n'), { mode: 0o755 });

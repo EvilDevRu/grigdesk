@@ -386,3 +386,39 @@ func TestRemoveComputer(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// Проверяем запуск отдельной службы без дочернего процесса ядра.
+// До получения доступа сервер не становится транспортом рабочих разделов.
+func TestLocalServiceWait(t *testing.T) {
+	m := testManager(t)
+	m.discover = func() installation {
+		return installation{port: 8140, serviceWait: time.Minute}
+	}
+	reason := "refused"
+	m.check = func(context.Context, int) string {
+		return reason
+	}
+	if reply := m.load(); reply.Target != here {
+		t.Fatal(reply)
+	}
+
+	ctx := t.Context()
+	if reply := m.openLocal(ctx, true); !reply.Waiting || m.activePort != 0 || m.child != nil {
+		t.Fatal(reply)
+	}
+
+	reason = "access"
+	if reply := m.openLocal(ctx, false); !reply.Waiting || m.activePort != 0 {
+		t.Fatal(reply)
+	}
+
+	reason = ""
+	if reply := m.openLocal(ctx, false); reply.Port != 8140 || !m.deadline.IsZero() {
+		t.Fatal(reply)
+	}
+
+	reason = "portConflict"
+	if reply := m.openLocal(ctx, true); reply.Error == "" || reply.Waiting {
+		t.Fatal(reply)
+	}
+}

@@ -1,5 +1,4 @@
 import { build as buildServer } from 'esbuild';
-import { build as buildWeb } from 'vite';
 import { cp, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,11 +31,6 @@ async function build() {
     platform: 'node',
     format: 'esm',
     target: 'node22',
-  });
-  await buildWeb({
-    root,
-    configFile: path.join(root, 'vite.config.mjs'),
-    build: { outDir: path.join(output, 'ui') },
   });
   await cp(path.join(root, 'assets'), path.join(output, 'assets'), { recursive: true });
   await cp(path.join(root, 'plugin.json'), path.join(output, 'plugin.json'));

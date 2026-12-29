@@ -17,6 +17,7 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 PERMISSIONS = {
     "android.permission.INTERNET",
     "android.permission.CAMERA",
+    "android.permission.RECORD_AUDIO",
     "android.permission.POST_NOTIFICATIONS",
     f"{PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }

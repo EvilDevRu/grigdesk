@@ -28,7 +28,7 @@ DroidDeck намеренно задаёт `targetSdkVersion 28`; коммент�
 всю эту схему запуска в произвольный APK.
 
 Текущий клиент GrigDesk задаёт target SDK 36 в
-[variables.gradle](../../../mobile/android/variables.gradle). Это факт существующего клиента,
+variables.gradle (история, `variables.gradle`). Это факт существующего клиента,
 а не ограничение выбора архитектуры отдельного нового приложения.
 
 PRoot не добавляет собственное ядро, сетевые namespaces и изоляцию Docker. При переносе

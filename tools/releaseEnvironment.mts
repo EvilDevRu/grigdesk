@@ -96,7 +96,7 @@ export interface EnvironmentProbes {
  * Системные условия проверяются после выбора цели.
  */
 export function selectDistributionTarget(platform: string, arch: string):
-'linux-x64' | 'linux-arm64' | 'darwin-arm64' {
+'linux-x64' | 'linux-arm64' {
   if (platform === 'linux' && arch === 'x64') {
     return 'linux-x64';
   }
@@ -105,90 +105,13 @@ export function selectDistributionTarget(platform: string, arch: string):
     return 'linux-arm64';
   }
 
-  if (platform === 'darwin' && arch === 'arm64') {
-    return 'darwin-arm64';
-  }
-
   throw new Error('dist_host_unsupported');
-}
-
-type CheckRecorder = (id: string, ok: boolean, detail: string) => void;
-
-/**
- * Сверяет архитектуру процесса с ядром.
- * Версия ОС и SDK проверяются отдельными системными пробами.
- */
-async function darwinHostChecks(probes: EnvironmentProbes, record: CheckRecorder): Promise<void> {
-  const [system, cpu, version, sdk] = await Promise.all([
-    probeCommand(probes, '/usr/bin/uname', ['-s']),
-    probeCommand(probes, '/usr/bin/uname', ['-m']),
-    probeCommand(probes, '/usr/bin/sw_vers', ['-productVersion']),
-    probeCommand(probes, '/usr/bin/xcrun', ['--sdk', 'macosx', '--show-sdk-path']),
-  ]);
-
-  record('macos-arm64', system === 'Darwin' && cpu === 'arm64', `${system} ${cpu}`);
-  record('macos-version', Boolean(version && /^\d+\.\d+(?:\.\d+)?$/u.test(version)
-    && Number(version.split('.')[0]) >= 15), version ?? 'требуется macOS 15 или новее');
-  record('macos-sdk', Boolean(sdk && path.isAbsolute(sdk)), sdk ?? 'требуются инструменты Xcode');
-}
-
-/**
- * Останавливает сборку до снимка при неподдерживаемой системе.
- * Проверяет SDK и доступное место для временных файлов.
- */
-export async function requireDarwinBuildHost(artifactDirectory?: string): Promise<void> {
-  const failures: string[] = [];
-
-  await darwinHostChecks({}, (id, ok, detail) => {
-    if (!ok) {
-      failures.push(`${id} ${detail}`);
-    }
-  });
-
-  if (failures.length > 0) {
-    throw new Error(`dist_host_unsupported ${failures.join(', ')}`);
-  }
-
-  if (artifactDirectory) {
-    const available = await releaseDiskFreeKiB(artifactDirectory);
-
-    if (!(available >= requiredDiskKiB)) {
-      throw new Error(`dist_disk_insufficient требуется ${requiredDiskKiB} KiB, доступно ${available} KiB`);
-    }
-  }
 }
 
 async function releaseDiskFreeKiB(directory: string): Promise<number> {
   const { stdout } = await execute('/bin/df', ['-Pk', directory]);
 
   return Number(stdout.split('\n')[1]?.trim().split(/\s+/)[3]);
-}
-
-/**
- * Пробует реальные программы Homebrew по абсолютному пути из каждой формулы.
- * Отсутствие одного файла отражается в собственном check с именем формулы.
- */
-async function darwinDependencyChecks(probes: EnvironmentProbes, record: CheckRecorder): Promise<void> {
-  const { darwinEngineFormulas } = await import('../server/src/lib/factoryDarwinRuntime.ts');
-  const formulas = [...darwinEngineFormulas,
-    ['ffmpeg', 'bin', ['ffmpeg', 'ffprobe']], ['ripgrep', 'bin', ['rg']],
-    ['gnu-tar', 'bin', ['gtar']],
-  ] as const;
-
-  for (const [formula, directory, commands] of formulas) {
-    const prefix = await probeCommand(probes, '/opt/homebrew/bin/brew', ['--prefix', formula]);
-    const knownPrefix = prefix === `/opt/homebrew/opt/${formula}`
-      || formula === 'python' && /^\/opt\/homebrew\/opt\/python@\d+\.\d+$/u.test(prefix ?? '');
-
-    for (const command of commands) {
-      const flag = command === 'ffmpeg' || command === 'ffprobe' ? '-version' : '--version';
-      const output = knownPrefix
-        ? await probeCommand(probes, path.join(prefix!, directory, command), [flag]) : null;
-
-      record(command === 'rg' ? 'ripgrep' : command, Boolean(output),
-        output?.split('\n')[0] ?? `Требуется формула Homebrew ${formula}`);
-    }
-  }
 }
 
 /**
@@ -221,7 +144,6 @@ export async function runEnvironmentReport(root: string, options: {
   const diskFreeKiB = probes.diskFreeKiB ?? releaseDiskFreeKiB;
   const host = probes.host?.() ?? process;
   const target = selectDistributionTarget(host.platform, host.arch);
-  const darwin = target === 'darwin-arm64';
   const runtime = await readTargetNodeRuntime(path.join(root, serverNodeRuntimeManifest(target)), target);
   const nodeVersion = await probeCommand(probes, process.execPath, ['--version']);
   const npmVersion = await probeCommand(probes, 'npm', ['--version']);
@@ -250,41 +172,37 @@ export async function runEnvironmentReport(root: string, options: {
   mandatory('go-pinned', goVersion === 'go1.27.4',
     `активный ${goVersion || 'не найден'}, pinned go1.27.4`);
 
-  if (darwin) {
-    await darwinHostChecks(probes, mandatory);
-    await darwinDependencyChecks(probes, mandatory);
-  } else {
-    for (const [id, file, argv, expected] of [
-      ['ffmpeg', 'ffmpeg', ['-version'], /ffmpeg version/u],
-      ['ffprobe', 'ffprobe', ['-version'], /ffprobe version/u],
-      ['ripgrep', 'rg', ['--version'], /ripgrep/u],
-    ] as const) {
-      const output = await probeCommand(probes, file, [...argv]);
+  for (const [id, file, argv, expected] of [
+    ['ffmpeg', 'ffmpeg', ['-version'], /ffmpeg version/u],
+    ['ffprobe', 'ffprobe', ['-version'], /ffprobe version/u],
+    ['ripgrep', 'rg', ['--version'], /ripgrep/u],
+  ] as const) {
+    const output = await probeCommand(probes, file, [...argv]);
 
-      mandatory(id, output !== null && expected.test(output), output ?? 'не найден');
-    }
-
-    for (const [tool, argv] of [['curl', ['--version']], ['unzip', ['-v']], ['7z', ['i']]] as const) {
-      const output = await probeCommand(probes, tool, [...argv]);
-
-      mandatory(tool, output !== null, output?.split('\n')[0] ?? 'не найден');
-    }
-
-    const bwrap = await probeCommand(probes, 'bwrap', ['--ro-bind', '/', '/', '--dev', '/dev',
-      '--unshare-pid', '--proc', '/proc', '--die-with-parent', '--', '/usr/bin/true']);
-    const unshare = await probeCommand(probes, 'unshare', ['-Urnm', '/usr/bin/true']);
-
-    mandatory('bubblewrap', bwrap !== null, bwrap ?? 'проба bwrap не прошла');
-    mandatory('unshare', unshare !== null, unshare ?? 'проба unshare не прошла');
-
-    const userBus = `unix:path=/run/user/${process.getuid!()}/bus`;
-    const userManager = await probeCommand(probes, 'env', [
-      `DBUS_SESSION_BUS_ADDRESS=${userBus}`, 'systemctl', '--user', 'show', '--property=Version', '--value',
-    ]);
-
-    (options.requireUserManager ? mandatory : informational)('systemd-user', Boolean(userManager),
-      userManager || 'пользовательский systemd недоступен для нативных тестов Qwen');
+    mandatory(id, output !== null && expected.test(output), output ?? 'не найден');
   }
+
+  for (const [tool, argv] of [['curl', ['--version']], ['unzip', ['-v']], ['7z', ['i']],
+    ['cmake', ['--version']], ['ninja', ['--version']], ['mksquashfs', ['-version']]] as const) {
+    const output = await probeCommand(probes, tool, [...argv]);
+
+    mandatory(tool, output !== null, output?.split('\n')[0] ?? 'не найден');
+  }
+
+  const bwrap = await probeCommand(probes, 'bwrap', ['--ro-bind', '/', '/', '--dev', '/dev',
+    '--unshare-pid', '--proc', '/proc', '--die-with-parent', '--', '/usr/bin/true']);
+  const unshare = await probeCommand(probes, 'unshare', ['-Urnm', '/usr/bin/true']);
+
+  mandatory('bubblewrap', bwrap !== null, bwrap ?? 'проба bwrap не прошла');
+  mandatory('unshare', unshare !== null, unshare ?? 'проба unshare не прошла');
+
+  const userBus = `unix:path=/run/user/${process.getuid!()}/bus`;
+  const userManager = await probeCommand(probes, 'env', [
+    `DBUS_SESSION_BUS_ADDRESS=${userBus}`, 'systemctl', '--user', 'show', '--property=Version', '--value',
+  ]);
+
+  (options.requireUserManager ? mandatory : informational)('systemd-user', Boolean(userManager),
+    userManager || 'пользовательский systemd недоступен для нативных тестов Qwen');
 
   const pillow = await probeCommand(probes, 'python3',
     ['-c', 'from PIL import Image; print(Image.__version__)']);
@@ -292,7 +210,7 @@ export async function runEnvironmentReport(root: string, options: {
   mandatory('pillow', pillow !== null, pillow ?? 'Pillow для python3 не найден');
 
   const chromium = process.env.PLAYWRIGHT_BROWSERS_PATH
-    ?? path.join(os.homedir(), darwin ? 'Library/Caches' : '.cache', 'ms-playwright');
+    ?? path.join(os.homedir(), '.cache', 'ms-playwright');
 
   // На рабочей ОС браузер может стоять системно — проверка информационная;
   // обязательной она становится только в строгом CI-режиме. Проба запускает
@@ -321,7 +239,7 @@ export async function runEnvironmentReport(root: string, options: {
   informational('open-files', openFiles !== null && Number(openFiles) >= 4096,
     openFiles ?? 'ulimit -n не прочитан');
 
-  if (options.strictCI && !darwin) {
+  if (options.strictCI) {
     const osRelease = await fs.readFile('/etc/os-release', 'utf8').catch(() => '');
 
     mandatory('ubuntu-24-04', /^VERSION_ID="?24\.04"?$/mu.test(

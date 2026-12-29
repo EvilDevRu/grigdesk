@@ -20,7 +20,7 @@ const repository = path.resolve(import.meta.dirname, '../..');
  * только маленькие child-команды вместо дорогих сборщиков и полного набора тестов.
  */
 test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет тесты и блокирует bundle', async (t) => {
-  const box = await createSandbox(t);
+  const box = await createSandbox(t, { go: true });
   const cache = path.join(box.home, 'node-cache');
   const runtimeName = `node-v${process.versions.node}-linux-x64`;
   const runtime = path.join(box.home, runtimeName);
@@ -52,13 +52,12 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
   const apiVersionPath = 'shared/client/apiVersion.ts';
   const originalApiVersion = await fs.readFile(path.join(box.root, apiVersionPath), 'utf8');
 
-  for (const dir of ['server/src', 'server/build', 'web', 'desktop']) {
+  for (const dir of ['server/src', 'server/build', 'client']) {
     await fs.mkdir(path.join(box.root, dir), { recursive: true });
   }
 
   await fs.writeFile(path.join(box.root, 'server/src/app.ts'), 'export {};\n');
-  await fs.writeFile(path.join(box.root, 'web/package.json'), '{}\n');
-  await fs.writeFile(path.join(box.root, 'desktop/package.json'), '{}\n');
+  await fs.writeFile(path.join(box.root, 'client/CMakeLists.txt'), '{}\n');
   await fs.mkdir(path.join(runtime, 'bin'), { recursive: true });
   await fs.mkdir(path.join(runtime, 'lib/node_modules'), { recursive: true });
   await fs.copyFile(process.execPath, path.join(runtime, 'bin/node'));
@@ -94,7 +93,7 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
       'fs.mkdirSync(generation, { recursive: true });',
       "fs.writeFileSync(path.join(generation, 'prepared-runtime'), 'pinned');",
     ].join('\n')),
-    stage('prepare-web', 'prepare-web', 'process.exit(0)'),
+    stage('prepare-qt', 'prepare-qt', 'process.exit(0)'),
     {
       id: 'api-fingerprint',
       group: 'server',
@@ -129,7 +128,7 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
       `require('fs').writeFileSync(${JSON.stringify(cleanupRecord)}, JSON.stringify(report));`,
       '});',
     ].join('\n')),
-    stage('web', 'web', 'process.exit(0)'),
+    stage('qt', 'qt', 'process.exit(0)'),
     stage('bundle', 'build', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'bad')`, ['server']),
   ] };
 
@@ -189,7 +188,7 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
 
   const terminalArtifacts = path.join(box.home, 'pty-artifacts');
   const session = startPty(t, {
-    argv: ['/bin/bash', path.join(box.root, 'bin/grigdesk-ctl'), 'dist', 'build'],
+    argv: box.argv(['dist', 'build']),
     cwd: box.root,
     columns: 100,
     env: {

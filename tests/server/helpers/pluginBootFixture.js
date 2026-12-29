@@ -81,7 +81,6 @@ export function isolatedEnv(root, port, mobilePort = port + 1) {
     GRIGDESK_MODELS_PATH: path.join(root, 'state/models.json'),
     GRIGDESK_USAGE_FORECAST_PATH: path.join(root, 'state/usage-forecast.json'),
     GRIGDESK_WEB_LOG_DIR: path.join(root, 'web-log'),
-    GRIGDESK_UI_RELEASES_DIR: path.join(root, 'ui-releases'),
     GRIGDESK_PREFS_PATH: path.join(root, 'state/prefs.json'),
     GRIGDESK_AUTH_ACCOUNT: path.join(root, 'state/auth.json'),
     GRIGDESK_AUTH_SESSIONS: path.join(root, 'state/sessions.json'),

@@ -34,7 +34,7 @@ Anthropic-совместимому Messages API DeepSeek с отдельным �
 
 ## Ревизия и поставка
 
-Профиль `grigdesk-glm-profile-v4` закрепляет выбор поискового провайдера. Требования
+В `grigdesk-glm-profile-v4` закреплён выбор поискового провайдера. Требования
 `server/deepseek-host-contract.json` и запись допуска producer grigdesk-dsh
 синхронизированы с v6; старые записи admission не переносятся. Для применения нужны
 новая поставка DSH, успешная живая проверка с `--admit`, включение допуска в metadata

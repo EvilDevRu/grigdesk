@@ -2,19 +2,19 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 
+import { acquireInstalledUpdateLock, assertInstallationReleaseTrust } from './installationPolicy.ts';
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
 import { verifyReleaseEnvelope } from '../../../shared/node/releaseTrust.ts';
-import { launchInstalledProcess } from '../../../shared/node/installedProcess.ts';
-import { assertInstallationReleaseTrust } from '../../../shared/node/bundleLayout.ts';
-import { acceptDarwinRollback, markDarwinRollback } from '../../../shared/node/darwinRollbackAttempt.ts';
+import { launchInstalledProcess } from './installedProcess.ts';
+import { acceptDarwinRollback, markDarwinRollback } from './darwinRollbackAttempt.ts';
 import {
   launchDarwinUpdatedDesktop, matchesDarwinDesktopBoot, stopDarwinUpdatedDesktop,
 } from './darwinDesktopUpdate.ts';
 import { API_VERSION } from '../../../shared/client/apiVersion.ts';
-import { checkReleaseCompatibility } from '../../../shared/runtime/releaseCompatibility.ts';
-import type { ServerApi } from '../../../shared/runtime/releaseCompatibility.ts';
+import { checkReleaseCompatibility } from './releaseCompatibility.ts';
+import type { ServerApi } from './releaseCompatibility.ts';
 import { pruneCompletedUpdate } from './installedUpdateCleanup.ts';
-import { acquireInstalledUpdateLock, readInstallation, readInstalledPointer, readInstallationJson,
+import { readInstallation, readInstalledPointer, readInstallationJson,
   writeInstallationJson } from '../../../shared/node/installedLayout.ts';
 import type { InstallationReceipt } from '../../../shared/node/installedLayout.ts';
 import { readInstalledUpdate } from '../../../shared/node/installedUpdateState.ts';
@@ -22,18 +22,21 @@ import type { InstalledUpdateJob } from '../../../shared/node/installedUpdateSta
 import { confirmInstalledUpdate, applyInstalledUpdate, recoverInstalledUpdate,
   preflightInstalledUpdate } from './installedUpdateApply.ts';
 import { verifyInstalledGeneration } from './installedUpdateApply.ts';
-import { installedControl } from '../../../shared/node/installedControl.ts';
+import { sendBootProof } from './sendBootProof.ts';
 import { readUpdateProcess } from '../../../shared/node/updateProcessOwner.ts';
-import { inspectInstalledServer, stopInstalledServer,
-  startInstalledServer, proveInstalledServer, updateProcessAlive,
-  inspectUpdateActivity, stopUpdatePipelines, installedServerRequest }
-  from '../../../shared/node/installedServer.ts';
+import {
+  inspectInstalledServer, stopInstalledServer, updateProcessAlive, installedServerRequest,
+  inspectUpdateActivity, stopUpdatePipelines,
+} from '../../../shared/node/installedServer.ts';
+import {
+  startInstalledServer, proveInstalledServer,
+} from './installedServerCommands.ts';
 import type { InstalledServerOwner, UpdateProcess } from '../../../shared/node/installedServer.ts';
 
-import type { UpdateHandoff, WorkerSignal } from '../../../shared/node/installedUpdateProcess.ts';
+import type { UpdateHandoff, WorkerSignal } from './installedUpdateProcess.ts';
 
-export { launchUpdateWorker, waitUpdateWorker } from '../../../shared/node/installedUpdateProcess.ts';
-export type { UpdateHandoff } from '../../../shared/node/installedUpdateProcess.ts';
+export { launchUpdateWorker, waitUpdateWorker } from './installedUpdateProcess.ts';
+export type { UpdateHandoff } from './installedUpdateProcess.ts';
 
 /**
  * Handoff сохраняет владельцев и последствия после отдельного согласия пользователя.
@@ -130,7 +133,7 @@ export async function writeDesktopBootProof(root: string, identity: {
   const processIdentity = await readUpdateProcess(process.pid, path.join(root, 'update/maintenance'));
 
   if (job.format === 2) {
-    await installedControl(root, 'boot-proof', {
+    await sendBootProof(root, {
       jobId: job.id,
       nonce: job.intent.nonce,
       ...identity,

@@ -177,6 +177,24 @@ func ExchangeReader(
 	if failure != "" {
 		return nil, failure
 	}
+	return e.exchange(ctx, method, path, body, opts)
+}
+
+// ReadOnce принадлежит отдельному фоновому чтению. У него нет права
+// менять транспорт окна или занимать соединения после завершения работы.
+func (r *Remote) ReadOnce(ctx context.Context, path string, limit int64) ([]byte, string) {
+	defer r.client.CloseIdleConnections()
+	if _, failure := r.Check(ctx); failure != "" {
+		return nil, failure
+	}
+	return r.endpoint.exchange(ctx, http.MethodGet, path, http.NoBody, Options{Limit: limit})
+}
+
+// Одинаково проверяем версию и отказы сервера для активного окна
+// и чтений, которым принадлежит независимое подключение.
+func (e endpoint) exchange(
+	ctx context.Context, method, path string, body io.Reader, opts Options,
+) ([]byte, string) {
 	res, failure := e.sendReader(ctx, method, path, body, opts)
 	if failure != "" {
 		return nil, failure

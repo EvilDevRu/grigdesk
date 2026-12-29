@@ -5,7 +5,7 @@
 #
 # Сторож считает группу целиком, поэтому при --test-concurrency>1 бюджет задаётся
 # на ВСЕ одновременные файлы: NODE_TEST_MAX_RSS_MB не меньше гигабайта на worker
-# (контракт tests/server|web/test-runner-memory.contract.test.js).
+# (контракт tests/server/test-runner-memory.contract.test.js).
 set -uo pipefail
 
 # Тяжёлый файл получает отдельную группу, но все исходные проверки всё равно выполняются.
@@ -146,7 +146,7 @@ fi
 
 # Пути живого .env (сервер передаёт его ключи агентам) тоже не наследуются: иначе тесты
 # с ...process.env писали бы журнал и версии интерфейса в настоящую папку данных.
-"$TEST_SETSID" env -u GRIGDESK_ENV_FILE -u GRIGDESK_UI_RELEASES_DIR -u GRIGDESK_LOG \
+"$TEST_SETSID" env -u GRIGDESK_ENV_FILE -u GRIGDESK_LOG \
   ${ARTIFACTS_ENV[@]+"${ARTIFACTS_ENV[@]}"} \
   NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=$HEAP_MB" \
   GRIGDESK_HOME="$TEST_DATA_HOME" node "$@" &

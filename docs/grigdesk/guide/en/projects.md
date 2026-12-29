@@ -29,13 +29,8 @@ The project pickers in Chats, Code, and Routes show only active projects.
 Archived projects are available on the Archive tab. Restoring a project makes it
 available in the pickers again.
 
-In the web interface connected to a Linux server, select **Artifacts** in the header of
-a saved project. You can measure chat run folders, compare files with working copies,
-[select files for deletion and set limits](data-and-backups.md). GrigDesk uses the saved
-project paths. Save any changes before checking a newly added working copy.
-
-Rows from a factory profile are read-only. Use the same Add button to include your own working
-folders. After saving, they appear in Code and can be used in project chats. The factory profile
+You can only view rows supplied by the pipeline configuration. Use the same Add button to include your own working
+folders. After saving, they appear in Code and can be used in project chats. The pipeline configuration
 sets the repositories for triage and pipelines.
 
 GrigDesk checks paths when you open the project details and when you change a path, including
@@ -63,7 +58,7 @@ arrow to return to the list.
   Select a folder to start a chat there or open it in the [editor](qt-editor.md).
   Use Modified to see only copies with known changes.
 - To add a folder, select +, enter its absolute path on the server and check the path.
-  The folder name suggests a key. Folders from the factory profile are read-only.
+  The folder name suggests a key. Folders supplied by the pipeline configuration are read-only.
   Enter the canonical Git path in Details, since a path through a symbolic link shows
   “Git unavailable” in Working copies and “No working trees available” in the editor.
 - In Details, change the name, description, tags, primary folder or icon.
@@ -80,12 +75,6 @@ arrow to return to the list.
 In demo mode, project changes last until you close the client.
 
 ## Project icon
-
-In the web app, choose "Upload icon" next to the preview in the project's basic details. Choose
-"Replace icon" if an image is already set. Select a PNG, JPEG, WebP, or SVG up to 5 MiB
-and 4096×4096 pixels. GrigDesk preserves proportions, centers transparent artwork with padding,
-and converts the file to PNG. The colored tile is used for letter avatars. Choose Save to
-display the icon in the project catalog and the chat rail.
 
 GrigDesk Qt shows the project icon on the left rail, in Projects and next to the project name
 in the [editor](qt-editor.md) on wide screens.

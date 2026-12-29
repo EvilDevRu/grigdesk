@@ -16,7 +16,7 @@ import (
 	"testing"
 )
 
-// packageFixture создаёт подписанный тестовый комплект без рабочего Electron.
+// packageFixture создаёт подписанный тестовый комплект без настоящего окна.
 // Файлы и zip проходят настоящие проверки установщика.
 func packageFixture(t *testing.T, invalidEntry string) (string, ed25519.PublicKey) {
 	t.Helper()

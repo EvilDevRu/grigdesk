@@ -29,24 +29,16 @@ test('RL-45: посредник выпускается через общий wor
   const yaml = await import('../../server/node_modules/yaml/dist/index.js');
   const workflow = yaml.parse(text);
 
-  assert.deepEqual(workflow.jobs.build.needs, ['plan', 'server', 'web']);
+  assert.deepEqual(workflow.jobs.build.needs, ['plan', 'server', 'qt']);
   assert.deepEqual(workflow.jobs.publish.needs, ['plan', 'build', 'verify']);
 
-  for (const job of [workflow.jobs.server, workflow.jobs.web, workflow.jobs.build]) {
-    let previous = -1;
-    const jobSource = yaml.stringify(job);
+  assert.match(yaml.stringify(workflow.jobs.build), /prepare-release-qt\.sh/u);
 
-    for (const command of [
-      'npm --prefix server ci', 'npm --prefix web ci',
-      'npm --prefix desktop ci',
-    ]) {
-      const index = jobSource.indexOf(command);
-
-      assert.ok(index > previous, command);
-      previous = index;
-    }
+  for (const job of [workflow.jobs.server, workflow.jobs.qt, workflow.jobs.build]) {
+    assert.ok(yaml.stringify(job).includes('npm --prefix server ci'));
   }
 
+  assert.doesNotMatch(text, /--prefix web|web\/node_modules/u);
   assert.doesNotMatch(text, /gh release create|contents: write/);
   await assert.rejects(
     readFile(new URL('../../.github/workflows/relay-release.yml', import.meta.url)),

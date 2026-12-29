@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 
 import { buildRouteAgentContext } from '../../server/src/modules/routes/routeAgentContext.ts';
 import { readRouteAuthoringSnapshot } from '../../server/src/modules/routes/authoringSnapshot.ts';
@@ -37,7 +38,7 @@ test('Контекст различает файловый current и автор
     routesDir: path.join(root, 'routes'),
     routesAuthoringDir: path.join(root, 'authoring'),
     factoryHome: path.resolve('engine'),
-    factoryBin: path.resolve('bin/factory'),
+    factoryBin: testFactoryBinary(),
     factoryEngineProtocol: 'go-v1',
   };
   const profile = 'sample';
@@ -61,7 +62,11 @@ test('Контекст различает файловый current и автор
     contextSections: [],
   }));
 
-  const prepared = await prepareDraftCatalog(routesStore, sample);
+  const prepared = await prepareDraftCatalog(routesStore, sample, {
+    home: config.factoryHome,
+    bin: config.factoryBin,
+    protocol: config.factoryEngineProtocol,
+  });
   const hash = prepared.catalogHash;
 
   await routesStore.compareAndSwapCurrent(profile, hash);

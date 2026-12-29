@@ -40,20 +40,19 @@ test('MA-NAV: порядок, описания, стрелки, Enter и Esc м�
   await session.wait(/Android APK/u);
 
   const build = session.output().slice(first.length);
-  const buildTitles = [/Всё/u, /Только сервер/u, /Только веб/u, /Окно/u,
+  const buildTitles = [/Всё/u, /Только сервер/u, /Qt-клиент/u,
     /Android APK/u];
 
   for (const title of buildTitles) {
     assert.match(build, title);
   }
 
-  assert.match(build, /сервер.*веб.*окно/iu);
-  assert.match(build, /\(server, desktop, tasks(?:, voice)?\)/u);
+  assert.match(build, /сервер.*Qt-клиент/iu);
 
   const apkStart = session.output().length;
 
   session.write(down.repeat(4));
-  await session.wait(/собрать приложение со встроенным вебом/iu, 4000, apkStart);
+  await session.wait(/собрать Qt-клиент для Android/iu, 4000, apkStart);
 
   const before = session.output().length;
 
@@ -81,7 +80,7 @@ test('MA-OPEN: первый Enter повторяет прежний open и ег
   assert.equal(result.code, expected.code);
   await box.waitFor(() => box.calls().filter((call) => call.startsWith('app ')).length === 2);
   assert.ok(box.calls().filter((call) => call.startsWith('app ')).every((call) =>
-    call === `app --grigdesk-url=http://127.0.0.1:${box.port}/`));
+    call === `app --local ${box.port}`));
   assertRestored(result, session.output());
 });
 

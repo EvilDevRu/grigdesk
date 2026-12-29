@@ -4283,6 +4283,37 @@ private slots:
 
 
     /**
+     * В ответе сервера пришла ссылка на заголовок из настоящего руководства.
+     * Переход и клавиша F1 проходят через текст чата, окно и ядро Go.
+     */
+    void guideFromChat() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_CHAT_PORT");
+        if (!port) {
+            QSKIP("Нужна фикстура tests/qt/chat-server.test.mjs");
+        }
+        QQmlApplicationEngine engine;
+        openServer(engine, port, 1250);
+        QTRY_VERIFY(item("message-0"));
+        clickLink("Открыть руководство");
+        QTRY_VERIFY(window->property("guideOpen").toBool());
+        QTRY_VERIFY(item("guideArticle") && item("guideArticle")->isVisible());
+        QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Установка приложения"));
+        QTRY_VERIFY(item("guideViewport")->property("contentY").toReal() > 0);
+        snapshot("guide-link");
+        click("guideClose");
+        QTRY_VERIFY(!window->property("guideOpen").toBool());
+
+        QTest::keyClick(window, Qt::Key_F1);
+        QTRY_VERIFY(window->property("guideOpen").toBool());
+        QTRY_VERIFY(item("guideArticle") && item("guideArticle")->isVisible());
+        QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Разговоры с агентами"));
+        QCOMPARE(item("guideViewport")->property("contentY").toReal(), 0);
+        click("guideClose");
+        QTRY_VERIFY(!window->property("guideOpen").toBool());
+        QVERIFY(item("message-0")->isVisible());
+    }
+
+    /**
      * Настоящий сервер отдаёт подготовленные файлы запуска: метаданные,
      * текст документа, скачивание PDF и недоступность удалённой ссылки.
      * Сценарий запускается фикстурой tests/qt/chat-server.test.mjs.

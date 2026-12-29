@@ -17,9 +17,8 @@
 
 `GRIGDESK_SERVER_RELEASE_DIR` передаёт выбранный R тестам; `test:sea` устанавливает
 его из `--release-dir`. Shell-массив `GRIGDESK_SERVER_COMMAND` собирает argv ручного
-запуска внутри runtime-env. Эти два имени и оба SEA каталога входят в общий
-`HOST_ENV_SUFFIXES` модуля совместимости; соответствие ключам исходников держит
-`tests/server/brand-env.test.mts`. Внутренний массив argv заполняет launcher.
+запуска внутри runtime-env. Массив заполняет launcher. Переменные окружения
+для раннего старта проверяет `tests/server/brand-env.test.mts`.
 
 SEA собирается и принимается только явным запуском этого helper-а либо двумя
 npm-командами из [контракта сборки](sea-release.md). Обычные `tools/release-check`

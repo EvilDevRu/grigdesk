@@ -15,7 +15,6 @@ export interface ChatAccess extends ExecutorChatAccess {
   readOnlyPaths: string[];
   additionalWritablePaths?: string[];
   browser: 'unavailable' | 'ready';
-  browserReason?: 'owner' | 'mode';
+  browserReason?: 'owner';
   browserTabs: number;
-  browserTabTitles: string[];
 }

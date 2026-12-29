@@ -4,7 +4,7 @@ import { mkdir, lstat, open, readdir, realpath, writeFile } from 'node:fs/promis
 import path from 'node:path';
 
 import { parseBrowserRunProof } from './factoryBrowserBinding.ts';
-import { browserToolResult } from '../executors/work-tools/browser.ts';
+import { browserToolResult } from './browserResult.ts';
 
 /**
  * Каждый run имеет отдельную квоту и очередь записи, не общую папку чужих снимков.
@@ -72,12 +72,9 @@ export function createBrowserEvidence(root: string) {
       return raw;
     }
 
-    const result = browserToolResult(raw, 'screenshot') as {
-      format?: string;
-      content?: { data: string }[];
-    };
+    const result = browserToolResult(raw, 'screenshot');
 
-    if (result.format !== 'grigdesk-work-content-v1' || !result.content) {
+    if (!result.format) {
       throw new Error('browser_result_invalid');
     }
 
@@ -101,7 +98,7 @@ export function createBrowserEvidence(root: string) {
         total += info.size;
       }
 
-      const bytes = Buffer.from(result.content![0]!.data, 'base64');
+      const bytes = Buffer.from(result.content[0].data, 'base64');
 
       if (total + bytes.length > 64 * 1024 * 1024) {
         throw new Error('browser_evidence_limit');

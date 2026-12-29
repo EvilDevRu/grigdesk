@@ -49,9 +49,10 @@ type Reply struct {
 }
 
 type installation struct {
-	port    int
-	failure string
-	start   func(context.Context) (*Child, string)
+	serviceWait time.Duration
+	port        int
+	failure     string
+	start       func(context.Context) (*Child, string)
 }
 
 type manager struct {
@@ -327,7 +328,11 @@ func (m *manager) openLocal(ctx context.Context, start bool) Reply {
 	}
 
 	if start {
-		m.deadline = time.Now().Add(localStartTimeout)
+		delay := localStartTimeout
+		if m.local.serviceWait > 0 {
+			delay = m.local.serviceWait
+		}
+		m.deadline = time.Now().Add(delay)
 	}
 	if !m.deadline.IsZero() {
 		var cancel context.CancelFunc
@@ -347,7 +352,10 @@ func (m *manager) openLocal(ctx context.Context, start bool) Reply {
 		return Reply{Waiting: true}
 	}
 
-	if !start && !m.deadline.IsZero() && (failure == "refused" || failure == "offline" || failure == "access") {
+	// Службу телефона запускает Activity. Первая проверка может застать
+	// подготовку среды, поэтому она ждёт по тому же правилу, что и повтор.
+	mayWait := !start || m.local.serviceWait > 0
+	if mayWait && !m.deadline.IsZero() && (failure == "refused" || failure == "offline" || failure == "access") {
 		if time.Now().Before(m.deadline) {
 			return Reply{Waiting: true}
 		}

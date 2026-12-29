@@ -158,7 +158,7 @@ test('RS-6 текст, цвета и подсказки', () => {
   } }, { color: false }),
     /Запустить сервер: grigdesk-ctl server start/);
   assert.match(renderText({ window: { state: 'not_installed' } }, { color: false }),
-    /Установить окно: grigdesk-ctl desktop install/);
+    /Собрать Qt-клиент: grigdesk-ctl build qt/);
 });
 
 test('RS-7 JSON содержит только публичные поля и очищает причины', () => {

@@ -1,5 +1,8 @@
 # Отдельный фоновый вход оконного пакета
 
+> **История.** Так прежнее окно загружало модули внешнего интерфейса.
+> Qt показывает настройки по схеме. См. [действующий контракт плагинов](author-contract.md).
+
 Optional `entrypoints.web.background` — относительный JS/mjs внутри того же web.dir.
 Это отдельный ESM с named start(context), без default Vue-компонента.
 Он не импортирует panel entry и не подключает CSS; JSON локали и общий Vue допустимы.
@@ -9,9 +12,9 @@ Scanner/installer используют проверки entry: собствен�
 путь/расширение, без symlink. DTO получает URL того же generation; старый URL после
 off/on/update не отдаёт новую версию. Sensitive preview включает весь web.dir.
 
-Главное/page окно создаёт coordinator после auth и принятого свежего каталога.
+Веб-интерфейс запускает координатор после входа и получения свежего каталога.
 Жизнь замкнута на owner/pluginId/runtimeGeneration/access epoch. Enabled compatible
-пакет стартует и на странице чатов; surface-окно фон не запускает. Identity Vue/UI
+пакет стартует и на странице чатов. Identity Vue/UI
 проверяется общим loader helper, новый экземпляр библиотек не создаётся.
 
 PluginBackgroundContext содержит base api/settings/locale/t, signal и alerts.

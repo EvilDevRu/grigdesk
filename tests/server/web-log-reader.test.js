@@ -5,17 +5,16 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
-import { createWebLog } from '../../web/src/shared/webLog.ts';
+import { webLogEntry, webLogMark } from './helpers/webLog.mts';
 import { readWebLog } from '../../server/src/lib/webLog/reader.ts';
 
 function marked(page = 'page-aaaaaaaaaaaaaaaa') {
-  const log = createWebLog({ now: () => new Date('2026-09-22T23:59:00Z'),
-    monotonicNow: () => 0, pageId: page,
-    tabId: 'tab-bbbbbbbbbbbbbbbb', version: 'dev',
-    context: () => ({ route: '/chats', vis: 'visible', boot: null }) });
-  log.record('page.visibility', { state: 'visible' });
-  log.mark('Сбой', null);
-  return log.snapshot().entries.at(-1);
+  const previous = webLogEntry('page.visibility', { state: 'visible' }, {
+    t: '2026-09-22T23:59:00.000Z',
+    page,
+  });
+
+  return webLogMark(previous);
 }
 
 test('reader объединяет дубли и раскрывает debug-дамп через UTC-полночь', async (t) => {
@@ -97,22 +96,10 @@ test('CLI в тексте показывает время окна, маршру
 
 test('reader читает новый perf.surface вместе с прежней mark и фильтрует perf.*', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-perf-reader-'));
-  const log = createWebLog({
-    now: () => new Date('2026-11-04T00:00:00Z'),
-    monotonicNow: () => 0,
-    pageId: 'page-aaaaaaaaaaaaaaaa',
-    tabId: 'tab-bbbbbbbbbbbbbbbb',
-    version: 'dev',
-    context: () => ({
-      route: '/projects/private',
-      vis: 'visible',
-      boot: null
-    }),
-    level: 'verbose',
-  });
 
   t.after(() => rm(dir, { recursive: true, force: true }));
-  log.record('perf.surface', {
+
+  const surface = webLogEntry('perf.surface', {
     surface: 1,
     kind: 'route',
     target: 'projects',
@@ -122,11 +109,13 @@ test('reader читает новый perf.surface вместе с прежней
     first: true,
     ms: 1,
     pending: 0,
+  }, {
+    route: '/projects/private',
+    t: '2026-11-04T00:00:00.000Z',
   });
-  log.mark('Отметка');
-
-  const lines = log.snapshot().entries.map((entry) => JSON.stringify({
-    ...entry, rx: '2026-11-04T00:00:01Z',
+  const lines = [surface, webLogMark(surface)].map((entry) => JSON.stringify({
+    ...entry,
+    rx: '2026-11-04T00:00:01Z',
   }));
 
   await writeFile(path.join(dir, '2026-11-04.ndjson'), lines.join('\n') + '\n');

@@ -193,17 +193,19 @@ test('CM-INSTALL: исходники с исправным установлен�
   const { repository } = await import('./helpers/menuFixture.mts');
   const box = await binaryFixture(t);
 
-  for (const marker of ['server/src/app.ts', 'web/package.json', 'desktop/package.json']) {
+  for (const marker of ['server/src/app.ts', 'client/CMakeLists.txt']) {
     await mkdir(path.dirname(path.join(box.root, marker)), { recursive: true });
     await writeFile(path.join(box.root, marker), '{}');
   }
 
-  for (const name of ['cli', 'shared', 'server/src/lib/runtimePaths.ts',
+  for (const name of ['tests/fixtures/legacy-ctl/cli', 'tests/fixtures/release-v2',
+    'cli', 'shared', 'server/src/lib/runtimePaths.ts',
     'server/src/lib/runtimeBuildContext.ts', 'VERSION']) {
     await cp(path.join(repository, name), path.join(box.root, name), { recursive: true });
   }
 
-  await writeFile(path.join(box.root, 'bin/grigdesk-app'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
+  await mkdir(path.join(box.root, 'bin/qt-client'), { recursive: true });
+  await writeFile(path.join(box.root, 'bin/qt-client/grigdesk-qt'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
   await symlink(process.execPath, path.join(box.env.PATH, 'node'));
   await cp(path.join(repository, 'VERSION'), path.join(box.runtime, 'VERSION'));
 

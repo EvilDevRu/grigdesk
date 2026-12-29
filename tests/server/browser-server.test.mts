@@ -13,37 +13,57 @@ import {
   real, serverBrowserFixture as fixture, serverBrowserSite as site,
 } from './helpers/browserServer.mts';
 
-test('Серверный режим переживает рестарт, не выдаёт управление CLI и не уступает окну', async (t) => {
-  const { request, service, invoke } = await fixture(t, true);
+test('Список вкладок доступен без предварительных настроек', async (t) => {
+  const { request, invoke } = await fixture(t);
 
-  assert.equal(service.routing.mode(), 'grigdesk');
-  assert.equal(service.broker.available(), true);
+  assert.deepEqual((await request('server')).json(), { tabs: [] });
   assert.deepEqual(await invoke({ action: 'list' }), { ok: true, tabs: [] });
   assert.equal((await request('server', undefined, { cookie: '' })).statusCode, 401);
   assert.equal((await request('server', undefined,
     { cookie: '', 'x-grigdesk-internal': 'internal' })).statusCode, 403);
-  assert.equal((await request('hosts', { takeover: true })).statusCode, 409);
-  assert.equal((await request('mode', { enabled: false })).statusCode, 409);
   assert.equal((await request('server/tab', { action: 'evaluate', tabId: 'id' })).statusCode, 400);
   assert.equal((await request('server/prepare', { chatId: 'own', url: 'file:///a' })).statusCode, 400);
-  assert.equal((await request('server/mode', { enabled: false, previous: 'legacy' })).statusCode, 409);
-  assert.equal((await request('server/mode', { enabled: false, previous: 'server' })).statusCode, 200);
-  assert.equal(service.broker.available(), false);
-  assert.equal(service.routing.mode(), 'legacy');
-  assert.equal((await request('hosts', {})).statusCode, 200);
 });
 
-test('Серверный режим отклоняет стандартные веб-порты без изменения настроек', async (t) => {
+test('Каждая проверка списка сверяет владельца и право запуска ровно один раз', async (t) => {
+  const { service } = await fixture(t);
+  const owner = JSON.stringify(['task', 'sample', '77', 'attempt']);
+  let owners = 0;
+  let proofs = 0;
+  const remove = service.owners.register('task', {
+    owner: async () => {
+      owners += 1;
+
+      return owner;
+    },
+  });
+
+  t.after(remove);
+
+  const result = await service.access.invoke(owner, { action: 'list' }, {
+    authorize: async () => {
+      proofs += 1;
+
+      return true;
+    },
+  });
+
+  assert.deepEqual(result, { ok: true, tabs: [] });
+  assert.equal(owners, proofs);
+  assert.ok(owners >= 3 && owners <= 4);
+});
+
+test('Стандартные веб-порты запрещают открытие и человеку, и агенту', async (t) => {
   for (const port of [80, 443]) {
     await t.test(`Порт ${port}`, async (t) => {
-      const { request, service, root } = await fixture(t, false, undefined, port);
-
-      const response = await request('server/mode', { enabled: true, previous: 'legacy' });
+      const { request, invoke, root } = await fixture(t, undefined, port);
+      const url = 'https://example.test/';
+      const response = await request('server/prepare', { chatId: 'own', url });
 
       assert.equal(response.statusCode, 503);
       assert.deepEqual(response.json(), { error: 'browser_port_unsupported' });
-      assert.equal(service.routing.target(), 'legacy');
-      assert.equal(service.broker.available(), false);
+      await assert.rejects(invoke({ action: 'open', url }), /browser_port_unsupported/u);
+      assert.deepEqual((await request('server')).json(), { tabs: [] });
       await assert.rejects(stat(path.join(root, 'prefs.json')), { code: 'ENOENT' });
     });
   }
@@ -73,7 +93,6 @@ test('Команды человека ограничены одним кадро
 });
 
 test('Серверная очередь проверяет proof перед эффектом и не повторяет отменённый ввод', async () => {
-  const broker = createBrowserBroker({ validateOwner: async () => true });
   let start!: () => void;
   let finish!: () => void;
   const started = new Promise<void>((resolve) => {
@@ -84,7 +103,8 @@ test('Серверная очередь проверяет proof перед эф
   });
   const calls: string[] = [];
 
-  broker.setLocal(async (_owner, input, _epoch, check) => {
+  const permit = { grantEpoch: 1, authorize: async () => true };
+  const broker = createBrowserBroker(async (_owner, input, _epoch, check) => {
     calls.push(input.action);
     start();
     await held;
@@ -95,11 +115,14 @@ test('Серверная очередь проверяет proof перед эф
   });
 
   const abort = new AbortController();
-  const first = broker.invoke('owner', { action: 'snapshot', tabId: 'tab' }, abort.signal);
+  const first = broker.invoke('owner', { action: 'snapshot', tabId: 'tab' }, {
+    ...permit,
+    signal: abort.signal,
+  });
 
   await started;
 
-  const next = broker.invoke('owner', { action: 'console', tabId: 'tab' });
+  const next = broker.invoke('owner', { action: 'console', tabId: 'tab' }, permit);
 
   abort.abort();
   await assert.rejects(first, /outcome_unknown/u);
@@ -127,11 +150,6 @@ test('Chromium без окна: агент, просмотр, пауза, вво
   { skip: !real, timeout: 45000 }, async (t) => {
     const { request, invoke, service, other } = await fixture(t);
     const url = await site(t);
-    const mode = await request('server/mode', { enabled: true, previous: 'legacy' });
-
-    assert.equal(mode.statusCode, 200, mode.body);
-    assert.equal(service.broker.hostId(), null);
-
     const opened = await invoke({ action: 'open', url });
     const { tabId } = opened;
     const run = (action: string, extra = {}) => invoke({
@@ -349,7 +367,7 @@ async function runQt(t: Parameters<typeof fixture>[0],
   assert.match(stdout, /PASS\s+: ChatTest::serverBrowser/u);
 }
 
-test('Включение, ручное открытие и остановка серверного Chromium из панели Qt',
+test('Ручное открытие и закрытие вкладки из панели Qt без настроек',
   { skip: !real || !smoke, timeout: 60000 }, async (t) => {
     const f = await fixture(t);
     const env = await qtFixture(f);
@@ -358,13 +376,13 @@ test('Включение, ручное открытие и остановка с
 
     await runQt(t, env, url + 'qt');
     assert.equal(visits.filter((path) => path === '/qt').length, 1);
-    assert.deepEqual((await f.request('server')).json(), { target: 'legacy', tabs: [] });
-    assert.equal(f.service.broker.available(), false);
+    assert.deepEqual((await f.request('server')).json(), { tabs: [] });
+    assert.deepEqual(await f.invoke({ action: 'list' }), { ok: true, tabs: [] });
   });
 
 test('Qt, Go и Chromium: ввод по кадру в той же вкладке и работа агента после закрытия окна',
   { skip: !real || !smoke, timeout: 60000 }, async (t) => {
-    const f = await fixture(t, true);
+    const f = await fixture(t);
     const env = await qtFixture(f);
     const url = await site(t) + 'qt';
     const { tabId } = await f.invoke({ action: 'open', url });
@@ -378,7 +396,7 @@ test('Qt, Go и Chromium: ввод по кадру в той же вкладке
 
 test('Сервер отделяет профиль вкладки, смена сайта ждёт ручной выдачи',
   { skip: !real, timeout: 30000 }, async (t) => {
-    const { request, invoke, remove } = await fixture(t, true);
+    const { request, invoke, remove } = await fixture(t);
     const target = await site(t);
     const source = await site(t, target);
     const prepare = await request('server/prepare', { chatId: 'own', url: source + 'session' });
@@ -426,9 +444,8 @@ test('Сервер отделяет профиль вкладки, смена с
     assert.equal((await request('server/tab', { action: 'frame', tabId })).statusCode, 409);
   });
 
-test('Отключение во время команды разрывает очередь и не передаёт ответ прежнего поколения',
+test('Остановка сервера прерывает очередь и не отдаёт поздний ответ',
   async () => {
-    const broker = createBrowserBroker({ validateOwner: async () => true });
     let notify!: () => void;
     let done!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -438,27 +455,26 @@ test('Отключение во время команды разрывает о�
       done = resolve;
     });
 
-    broker.setLocal(async () => {
+    const permit = { grantEpoch: 1, authorize: async () => true };
+    const broker = createBrowserBroker(async () => {
       notify();
       await closing;
 
       return { secret: true };
     });
 
-    const current = broker.invoke('first', { action: 'console', tabId: 'tab' });
+    const current = broker.invoke('first', { action: 'console', tabId: 'tab' }, permit);
 
     await started;
 
-    const queued = broker.invoke('first', { action: 'snapshot', tabId: 'tab' });
+    const queued = broker.invoke('first', { action: 'snapshot', tabId: 'tab' }, permit);
 
     await new Promise<void>((resolve) => setImmediate(resolve));
-    broker.setLocal(null);
+    broker.close();
     await assert.rejects(current, /outcome_unknown/u);
     await assert.rejects(queued, /browser_unavailable/u);
     done();
-    broker.setLocal(async () => ({ ok: true }));
-    assert.deepEqual(await broker.invoke('next', { action: 'list' }), { ok: true });
-    broker.close();
+    await assert.rejects(broker.invoke('next', { action: 'list' }, permit), /browser_unavailable/u);
   });
 
 test('Зависшее создание страницы освобождает очередь и не оставляет вкладку', async (t) => {
@@ -491,7 +507,7 @@ test('Порт приложения закрыт для вкладок и пер
     const target = await site(t, '', visits);
     const origin = await site(t, target);
     const port = Number(new URL(target).port);
-    const { request, invoke } = await fixture(t, true, undefined, port);
+    const { request, invoke } = await fixture(t, undefined, port);
 
     await assert.rejects(invoke({ action: 'open', url: target }), /browser_origin_forbidden/u);
     assert.deepEqual(visits, []);

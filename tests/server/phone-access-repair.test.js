@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import https from 'node:https';
 import net from 'node:net';
 import test from 'node:test';
-import { clientFailureText, connectionDetailText } from '../../shared/client/clientShell.ts';
+import { connectionDetailText } from '../../shared/client/clientShell.ts';
 import { connect, hello, makeCert, relayFixture, temporary } from '../relay/helpers.js';
 import { clientRequest } from './helpers/clientAccess.js';
 import { issuePhone, phoneAdmin, phoneFixture } from './helpers/phoneAccess.js';
@@ -214,14 +214,13 @@ test('PHONE-R5: настроенный ретранслятор виден до 
 
 test('PHONE-R6: коды пути телефона имеют собственный текст RU/EN', () => {
   for (const locale of ['ru', 'en']) {
-    assert.match(clientFailureText('device_unknown', locale), /QR/);
-    assert.equal(connectionDetailText({ code: 'device_unknown' }, locale),
-      clientFailureText('device_unknown', locale));
+    assert.match(connectionDetailText({ code: 'device_unknown' }, locale), /QR/);
 
-    for (const code of ['relay_pin_mismatch', 'relay_unauthorized', 'relay_upgrade_required']) {
-      assert.notEqual(clientFailureText(code, locale), clientFailureText('offline', locale), code);
-      assert.equal(connectionDetailText({ code }, locale), clientFailureText(code, locale));
-    }
+    const messages = ['offline', 'relay_pin_mismatch', 'relay_unauthorized', 'relay_upgrade_required']
+      .map((code) => connectionDetailText({ code }, locale));
+
+    assert.ok(messages.every((text) => text && !text.startsWith('native.')));
+    assert.equal(new Set(messages).size, messages.length);
   }
 });
 

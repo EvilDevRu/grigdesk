@@ -660,9 +660,6 @@ test('недоверенные поля Tripo не попадают в HTTP/SSE/
 });
 
 test('ACK плюс SSE запускают два GET, разделяющие единственную проверку текущего аккаунта', async (t) => {
-  const { createPinia, setActivePinia } = await import('../../web/node_modules/pinia/dist/pinia.mjs');
-  const { useProvidersStore } = await import('../../web/src/stores/providers.ts');
-  const { api } = await import('../../web/src/shared/apiClient.ts');
   const response = deferred();
   const started = deferred();
   let reads = 0;
@@ -674,52 +671,36 @@ test('ACK плюс SSE запускают два GET, разделяющие е�
       return response.promise;
     },
   });
-  const original = { get: api.get, post: api.post };
   const usageGets = [];
-
-  t.after(() => {
-    api.get = original.get;
-    api.post = original.post;
-  });
-  api.get = (url) => {
-    const reading = f.app.inject({ url }).then((reply) => reply.json());
-
-    if (url === '/api/providers/usage') {
-      usageGets.push(reading);
-    }
-
-    return reading;
-  };
-  api.post = (url, payload) => f.app.inject({
-    method: 'POST',
-    url,
-    payload
-  }).then((reply) => reply.json());
-  setActivePinia(createPinia());
-
-  const store = useProvidersStore();
   const broadcast = f.app.sse.broadcast;
+  const readUsage = () => f.app.inject({ url: '/api/providers/usage' });
 
-  store.usage = { tripo: { resources: [{ summary: 'Прежний счёт' }] } };
   f.app.sse.broadcast = (event, payload) => {
     broadcast(event, payload);
 
     if (event === 'providers-update' && payload.credentials) {
-      void store.invalidateCredentials(payload.credentials);
+      usageGets.push(readUsage());
     }
   };
-  assert.deepEqual(await store.saveCredentials('tripo', { TRIPO_REGION: 'cn' }), {
-    ok: true,
-    savedChoices: { TRIPO_REGION: 'cn' },
-  });
+
+  const ack = await f.save({ TRIPO_REGION: 'cn' });
+
+  assert.equal(ack.statusCode, 200);
+  assert.equal(ack.json().ok, true);
+  assert.equal(f.env.TRIPO_REGION, 'cn');
+  usageGets.push(readUsage());
   await started.promise;
-  assert.equal(store.usage.tripo, undefined);
   assert.equal(usageGets.length, 2);
   response.resolve(balance());
-  await Promise.all(usageGets);
+
+  for (const reply of await Promise.all(usageGets)) {
+    assert.equal(reply.statusCode, 200);
+
+    const resource = reply.json().usage.tripo.resources[0];
+
+    assert.equal(resource.summary, '215 кредитов · 100 в резерве');
+    assert.equal(resource.controls[0].href, 'https://developers.tripo3d.com/billing/recharge');
+  }
 
   assert.equal(reads, 1);
-  assert.equal(store.usage.tripo.resources[0].summary, '215 кредитов · 100 в резерве');
-  assert.equal(store.usage.tripo.resources[0].controls[0].href,
-    'https://developers.tripo3d.com/billing/recharge');
 });

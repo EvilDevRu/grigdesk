@@ -5,9 +5,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import test from 'node:test';
+import test, { after, before } from 'node:test';
 import { promisify } from 'node:util';
 
+import { prepareDarwinBuildTools } from '../../tools/darwinBuildTools.mts';
 import { buildReleaseUtility } from '../../tools/goReleaseUtility.mts';
 import { runStages, type ReleaseRecipe } from '../../tools/releasePipeline.mts';
 import {
@@ -23,6 +24,35 @@ import { readDarwinTaskOwnership } from '../../server/src/lib/factoryDarwinInven
 import { decodeCompleteFactoryOwnership } from '../../shared/runtime/factoryOwnership.ts';
 
 const execute = promisify(execFile);
+let localToolsRoot: string | undefined;
+
+// Автономным серверным проверкам на macOS нужны оба инструмента ещё до первой стадии.
+// Выделяем собственную папку, если вызывающая сторона не передала готовую пару.
+before(async () => {
+  if (process.env.GRIGDESK_BUILD_PROCESS_HELPER || process.env.GRIGDESK_TEST_SETSID_BIN) {
+    return;
+  }
+
+  localToolsRoot = await fs.mkdtemp('/private/tmp/gd-sea-tools-');
+
+  const { processIdentity, setsid } = await prepareDarwinBuildTools({
+    sourceRoot: path.resolve(import.meta.dirname, '../..'),
+    toolsRoot: localToolsRoot,
+  });
+
+  Object.assign(process.env, {
+    GRIGDESK_BUILD_PROCESS_HELPER: processIdentity.path,
+    GRIGDESK_BUILD_PROCESS_HELPER_SHA256: processIdentity.sha256,
+    GRIGDESK_TEST_SETSID_BIN: setsid.path,
+    GRIGDESK_BUILD_SETSID_SHA256: setsid.sha256,
+  });
+});
+
+after(async () => {
+  if (localToolsRoot) {
+    await fs.rm(localToolsRoot, { recursive: true, force: true });
+  }
+});
 
 test('MAC-CLI: сборка выпускает автономные ARM64-команды',
   { timeout: 1200000 }, async (t) => {

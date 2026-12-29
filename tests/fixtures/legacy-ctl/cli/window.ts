@@ -1,74 +1,45 @@
-import os from 'node:os';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-
-import { isPortableBundle } from '../../../../shared/node/bundleLayout.ts';
 
 import type { Settings } from './commands.ts';
 import { printable } from './status.ts';
-import { executable, pidAlive, readLink, spawnDetached } from './system.ts';
+import { executable, spawnDetached } from './system.ts';
 import { plainOutput } from './output.ts';
 import type { CliOutput } from './output.ts';
 
 export type WindowStateName = 'open' | 'closed' | 'not_installed' | 'unknown';
 
 /**
- * Путь установленного окна совпадает с общим shell-хелпером установки: собранный AppImage
- * лежит в bin/ копии под именем grigdesk-app, рядом с остальными программами.
+ * Прежний CLI выбирает переносимую раскладку по маркеру в каталоге комплекта.
+ * В рабочей команде за это отвечает собственная проверка в Go.
+ */
+export function isPortableBundle(root: string): boolean {
+  try {
+    const marker = JSON.parse(readFileSync(path.join(root, 'bin/bundle.json'), 'utf8'));
+
+    return marker.format === 1 && marker.kind === 'portable';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Фикстура показывает состояние готового комплекта либо клиента в checkout.
+ * Проверка настоящих процессов выполняется в тестах Go-команды.
  */
 export function windowAppPath(root: string): string {
   if (isPortableBundle(root)) {
     return path.join(root, 'GrigDesk');
   }
 
-  return path.join(root, 'bin/grigdesk-app');
+  return path.join(root, 'bin/qt-client/grigdesk-qt');
 }
 
 /**
- * Явный профиль допускается только абсолютным путём, как в приложении Electron.
- * Остальные случаи используют каталог конфигурации приложения GrigDesk.
+ * Фикстура проверяет доступность исполняемого файла для запуска из меню.
+ * Собственное окно при этом не открывается и его процесса в системе нет.
  */
-export function windowDataDir(env: NodeJS.ProcessEnv): string {
-  const explicit = env.GRIGDESK_DESKTOP_DATA_DIR;
-
-  if (explicit && path.isAbsolute(explicit)) {
-    return explicit;
-  }
-
-  return path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'GrigDesk');
-}
-
-/**
- * SingletonLock содержит имя хоста и PID, разделённые последним дефисом.
- * Проверка числа исключает нулевой, дробный и небезопасный PID до обращения к процессу.
- */
-export function parseLockTarget(target: string): { host: string; pid: number } | null {
-  const separator = target.lastIndexOf('-');
-  const host = target.slice(0, separator);
-  const number = target.slice(separator + 1);
-  const pid = Number(number);
-
-  if (separator < 1 || !/^\d+$/.test(number) || !Number.isSafeInteger(pid) || pid <= 0) {
-    return null;
-  }
-
-  return {
-    host,
-    pid,
-  };
-}
-
-/**
- * Живой локальный SingletonLock подтверждает открытое окно даже без установленного файла.
- * Иначе наличие исполняемого окна в bin/ отличает закрытое окно от отсутствия установки.
- */
-export async function readWindow(root: string, env: NodeJS.ProcessEnv): Promise<WindowStateName> {
-  const target = await readLink(path.join(windowDataDir(env), 'SingletonLock'));
-  const lock = target ? parseLockTarget(target) : null;
-
-  if (lock && lock.host === os.hostname() && pidAlive(lock.pid)) {
-    return 'open';
-  }
-
+export async function readWindow(root: string, _env: NodeJS.ProcessEnv): Promise<WindowStateName> {
   return await executable(windowAppPath(root)) ? 'closed' : 'not_installed';
 }
 
@@ -88,7 +59,7 @@ export async function openWindow(
   const app = windowAppPath(root);
 
   if (!await executable(app)) {
-    output.error('Окно GrigDesk не установлено: grigdesk-ctl desktop install\n');
+    output.error('Соберите Qt-клиент командой grigdesk-ctl build qt.\n');
 
     return 1;
   }
@@ -100,7 +71,7 @@ export async function openWindow(
   }
 
   try {
-    const args = await isPortableBundle(root) ? [] : [`--grigdesk-url=${settings.origin}/`];
+    const args = isPortableBundle(root) ? [] : ['--local', String(settings.port)];
 
     await spawnDetached(app, args, childEnv);
     output.write('Окно открывается\n');

@@ -7,7 +7,7 @@ FACTORY_HOME="$PROJECT_ROOT/engine"
 FACTORY_TESTS_HOME="$PROJECT_ROOT/tests/engine"
 HOST_NODE_BIN=$(command -v node 2>/dev/null || true)
 
-unset GRIGDESK_ENV_FILE GRIGDESK_UI_RELEASES_DIR GRIGDESK_LOG
+unset GRIGDESK_ENV_FILE GRIGDESK_LOG
 
 build_root=''
 if [[ -z "${FACTORY_TEST_CANDIDATE:-}" ]]; then

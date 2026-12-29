@@ -40,6 +40,11 @@ Reading someone else's conversations requires explicit permission.
 New attachments go in `chats/attachments/YYYY-MM/` by UTC upload month.
 Older attachments stay directly in `chats/attachments/` and their existing links still work.
 
+For the installed Linux Qt client, back up `computers.json` from the
+[machine list folder](installation.md) separately. It contains machine names, addresses,
+public fingerprints and your selection. The system secret service holds device keys.
+On a new computer, you may need to [pair again](connections.md).
+
 ## What to do
 
 1. Finish agent turns, recordings, installations and jobs. Stop processes using the data through
@@ -71,8 +76,7 @@ If the old server stored monthly JSON files, transfer the history before
 starting the new server. An empty installation needs no transfer.
 
 If you connect from a phone, the server administrator handles the transfer.
-The offline Windows package includes the utility. Finish the transfer before
-opening the app. A Windows program rollback leaves the data folder unchanged,
+Finish the transfer before opening the app. A program rollback leaves the data folder unchanged,
 so returning to JSON requires an export.
 
 1. Finish active turns and stop the server. Keep an independent full backup.
@@ -119,125 +123,22 @@ that run for manual review. This also applies to intermediate replies in long
 conversations. Save any files you need before deleting the run manually.
 
 By default, GrigDesk clears temporary data and local caches 24 hours after a run finishes.
-After 90 days it can delete the run folder along with its results. Change these periods in
-**Disk protection**. Existing unclassified files remain available for manual review.
-To keep a run, select **Pin** in the run list, create an empty `.keep` file at the top
-of the run folder or ask the agent to pin it.
+After 90 days it can delete the run folder along with its results. Unclassified files from
+older runs remain available for manual review. To keep an entire run, create an empty
+`.keep` file in the run folder, ask the agent to pin the run or pin it in the terminal.
 
-## Clean up from Computer resources
+## Free space on the machine
 
-On Linux, select CPU/RAM in the header, then **GrigDesk storage** on the data disk row.
-The page shows the selected machine's folders and storage usage. Choose files from
-finished runs, old builds and caches, or both. **All finished runs** removes the age filter.
+Click CPU or RAM in the Qt header. The [resource panel](settings.md) shows the selected
+machine's partitions and their free space. Look for “· GrigDesk” beside the partition with
+the data folder. The artifacts directory can be on a different partition.
+Open a terminal on the server machine to inspect or clean up artifacts.
 
-Select **Preview** and check the folders and estimated sizes. Images from cleaned runs
-keep their original paths, and the folders containing them are pinned. Links to deleted
-files stop working. If all previewed folders contain only files to keep, select **Pin** to
-protect them from automatic expiry. Select **Delete** when the preview includes files for
-deletion. The operation continues after you close the window. Reopen it to see progress or
-the report with free space and reasons for skips.
-Chat history, uploaded attachments, speech and transcription are protected.
+## Automatic cleanup
 
-## Free space in one project today
-
-In the web interface connected to a Linux server, open **Projects → your project → Artifacts**.
-You can also open **GrigDesk storage** and select a name under **Chat artifacts by project**.
-The largest projects appear first.
-
-### By chat and run
-
-1. Select **By run**. Expand a chat. Use **Open folder** to see names and copy the path.
-   This view also works for folders with hundreds of thousands of files.
-2. Choose an action. **Clear temporary files** targets only `tmp/`. **Clear cache** targets
-   run and project caches. **Delete runs** removes entire folders, including results.
-   Chat messages stay in place.
-3. Select up to 5,000 folders. Group selection only marks eligible rows already loaded.
-   Changing the action clears your selection.
-4. Select **Review selection**. Compare disk usage with reclaimable space. For example, when
-   two runs share a file through hard links, its blocks are freed only after the last link
-   is removed. GrigDesk counts these blocks once for the entire selection.
-5. Review the paths. To delete files, acknowledge the risk and select **Delete**. This mode
-   skips copy verification. Check free space and any skipped folders when it finishes.
-
-**Unpin** removes only an empty `.keep` marker at the top of a run folder. The next check
-can delete an expired folder. Manual deletion requires a new preview.
-
-GrigDesk skips folders that contain a working copy of another project or a linked Git
-worktree's `.git` file. A dependency list such as `yarn.lock` by itself does not block cleanup.
-
-### If a run was interrupted
-
-After a crash, the chat may already contain a reply or an error even though the run
-folder has no completion time. Regular and automatic cleanup skip these folders.
-
-1. In **Artifacts**, select **Interrupted runs**. The server looks for a recorded
-   turn outcome in the same chat. Both the outcome and the last change in the folder
-   must be at least one hour old. If the button is missing, check the server version.
-2. Check the turn outcome time and open the folder. Save any important files elsewhere.
-   This action deletes **the entire folder, including results**. Links to the deleted
-   files in chat messages will stop working.
-3. Mark folders, select **Review selection**, check the estimate and confirm deletion.
-   The server rechecks the outcome and the files. Active, pinned and unconfirmed runs
-   stay on disk. Chat messages are preserved.
-
-### By file
-
-1. Select **Sizes only**. The report groups data by type and
-   lists large files first, including files from runs completed today. This option skips
-   content comparisons.
-2. If you have moved results to the project, select **Verify copies**. GrigDesk compares
-   file contents against the project's saved working folders. Each match includes its
-   location. Large files take time to check. You can close the window and return later.
-3. Choose a mode. **Safe** selects only files with an independent copy. **Selective**
-   lets you choose up to 5,000 items. **Full** includes every eligible run in the snapshot,
-   including images and files that may be the only copy.
-4. Select **Review selection**. Check the project, estimated size and count of items without
-   verified copies. Filters only change which rows are visible. The total covers all pages.
-   Full cleanup or any selection without a verified copy requires an explicit acknowledgement
-   of the risk. Select **Delete**. This action is under your control and uses no AI model.
-5. Check the remaining volume, free space and reasons for skips. Changes to run folders or
-   missing copies can reduce the amount removed. A preview is valid for 30 minutes.
-
-Deletion is permanent. Chat links to deleted files will stop working. Back up important
-results and finish editing before verification. Files in hidden, temporary or inaccessible
-directories may have no reported match. GrigDesk checks matches again before removal.
-Active, unfinished, pinned and unregistered runs are skipped. Files left after selective
-file cleanup are protected from automatic expiry and can be reviewed again here. Working copies,
-chat messages, separate attachments and pipeline runs are preserved.
-
-## Protect the disk during a run
-
-Go to **Artifacts → Disk protection**. The three hard limits default to zero. Zero disables
-that particular limit. Enter whole numbers in GiB.
-
-- **Disk reserve** sets the minimum free space for all projects on this machine.
-- **Project quota** counts all chat artifacts for this project, including pinned files.
-- **Per run** sets the space that must be available before a turn starts. GrigDesk also
-  counts the unused part of space reserved for concurrent runs.
-
-For example, 12 GiB free with an 8 GiB reserve and no other restrictions leaves 4 GiB.
-A 6 GiB run requires another 2 GiB. Select **Save settings**. The limits apply to new
-turns with artifact folders. If the space check fails, the turn cannot start. If GrigDesk
-fails to prepare the folder, the turn continues without a dedicated artifact folder.
-If a running turn reaches a limit, GrigDesk requests a stop and preserves the generated files.
-Checks are periodic, so fast writes can exceed a limit. Leave headroom for the system,
-pipelines and external processes that operate independently of chat.
-
-## Configure automatic cleanup
-
-On the same tab, find **Retention on this machine · all projects**. Disable automatic
-cleanup or change retention periods here. Zero disables the corresponding expiry.
-GrigDesk checks at startup, hourly and shortly after runs finish.
-
-When eligible temporary files and caches exceed 80 GiB, GrigDesk aims to bring usage
-down to 60 GiB. When free space drops below 50 GiB, it also tries to restore that
-much free space. Least recently used data goes first. These checks can clear temporary
-files and caches early. They preserve results, active runs and pinned folders.
-
-Set both usage thresholds to zero to disable them. Set the free space threshold to zero
-to disable that check. A run that reaches 10 GiB displays a warning in its steps and
-continues running. Adjust the warning or set it to zero separately. Save your settings.
-Find the latest report under **GrigDesk storage**.
+The server checks temporary files on startup, every hour and after turns finish.
+It skips active and pinned runs. For interrupted runs, review the list first
+using `--interrupted --dry-run` in the terminal.
 
 ## Find what takes up space
 
@@ -301,8 +202,8 @@ To apply your selection, repeat the same command with the same filters and repla
 
 Check the result and reasons for skipped folders. Busy and pinned folders are protected
 from deletion. Ctrl+C cancels a preview. Once you submit a request, the server can keep
-working even if you close the terminal. Check the last cleanup in **GrigDesk storage**
-before retrying. Free disk space may take time to update.
+working even if you close the terminal. Get a fresh preview before retrying.
+Free disk space may take time to update.
 
 ## Limits and recovery
 

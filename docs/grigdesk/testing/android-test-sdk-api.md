@@ -1,5 +1,8 @@
 # API Android при компиляции JVM-тестов
 
+> **История.** Здесь описаны тесты прежнего клиента и их окружение.
+> Актуальные команды приведены в [проверках Qt](unified-client-checks.md).
+
 В `:client:testDebugUnitTest` наличие JDK 21 не делает доступным весь API Java 11:
 компиляция тестов использует Android SDK. `Files.readString` и `Files.writeString`
 не объявлены в используемом SDK; они дают `cannot find symbol` ещё до запуска JUnit.

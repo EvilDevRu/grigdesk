@@ -11,7 +11,7 @@ stylesheet в ожидании. `HTMLLinkElement.#loadStyleSheet()` синхро
 показывал отказ загрузки. Его lease создавался, затем преждевременный CSS error
 запускал cleanup. Ошибка была в транспорте happy-dom, а не в байтах модуля.
 
-[Фикстура установленной панели](../../../tests/web/helpers/studio3dInstalledBrowser.js)
+Фикстура установленной панели (история, `studio3dInstalledBrowser.js`)
 реализует `appendWithStylePort()` и `receiveStyle()`:
 
 1. При собственном `append` или `appendChild` временный capture-listener подавляет
@@ -26,7 +26,7 @@ stylesheet в ожидании. `HTMLLinkElement.#loadStyleSheet()` синхро
 `handleDisabledFileLoadingAsSuccess` остаётся выключенной: автоматический ранний
 load нарушил бы проверку ожидания HTTP. Продуктовый loader и assertions не меняются.
 
-[Packaged browser-проверки](../../../tests/web/studio3d-plugin-package-browser.integration.test.js)
+Packaged browser-проверки (история, `studio3d-plugin-package-browser.integration.test.js`)
 подтверждают одновременную панель и восстановление pending с одним UUID/POST, а также
 смену библиотеки через настоящий UI. Этот CSS-port проверяет протокол загрузки;
 геометрия, отрисовка stylesheet и WebGL требуют отдельного настоящего браузера.

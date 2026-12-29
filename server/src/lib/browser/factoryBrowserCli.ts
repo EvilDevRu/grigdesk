@@ -1,13 +1,13 @@
-import { randomBytes } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { browserErrorCode, browserToolResult } from './browserResult.ts';
 import { FactoryStateAdapter } from '../../adapters/factoryState.ts';
 import { RoutesStore } from '../../modules/routes/store.ts';
 import {
-  browserMailboxRequest, browserMailboxOnce, writeBrowserReady, readBrowserReady, readBrowserReadyDetails,
+  browserMailboxRequest, browserMailboxOnce, writeBrowserReady, readBrowserReady,
   BROWSER_READY_LEASE_MS,
 } from './browserMailbox.ts';
 import type { MailboxContext } from './browserMailbox.ts';
@@ -18,8 +18,7 @@ import { requestBrowserSocket } from './browserSocket.ts';
 import { nodeExecutable, runtimeKind, runtimeRoot } from '../runtimePaths.ts';
 
 const FLAGS: Record<string, readonly string[]> = {
-  key: [],
-  mode: [],
+  ready: [],
   'read-roots': [],
   'evidence-root': [],
   request: ['--input-json'],
@@ -32,12 +31,12 @@ const FLAGS: Record<string, readonly string[]> = {
 };
 
 /**
- * CLI принимает только пары флаг/значение известного режима без повторов.
- * Secret не является допустимым argv-флагом ни в одной ветке.
+ * CLI принимает флаги выбранной команды без повторов.
+ * Секрет запуска передаётся отдельно от аргументов.
  */
 export function parseBrowserCli(argv: readonly string[]) {
-  const mode = argv[0] ?? '';
-  const allowed = FLAGS[mode];
+  const command = argv[0] ?? '';
+  const allowed = Object.hasOwn(FLAGS, command) ? FLAGS[command] : undefined;
   const values = new Map<string, string>();
 
   if (!allowed || argv.length > 41) {
@@ -67,7 +66,7 @@ export function parseBrowserCli(argv: readonly string[]) {
   };
 
   return {
-    mode,
+    command,
     values,
     required
   };
@@ -162,13 +161,13 @@ async function hostContext(parsed: ReturnType<typeof parseBrowserCli>) {
 async function renewBrowserReady(context: MailboxContext, evidenceRoot: string | null, signal: AbortSignal) {
   while (!signal.aborted) {
     await delay(BROWSER_READY_LEASE_MS / 4, undefined, { signal });
-    await writeBrowserReady(context, 'grigdesk', evidenceRoot);
+    await writeBrowserReady(context, evidenceRoot);
   }
 }
 
 /**
  * Relay следит за своим parent identity и снимает очередь при остановке launcher.
- * После начального probe routing=grigdesk сохраняется даже при недоступном окне.
+ * Начальный запрос получает у сервера только каталог снимков выбранной попытки.
  */
 async function relay(parsed: ReturnType<typeof parseBrowserCli>, env: NodeJS.ProcessEnv) {
   const { paths, proof } = await hostContext(parsed);
@@ -197,7 +196,6 @@ async function relay(parsed: ReturnType<typeof parseBrowserCli>, env: NodeJS.Pro
   process.once('SIGINT', stop);
 
   try {
-    let mode: 'legacy' | 'grigdesk' = 'grigdesk';
     let evidenceRoot: string | null = null;
 
     try {
@@ -208,25 +206,18 @@ async function relay(parsed: ReturnType<typeof parseBrowserCli>, env: NodeJS.Pro
           input: { action: 'probe' }
         },
         AbortSignal.any([controller.signal, AbortSignal.timeout(750)])) as {
-        mode?: string;
         evidenceRoot?: unknown;
       };
 
-      if (probe?.mode === 'legacy') {
-        mode = 'legacy';
-      } else if (typeof probe?.evidenceRoot === 'string' && path.isAbsolute(probe.evidenceRoot)
+      if (typeof probe?.evidenceRoot === 'string' && path.isAbsolute(probe.evidenceRoot)
         && !/[\r\n\0]/u.test(probe.evidenceRoot)) {
         evidenceRoot = probe.evidenceRoot;
       }
     } catch {
-      // Неизвестный routing при обрыве сервера закрывается без внешнего fallback.
+      // При потере связи путь не выдаём. Запрос страницы потребует новой проверки прав.
     }
 
-    await writeBrowserReady(context, mode, evidenceRoot);
-
-    if (mode === 'legacy') {
-      return;
-    }
+    await writeBrowserReady(context, evidenceRoot);
 
     heartbeat = renewBrowserReady(context, evidenceRoot, controller.signal).catch((error) => {
       if (!controller.signal.aborted) {
@@ -267,25 +258,20 @@ async function relay(parsed: ReturnType<typeof parseBrowserCli>, env: NodeJS.Pro
 }
 
 /**
- * Один library entry служит compiled helper и остаётся безопасным при unit import.
- * Ни один режим не загружает модель или не выполняет shell-команду из аргумента.
+ * Точка входа вызывается явно после импорта, в том числе в собранном помощнике.
+ * Команды обслуживают канал запуска и не загружают модель.
  */
 async function runBrowserCli(argv: string[], env: NodeJS.ProcessEnv): Promise<void> {
   const parsed = parseBrowserCli(argv);
 
-  if (parsed.mode === 'key') {
-    process.stdout.write(randomBytes(32).toString('hex') + '\n');
+  if (parsed.command === 'ready') {
+    await readBrowserReady(browserMailboxContext(env));
+    process.stdout.write('ready\n');
 
     return;
   }
 
-  if (parsed.mode === 'mode') {
-    process.stdout.write(await readBrowserReady(browserMailboxContext(env)) + '\n');
-
-    return;
-  }
-
-  if (parsed.mode === 'read-roots') {
+  if (parsed.command === 'read-roots') {
     const root = runtimeRoot();
     const selected = runtimeKind() === 'packaged'
       ? [path.dirname(nodeExecutable()), path.join(root, 'server/runtime/helpers')]
@@ -302,10 +288,10 @@ async function runBrowserCli(argv: string[], env: NodeJS.ProcessEnv): Promise<vo
     return;
   }
 
-  if (parsed.mode === 'evidence-root') {
-    const ready = await readBrowserReadyDetails(browserMailboxContext(env));
+  if (parsed.command === 'evidence-root') {
+    const ready = await readBrowserReady(browserMailboxContext(env));
 
-    if (ready.mode !== 'grigdesk' || !ready.evidenceRoot) {
+    if (!ready.evidenceRoot) {
       throw new Error('browser_unavailable');
     }
 
@@ -314,22 +300,19 @@ async function runBrowserCli(argv: string[], env: NodeJS.ProcessEnv): Promise<vo
     return;
   }
 
-  if (parsed.mode === 'request') {
+  if (parsed.command === 'request') {
     const context = browserMailboxContext(env);
 
-    if (await readBrowserReady(context) !== 'grigdesk') {
-      throw new Error('browser_disabled');
-    }
+    await readBrowserReady(context);
 
     const input = JSON.parse(parsed.required('--input-json'));
     const result = await browserMailboxRequest({ context, input }) as Record<string, unknown>;
-    const output = result?.format === 'grigdesk-work-content-v1'
-      ? { ok: true, imagePath: result.imagePath } : result;
+    const clean = browserToolResult(result, input.action);
+    const output = clean.format ? { ok: true, imagePath: result.imagePath } : clean;
     const text = JSON.stringify(output);
 
-    if (typeof text !== 'string' || Buffer.byteLength(text) > 256 * 1024
-      || (result?.format === 'grigdesk-work-content-v1'
-        && (typeof result.imagePath !== 'string' || !path.isAbsolute(result.imagePath)))) {
+    if (Buffer.byteLength(text) > 256 * 1024
+      || (clean.format && (typeof result.imagePath !== 'string' || !path.isAbsolute(result.imagePath)))) {
       throw new Error('browser_result_invalid');
     }
 
@@ -338,7 +321,7 @@ async function runBrowserCli(argv: string[], env: NodeJS.ProcessEnv): Promise<vo
     return;
   }
 
-  if (parsed.mode === 'relay') {
+  if (parsed.command === 'relay') {
     await relay(parsed, env);
 
     return;
@@ -346,7 +329,7 @@ async function runBrowserCli(argv: string[], env: NodeJS.ProcessEnv): Promise<vo
 
   const { paths, proof } = await hostContext(parsed);
 
-  if (parsed.mode === 'cleanup') {
+  if (parsed.command === 'cleanup') {
     await removeBrowserBinding(paths.controlRoot, proof);
 
     return;
@@ -379,8 +362,12 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
     await runBrowserCli(argv, env);
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const code = /^(browser_[a-z_]+|outcome_unknown|access_revoked)$/u.test(message)
-      ? message : 'browser_unavailable';
+    const internal = [
+      'browser_cli_invalid', 'browser_runtime_invalid', 'browser_run_invalid',
+      'browser_ready_invalid', 'browser_nonce_invalid', 'browser_mailbox_invalid',
+      'browser_mailbox_signature', 'browser_reply_invalid',
+    ];
+    const code = argv[0] !== 'request' && internal.includes(message) ? message : browserErrorCode(error);
 
     process.stderr.write(code + '\n');
     process.exitCode = 1;

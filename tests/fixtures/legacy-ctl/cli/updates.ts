@@ -15,8 +15,8 @@ import { createUpdateHandoff, launchUpdateWorker, waitUpdateWorker }
 import { inspectInstalledServer, inspectUpdateActivity, INSTALLED_SERVER_UNIT }
   from '../../../../shared/node/installedServer.ts';
 import { assertOutsideDarwinOwner } from '../../../../shared/node/darwinInstalledOwner.ts';
-import { candidateNeedsInstaller } from '../../../../shared/runtime/applicationUpdateContracts.ts';
-import { requestDarwinRollback, waitDarwinRollback } from '../../../../shared/node/darwinRollbackAttempt.ts';
+import { candidateNeedsInstaller } from '../../../../shared/runtime/releaseChannelContracts.ts';
+import { requestDarwinRollback, waitDarwinRollback } from '../../release-v2/darwinRollbackAttempt.ts';
 
 export interface UpdateOutput {
   write(text: string): void;

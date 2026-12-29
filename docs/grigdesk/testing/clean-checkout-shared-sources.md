@@ -13,8 +13,8 @@ runtime в исходную фикстуру не входят.
 
 `tests/server/helpers/sourceRuntimeFiles.mts` хранит общий минимальный список
 `runtimePaths.ts`, `runtimeBuildContext.ts` и импортируемый `shared/node/bundleLayout.ts`.
-Их переносят readiness, Docker, mobile
-и desktop installer: `distribution.ts` и ранний data-home guard используют эти модули
+Их переносят проверки готовности, Docker и mobile. Модуль `distribution.ts` и
+ранняя проверка папки данных используют эти модули
 даже без установленного ELF. Отсутствие модулей даёт ERR_MODULE_NOT_FOUND до проверяемой
 команды; фикстура чистого checkout должна включать всю эту границу импорта.
 
@@ -41,9 +41,9 @@ b24 в путь с пробелами и запускает их из разны
 поскольку main использует `shared/node/files.ts` наряду с runtime-настройками.
 Копирование только прежних отдельных runtime-файлов теряет зависимость до HTTP-запроса.
 
-Фикстура `mobile-build-script.test.js` переносит также `tools/mobile-client.mts`, общий
-сборщик `client-ui.mts`, `desktop/src/uiRelease.ts`, `desktop/src/locale.ts` и его зависимости
-из shared, включая целиком `shared/i18n/` с каталогами переводов. Подменённый
+Фикстура `mobile-build-script.test.js` переносит `tools/mobile-client.mts`, сборщик
+`tools/client-ui.mts` и модуль проверки пакета `tools/uiRelease.mts` с их зависимостями
+из shared, включая `shared/i18n/` с каталогами переводов. Подменённый
 npm создаёт index.html в переданном staging outDir, Gradle — APK модуля :client. Это сохраняет
 проверку настоящего sealing и публикации файла, не вызывая внешние компиляторы.
 

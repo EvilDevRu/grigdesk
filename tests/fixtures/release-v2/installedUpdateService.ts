@@ -3,19 +3,20 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import { acquireInstalledUpdateLock, assertInstallationReleaseTrust } from './installationPolicy.ts';
 import type { ReleaseDistributionSource } from '../../../shared/runtime/releaseChannelContracts.ts';
 import type { ReleaseEnvelope } from '../../../shared/runtime/installedUpdateContracts.ts';
 import { compareProductVersions, type ReleaseChannel }
   from '../../../shared/runtime/productReleaseVersion.ts';
 import { ReleaseChannelService } from '../../../shared/node/releaseChannel.ts';
 import { verifyReleaseEnvelope } from '../../../shared/node/releaseTrust.ts';
-import { acquireInstalledUpdateLock, readInstallation, readInstalledPointer, writeInstallationJson,
+import { readInstallation, readInstalledPointer, writeInstallationJson,
   readInstallationJson } from '../../../shared/node/installedLayout.ts';
 import { readInstalledUpdate, PENDING_UPDATE_STAGES } from '../../../shared/node/installedUpdateState.ts';
 import type { InstalledUpdateJob } from '../../../shared/node/installedUpdateState.ts';
 import { InstalledUpdateManager } from './installedUpdate.ts';
 import { readUpdateProcess } from '../../../shared/node/updateProcessOwner.ts';
-import { assertInstallationReleaseTrust, installedExecutableSuffix }
+import { installedExecutableSuffix }
   from '../../../shared/node/bundleLayout.ts';
 
 const execute = promisify(execFile);
@@ -31,7 +32,7 @@ export interface InstalledUpdateCheck {
 /**
  * Пробы запускают только проверенные байты в отдельной HOME и папке данных.
  * Ответ должен подтвердить identity компонента, а не просто успешный exit code.
- * Шум запуска в stderr (например, ERROR dbus/bus.cc у Electron без DBUS-адреса)
+ * Шум запуска в stderr (например, ERROR dbus/bus.cc без DBUS-адреса)
  * не свидетельствует о подмене: он логируется рядом с заданием, но не проваливает проверку.
  */
 export async function probeInstalledComponent(

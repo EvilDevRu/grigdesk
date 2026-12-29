@@ -1,6 +1,6 @@
 # Источники поставки Harness
 
-Репозиторий [grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh) закрепляет upstream commit,
+Репозиторий [grigdesk-dsh](../../../server/deepseek-distribution.json) закрепляет upstream commit,
 проверяет патчи и собирает автономные binaries. Изменение upstream или состава поставки
 проходит приёмку и публикацию там. Для воспроизводимой проверки готового файла можно
 использовать явный тег GitHub.

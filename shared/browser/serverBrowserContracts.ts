@@ -1,7 +1,5 @@
 import { isPlainRecord } from '../lib/objects.ts';
 
-export type BrowserTarget = 'legacy' | 'grigdesk' | 'server';
-
 export interface ServerTabInfo {
   tabId: string;
   kind: 'chat' | 'task';
@@ -14,7 +12,6 @@ export interface ServerTabInfo {
 }
 
 export interface ServerBrowserStatus {
-  target: BrowserTarget;
   tabs: ServerTabInfo[];
 }
 
@@ -22,14 +19,6 @@ export interface ServerTabFrame {
   tab: ServerTabInfo;
   frameId: string;
   data: string;
-}
-
-/**
- * Потерянная настройка оставляет прежнее поведение. Режим сервера
- * требует явно записанного значения, список целей закрытый.
- */
-export function isBrowserTarget(value: unknown): value is BrowserTarget {
-  return value === 'legacy' || value === 'grigdesk' || value === 'server';
 }
 
 export type HumanInput =

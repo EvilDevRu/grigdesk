@@ -89,7 +89,7 @@ def install_model(model_id, progress=lambda *_: None):
 
 
 def decode_audio(recording):
-    """Получает одинаковый PCM 16 кГц из записи WebView, файла или входного WAV."""
+    """Получает одинаковый PCM 16 кГц из записи приложения, файла или входного WAV."""
     args = ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error']
     source = 'pipe:0' if isinstance(recording, bytes) else os.fspath(recording)
     result = subprocess.run(

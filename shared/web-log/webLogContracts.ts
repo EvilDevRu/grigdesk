@@ -586,12 +586,12 @@ const REQUIRED_FIELDS: Partial<Record<WebLogEvent, string[]>> = {
   'log.suppressed': ['signature', 'count', 'periodMs'],
 };
 
-// Шаблоны маршрутов окна. Тест сверяет список с web/src/router.js.
+// Допустимые маршруты в записях диагностики от прежних клиентов.
 export const WEB_LOG_ROUTES = [
-  '/', '/board', '/browser', '/pipeline', '/sandboxes', '/showcase/:id?', '/chats',
+  '/', '/board', '/pipeline', '/sandboxes', '/showcase/:id?', '/chats',
   '/help/:id?', '/diff', '/documents', '/terminal', '/ssh', '/db', '/docker', '/routes',
   '/projects/:id?', '/code', '/shelf', '/tools', '/ext/:id', '/video', '/inbox',
-  '/github', '/telegram', '/settings', '/3d', '/surface',
+  '/github', '/telegram', '/settings', '/3d',
 ] as const;
 
 const LAYERS = [

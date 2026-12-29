@@ -1,4 +1,5 @@
 {
+  "startingServer": "Starting server…",
   "offline": "Server unavailable. Check connectivity and connection routes in Server access.",
   "unlock": "Unlock",
   "identityMismatch": "This is a different server.",

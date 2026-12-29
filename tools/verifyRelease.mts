@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { verifyDistributionArtifacts } from './releaseArtifactVerification.mts';
+import { debDependencies } from './linuxOfflinePackage.mts';
 import { verifyLinuxPackages } from './verifyLinuxPackages.mts';
-import { debDependencies } from './buildDeb.mts';
 import { verifyInstallation } from './verifyInstallation.mts';
 import { RELEASE_SIGNING_PUBLIC_KEY } from '../shared/runtime/releaseChannelContracts.ts';
 import { decodeReleaseChecks } from './releaseChecks.mts';

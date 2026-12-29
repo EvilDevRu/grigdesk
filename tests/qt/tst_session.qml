@@ -817,6 +817,24 @@ TestCase {
      * Смена чата отменяет запись. Уже запрошенное распознавание приходит
      * позднее и дополняет текст только в исходном разговоре.
      */
+    /**
+     * При уходе из раздела не отправляем запись на сервер. После возвращения
+     * голосовой ввод должен начать отдельный сеанс для выбранного чата.
+     */
+    function test_dictationInactive() {
+        voice.toggle()
+        verify(voice.recording)
+        voice.active = false
+        verify(!voice.busy)
+        voice.toggle()
+        verify(!voice.busy)
+        voice.active = true
+        voice.toggle()
+        verify(voice.recording)
+        voice.cancel()
+        verify(!voice.busy)
+    }
+
     function test_dictation() {
         voice.toggle()
         session.open({id: "b"}, false)

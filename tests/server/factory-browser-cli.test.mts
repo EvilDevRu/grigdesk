@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {
-  mkdtemp, mkdir, rm, readFile, writeFile, symlink, unlink, readdir,
+  mkdtemp, mkdir, rm, readFile, writeFile, symlink, unlink, readdir, realpath,
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+
+import { requestBrowserSocket, startBrowserSocket } from '../../server/src/lib/browser/browserSocket.ts';
 
 import {
   browserMailboxRequest, browserMailboxOnce,
@@ -19,15 +21,17 @@ async function mailboxFixture(t: import('node:test').TestContext) {
 
   t.after(() => rm(root, { recursive: true, force: true }));
 
+  // У сокета ограничена длина пути. Для очереди нужен физический каталог,
+  // даже когда TMPDIR указывает на ту же папку через короткую ссылку.
   const context = {
-    stateDir: root,
+    stateDir: await realpath(root),
     task: '77',
     stage: 'CHECK',
     runId: 'run-a',
     epoch: '2',
     nonce: 'a'.repeat(64),
   };
-  const directory = path.join(root, 'logs/runs/t77/CHECK/run-a/control-requests/browser');
+  const directory = path.join(context.stateDir, 'logs/runs/t77/CHECK/run-a/control-requests/browser');
 
   await mkdir(directory, { recursive: true, mode: 0o700 });
 
@@ -49,8 +53,9 @@ async function mailboxFixture(t: import('node:test').TestContext) {
       published
     });
 
-    result.catch(() => undefined);
-    await ready;
+    // Ошибка до публикации должна завершить тест с причиной отказа,
+    // даже если в этом сценарии некому вызвать published().
+    await Promise.race([ready, result]);
 
     return {
       result,
@@ -63,6 +68,7 @@ async function mailboxFixture(t: import('node:test').TestContext) {
   return {
     context,
     directory,
+    socketPath: path.join(root, 'server.sock'),
     start
   };
 }
@@ -83,6 +89,42 @@ test('BR19: mailbox roundtrip передаёт только action, trusted rela
   assert.deepEqual(await pending.result, { ok: true, tabs: [] });
   assert.deepEqual(calls, [{ action: 'list' }]);
 });
+
+test('Сокет и каталог обмена сохраняют код устаревшей страницы и скрывают посторонние ошибки',
+  { skip: process.platform === 'win32' }, async (t) => {
+    const f = await mailboxFixture(t);
+    const socket = await startBrowserSocket({
+      file: f.socketPath,
+      owner: async () => 'task:own',
+      invoke: async (_owner, input) => {
+        const { action } = input as { action: string };
+
+        throw new Error(action === 'click' ? 'stale_page' : 'browser_private_data');
+      },
+    });
+
+    t.after(() => socket.close());
+
+    const invoke = (input: unknown) => requestBrowserSocket(socket.file, {
+      schema: 1,
+      proof: {},
+      input,
+    });
+    const click = await f.start({
+      action: 'click',
+      tabId: 'tab',
+      pageEpoch: 1,
+      ref: 'e1',
+    });
+
+    await browserMailboxOnce({ context: f.context, invoke });
+    await assert.rejects(click.result, { message: 'stale_page' });
+
+    const list = await f.start({ action: 'list' });
+
+    await browserMailboxOnce({ context: f.context, invoke });
+    await assert.rejects(list.result, { message: 'browser_unavailable' });
+  });
 
 test('MB01: encrypted request/reply, чужой nonce и replay не вызывают второй эффект', async (t) => {
   const f = await mailboxFixture(t);

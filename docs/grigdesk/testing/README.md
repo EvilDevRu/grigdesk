@@ -2,7 +2,9 @@
 
 Читай при выборе тестовой среды, настройке фикстуры и диагностике ложного результата проверки.
 
-Веб-тесты на happy-dom, Playwright и ловушки, из-за которых тест врёт.
+Для клиентских проверок начни с [Qt и Go](unified-client-checks.md). Серверные
+проверки используют [сторож памяти](happy-dom-assert-memory.md). Заметки с пометкой
+«История» описывают проверку прежних выпусков.
 
 [MiniMax Code](../../engine/minimax.md#проверки-и-границы) проверяют
 `tests/server/minimax-desktop.test.mts`, `tests/server/minimax-docker.test.mts`
@@ -10,8 +12,8 @@
 требует явного `GRIGDESK_TEST_MINIMAX_DOCKER=1` и локального образа.
 
 Для [хранилища запусков](../server/project-storage.md#проверки) используйте изолированные
-фикстуры `tests/server/storage-cleanup.test.js`, `tests/server/chat-artifact-runs.test.js`
-и `tests/web/project-storage-dialog.component.test.mts`. Они проверяют выбор папок,
+фикстуры `tests/server/storage-cleanup.test.js` и `tests/server/chat-artifact-runs.test.js`.
+Вместе с `tests/cli/storage-go.test.mts` они проверяют выбор папок,
 повторную сверку, закрепление и сроки. Тест длинного хода проверяет сохранность
 файла по ссылке из вытесненного блока и очистку соседнего запуска без ссылок.
 В `tests/server/chat-crash-recovery.test.js` после аварии проверяется итог
@@ -47,7 +49,7 @@ GRIGDESK_TEST_LARGE_STORAGE=1 NODE_TEST_MAX_RSS_MB=4096 \
 `bash tests/run-go-utilities.sh` собирает CLI во временном каталоге и прогоняет
 HTTP, TLS, сигналы и синтетический синтез через сторож памяти.
 
-Тесты [отдельного клиента Go и Qt Quick](../overview/qt-client.md) включают пакеты
+Тесты [клиента Go и Qt Quick](../overview/qt-client.md) включают пакеты
 `client/core/...`, проверку состояния в `tests/qt/` и сценарии окна через CTest.
 Тесты Go контролируют границы импортов, пути экранов и подписки на события.
 Для [знака «Стриж»](../overview/qt-client.md#окно) `TestViewBrand` сопоставляет мастер,
@@ -581,8 +583,8 @@ Go-тесты `TestResetForecast`, `TestResetPackets`, `TestResetDeadline` и `T
 Сценарии используют временные фикстуры и демоданные. Проверка на рабочем портале
 и физическом телефоне в эти тесты не входит.
 
-[Проверка серверного Chromium](../server/agent-browser.md#проверка) охватывает очередь,
-параллельное открытие, вкладку сохранённого чата и этапа, смену проекта,
+[Проверка серверного Chromium](../server/agent-browser.md#проверка) охватывает чтение пустого списка,
+запуск по требованию, очередь, параллельное открытие, вкладку сохранённого чата и этапа, смену проекта,
 ручной ввод в Qt и продолжение после закрытия окна.
 
 Тесты Qt проверяют раздельные фильтры, прокрутку, выгрузку экранов и фоновые операции.
@@ -674,6 +676,10 @@ GRIGDESK_QT_SHOWCASE_TEST_BINARY="$OUT/linux/qt_showcase_test" \
 
 ## Редактор Qt
 
+Перед кликом `WindowTest::click` повторно находит видимую и доступную кнопку
+после раскладки окна. Обновление Git может временно заблокировать «Удалить»
+у новой рабочей копии. Пока она занята, проверка продолжает ждать в пределах таймаута Qt Test.
+
 `qt_editor_test` проверяет вкладки, ввод, несколько курсоров, историю отмены,
 подсветку, сравнения, смену папки, перенос в черновик и узкое окно.
 `openingProgress` удерживает ответы демо и проверяет индикатор при открытии сравнения
@@ -749,45 +755,44 @@ Git и неизменность основной копии. Без пути к 
 
 ## Грабли
 
-- [Порог переполнения подключений: реальные размеры сегментов вместо фиксированных 160 px](access-profile-overflow-geometry.md)
+- [История. Порог переполнения подключений: реальные размеры сегментов вместо фиксированных 160 px](access-profile-overflow-geometry.md)
 - [Тестовый конвейер: Bash/systemd, управляемый CLI, права проверяющего и аренды](../pipeline/stand-empty-editor-acceptance.md)
-- [JVM смены маршрута: стандартное окружение, честный skip и обязательный Java-прогон](relay-route-jvm-launcher.md)
+- [История. JVM смены маршрута: стандартное окружение, честный skip и обязательный Java-прогон](relay-route-jvm-launcher.md)
 - [Happy-dom: отключённый CSS посылает преждевременный error](happy-dom-disabled-css-transport.md) — проверяемый HTTP receipt перед load/error.
 - [Happy DOM: условие после :root применяется без проверки атрибута](happy-dom-root-selector.md)
 - [Navigator.locks Node и удержанный ответ фикстуры окна](node-navigator-locks.md)
 - [Happy DOM: первое несовпадение media не вызывает change без начального resize](happy-dom-media-initial-state.md)
-- [Teleport: defer откладывает монтаж, но не смену назначения](teleport-defer-update.md)
-- [Happy DOM: :root внутри media и проверяемая запись html:root](happy-dom-root-media.md)
-- [Happy DOM: корневой touch-атрибут и устаревший computed style](happy-dom-root-attribute-cache.md)
+- [История. Teleport: defer откладывает монтаж, но не смену назначения](teleport-defer-update.md)
+- [История. Happy DOM: :root внутри media и проверяемая запись html:root](happy-dom-root-media.md)
+- [История. Happy DOM: корневой touch-атрибут и устаревший computed style](happy-dom-root-attribute-cache.md)
 - [Параметры test runner: concurrency перед списком файлов](node-test-option-order.md)
-- [Happy DOM: старый computedStyle после изменения viewport и способ сбросить кэш](happy-dom-media-cache.md)
-- [Режим HTML предпросмотра: doctype и ложный отступ формы](preview-document-mode.md)
-- [Три описи browser-тестов: запуск, typecheck и снимок миграции](browser-test-inventory.md)
-- [Native bridge и отложенные Vue runtime imports в типизированной mounted fixture](browser-viewport-types.md)
+- [История. Happy DOM: старый computedStyle после изменения viewport и способ сбросить кэш](happy-dom-media-cache.md)
+- [История. Режим HTML предпросмотра: doctype и ложный отступ формы](preview-document-mode.md)
+- [Проверки доступа к вкладкам, панели Qt и передачи кодов ошибок этапу](browser-test-inventory.md)
 - [Timeout генерируемого child может скрывать SyntaxError](generated-fixture-syntax.md)
-- [Готовность маршрутизатора перед повторной навигацией](router-ready-navigation.md)
+- [История. Готовность маршрутизатора перед повторной навигацией](router-ready-navigation.md)
 - [Native-пробы режимов Codex: loopback, отсутствие CLI, очистка RPC и граница вложенной песочницы](codex-permission-mode-fixtures.md)
 - [Изолированный Codex: необязательный вопрос при точном наборе host tools](codex-untrusted-optional-question.md)
 - [Проверки Harness: локальные фикстуры и интеграция с явным ELF](deepseek-test-gates.md)
 - [Источник поставки Harness: версия npm и совместимость манифеста](../server/deepseek-distribution-source.md)
-- [Подтверждение установки: прежняя всплывашка тоже имеет role=dialog](provider-confirmation-target.md)
-- [Проверки единого приложения и границы автоматической приёмки](unified-client-checks.md)
-- [API Android в JVM-тестах: Files и checked JSONException](android-test-sdk-api.md)
+- [История. Подтверждение установки: прежняя всплывашка тоже имеет role=dialog](provider-confirmation-target.md)
+- [Проверки Qt на Linux и Android, справки, установки и совместимости с прежними выпусками](unified-client-checks.md)
+- [История. API Android в JVM-тестах: Files и checked JSONException](android-test-sdk-api.md)
 - [Нормализованные поля в фикстурах песочниц](normalized-sandbox-fixtures.md)
-- [Vue scoped CSS: :global с хвостом заменяет весь селектор](vue-global-selector.md)
+- [История. Vue scoped CSS: :global с хвостом заменяет весь селектор](vue-global-selector.md)
 - [Подмена Python os.open и очистка TemporaryDirectory через dir_fd](python-open-fixture.md)
 - [Фикстуры трекеров и оболочки: external, удалённая собственная доска, транспорт и ApiError](tracker-dev-fixtures.md)
-- [Loading-фикстуры: Pinia меток источника, точный выбор драйвера, порты App, настоящие хосты Docker/Доски и геометрия загрузки](tracker-loading-fixtures.md)
+- [История. Loading-фикстуры: Pinia меток источника, точный выбор драйвера, порты App, настоящие хосты Docker/Доски и геометрия загрузки](tracker-loading-fixtures.md)
 - [Снимок после recovery нового владельца для проверки повторного close установщика](installer-recovery-close-snapshot.md)
-- [Арбитр: кнопка resume появляется раньше окончательного сообщения о запуске](arbiter-resume-observation.md)
-- [Общий выбор в фикстурах: видимый список, native adapter, touch-площадка, видимый checkbox и required](select-fixtures.md)
-- [Отказ запуска браузера оставляет Vite открытым](browser-fixture-startup-cleanup.md) —
+- [История. Арбитр: кнопка resume появляется раньше окончательного сообщения о запуске](arbiter-resume-observation.md)
+- [История. Общий выбор в фикстурах: видимый список, native adapter, touch-площадка, видимый checkbox и required](select-fixtures.md)
+- [История. Отказ запуска браузера оставляет Vite открытым](browser-fixture-startup-cleanup.md) —
   ранняя регистрация и закрытие браузера/Vite до удаления кэша и корня артефактов.
 
 - [История. Замер press включает остановку драйвера, если HTTP-приёмник делит его Node event loop](chat-performance-isolation.md)
 - [Унаследованный ELF меняет установку CLI-фикстуры после переноса helper-а](cli-helper-binary-environment.md)
-- [Сроки загрузки Vite и действий Playwright, готовность форм после 401 и матрица реле](browser-navigation-timeout.md)
-- [Типы тестов установки: реестр без UI, Fastify, опись выпуска и TCP-адрес фикстуры](provider-install-type-boundaries.md)
+- [История. Сроки загрузки Vite и действий Playwright, готовность форм после 401 и матрица реле](browser-navigation-timeout.md)
+- [История. Типы тестов установки: реестр без UI, Fastify, опись выпуска и TCP-адрес фикстуры](provider-install-type-boundaries.md)
 - [Изолированные HTTP-фикстуры чата: типы multipart и WebSocket без импорта приложения](http-fixture-fastify-types.md)
 - [Source-фикстуры с установленным ELF и trusted файлы legacy /gate](source-runtime-fixtures.md)
 - [Нативная приёмка Gate: неблокирующее чтение и отмена на FD контекста](../server/release-workflow-validation.md#доверие-по-jobs)
@@ -798,27 +803,19 @@ Git и неизменность основной копии. Без пути к 
 - [Реальный GLM: policy и home фикстуры вне системного tmp, скрываемого песочницей](glm-sandbox-fixture-root.md)
 - [Короткий engine-фильтр может совпасть с именем checkout](engine-filter-path.md)
 - [Временные папки тестов при явном TMPDIR, сторож с setsid на Darwin и предел Unix-сокета](node-guard-temp-root.md)
-- [Transition-stub создаёт inert-предка Teleport-модалки в тесте фокуса](modal-transition-stub.md)
+- [История. Transition-stub создаёт inert-предка Teleport-модалки в тесте фокуса](modal-transition-stub.md)
 - [Фикстуры чистой установки: import closure, tracker, metadata и независимость от CI PATH/версии](clean-checkout-shared-sources.md)
-- [Общий Node-модуль не должен попадать в браузерную программу типов по шаблону](shared-node-typecheck.md)
-- [Суффиксы Vite в проверке путей и транзитивной границы shared/node](vite-import-suffixes.md)
-- [Каталог инструментов не тянет Vue-панели; реестр компилируется с подменами](lazy-panel-imports.md)
+- [История. Общий Node-модуль не должен попадать в браузерную программу типов по шаблону](shared-node-typecheck.md)
+- [История. Суффиксы Vite в проверке путей и транзитивной границы shared/node](vite-import-suffixes.md)
+- [История. Каталог инструментов не тянет Vue-панели; реестр компилируется с подменами](lazy-panel-imports.md)
 - [Лишнее поле прошло схему Fastify: removeAdditional требует проверки propertyNames](fastify-extra-body-fields.md)
 - [Единая команда: песочница, стабы, PTY, termios и ветки b24](cli-sandbox.md)
-- [Проверка типов UI должна видеть импортируемые JS-сторы](ui-typecheck-js-imports.md)
-- [Типизированные модули, Vite URL и lazy-компоненты в unit-загрузчиках](typed-vite-unit-loaders.md)
+- [История. Проверка типов UI должна видеть импортируемые JS-сторы](ui-typecheck-js-imports.md)
+- [История. Типизированные модули, Vite URL и lazy-компоненты в unit-загрузчиках](typed-vite-unit-loaders.md)
 - [Сторожи исходника: TS, поколения трекера, baseline фильтров, квот и внешних stores](typed-source-contracts.md)
-- [Проверка lazy-маршрутов учитывает многострочные объекты и связь пути с компонентом](router-lazy-route-checks.md)
-- [ResizeObserver окна happy-dom нужно перенести в глобальное окружение теста](happy-dom-resize-observer.md)
-- [Изолированный UI preview: область наблюдения Vite и доступ Chromium к loopback](isolated-ui-preview.md)
-- [Electron проверяется в одноразовой сессии D-Bus и GNOME Keyring](electron-keyring-isolation.md)
-- [Изолированное окружение Electron требует явного backend связки ключей](isolated-electron-password-store.md)
-- [Изолированная сессия вернула 1 при PASS внутри = портал документов не снял FUSE-точку doc](isolated-session-doc-portal.md)
-- [Локальное окно: наблюдение событий, запрет SW, настоящий вход и SSE](desktop-window-e2e.md)
-- [Готовый пакет окна: spawn без inspector, fuses и постоянная шифрованная cookie](desktop-window-package.md)
-- [E2E старта окна: ожидание local и входа, мягкий срок, изолированные фикстуры и выход](desktop-startup-e2e.md)
-- [SEA GUI-фикстура: явный выбор местной машины до ожидания рабочего экрана](sea-desktop-fixture.md)
-- [Горячая клавиша меню не срабатывает в тесте = Playwright не доводит клавиши до главного процесса Electron](electron-synthetic-keys.md)
+- [История. Проверка lazy-маршрутов учитывает многострочные объекты и связь пути с компонентом](router-lazy-route-checks.md)
+- [История. ResizeObserver окна happy-dom нужно перенести в глобальное окружение теста](happy-dom-resize-observer.md)
+- [История. Изолированный UI preview: область наблюдения Vite и доступ Chromium к loopback](isolated-ui-preview.md)
 - [Файл теста висит до таймаута = в Node остался открытый BroadcastChannel](node-broadcast-channel.md)
 - [Сквозные фикстуры чата: завершение SSE, ожидание состояния и закрытие окна до сервера](window-store-fixture-close.md)
 - [Версия шапки фикстуры фиксируется до нормализации store](chat-fixture-head-version.md)
@@ -830,20 +827,20 @@ Git и неизменность основной копии. Без пути к 
 - [Намеренное удержание хода расходует общий срок тестовой фикстуры](fixture-held-turn-deadline.md)
 - [IPC-барьер может не удержать child до аварийной остановки](ipc-barrier-lifetime.md)
 - [Порядок событий проверяется при доставке, а не после опроса](event-order-observer.md)
-- [Точное время рендера зависит от подготовки стенда без фиксированных часов](wall-clock-render-fixture.md)
+- [История. Точное время рендера зависит от подготовки стенда без фиксированных часов](wall-clock-render-fixture.md)
 - [Офлайн providers: models/adapters, карточки с профилями доступа, native route и бюджет снимка](providers-offline-fixtures.md)
-- [Веб-тест монтирует SFC дважды — а работает со сторами первого теста](sfc-store-isolation.md)
-- [SFC-бандлы: переиспользование, ранний unmount и очистка дочерних emit Test Utils](sfc-bundle-memory.md)
-- [Всплывашка открывается только в первом тесте файла = Vue запомнил document первого окна](vue-document-cache.md)
-- [Модалка «не открылась» в веб-тесте = стаб Teleport работает только при NODE_ENV=test](teleport-test-environment.md)
+- [История. Веб-тест монтирует SFC дважды — а работает со сторами первого теста](sfc-store-isolation.md)
+- [История. SFC-бандлы: переиспользование, ранний unmount и очистка дочерних emit Test Utils](sfc-bundle-memory.md)
+- [История. Всплывашка открывается только в первом тесте файла = Vue запомнил document первого окна](vue-document-cache.md)
+- [История. Модалка «не открылась» в веб-тесте = стаб Teleport работает только при NODE_ENV=test](teleport-test-environment.md)
 - [Сторож, читающий текст задачи, ловит фикстуру, а не страницу](fixture-text-false-positives.md)
 - [Тест прошёл по другой причине — правило не проверено вовсе](behavioral-test-coverage.md)
-- [Импорты UI и node:test: полный набор экспортов подмены и настоящий routeProviders](view-stub-exports.md)
-- [Проверки после перевода: подмены locale/Vue, URL справки, VPN DTO, DOM и heap](translated-ui-contracts.md)
-- [Фикстуры App и настроек: lazy-модули, UI-фасад, stores и clientScope](settings-window-test-stubs.md)
+- [История. Импорты UI и node:test: полный набор экспортов подмены и настоящий routeProviders](view-stub-exports.md)
+- [История. Проверки после перевода: подмены locale/Vue, URL справки, VPN DTO, DOM и heap](translated-ui-contracts.md)
+- [История. Фикстуры App и настроек: lazy-модули, UI-фасад, stores и clientScope](settings-window-test-stubs.md)
 - [Двойник dock store включает ограничение ширины](tool-host-test-store.md)
-- [Однострочные пояснения функций прошли незамеченными = сторож читаемости видел только TS в web/](readability-guard-scope.md)
-- [DOM equality: скалярные сравнения, старый снимок Android, AST-сторож и общий бюджет памяти](happy-dom-assert-memory.md)
+- [Проверка читаемости изменённых файлов TypeScript и JavaScript](readability-guard-scope.md)
+- [Скалярные сравнения DOM и общий бюджет памяти в тестах Node](happy-dom-assert-memory.md)
 - [Фоновый Bash может сделать проверку SIGINT ложно красной](background-sigint.md)
 - [Пауза в TAP-выводе не доказывает зависание тестов](buffered-test-progress.md)
 - [Замок полного прогона в папке данных, отдельный файл на рабочее дерево](full-suite-lock.md)
@@ -854,11 +851,11 @@ Git и неизменность основной копии. Без пути к 
 - [Протокольные проверки трекера: отдельный пакет и его session/API-контракт](tracker-driver-package.md)
 - [Нет соседнего пакета драйвера: skip; неверный явный путь: ошибка](tracker-package-skips.md)
 - [Настройки роняют вкладку headless-проверки = нужен полный Chromium](headless-shell-settings-crash.md)
-- [Живой замер production-сборки: посредник с CLI-токеном и что под ним не открывается](live-ui-cli-proxy.md)
+- [История. Вход и замеры интерфейса на стенде Vite](../ui-history/browser-grigdesk-auth.md#замеры-интерфейса)
 - [Тест ждёт `OK`, а утилита пишет `ЦЕЛ` = вывод coreutils переведён на язык машины](coreutils-locale.md)
-- [settings-modal-browser-fixture.md](settings-modal-browser-fixture.md) — изолированный стенд общего модала настроек.
+- [История. settings-modal-browser-fixture.md](settings-modal-browser-fixture.md) — изолированный стенд общего модала настроек.
 
-- [Сданные GREEN/RED, проверки updater и закрепление снимка TESTS](release-update-stage-order.md)
+- [Порядок проверок обновления и закрепление снимка TESTS](release-update-stage-order.md)
 
 - [Релизный рецепт, изоляция dependency cache от уборки тестов и установка](../server/lightweight-installer.md).
 

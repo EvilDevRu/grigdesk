@@ -3,15 +3,16 @@ import path from 'node:path';
 import os from 'node:os';
 import { isSea, getAsset } from 'node:sea';
 
+import { assertInstallationReleaseTrust } from './installationPolicy.ts';
 import { assertInstallationPath, readInstallation, readInstalledPointer, writeInstallationJson }
   from '../../../shared/node/installedLayout.ts';
-import { assertInstallationReleaseTrust, installedExecutableSuffix }
+import { installedExecutableSuffix }
   from '../../../shared/node/bundleLayout.ts';
 import { readUpdateProcess } from '../../../shared/node/updateProcessOwner.ts';
 import { readDarwinProcessIdentity, tryDarwinInstallLease } from '../../../shared/node/processIdentity.ts';
 import { InstalledUpdateService } from './installedUpdateService.ts';
 import { runInstalledUpdateWorker } from './installedUpdateWorker.ts';
-import { registerInstalledServerLaunch } from '../../../shared/node/installedServer.ts';
+import { registerInstalledServerLaunch } from './installedServerCommands.ts';
 import { runInstalledCli } from '../legacy-ctl/cli/installedCli.ts';
 import { dataHome } from '../../../shared/runtime/dataHome.ts';
 import type { ReleaseEnvelope } from '../../../shared/runtime/installedUpdateContracts.ts';
@@ -23,7 +24,7 @@ import { verifyReleaseEnvelope } from '../../../shared/node/releaseTrust.ts';
 import { DARWIN_SERVICE_MARKER } from '../../../shared/node/darwinServiceRegistration.ts';
 import { darwinInstalledService } from '../../../shared/node/launchdInstalledService.ts';
 import { acceptDarwinDesktopLaunch } from './darwinDesktopUpdate.ts';
-import { rollbackAttemptPattern } from '../../../shared/node/darwinRollbackAttempt.ts';
+import { rollbackAttemptPattern } from './darwinRollbackAttempt.ts';
 import { stopDarwinVerificationServer } from '../../../shared/node/darwinVerificationStartup.ts';
 
 /**
@@ -234,7 +235,7 @@ export async function runMaintenance(argv: string[]): Promise<number> {
     env.GRIGDESK_DESKTOP_DATA_DIR = receipt.userData;
     env.GRIGDESK_ENV_FILE = path.join(receipt.dataHome, '.env');
 
-    for (const key of ['APPIMAGE', 'APPDIR', 'NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE']) {
+    for (const key of ['APPIMAGE', 'APPDIR', 'NODE_OPTIONS']) {
       delete env[key];
     }
 

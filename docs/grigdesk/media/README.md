@@ -1,10 +1,11 @@
 # Видео и речь
 
-Читай при изменении встреч, расшифровки, диктовки, голосов и установки речевых компонентов.
-
-Разбор записей встреч, расшифровка, диктовка и синтез речи.
+Разбор записей встреч, расшифровка, диктовка, установка речевых моделей и синтез речи.
 
 Читай перед правкой: `server/src/lib/media`, `server/src/modules/media`, `server/src/lib/speech`.
+
+В [Qt](qt-meetings.md) на Linux и Android воспроизведение использует Qt Multimedia.
+Описания компонентов Vue и проверок из `tests/web` относятся к истории интерфейса.
 
 ## Устройство
 
@@ -39,6 +40,6 @@
 - [Штатный Python: имена python3 и ссылки родительских каталогов](speech-managed-paths.md)
 - [Медиа: runtime отдельно от исходников](runtime-storage-boundary.md)
 - [Расшифровка видео сплошным потоком = у неё не было стилевой подсказки](transcription-style-prompt.md)
-- [Browser speech: onend не означает «включить снова»](browser-speech-end-handling.md)
-- [Android WebView: объявленный on-device API может завершить renderer](webview-local-speech.md)
+- [История. Browser speech: onend не означает «включить снова»](browser-speech-end-handling.md)
+- [История. Android WebView: объявленный on-device API может завершить renderer](webview-local-speech.md)
 - [Live Whisper — rolling decode, а не WebM-чанки и не настоящий streaming encoder](whisper-rolling-decode.md)

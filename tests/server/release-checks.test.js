@@ -154,7 +154,7 @@ test('проверки CLI: план, ворота и acceptance сохраня�
     TEST_MODE: 'skip',
     TEST_SKIP_REASON: 'Владелец принял риск',
     SERVER_RESULT: 'skipped',
-    WEB_RESULT: 'skipped',
+    QT_RESULT: 'skipped',
   };
   const run = (command, overrides = {}) => execFileSync(process.execPath, [script, command, file], {
     env: { ...env, ...overrides },

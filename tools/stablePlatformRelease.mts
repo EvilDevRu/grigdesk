@@ -1,8 +1,7 @@
 import { buildReleaseIdentity, parseProductVersion } from '../shared/runtime/productReleaseVersion.ts';
 
 export const stablePlatforms = [
-  'linux-x64', 'darwin-arm64', 'linux-arm64', 'windows-x64',
-  'windows-arm64', 'android-arm64', 'android-x86_64',
+  'linux-x64', 'linux-arm64', 'android-arm64', 'android-x86_64',
 ] as const;
 
 export type StablePlatform = typeof stablePlatforms[number];
@@ -53,16 +52,6 @@ export function resolveStablePlatformRelease(input: StablePlatformInput) {
 }
 
 /**
- * Проверочный Android A использует зарезервированный dev-номер для APK.
- * Остальные платформы готовят обновление внутри стабильного канала.
- */
-export function previousStablePlatformIdentity(plan: ReturnType<typeof resolveStablePlatformRelease>,
-  platform: StablePlatform) {
-  return platform === 'android-arm64' || platform === 'android-x86_64'
-    ? plan.androidPrevious : plan.previous;
-}
-
-/**
  * Связывает каждую платформу с точными файлами публичной выдачи. Манифест
  * и подписи остаются в архиве и сохраняют их локальные имена.
  */
@@ -79,9 +68,7 @@ export function stableAssetNames(platform: StablePlatform, version: string): str
     return [`grigdesk-${version}-${platform}.apk`];
   }
 
-  const name = platform === 'darwin-arm64' ? 'macos-arm64' : platform;
-
-  return [`grigdesk-${version}-${name}-offline.zip`];
+  return [`grigdesk-${version}-${platform}-offline.zip`];
 }
 
 type PublicFile = {
@@ -101,7 +88,7 @@ export interface StableAssetPart {
 }
 
 /**
- * Общее доказательство допускает строго семь уникальных целей одного run.
+ * Общее доказательство допускает только полный набор уникальных целей одного run.
  * Хеш каждого выходного файла должен прийти из проверившего его job.
  */
 export function collectStableAssetProof(

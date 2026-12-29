@@ -204,17 +204,17 @@ test('DO-02: навигация получает публичную инстру
   assert.match(asset.headers['content-type'], /application\/json/u);
   assert.deepEqual(asset.json(), { error: 'not_found' });
 
-  const electron = await fixture.app.inject({
+  const spoofed = await fixture.app.inject({
     method: 'GET',
     url: '/',
     headers: {
       accept: 'text/html',
-      'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) GrigDeskWindow/main Electron/44.7.0',
+      'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) GrigDesk Qt/1.0',
     },
   });
 
-  assert.equal(electron.statusCode, 200);
-  assert.equal(electron.payload, navigation.payload);
+  assert.equal(spoofed.statusCode, 200);
+  assert.equal(spoofed.payload, navigation.payload);
 });
 
 test('DO-03: неизвестные API и POST не отдают SPA ни с сессией, ни без', async (t) => {

@@ -38,7 +38,8 @@ func Delegate(root, name string, args []string) error {
 		}
 		return Exec(root, file, args)
 	case "desktop":
-		return Exec(root, filepath.Join(root, "deploy", "desktop.sh"), args)
+		return Exec(root, "node", append([]string{filepath.Join(root, "server", "src", "lib",
+			"selectSeaServer.ts")}, args...))
 	case "mobile", "release":
 		return Exec(root, filepath.Join(root, "tools", name), args)
 	case "dist":

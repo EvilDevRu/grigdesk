@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { Window } from '../../server/node_modules/happy-dom/lib/index.js';
 import { compileHelpSources } from '../../shared/node/helpSources.ts';
 import { buildHelpSite } from '../../server/scripts/help/buildHelpSite.mts';
 import vm from 'node:vm';
@@ -40,7 +42,7 @@ test('HELP-W1: реальный static build содержит тот же кор
 
   const licenses = await collectLicenses(licenseStage, { extraPackages: packages });
 
-  assert.ok(licenses.packages.some((entry) => entry.name === 'mermaid'));
+  assert.ok(!licenses.packages.some((entry) => ['vue', 'vite'].includes(entry.name)));
   assert.ok(licenses.packages.some((entry) => entry.name === 'marked'));
 
   const actual = JSON.parse(await readFile(path.join(output, 'help.json'), 'utf8'));
@@ -51,7 +53,8 @@ test('HELP-W1: реальный static build содержит тот же кор
   assert.match(html, /\.\/assets\//u);
   assert.doesNotMatch(html, /\/api\/help|web\/src|localhost|\.state/u);
   assert.ok(packages.some((file) => file.endsWith('/node_modules/marked')));
-  assert.ok(packages.some((file) => file.endsWith('/node_modules/mermaid')));
+  await readFile(path.join(output, 'assets/reader.js'));
+  await readFile(path.join(output, 'assets/reader.css'));
 
   const latest = await readFile(path.join(output, 'latest.js'), 'utf8');
 
@@ -59,6 +62,84 @@ test('HELP-W1: реальный static build содержит тот же кор
   assert.doesNotMatch(latest, /channel\.json/u);
 });
 
+
+test('HELP-READER: поиск и смена языка работают в файлах поставки без сервера', async (t) => {
+  const sourceRoot = path.resolve(import.meta.dirname, '../..');
+  const output = await mkdtemp(path.join(os.tmpdir(), 'help-reader-'));
+  const identity = { version: '0.1.0', commit: 'c'.repeat(40) };
+  const window = new Window({
+    url: 'https://guide.test/index.html?locale=ru#/help/plugins',
+    settings: {
+      disableJavaScriptEvaluation: true,
+      disableJavaScriptFileLoading: true,
+      disableCSSFileLoading: true,
+    },
+  });
+
+  t.after(() => window.happyDOM.close());
+  t.after(() => rm(output, { recursive: true, force: true }));
+  await buildHelpSite({
+    sourceRoot,
+    output,
+    bundle: await compileHelpSources(sourceRoot, identity),
+    englishBundle: await compileHelpSources(sourceRoot, identity, 'en'),
+  });
+
+  const { document, location, history, navigator, localStorage } = window;
+  const html = await readFile(path.join(output, 'index.html'), 'utf8');
+  const script = await readFile(path.join(output, 'assets/reader.js'), 'utf8');
+  const resources = new Map<string, string>();
+  const requests: string[] = [];
+
+  for (const filename of ['help.json', 'help.en.json']) {
+    resources.set('./' + filename, await readFile(path.join(output, filename), 'utf8'));
+  }
+
+  document.body.innerHTML = html.split('<body>')[1]!.split('</body>')[0]!;
+  vm.runInNewContext(script, {
+    window,
+    document,
+    location,
+    history,
+    navigator,
+    localStorage,
+    URL,
+    URLSearchParams,
+    TextEncoder,
+    AbortSignal,
+    fetch: async (url: string) => {
+      requests.push(url);
+
+      return {
+        ok: resources.has(url),
+        json: async () => JSON.parse(resources.get(url)!),
+      };
+    },
+  });
+  await setImmediate();
+  assert.equal(document.querySelector('article h1')?.textContent, 'Плагины');
+
+  const query = document.querySelector('input')!;
+
+  query.value = 'artifacts-cleanup';
+  query.dispatchEvent(new window.Event('input'));
+  assert.equal(document.querySelector('#articles a')?.getAttribute('href'), '#/help/data-and-backups');
+  location.hash = '#/help/data-and-backups';
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.match(document.querySelector('article')!.textContent, /grigdesk-ctl artifacts-cleanup --inventory/u);
+  assert.ok(document.querySelectorAll('#headings a').length > 0);
+
+  const language = document.querySelector('select')!;
+
+  language.value = 'en';
+  language.dispatchEvent(new window.Event('change'));
+  await setImmediate();
+  assert.equal(document.documentElement.lang, 'en');
+  assert.equal(document.querySelector('article h1')?.textContent, 'Data and backups');
+  assert.equal(location.hash, '#/help/data-and-backups');
+  assert.equal(location.search, '?locale=en');
+  assert.deepEqual(requests, ['./help.json', './help.en.json']);
+});
 
 test('HELP-READER-LATEST: redirect сохраняет locale/search/hash и выбирает подпись читателя', async () => {
   let redirected = '';

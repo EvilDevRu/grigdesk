@@ -10,13 +10,40 @@ import test from 'node:test';
 
 import { ChatInTurnLedger } from '../../server/src/lib/chat/inTurnLedger.ts';
 import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
-import { decodeChatWindow, decodeInTurnPage } from '../../web/src/shared/chatContracts.ts';
 import {
   chatAppFixture,
   saveChat,
   turnBody,
   waitFor,
 } from './helpers/chat-turns.js';
+
+/**
+ * Проверяем обязательные поля выдачи на уровне HTTP. Сохранённые квитанции
+ * и части ответа должны одинаково прочитаться после перезапуска сервера.
+ */
+function decodeInTurnPage(page) {
+  assert.ok(Array.isArray(page.entries));
+
+  for (const entry of page.entries) {
+    for (const key of ['runId', 'chatKey', 'text']) {
+      assert.equal(typeof entry[key], 'string');
+    }
+
+    assert.equal(typeof entry.revision, 'number');
+    assert.equal(typeof entry.sequence, 'number');
+
+    if (typeof entry.messageId === 'string') {
+      const states = ['accepted', 'delivering', 'forwarded', 'consumed', 'failed', 'unknown'];
+
+      assert.ok(states.includes(entry.state));
+    } else {
+      assert.equal(typeof entry.assistantMessageId, 'string');
+      assert.equal(typeof entry.complete, 'boolean');
+    }
+  }
+
+  return page;
+}
 
 function deferred() {
   let resolve;
@@ -694,8 +721,12 @@ test('после обрыва до отметки о переносе startup с
     state: 'forwarded',
   });
 
-  decodeChatWindow(beforeWindow.window, beforeWindow.chat.messages);
-  assert.equal(beforeWindow.chat.messages[hint.index].receipt.state, 'forwarded');
+  const target = beforeWindow.chat.messages[hint.index];
+
+  assert.equal(target.messageId, hint.messageId);
+  assert.equal(target.runId, hint.runId);
+  assert.equal(target.sequence, hint.sequence);
+  assert.equal(target.receipt.acceptedAt, hint.acceptedAt);
   await app.close();
   marker.mock.restore();
 
@@ -871,11 +902,21 @@ test('окно после импорта сверяет уточнение с и
 
   const result = (await app.inject(url + '&before=' + encodeURIComponent(last.window.before))).json();
 
-  assert.equal(result.window.receipts.length, 1);
-  assert.equal(result.window.receipts[0].index, 0);
-  assert.equal(result.chat.messages[0].receipt, undefined);
-  decodeChatWindow(result.window, result.chat.messages);
-  assert.equal(result.chat.messages[0].receipt.acceptedAt, now);
-  assert.equal(result.chat.messages[0].receipt.state, 'consumed');
-  assert.equal(result.chat.messages.filter((row) => row.receipt).length, 1);
+  assert.deepEqual(result.window.receipts, [{
+    index: 0,
+    runId,
+    messageId: 'old-message-0',
+    sequence: 1,
+    revision: 4,
+    acceptedAt: now,
+    state: 'consumed',
+  }]);
+
+  const [hint] = result.window.receipts;
+  const target = result.chat.messages[hint.index];
+
+  assert.equal(target.runId, hint.runId);
+  assert.equal(target.messageId, hint.messageId);
+  assert.equal(target.sequence, hint.sequence);
+  assert.equal(target.receipt, undefined);
 });

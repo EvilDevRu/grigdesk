@@ -5,6 +5,30 @@ import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
 
+// Зависимости Qt Quick, XCB, Wayland и мультимедиа одни и те же у пакета
+// и у чистой машины приёмки. Сборка использует заголовки дополнительно.
+export const qtRuntimePackages = [
+  'libopengl0', 'libgl1', 'libegl1', 'libgbm1', 'libdrm2', 'libxkbcommon-x11-0',
+  'libxcb-cursor0', 'libxcb-icccm4', 'libxcb-image0', 'libxcb-keysyms1', 'libxcb-randr0',
+  'libxcb-render-util0', 'libxcb-shape0', 'libxcb-xkb1', 'libxcb-sync1', 'libxcb-xfixes0',
+  'libxcb-glx0', 'libx11-xcb1', 'libxext6', 'libxrandr2', 'libwayland-client0',
+  'libwayland-cursor0', 'libwayland-egl1', 'libfontconfig1', 'libdbus-1-3', 'libpulse0',
+  'libsecret-1-0', 'libglib2.0-0', 'libgssapi-krb5-2', 'libbrotli1', 'libstdc++6',
+] as const;
+
+/**
+ * Сборка и проверка deb используют одну строку Depends.
+ * В deb всегда есть окно, у которого на x64 минимум выше серверного.
+ */
+export function debDependencies(glibc: string): string {
+  const [major, minor] = glibc.split('.').map(Number);
+  const minimum = major! < 2 || major === 2 && minor! < 34 ? '2.34' : glibc;
+
+  return [
+    `libc6 (>= ${minimum})`, 'curl', 'gzip', 'coreutils', 'fuse3 | fuse', ...qtRuntimePackages,
+  ].join(', ');
+}
+
 /**
  * Плоские имена задают состав локального источника для ZIP и deb.
  * Имя индекса соответствует тому же каналу, что закреплён в скрипте.

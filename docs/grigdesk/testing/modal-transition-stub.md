@@ -1,5 +1,8 @@
 # Заглушка Transition делает предка Teleport-модалки inert
 
+> **История.** Здесь описаны тесты прежнего клиента и их окружение.
+> Актуальные команды приведены в [проверках Qt](unified-client-checks.md).
+
 В component-тестах модалки с настоящим Teleport стандартная заглушка Vue Test Utils
 создаёт `transition-stub` между body и overlay. Общий modalEnvironment регистрирует
 сам overlay, а остальные дочерние элементы body делает inert. Из-за искусственного

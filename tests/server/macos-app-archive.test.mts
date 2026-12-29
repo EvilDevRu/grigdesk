@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 
 import { canonicalJson } from '../../shared/lib/canonicalJson.ts';
 import { installationCandidate, MAC_APP_EXECUTABLE } from '../../shared/node/bundleLayout.ts';
-import { materializeMacDesktop, verifyMacDesktopZip } from '../../shared/node/macosAppArchive.ts';
+import { materializeMacDesktop, verifyMacDesktopZip } from '../fixtures/release-v2/macosAppArchive.ts';
 import { extractReleaseArtifact } from '../../shared/node/releaseArchive.ts';
 import { verifyReleaseEnvelope } from '../../shared/node/releaseTrust.ts';
 import {

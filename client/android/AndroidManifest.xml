@@ -7,10 +7,13 @@
     <!-- Для прямого подключения требуется только сеть, доступ к общим файлам не запрашиваем. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <!-- Согласие запрашивается только после включения или явной проверки уведомлений. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    @probe_permissions@
     <application
         android:name="org.qtproject.qt.android.bindings.QtApplication"
         android:label="-- %%INSERT_APP_NAME%% --"
@@ -19,12 +22,31 @@
         android:hardwareAccelerated="true"
         android:allowBackup="false">
         <meta-data android:name="com.grigdesk.distribution" android:value="@GRIGDESK_QT_DISTRIBUTION@"/>
+        <receiver
+            android:name="local.grigdesk.qtpreview.PipelineWidget"
+            android:label="@string/pipeline_widget_title"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pipeline_widget_info"/>
+        </receiver>
+        <service
+            android:name="local.grigdesk.qtpreview.PipelineWidget$Update"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true"/>
+        <activity
+            android:name="local.grigdesk.qtpreview.PipelineWidget$Open"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:exported="false"
+            android:excludeFromRecents="true"/>
+        @probe_service@
         <activity
             android:name="local.grigdesk.qtpreview.PairScanner"
             android:exported="false"
             android:theme="@style/zxing_CaptureTheme"/>
         <activity
-            android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:name="@qt_activity@"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|
                 layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:launchMode="singleTop"

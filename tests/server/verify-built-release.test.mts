@@ -8,9 +8,10 @@ import { shellQuote } from '../../shared/lib/shellQuote.ts';
 import { sha256File } from '../../shared/node/hash.ts';
 import { buildStableLinuxZip } from '../../tools/linuxOfflinePackage.mts';
 import { buildDeb } from '../../tools/buildDeb.mts';
-import { buildDesktopRelease } from '../../tools/buildDesktopRelease.mts';
+import { qtBuildEnvironment } from '../../tools/releaseEnvironment.mts';
+import { buildQtRelease } from '../../tools/buildQtRelease.mts';
 import { run } from '../../tools/bundle.mts';
-import type { BundleBuildInput } from '../../tools/bundleSteps.mts';
+import type { BundleBuildInput } from '../../tools/installedBundle.mts';
 import { resolveReleaseChecks } from '../../tools/releaseChecks.mts';
 import { installedBuild, loadInstalledModule } from '../helpers/installedBuildFixture.mjs';
 
@@ -74,16 +75,18 @@ test('VERIFY-BUILT-INSTALLATION: официальный verifier доказыв�
       // Обычная серверная проверка не скачивает Qt и инструменты AppImage.
       if (name === 'window' && process.env.GRIGDESK_TEST_QT_RELEASE === '1') {
         const modules = execFileSync('go', ['env', 'GOMODCACHE'], { encoding: 'utf8' }).trim();
-        const image = await buildDesktopRelease({
+        const image = await buildQtRelease({
           ...input,
           env: {
             ...input.env,
+            ...await qtBuildEnvironment(root),
+            GRIGDESK_QT_PREFIX: process.env.GRIGDESK_QT_PREFIX,
+            GRIGDESK_APPIMAGE_TOOLS_PATH: process.env.GRIGDESK_APPIMAGE_TOOLS_PATH,
             GOMODCACHE: modules,
             GOPROXY: 'off',
           },
           root,
-          target: 'linux-x64',
-        }, { run });
+        }, run);
 
         return fs.readFile(image);
       }
@@ -101,6 +104,31 @@ test('VERIFY-BUILT-INSTALLATION: официальный verifier доказыв�
 
         return `#!/bin/sh\nprintf '%s\\n' ${shellQuote(JSON.stringify(info))}\n`;
       }
+
+      if (name === 'window') {
+        // Проба должна пройти через распакованный AppRun. Запуск прямо
+        // из образа не получит каталог приложения и завершится ошибкой.
+        return [
+          '#!/bin/sh',
+          'set -eu',
+          'case "$1" in',
+          '  --appimage-extract)',
+          '    mkdir -p squashfs-root',
+          '    cp "$0" squashfs-root/grigdesk',
+          '    ln -s grigdesk squashfs-root/AppRun',
+          '    ;;',
+          '  --grigdesk-release-probe)',
+          '    test "$0" = "$APPDIR/AppRun"',
+          '    test -x "$APPIMAGE"',
+          `    printf '%s\\n' ${shellQuote(JSON.stringify(metadata))}`,
+          '    ;;',
+          '  *) exit 1 ;;',
+          'esac',
+          '',
+        ].join('\n');
+      }
+
+      assert.equal(name, 'server');
 
       const server = {
         format: 1,
@@ -122,7 +150,6 @@ test('VERIFY-BUILT-INSTALLATION: официальный verifier доказыв�
           entryCount: 1
         },
       };
-      const info = name === 'server' ? server : metadata;
       const proof = {
         verified: true,
         version: metadata.version,
@@ -132,7 +159,7 @@ test('VERIFY-BUILT-INSTALLATION: официальный verifier доказыв�
       };
 
       return '#!/bin/sh\ncase "$1" in\n'
-        + `--runtime-info) printf '%s\\n' ${shellQuote(JSON.stringify(info))} ;;\n`
+        + `--runtime-info) printf '%s\\n' ${shellQuote(JSON.stringify(server))} ;;\n`
         + `--verify) printf '%s\\n' ${shellQuote(JSON.stringify(proof))} ;;\n`
         + `*) printf '%s\\n' ${shellQuote(JSON.stringify(metadata))} ;;\nesac\n`;
     },

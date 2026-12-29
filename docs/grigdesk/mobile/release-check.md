@@ -1,30 +1,23 @@
-# Проверка release-сборки до подписи
+# Проверка выпуска Android
 
-Android release-вариант можно собрать и проверить без создания постоянного ключа.
-Если `GRIGDESK_ANDROID_STORE_FILE` не задан, Gradle не подключает signingConfig и создаёт
-`mobile/android/client/build/outputs/apk/release/client-release-unsigned.apk`.
+Для локальной сборки Qt используйте `tools/mobile release` или
+`grigdesk-ctl mobile release`. Сборка предполагает существующие хранилище
+и запись с закрытым ключом. Путь и имя записи задают `GRIGDESK_ANDROID_STORE_FILE`
+и `GRIGDESK_ANDROID_KEY_ALIAS`. Пароли передают через `GRIGDESK_ANDROID_STORE_PASSWORD`
+и `GRIGDESK_ANDROID_KEY_PASSWORD` без записи в исходники или аргументы команд.
 
-После подготовки Java/SDK и встроенного полного UI по [инструкции сборки](android-build.md):
+Сначала выполняется [проверка инструментов](android-build.md#подготовка).
+Компиляция идёт с отключённой подписью Qt. Сборщик передаёт переменные подписи
+только после успешной сборки. Из записи хранилища `keytool` экспортирует публичный
+сертификат. `apksigner` подписывает временную копию APK и проверяет подпись.
+Отпечаток SHA256 должен совпасть с отпечатком выбранной записи.
 
-```bash
-cd mobile/android
-./gradlew --no-daemon --max-workers=2 :client:assembleRelease :client:lintRelease
-```
+`aapt2 dump badging` проверяет имя пакета, версию, начальную Activity, ABI и отсутствие
+отладки. `zipalign -c -P 16 4` проверяет выравнивание. После проверок файл появляется
+в `state/mobile-apk/` папки данных или в `GRIGDESK_MOBILE_APK_DIR`. Рядом сохраняется
+одноимённый JSON с версией, режимом, ABI, размером, хешем файла и сертификата.
+У x86_64 перед расширением добавляется `-x86_64`.
 
-Эта проверка компилирует release Java/resources и выполняет lint. В итоговом manifest
-нет разрешённой отладки; `allowBackup` и `usesCleartextTraffic` отключены.
-`MainActivity` включает WebView debugging только при Android-флаге DEBUGGABLE.
-
-Unsigned APK не является опубликованным выпуском: `apksigner verify` ожидаемо
-отклоняет отсутствие подписи. Его не размещают под именем `grigdesk-mobile.apk`
-и не предлагают телефону как обновление. Существующий ключ, проверенная подпись и
-metadata требуются для `tools/mobile release` после решения владельца.
-
-Release сборка/lint не подтверждают физическую биометрию, Keystore, lifecycle и
-установку поверх прежней версии: они проверяются отдельно на устройстве.
-
-`tools/mobile release` требует уже существующий ключ через GRIGDESK_ANDROID_STORE_FILE,
-GRIGDESK_ANDROID_STORE_PASSWORD, GRIGDESK_ANDROID_KEY_PASSWORD и GRIGDESK_ANDROID_KEY_ALIAS.
-Результаты —grigdesk-mobile-release.apk и grigdesk-mobile-release.json в папке APK.
-Версия 0.1.0 и versionCode100 до первого выпуска не повышаются. Эта команда не публикует
-обновление через сервер и не создаёт новый ключ.
+Проверяйте [обновление прежней установки](app-rename-transition.md) на устройстве
+с тем же ключом и предназначенной для него ABI. Локальная команда не публикует APK.
+Состояние автоматической поставки описано в [релизном процессе](../server/release-workflow-validation.md).

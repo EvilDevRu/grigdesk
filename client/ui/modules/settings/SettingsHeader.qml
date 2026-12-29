@@ -68,6 +68,14 @@ ColumnLayout {
             Layout.rightMargin: Skin.space.xs
         }
         DeskButton {
+            objectName: "settingsHelp"
+            enabled: bar.pane.desk.connected
+            flatStyle: true
+            symbol: "help"
+            description: bar.labels.guideTitle
+            onClicked: bar.pane.desk.help("settings")
+        }
+        DeskButton {
             objectName: "settingsFindButton"
             visible: bar.pane.phone
             flatStyle: true

@@ -3,7 +3,7 @@
   "name": "Пример TypeScript",
   "version": "1.0.0",
   "api": 1,
-  "description": "Проверяемый сервер и панель Vue с публичными типами GrigDesk",
+  "description": "Серверный плагин с публичными типами GrigDesk, настройкой и данными об использовании",
   "install": {
     "npm": []
   },
@@ -12,22 +12,10 @@
     "grigdesk": ">=0.1.0"
   },
   "entrypoints": {
-    "server": "server.js",
-    "web": {
-      "dir": "ui",
-      "entry": "panel.js",
-      "css": [
-        "panel.css"
-      ]
-    }
+    "server": "server.js"
   },
   "contributes": {
-    "panels": [
-      {
-        "title": "Пример TypeScript",
-        "group": "dock"
-      }
-    ],
+    "panels": [],
     "slots": [
       {
         "slot": "provider.popover.after-bars",

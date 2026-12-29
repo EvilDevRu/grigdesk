@@ -8,7 +8,7 @@ const execute = promisify(execFile);
 const hashPattern = /^[a-f0-9]{64}$/u;
 const tokenPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu;
 
-export interface PreparedServerRuntime {
+interface PreparedServerRuntime {
   packageId: string;
   root: string;
   node: string;
@@ -27,7 +27,7 @@ export interface ServerBinaryVerification {
   nativeBindingsVerified: number;
 }
 
-export interface ServerBinaryProbeOptions {
+interface ServerBinaryProbeOptions {
   signal?: AbortSignal;
   home?: string;
   expectPackageId?: string;

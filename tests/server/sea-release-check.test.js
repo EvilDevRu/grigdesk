@@ -62,7 +62,8 @@ test('REVIEW-P6: обычный preflight не вызывает SEA, отдел�
 
   await mkdir(path.join(root, 'tools'));
   await mkdir(path.join(root, 'server'));
-  await mkdir(path.join(root, 'web'));
+  await mkdir(path.join(root, 'tools/ci'));
+  await writeFile(path.join(root, 'tools/ci/run-qt.sh'), 'echo "qt $1" >> "$SEA_TRACE"\n');
   await writeFile(path.join(root, 'VERSION'), '0.1.0\n');
 
   for (const name of ['release-check', 'server-sea-check']) {
@@ -86,5 +87,5 @@ test('REVIEW-P6: обычный preflight не вызывает SEA, отдел�
   const trace = (await readFile(path.join(root, 'trace'), 'utf8')).trim().split('\n');
 
   assert.equal(trace.some((line) => /build:sea|test:sea/.test(line)), false);
-  assert.deepEqual(trace, ['test', 'test', 'run build']);
+  assert.deepEqual(trace, ['test', 'qt test']);
 });

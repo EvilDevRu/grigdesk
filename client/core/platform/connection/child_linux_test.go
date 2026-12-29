@@ -152,7 +152,7 @@ func TestChildEnvironment(t *testing.T) {
 	for _, key := range blocked {
 		t.Setenv(key, "parent-value")
 	}
-	t.Setenv("HOME", root+"/home")
+	t.Setenv("HOME", root+"/home/test")
 	t.Setenv("PATH", "/parent/first:/parent/second")
 	t.Setenv("GRIGDESK_PORT", "65500")
 	config := runtimeConfig{Root: root, Node: "/node/bin/node", CLIPaths: []string{"/tools"}}
@@ -166,7 +166,7 @@ func TestChildEnvironment(t *testing.T) {
 			t.Errorf("Переменная родителя %s передана серверу", key)
 		}
 	}
-	path := root + "/bin:" + root + "/home/.local/bin:/node/bin:/tools:/parent/first:/parent/second"
+	path := root + "/bin:" + root + "/home/test/.local/bin:/node/bin:/tools:/parent/first:/parent/second"
 	if env["PATH"] != path || env["GRIGDESK_PORT"] != "8143" {
 		t.Fatal(env["PATH"], env["GRIGDESK_PORT"])
 	}

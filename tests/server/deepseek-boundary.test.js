@@ -8,7 +8,9 @@ import { promisify } from 'node:util';
 import { ensureTestAdmittedDeepSeekBinary } from '../helpers/deepseekBinary.mts';
 import { createGlmBinaryFixtureRoot } from '../helpers/glmBinary.mts';
 import { removePrivateTree } from '../../shared/node/files.ts';
-import { startDeepSeekLoopback, writeDeepSeekLoopbackOverlay } from '../helpers/deepseekLoopback.mts';
+import {
+  deepSeekUsesMessages, startDeepSeekLoopback, writeDeepSeekLoopbackOverlay,
+} from '../helpers/deepseekLoopback.mts';
 import { startGlmLoopback } from '../helpers/glmLoopback.mts';
 import { writeGlmEgressGuard } from '../helpers/glmProductionFixture.mts';
 
@@ -63,17 +65,19 @@ test('изолированный server и Factory работают через �
 
   await fs.writeFile(document, '{}\n', { mode: 0o600 });
 
+  const messages = deepSeekUsesMessages(candidate.info.upstreamVersion);
   const patch = await writeDeepSeekLoopbackOverlay({
     root: path.join(root, 'fixtures'),
     artifact: path.join(root, 'data/cache/packages', candidate.info.packageId, 'generation'),
     endpoint: deepseek.endpoint,
-    document,
+    document: messages ? undefined : document,
   });
   const input = path.join(root, 'fixtures/input.json');
 
   await fs.writeFile(input, JSON.stringify({
     packageId: candidate.info.packageId,
     deepseekPatch: patch,
+    deepseekModel: JSON.stringify(['deepseek-official', messages ? 'deepseek-flash' : 'deepseek-v4-flash']),
     glmEndpoint: glm.endpoint,
     egressGuard: await writeGlmEgressGuard(path.join(root, 'fixtures')),
   }));

@@ -2,8 +2,7 @@
 // или окно. Модуль не тянет зависимости: его использует и лёгкий helper
 // установленного ctl, и полный source-CLI.
 
-// Electron сам переносит окно в scope app-<build.executableName>-<pid>.scope
-// (desktop/package.json); сервер окна и ходы его агентов наследуют этот scope.
+// Сторож сохраняет защиту для дочерних процессов графической сессии.
 const WINDOW_SCOPE = /^app-grigdesk-\d+\.scope$/u;
 
 /**

@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 
-import { build } from '../../../web/node_modules/esbuild/lib/main.js';
+import { build } from '../../../server/node_modules/esbuild/lib/main.js';
 import Fastify from '../../../server/node_modules/fastify/fastify.js';
 import pluginsModule from '../../../server/src/modules/plugins/index.ts';
 import authPlugin from '../../../server/src/plugins/auth.ts';

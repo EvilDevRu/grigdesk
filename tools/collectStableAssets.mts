@@ -17,10 +17,7 @@ const hex = /^[a-f0-9]{64}$/u;
 const positive = /^[1-9][0-9]*$/u;
 const nativeProofName = 'stable-native-proof.json';
 const groups = {
-  'darwin-arm64': ['darwin-arm64'],
   'linux-arm64': ['linux-arm64'],
-  'windows-x64': ['windows-x64'],
-  'windows-arm64': ['windows-arm64'],
   android: ['android-arm64', 'android-x86_64'],
 } as const;
 
@@ -46,13 +43,8 @@ interface Collection {
   publicKeyPem: string;
 }
 
-const windowsFiles = [
-  'grigdesk-install.ps1', 'grigdesk-install.ps1.sha256', 'grigdesk-install.ps1.sig',
-  'grigdesk-maintenance.exe', 'release.json', 'desktop.exe', 'server.zip',
-];
-
 const sourceFiles = (platform: NativePlatform) => platform.startsWith('android-') ? ['grigdesk.apk']
-  : platform.startsWith('windows-') ? windowsFiles : offlinePackageFiles('release');
+  : offlinePackageFiles('release');
 
 /**
  * Читает маленький обычный JSON из отдельного каталога артефакта.

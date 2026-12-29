@@ -1,30 +1,18 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 
-import { fixtureGo } from '../../helpers/goBuildFixture.mts';
 import { fixture } from '../../server/helpers/ctlBuildFixture.js';
-import { repository, menuTitle, down } from './menuFixture.mts';
+import { menuTitle, down } from './menuFixture.mts';
 import { startPty } from './pty.mts';
 
 /**
  * Та же build-фикстура получает настоящий CLI вместо справочного стаба.
  * Все сборщики, установщики и системные команды остаются отдельными безопасными заглушками.
  */
-export async function terminalBuildFixture(t: TestContext, useGo = process.env.GRIGDESK_CTL_TEST_GO === '1') {
+export async function terminalBuildFixture(t: TestContext) {
   const box = await fixture(t, { binary: false });
-
-  for (const name of ['cli', 'shared/i18n', 'shared/runtime', 'shared/desktop', 'shared/node',
-    'server/src/lib/runtimePaths.ts', 'server/src/lib/runtimeBuildContext.ts', 'VERSION']) {
-    await cp(path.join(repository, name), path.join(box.root, name), { recursive: true });
-  }
-
-  if (!useGo) {
-    for (const relative of ['tests/fixtures/legacy-ctl/cli', 'tests/fixtures/release-v2']) {
-      await cp(path.join(repository, relative), path.join(box.root, relative), { recursive: true });
-    }
-  }
 
   const cgroup = path.join(box.env.HOME, 'cgroup');
   const calls = path.join(box.env.HOME, 'menu-calls');
@@ -59,10 +47,6 @@ export async function terminalBuildFixture(t: TestContext, useGo = process.env.G
     root: box.root,
     node: process.execPath,
   }));
-  await writeFile(path.join(box.root, 'bin/grigdesk-app'), [
-    '#!/bin/bash',
-    `echo fixture-open >> '${calls}'`,
-  ].join('\n'), { mode: 0o755 });
 
   const insert = [
     'process.stdout.write("fixture-out " + args.join(" ") + "\\n");',
@@ -80,18 +64,10 @@ export async function terminalBuildFixture(t: TestContext, useGo = process.env.G
     await writeFile(file, original.replace('process.exit(', insert + '\nprocess.exit('), { mode: 0o755 });
   }
 
-  const executable = useGo ? fixtureGo('grigdesk-ctl') : '/bin/bash';
-  const prefix = useGo ? [] : [path.join(box.root, 'bin/grigdesk-ctl')];
-
-  if (useGo) {
-    Object.assign(env, { GRIGDESK_CTL_CHECKOUT_ROOT: box.root });
-
-  }
-
   return {
     ...box,
     env,
-    argv: (args: string[]) => [executable, ...prefix, ...args],
+    argv: (args: string[]) => [box.ctl, ...args],
   };
 }
 
@@ -109,21 +85,20 @@ export function launchBuild(t: TestContext, box: Awaited<ReturnType<typeof termi
 }
 
 /**
- * Порядок пунктов совпадает с меню: all/server/web/window/apk/qt.
+ * Порядок пунктов совпадает с меню: all/server/qt/apk.
  * Ожидание подменю не зависит от скорости запуска Node или системных команд.
  */
-export async function chooseBuild(session: ReturnType<typeof startPty>, target: string,
-  useGo = process.env.GRIGDESK_CTL_TEST_GO === '1') {
+export async function chooseBuild(session: ReturnType<typeof startPty>, target: string) {
   await session.wait(menuTitle);
 
   const before = session.output().length;
 
-  const buildIndex = useGo && process.platform === 'linux' ? 6 : 5;
+  const buildIndex = process.platform === 'linux' ? 5 : 4;
 
   session.write(down.repeat(buildIndex) + '\r');
   await session.wait(/Android APK/iu, 4000, before);
 
-  const targets = ['all', 'server', 'web', 'window', 'apk', 'qt'];
+  const targets = ['all', 'server', ...process.platform === 'linux' ? ['qt'] : [], 'apk'];
 
   session.write(down.repeat(targets.indexOf(target)) + '\r');
 }

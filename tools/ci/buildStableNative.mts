@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { buildUnixNative, unixStableInputs } from './linuxNative.mts';
-import { buildWindowsNative, productionWindowsKey, windowsStableInputs } from './windowsNative.mts';
 
 const [target, planFile, output, ...extra] = process.argv.slice(2);
 
@@ -31,11 +30,7 @@ async function unixKeyFile(): Promise<string> {
   return file;
 }
 
-if (target === 'windows-x64' || target === 'windows-arm64') {
-  const input = await windowsStableInputs(target, planFile);
-
-  await buildWindowsNative(input.target, input.plan, path.resolve(output), productionWindowsKey());
-} else if (target === 'linux-arm64' || target === 'darwin-arm64') {
+if (target === 'linux-arm64') {
   const input = await unixStableInputs(target, planFile);
   const keyFile = await unixKeyFile();
 

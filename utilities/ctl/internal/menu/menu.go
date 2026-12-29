@@ -81,11 +81,14 @@ func Run(ctx context.Context, settings service.Settings, termIO service.Terminal
 	defer controller.screen.Close()
 
 	items := rootItems()
+	if runtime.GOOS != "linux" && !settings.Portable && settings.Registered == "" {
+		items = slices.DeleteFunc(items, func(item item) bool { return item.label == "open" })
+	}
 	if settings.Portable || settings.Registered != "" {
 		items = slices.DeleteFunc(items, func(item item) bool {
-			return slices.Contains([]string{"build", "development", "dist", "openQt"}, item.label) ||
+			return slices.Contains([]string{"build", "development", "dist"}, item.label) ||
 				settings.Registered == "remote" && slices.Contains([]string{"server", "relay", "devices"}, item.label) ||
-				settings.Registered == "server" && item.label == "openLegacy"
+				settings.Registered == "server" && item.label == "open"
 		})
 	}
 	code := controller.choose("question", items, true)
@@ -103,16 +106,14 @@ func rootItems() []item {
 	builds := []item{
 		{label: "all", group: "application", argv: []string{"build", "all"}},
 		{label: "serverOnly", group: "application", argv: []string{"build", "server"}},
-		{label: "web", group: "application", argv: []string{"build", "web"}},
-		{label: "window", group: "application", argv: []string{"build", "window"}},
-		{label: "apk", group: "separateBuilds", argv: []string{"build", "apk"}},
 	}
 	if linux {
-		builds = append(builds, item{label: "qt", group: "separateBuilds", argv: []string{"build", "qt"}})
+		builds = append(builds, item{label: "qt", group: "application", argv: []string{"build", "qt"}})
 	}
+	builds = append(builds, item{label: "apk", group: "separateBuilds", argv: []string{"build", "apk"}})
 
 	items := []item{
-		{label: "openLegacy", argv: []string{"open"}},
+		{label: "open", argv: []string{"open"}},
 		{label: "status", argv: []string{"status"}},
 		{label: "server", desc: "serviceDescription", children: []item{
 			{label: "start", argv: []string{"server", "start"}},
@@ -146,21 +147,11 @@ func rootItems() []item {
 				argv:     []string{"dist", "build", "--target", "linux-x64", "--channel", "dev"},
 				disabled: !linuxX64,
 			},
-			{
-				label:    "distribution.windowsX64",
-				argv:     []string{"dist", "build", "--target", "windows-x64", "--channel", "dev"},
-				disabled: !linuxX64,
-			},
 			{label: "distribution.android", argv: []string{"build", "apk"}, disabled: !linux},
-			{label: "distribution.macos", disabled: true},
 			{label: "distribution.linuxArm64", disabled: true},
-			{label: "distribution.windowsArm64", disabled: true},
 			{label: "distribution.doctor", argv: []string{"dist", "doctor"}},
 		}},
 		{label: "exit"},
-	}
-	if linux {
-		items = slices.Insert(items, 0, item{label: "openQt", argv: []string{"open-qt"}})
 	}
 	return items
 }

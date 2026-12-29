@@ -23,15 +23,14 @@ test('остаток собственного JavaScript совпадает со
   for (const area of new Set([...Object.keys(baseline.legacy), ...Object.keys(inventory.legacy)])) {
     assert.deepEqual(inventory.legacy[area] ?? [], baseline.legacy[area] ?? [], `${UPDATE_HINT} (${area})`);
   }
-  assert.deepEqual(inventory.vue, baseline.vue, `${UPDATE_HINT} (vue)`);
 });
 
 test('снимок миграции не считает остатком чужой и собранный код', () => {
   const inventory = collectMigrationInventory();
-  const all = [...Object.values(inventory.legacy).flat(), ...inventory.vue];
+  const all = Object.values(inventory.legacy).flat();
 
   assert.deepEqual(
-    all.filter((path) => /(^|\/)(node_modules|dist|\.generated|\.state|profiles)\/|^desktop\/release\//.test(path)),
+    all.filter((path) => /(^|\/)(node_modules|dist|\.generated|\.state|profiles)\//.test(path)),
     [],
   );
 });
@@ -45,7 +44,7 @@ test('весь собственный TypeScript входит в общую пр
   assert.deepEqual(
     uncheckedTypeScript(),
     [],
-    'Файл не входит в общую проверку server, web, relay или mobile:'
+    'Файл не входит в общую проверку TypeScript сервера или тестов:'
       + ' добавь его в include нужной среды либо в остаток миграции.',
   );
 });

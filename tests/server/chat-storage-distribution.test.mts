@@ -6,8 +6,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
-import { stageWindowsServerSources } from '../../tools/ci/windowsNative.mts';
-
 const execute = promisify(execFile);
 const probe = path.resolve(import.meta.dirname, '../../tools/android/probe-apk/build-server-bundle.mts');
 
@@ -54,15 +52,6 @@ async function checkArchive(runtime: string, root: string) {
 
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(out, relative), 'utf8')), input);
 }
-
-test('Windows ZIP содержит вход переноса и рабочий поток с зависимостями', async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'history zip '));
-  const runtime = path.join(root, 'server root');
-
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await stageWindowsServerSources(runtime);
-  await checkArchive(runtime, root);
-});
 
 test('Android с локальным сервером переносит историю из своего JS-комплекта', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'history probe '));

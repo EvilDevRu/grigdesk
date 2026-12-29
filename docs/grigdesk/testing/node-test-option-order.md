@@ -9,7 +9,7 @@
 
 ```bash
 NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh \
-  --test --test-concurrency=2 tests/web/example.test.js tests/server/example.test.js
+  --test --test-concurrency=2 tests/server/help-tool.test.mts tests/server/help-service.test.mts
 ```
 
 Сторож передаёт аргументы Node в исходном порядке. Перестановка флага не меняет

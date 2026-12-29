@@ -17,9 +17,6 @@ GrigDesk coordinates launch and displays results.
 5. Open removal controls. Tear down preserves uncommitted copies according to profile rules;
    the explicit including changes option passes forced removal and patch preservation to its script.
 
-Narrow web layouts use List / Environment tabs below the header and keep input when switching.
-Refresh precedes Create environment.
-
 ## Sandboxes in GrigDesk Qt
 
 On Linux, connect to the local server to work with real environments.
@@ -50,8 +47,9 @@ Demo mode, including Android, changes only the sample data in app memory.
 
 For a pipeline environment, select Go to pipeline next to its status. This opens the attempt
 or a list filtered by task number. Select Remove sandbox at the top of the [run card](pipelines.md).
-For a shared environment, only Close pipeline is available. The arrow icon next to
-Go to pipeline opens the web card on the local machine.
+For a shared environment, only Close pipeline is available. The board icon next to Go to pipeline
+opens a search by exact task number. When several trackers use that number,
+select the row from the right source.
 
 For a manual environment, select Remove sandbox below the title. Choose Keep changes
 or Discard changes, then verify the number and profile before confirming. Forced removal can

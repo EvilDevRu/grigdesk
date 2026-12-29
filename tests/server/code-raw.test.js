@@ -34,11 +34,11 @@ async function fixture(t, { enabled = true } = {}) {
   const main = path.join(root, 'grigdesk');
   const wt = path.join(root, 'grigdesk-worktree');
 
-  await mkdir(path.join(main, 'web/public'), { recursive: true });
+  await mkdir(path.join(main, 'assets'), { recursive: true });
   await mkdir(path.join(main, 'chats'), { recursive: true });
-  await writeFile(path.join(main, 'web/public/icon-192.png'), PNG);
-  await writeFile(path.join(main, 'web/public/logo.svg'), '<svg onload="alert(1)"></svg>');
-  await writeFile(path.join(main, 'web/public/huge.png'), Buffer.alloc(RAW_MAX_BYTES + 1, 7));
+  await writeFile(path.join(main, 'assets/icon-192.png'), PNG);
+  await writeFile(path.join(main, 'assets/logo.svg'), '<svg onload="alert(1)"></svg>');
+  await writeFile(path.join(main, 'assets/huge.png'), Buffer.alloc(RAW_MAX_BYTES + 1, 7));
   await writeFile(path.join(main, 'src.js'), 'export const ok = 1;\n');
   await writeFile(path.join(main, 'chats/avatar.png'), PNG);
 
@@ -77,18 +77,18 @@ async function fixture(t, { enabled = true } = {}) {
 
 test('CODE-RAW-01: картинка отдаётся байтами с точным типом и без кэша', async (t) => {
   const { raw, main } = await fixture(t);
-  const res = await raw('web/public/icon-192.png');
+  const res = await raw('assets/icon-192.png');
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['content-type'], 'image/png');
   assert.equal(res.headers['cache-control'], 'private, no-store');
   assert.equal(res.headers['x-content-type-options'], 'nosniff');
-  assert.deepEqual(res.rawPayload, await readFile(path.join(main, 'web/public/icon-192.png')));
+  assert.deepEqual(res.rawPayload, await readFile(path.join(main, 'assets/icon-192.png')));
 });
 
 test('CODE-RAW-02: не-картинка и SVG отвергаются, а не отдаются как есть', async (t) => {
   const { raw } = await fixture(t);
   // SVG умеет исполнять скрипты в контексте страницы — тот же запрет, что у документов.
-  const svg = await raw('web/public/logo.svg');
+  const svg = await raw('assets/logo.svg');
   assert.equal(svg.statusCode, 415);
   assert.equal(svg.json().error, 'not_image');
 
@@ -99,7 +99,7 @@ test('CODE-RAW-02: не-картинка и SVG отвергаются, а не 
 
 test('CODE-RAW-03: потолок размера и выход за корень закрыты', async (t) => {
   const { raw } = await fixture(t);
-  const big = await raw('web/public/huge.png');
+  const big = await raw('assets/huge.png');
   assert.equal(big.statusCode, 413);
   assert.equal(big.json().error, 'too_big');
 
@@ -118,7 +118,7 @@ test('CODE-RAW-04: скрытые каталоги закрыты и для сы
 
 test('CODE-RAW-05: выключенный плагин закрывает raw и roots', async (t) => {
   const { app, raw } = await fixture(t, { enabled: false });
-  const res = await raw('web/public/icon-192.png');
+  const res = await raw('assets/icon-192.png');
   assert.equal(res.statusCode, 403);
   assert.equal(res.json().error, 'plugin_disabled');
 
@@ -147,16 +147,7 @@ test('CODE-ROOTS-01: карта деревьев перечисляет и ос�
   assert.deepEqual(byRoot.get(wt), { project: 'demo', repo: 'main', root: wt, main: false, branch: 'task-1234' });
 });
 
-test('CODE-RAW-06: список типов сервера совпадает с расширениями панели', async () => {
-  // Разъехались бы молча: сервер отвечал бы 415 на файл, который панель уже показала
-  // картинкой, — на экране остался бы пустой предпросмотр без объяснения.
-  const panel = await readFile(new URL('../../web/src/views/code/CodePanel.vue', import.meta.url), 'utf8');
-  const source = panel.match(/const IMAGE_EXT = \/\\\.\(\?:([^)]+)\)\$\/i;/)?.[1];
-  assert.ok(source, 'в CodePanel.vue не найден IMAGE_EXT');
-
-  // `jpe?g` в регулярке покрывает два расширения — разворачиваем в тот же список.
-  const fromPanel = new Set(source.split('|').flatMap((item) => (
-    item === 'jpe?g' ? ['jpg', 'jpeg'] : [item]
-  )));
-  assert.deepEqual([...fromPanel].sort(), [...RAW_IMAGE_TYPES.keys()].sort());
+test('CODE-RAW-06: загрузка ограничена поддержанными растровыми форматами', () => {
+  assert.deepEqual([...RAW_IMAGE_TYPES.keys()].sort(), ['bmp', 'gif', 'ico', 'jpeg', 'jpg', 'png', 'webp']);
+  assert.ok([...RAW_IMAGE_TYPES.values()].every((type) => type.startsWith('image/')));
 });

@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
 # Сборка приложения на телефоне без sudo и без изменения системного Java/SDK.
-# Команды: deps, doctor, check, build, release. Пути можно перенести в разрешённый каталог.
+# Команды: deps, doctor, check, build, release, probe. Пути можно перенести в разрешённый каталог.
 set -euo pipefail
+
+# Передаём параметры подписи только завершающему процессу, который проверяет APK.
+# Чтение lock, doctor, загрузчики, CMake и Gradle выполняются без этих переменных.
+export -n GRIGDESK_ANDROID_STORE_FILE GRIGDESK_ANDROID_STORE_PASSWORD
+export -n GRIGDESK_ANDROID_KEY_ALIAS GRIGDESK_ANDROID_KEY_PASSWORD
 
 MOBILE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MOBILE_COMMAND="${1:-doctor}"
 source "$MOBILE_ROOT/deploy/lib/runtime-env.sh"
-# Сборка требует готовой раскладки папки данных.
-if [[ "$MOBILE_COMMAND" == build || "$MOBILE_COMMAND" == release ]]; then
-  grigdesk_require_migrated "$MOBILE_ROOT"
-fi
+# Обычная и пробная отладочные сборки используют папку дистрибутивов.
+# Подписанный выпуск пишем отдельно, в каталог с его описью.
+case "$MOBILE_COMMAND" in
+  build|release|probe) grigdesk_require_migrated "$MOBILE_ROOT" ;;
+esac
 MOBILE_DATA_HOME=$(grigdesk_data_home) || exit 1
 MOBILE_TOOLCHAIN="$MOBILE_DATA_HOME/dev/android"
-if [[ "$MOBILE_COMMAND" == build || "$MOBILE_COMMAND" == release ]]; then
-  if [[ "$MOBILE_COMMAND" == build ]]; then
-    MOBILE_APK_DIR="${GRIGDESK_MOBILE_APK_DIR:-$MOBILE_DATA_HOME/dists}"
-  else
-    MOBILE_APK_DIR="${GRIGDESK_MOBILE_APK_DIR:-$MOBILE_DATA_HOME/state/mobile-apk}"
-  fi
+MOBILE_APK_DIR="${GRIGDESK_MOBILE_APK_DIR:-$MOBILE_DATA_HOME/dists}"
+if [[ "$MOBILE_COMMAND" == release ]]; then
+  MOBILE_APK_DIR="${GRIGDESK_MOBILE_APK_DIR:-$MOBILE_DATA_HOME/state/mobile-apk}"
 fi
-MOBILE_LOCK="$MOBILE_ROOT/mobile/toolchain.lock.json"
+MOBILE_LOCK="$MOBILE_ROOT/client/android/toolchain.lock.json"
 MOBILE_DOWNLOADS="${GRIGDESK_MOBILE_DOWNLOADS:-$MOBILE_TOOLCHAIN/downloads}"
-export JAVA_HOME="${GRIGDESK_ANDROID_JDK:-$MOBILE_TOOLCHAIN/jdk-21}"
-export ANDROID_HOME="${GRIGDESK_ANDROID_HOME:-$MOBILE_TOOLCHAIN/sdk}"
+export JAVA_HOME="${GRIGDESK_ANDROID_JDK:-${JAVA_HOME:-$MOBILE_TOOLCHAIN/jdk-21}}"
+export ANDROID_HOME="${GRIGDESK_ANDROID_HOME:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$MOBILE_TOOLCHAIN/sdk}}}"
 export ANDROID_USER_HOME="${GRIGDESK_ANDROID_USER_HOME:-$MOBILE_TOOLCHAIN/user}"
 export GRADLE_USER_HOME="${GRIGDESK_ANDROID_GRADLE_HOME:-$MOBILE_TOOLCHAIN/gradle}"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
@@ -70,6 +73,43 @@ archive() {
   return 1
 }
 
+# Устанавливаем отсутствующие комплекты в стандартную папку Qt. Явно выбранные
+# внешние пути проверяет doctor без попыток что-либо записать в них.
+install_qt() {
+  local installer="$MOBILE_TOOLCHAIN/aqt" version tool
+  local -a host=() target=()
+  version="$(lock_field qt)"
+  tool="$installer/bin/aqt"
+  if [[ ! -x "$QT_HOST_PATH/bin/androiddeployqt" && "$QT_HOST_PATH" == "$QT_ROOT/gcc_64" ]]; then
+    host=(linux desktop "$version" linux_gcc_64)
+  fi
+  if [[ ! -x "$QT_ANDROID/bin/qt-cmake" && "$QT_ANDROID" == "$QT_ROOT/$QT_KIT" ]]; then
+    target=(all_os android "$version" "$QT_KIT")
+  fi
+  if (( ! ${#host[@]} && ! ${#target[@]} )); then
+    return
+  fi
+  if [[ "$QT_ROOT" != "$MOBILE_TOOLCHAIN/Qt/$version" ]]; then
+    echo 'Установите нужные комплекты Qt в указанный QT_ROOT.' >&2
+    return 1
+  fi
+
+  if [[ ! -x "$installer/bin/python" ]]; then
+    python3 -m venv "$installer"
+  fi
+  "$installer/bin/python" -m pip install --disable-pip-version-check "aqtinstall==$(lock_field aqt)"
+  (
+    cd "$MOBILE_DOWNLOADS"
+    if (( ${#host[@]} )); then
+      "$tool" install-qt "${host[@]}" -O "$MOBILE_TOOLCHAIN/Qt" \
+        --archives qtbase qtdeclarative qttools qtsvg icu
+    fi
+    if (( ${#target[@]} )); then
+      "$tool" install-qt "${target[@]}" -O "$MOBILE_TOOLCHAIN/Qt" --modules qtmultimedia
+    fi
+  )
+}
+
 # Готовые каталоги публикуются только после проверки архива и исполнимого инструмента.
 # Чужая существующая установка не перезаписывается автоматически.
 install_deps() {
@@ -112,94 +152,134 @@ install_deps() {
   licenses_status="${PIPESTATUS[1]}"
   set -e
   [[ "$licenses_status" == 0 ]] || return "$licenses_status"
-  sdkmanager --sdk_root="$ANDROID_HOME" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+  sdkmanager --sdk_root="$ANDROID_HOME" 'platform-tools' "platforms;android-$COMPILE_SDK" \
+    "build-tools;$(lock_field buildTools)" "ndk;$(lock_field ndk)"
+  install_qt
   doctor
 }
 
-# Doctor проверяет реальные исполнимые файлы и пакеты, а не наличие каталога-заготовки.
-# Он не скачивает зависимости и возвращает отказ при неполной среде.
-# Jar Gradle Wrapper сверяется с lock: этот бинарник из git исполняется при каждой сборке.
-doctor() {
-  local result=0 java_version wrapper_jar wrapper_hash
-  java_version="$(java -version 2>&1)" || result=1
-  printf '%s\n' "$java_version"
-  [[ "$java_version" == *'version "21.'* ]] || result=1
-  node --version || result=1
-  [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || result=1
-  [[ -f "$ANDROID_HOME/platforms/android-36/android.jar" ]] || result=1
-  [[ -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]] || result=1
-  sdkmanager --sdk_root="$ANDROID_HOME" --list_installed || result=1
-  wrapper_jar="$MOBILE_ROOT/mobile/android/gradle/wrapper/gradle-wrapper.jar"
-  wrapper_hash="$(lock_field gradleWrapperJar.sha256)" || result=1
-  printf '%s  %s\n' "$wrapper_hash" "$wrapper_jar" | sha256sum -c - || result=1
-  df -h "$MOBILE_ROOT"
-  return "$result"
+# Обе архитектуры используют один проект CMake, но разные комплекты Qt и кэш компиляции.
+# Явные префиксы позволяют обойтись без установки SDK в папку данных.
+configure_tools() {
+  local version
+  version=$(lock_field qt)
+  COMPILE_SDK=$(lock_field compileSdk)
+  case "${GRIGDESK_ANDROID_ABI:-arm64-v8a}" in
+    arm64-v8a) QT_KIT=android_arm64_v8a; ABI=arm64-v8a ;;
+    x86_64) QT_KIT=android_x86_64; ABI=x86_64 ;;
+    *) echo 'Для Android поддерживаются arm64-v8a и x86_64.' >&2; return 2 ;;
+  esac
+
+  export ANDROID_SDK_ROOT="$ANDROID_HOME"
+  export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/$(lock_field ndk)}"
+  QT_ROOT="${QT_ROOT:-$MOBILE_TOOLCHAIN/Qt/$version}"
+  QT_ANDROID="${GRIGDESK_QT_ANDROID_PREFIX:-$QT_ROOT/$QT_KIT}"
+  export QT_HOST_PATH="${QT_HOST_PATH:-$QT_ROOT/gcc_64}"
+  BUILD_TOOLS="$ANDROID_HOME/build-tools/$(lock_field buildTools)"
+  if [[ -x "$MOBILE_ROOT/bin/qt-toolchain/bin/cmake" ]]; then
+    export PATH="$MOBILE_ROOT/bin/qt-toolchain/bin:$PATH"
+  fi
 }
 
-# Архив wrapper поступает из того же закреплённого официального выпуска через curl.
-# Java wrapper проверяет SHA256 повторно; неполная загрузка не получает отметку готовности.
-gradle_archive() {
-  local url hash directory
-  url="$(lock_field gradleDistribution.url)"
-  hash="$(node --input-type=module -e '
-    import {createHash} from "node:crypto";
+# До компиляции проверяем и Qt для машины сборки, и Android SDK.
+# Обёртка Gradle берётся из установленного Qt и сверяется с известной версией.
+doctor() {
+  local file java_version wrapper
+  java_version="$(java -version 2>&1)"
+  [[ "$java_version" == *'version "21.'* ]] || {
+    echo 'Для сборки нужен JDK 21.' >&2
+    return 1
+  }
+  for file in cmake ninja go node "$QT_ANDROID/bin/qt-cmake" "$QT_HOST_PATH/bin/androiddeployqt" \
+      "$BUILD_TOOLS/aapt2" "$BUILD_TOOLS/apksigner" "$BUILD_TOOLS/zipalign"; do
+    command -v "$file" >/dev/null || {
+      echo "Не найден инструмент: $file" >&2
+      return 1
+    }
+  done
 
-    const hex=createHash("md5").update(process.argv[1]).digest("hex");
+  for file in "$ANDROID_HOME/platforms/android-$COMPILE_SDK/android.jar" \
+      "$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" "$QT_ANDROID/lib/libQt6Core_$ABI.so" \
+      "$QT_ANDROID/lib/libQt6Multimedia_$ABI.so"; do
+    [[ -f "$file" ]] || {
+      echo "Отсутствует файл SDK: $file" >&2
+      return 1
+    }
+  done
+  wrapper="$QT_ANDROID/src/3rdparty/gradle/gradle/wrapper/gradle-wrapper.jar"
+  printf '%s  %s\n' "$(lock_field gradleWrapperJar.sha256)" "$wrapper" | sha256sum -c -
+  printf 'Qt Android %s, SDK %s\n' "$ABI" "$ANDROID_HOME"
+}
 
-    process.stdout.write(BigInt("0x"+hex).toString(36));
-  ' "$url")"
-  directory="$GRADLE_USER_HOME/wrapper/dists/gradle-8.14.3-bin/$hash"
-
-  if [[ -x "$directory/gradle-8.14.3/bin/gradle" ]]; then
-    return
+# Ключ нужен только для явного выпуска. Сборка CMake и Gradle его не получает.
+# Дополнительную подпись средствами androiddeployqt отключаем и подписываем проверяемый файл.
+build_apk() {
+  local mode=Debug output probe=""
+  if [[ "$MOBILE_COMMAND" == probe ]]; then
+    mode=Probe
+    probe="${GRIGDESK_ANDROID_PROBE_DIR:-$MOBILE_ROOT/tools/android/probe-apk}"
+    probe="$(cd "$probe" && pwd)"
+  fi
+  if [[ "$MOBILE_COMMAND" == release ]]; then
+    mode=Release
+    : "${GRIGDESK_ANDROID_STORE_FILE:?Укажите существующий ключ подписи}"
+    : "${GRIGDESK_ANDROID_STORE_PASSWORD:?Не указан пароль хранилища}"
+    : "${GRIGDESK_ANDROID_KEY_ALIAS:?Не указано имя ключа}"
+    : "${GRIGDESK_ANDROID_KEY_PASSWORD:?Не указан пароль ключа}"
+    [[ -f "$GRIGDESK_ANDROID_STORE_FILE" ]] || {
+      echo 'Не найден существующий ключ подписи.' >&2
+      return 1
+    }
   fi
 
-  archive gradleDistribution "$MOBILE_DOWNLOADS/gradle-8.14.3-bin.zip"
-  mkdir -p "$directory"
-  cp "$MOBILE_DOWNLOADS/gradle-8.14.3-bin.zip" "$directory/gradle-8.14.3-bin.zip"
-}
-
-# Проверки запускают только тестовые сервисы; пользовательский GrigDesk не перезапускается.
-# Android-тесты и сборка используют отдельный Gradle cache этой рабочей папки.
-check() {
-  doctor
-  gradle_archive
-  NODE_TEST_MAX_RSS_MB=4096 bash "$MOBILE_ROOT/tests/run-node-tests-safe.sh" --test \
-    --test-concurrency=2 "$MOBILE_ROOT"/tests/mobile/*.test.js
+  output="${GRIGDESK_QT_ANDROID_BUILD_DIR:-$MOBILE_ROOT/bin/qt-android}/$ABI/$mode"
+  mkdir -p "$output"
+  exec 9<"$output"
+  flock -n 9 || {
+    echo 'Эта сборка Qt Android уже выполняется.' >&2
+    return 1
+  }
   (
-    cd "$MOBILE_ROOT/mobile/android"
-    ./gradlew --no-daemon --max-workers=2 :client:testDebugUnitTest :client:lintDebug
+    local -a options=("-DGRIGDESK_ANDROID_PROBE_DIR=$probe")
+    local build_type="$mode"
+    if [[ "$mode" == Probe ]]; then
+      build_type=Debug
+    fi
+    if [[ -n "${GRIGDESK_LIBVTERM_SOURCE:-}" ]]; then
+      options+=("-DFETCHCONTENT_SOURCE_DIR_LIBVTERM=$GRIGDESK_LIBVTERM_SOURCE")
+    fi
+    "$QT_ANDROID/bin/qt-cmake" -G Ninja -S "$MOBILE_ROOT/client" -B "$output" \
+      "-DQT_HOST_PATH=$QT_HOST_PATH" "-DANDROID_ABI=$ABI" "-DANDROID_NDK=$ANDROID_NDK_ROOT" \
+      "-DANDROID_PLATFORM=android-$(lock_field minSdk)" "-DCMAKE_BUILD_TYPE=$build_type" -DQT_ANDROID_SIGN_APK=OFF \
+      -DQT_USE_TARGET_ANDROID_BUILD_DIR=OFF "${options[@]}"
+    cmake --build "$output" --target apk --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
   )
+  if [[ "$mode" == Release ]]; then
+    export GRIGDESK_ANDROID_STORE_FILE GRIGDESK_ANDROID_STORE_PASSWORD
+    export GRIGDESK_ANDROID_KEY_ALIAS GRIGDESK_ANDROID_KEY_PASSWORD
+  fi
+  node "$MOBILE_ROOT/tools/mobile-client.mts" "$output" "$MOBILE_APK_DIR" "$BUILD_TOOLS" "$mode" "$ABI"
 }
 
-# Собранный WebView копируется в Android до получения установочного APK.
-# Debug-сборка публикуется только в артефакты, не заменяя release для обновлений телефона.
-build() {
-  doctor
-  gradle_archive
-  GRIGDESK_MOBILE_APK_DIR="$MOBILE_APK_DIR" node "$MOBILE_ROOT/tools/mobile-client.mts" build
-}
-
+if (( $# > 1 )); then
+  echo 'Укажите одну команду tools/mobile.' >&2
+  exit 2
+fi
+configure_tools
 case "$MOBILE_COMMAND" in
-  deps)
-    install_deps
-    ;;
-  doctor)
-    doctor
-    ;;
+  deps) install_deps ;;
+  doctor) doctor ;;
   check)
-    check
-    ;;
-  build)
-    build
-    ;;
-  release)
     doctor
-    gradle_archive
-    GRIGDESK_MOBILE_APK_DIR="$MOBILE_APK_DIR" node "$MOBILE_ROOT/tools/mobile-client.mts" release
+    NODE_TEST_MAX_RSS_MB=4096 bash "$MOBILE_ROOT/tests/run-node-tests-safe.sh" --test \
+      --test-concurrency=2 "$MOBILE_ROOT/tests/server/mobile-build-script.test.js"
+    ;;
+  build|release|probe)
+    doctor
+    build_apk
     ;;
   *)
-    echo 'Команды: tools/mobile deps|doctor|check|build|release' >&2
+    echo 'Команды: tools/mobile deps|doctor|check|build|release|probe' >&2
     exit 1
     ;;
 esac

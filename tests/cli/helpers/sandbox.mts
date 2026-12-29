@@ -3,7 +3,7 @@ import { spawn as spawnChild } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
-  symlinkSync, writeFileSync,
+  writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -33,7 +33,6 @@ export interface Sandbox {
   hold(): () => void;
   installWindow(): void;
   installRuntime(text?: string): void;
-  lock(target: string): void;
   serve(kind: 'grigdesk' | 'other' | 'hang', mobile?: unknown): Promise<void>;
   requests(): string[];
   argv(args?: string[]): string[];
@@ -177,7 +176,7 @@ export async function createSandbox(t: TestContext, options: { go?: boolean } = 
   }
 
   if (go) {
-    for (const name of ['server/src/app.ts', 'web/package.json', 'desktop/package.json']) {
+    for (const name of ['server/src/app.ts', 'client/CMakeLists.txt']) {
       const file = path.join(root, name);
 
       mkdirSync(path.dirname(file), { recursive: true });
@@ -198,7 +197,6 @@ export async function createSandbox(t: TestContext, options: { go?: boolean } = 
 
   // Команды, которые bin/grigdesk-ctl передаёт отдельным скриптам: имя — путь заглушки.
   const delegated: Record<string, string> = {
-    desktop: 'deploy/desktop.sh',
     tracker: go ? 'bin/utilities/tracker' : 'bin/tracker',
     mobile: 'tools/mobile',
     release: 'tools/release',
@@ -345,10 +343,17 @@ exit 7
         }
       };
     },
+
+    /**
+     * Воспроизводит результат сборки Qt вместе с библиотекой ядра и отметкой готовности.
+     * Вместо графического окна скрипт записывает команду запуска в журнал теста.
+     */
     installWindow() {
-      const app = path.join(root, 'bin/grigdesk-app');
+      const app = path.join(root, 'bin/qt-client/grigdesk-qt');
 
       mkdirSync(path.dirname(app), { recursive: true });
+      writeFileSync(path.join(path.dirname(app), 'libgrigdesk_core.so'), '');
+      writeFileSync(path.join(path.dirname(app), '.ctl-ready'), '');
       writeFileSync(app, `#!/bin/bash
 printf 'app %s\\n' "$*" >> "$STUB_HOME/calls.log"
 printf 'app-argc %s\\n' "$#" >> "$STUB_HOME/calls.log"
@@ -357,7 +362,7 @@ printf 'app-secret %s\\n' "\${SECRET_TOKEN:-}" >> "$STUB_HOME/calls.log"
 `, { mode: 0o755 });
     },
     /**
-     * Описание установки нового окна (runtime.json) на пути desktopRuntimePath песочницы.
+     * Описание локального сервера (runtime.json) на пути desktopRuntimePath песочницы.
      * Без аргумента — исправное описание этой копии, иначе переданный текст как есть.
      */
     installRuntime(text) {
@@ -369,12 +374,6 @@ printf 'app-secret %s\\n' "\${SECRET_TOKEN:-}" >> "$STUB_HOME/calls.log"
         root,
         node: process.execPath,
       }), { mode: 0o600 });
-    },
-    lock(target) {
-      const directory = path.join(env.XDG_CONFIG_HOME!, 'GrigDesk');
-
-      mkdirSync(directory, { recursive: true });
-      symlinkSync(target, path.join(directory, 'SingletonLock'));
     },
     /**
      * HTTP-фикстура слушает только свой порт и проверяет тестовый токен.

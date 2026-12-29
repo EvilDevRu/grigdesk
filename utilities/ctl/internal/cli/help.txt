@@ -1,9 +1,8 @@
 GrigDesk — окно и управление локальными компонентами
 
 grigdesk-ctl                     Меню в терминале, иначе справка
-grigdesk-ctl open [--force]       Открыть окно GrigDesk; сервер поднимает само окно
-                                (без runtime.json — через службу)
-grigdesk-ctl open-qt [--force]    Открыть Qt-клиент из checkout на Linux
+grigdesk-ctl open [--force]       Открыть Qt-клиент на Linux или окно установленного выпуска
+grigdesk-ctl open-qt [--force]    То же в исходниках Linux
 grigdesk-ctl status [--json]
 grigdesk-ctl server start [--wait] [--json]
                                 --json в зарегистрированной установке возвращает статус после запуска
@@ -36,21 +35,22 @@ grigdesk-ctl artifacts-cleanup --chat-runs [--project <id> | --no-project] [--ru
                                 Для применения повторите тот же выбор с --apply вместо --dry-run
 grigdesk-ctl artifacts-cleanup --inventory [--topic <имя>] [--json]
                                 Занятое место по категориям и крупнейшим папкам без сервера и удаления
-grigdesk-ctl desktop … | tracker … | pipeline … | voice … | mobile … | release …
+grigdesk-ctl tracker … | pipeline … | voice … | mobile … | release …
 grigdesk-ctl desktop use-server <ELF|R>  Выбрать серверный ELF или прежний SEA-комплект для окна
-grigdesk-ctl build [all|server|web|window|factory|apk|qt]
-                                Без аргументов: сервер, окно, tasks и voice (all)
+grigdesk-ctl desktop use-source <root> --node <node>  Выбрать сервер из исходников
+grigdesk-ctl build [all|server|window|factory|apk|qt]
+                                all: сервер, утилиты Go и Qt-клиент на Linux
                                 factory: автономный движок в bin/factory
-                                apk: Android-приложение со встроенным вебом
-                                qt: настольный Qt-клиент на Linux
+                                apk: клиент Qt для Android
+                                qt и window: настольный Qt-клиент на Linux
 grigdesk-ctl deepseek install [--tag <тег>|latest] [--yes]  Установить Harness через запущенный сервер (требуется вход)
-grigdesk-ctl dist build [--target linux-x64|windows-x64] [--channel release|dev]
-                                Прогон в снимке исходников; Windows x64 — локальный ZIP канала dev
+grigdesk-ctl dist build [--target linux-x64] [--channel release|dev]
+                                Прогон в снимке исходников
 grigdesk-ctl dist doctor        Диагностика среды
 grigdesk-ctl dist check --from <каталог> | --local-run <UUID>
 grigdesk-ctl dist install --from <каталог> | --local-run <UUID> --mode local|remote|server
                                 Отдельные пути и подтверждение установки обязательны
-grigdesk-ctl dev | deps | run
+grigdesk-ctl dev | deps | run   Сервер с --watch, его зависимости или запуск без --watch
 grigdesk-ctl --help | -h | help | <группа> --help
 grigdesk-ctl --version
 

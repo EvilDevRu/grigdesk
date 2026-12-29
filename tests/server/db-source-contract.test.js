@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 const SERVER = new URL('../../server/src/', import.meta.url);
-const WEB = new URL('../../web/src/', import.meta.url);
+const CLIENT = new URL('../../client/', import.meta.url);
 
 async function walk(root, suffixes) {
   const files = [];
@@ -19,16 +19,19 @@ async function walk(root, suffixes) {
   return files;
 }
 
-test('ядро БД и Vue не ветвятся по имени СУБД', async () => {
+test('ядро БД и Qt не ветвятся по имени СУБД', async () => {
   const dbRoot = new URL('lib/db/', SERVER);
   const coreExists = await access(dbRoot).then(() => true, () => false);
   const files = [
-    ...(coreExists ? await walk(dbRoot, ['.js']) : []),
-    ...await walk(WEB, ['.js', '.ts', '.vue']),
+    ...(coreExists ? await walk(dbRoot, ['.js', '.ts']) : []),
+    ...await walk(new URL('ui/modules/db/', CLIENT), ['.qml']),
+    ...await walk(new URL('core/modules/db/', CLIENT), ['.go']),
   ];
   const forbidden = [];
+
   for (const file of files) {
-    if (file.pathname.includes('/lib/db/engines/')) {
+    if (file.pathname.includes('/lib/db/engines/') || file.pathname.endsWith('/demo.go')
+      || file.pathname.endsWith('_test.go')) {
       continue;
     }
     const source = await readFile(file, 'utf8');

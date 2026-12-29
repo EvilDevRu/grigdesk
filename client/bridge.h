@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QFutureWatcher>
 #include <QQmlApplicationEngine>
 #include <QQuickTextDocument>
@@ -9,29 +10,6 @@
 #include <QVariantMap>
 #include <atomic>
 #include <memory>
-
-#ifndef Q_OS_ANDROID
-#include <QProcess>
-#include <QTimer>
-
-class Microphone final : public QObject {
-    Q_OBJECT
-
-public:
-    explicit Microphone(QObject *parent);
-    ~Microphone() override;
-    Q_INVOKABLE void start();
-    Q_INVOKABLE void stop(bool discard);
-
-signals:
-    void captured(const QString &pcm, bool cancelled);
-
-private:
-    QProcess recorder;
-    QTimer limit;
-    bool cancelled = false;
-};
-#endif
 
 class PageReader final : public QObject {
     Q_OBJECT
@@ -59,6 +37,8 @@ public:
     Q_INVOKABLE bool playChatMedia();
     Q_INVOKABLE void previewPairing();
 #ifdef Q_OS_ANDROID
+    Q_INVOKABLE void syncWidget(const QString &language, bool reset);
+    Q_INVOKABLE bool takePipelineRequest();
     Q_INVOKABLE void scanPairing(const QString &prompt);
 #endif
     Q_INVOKABLE void notify(NotificationEvent event, const QString &language, bool sound);
@@ -70,7 +50,7 @@ public:
     Q_INVOKABLE qint64 monotonicMs() const;
     Q_INVOKABLE QString projectIconFilter() const;
     Q_INVOKABLE QString projectIcon(const QUrl &file);
-    Q_INVOKABLE QString markdown(const QString &source, int size);
+    Q_INVOKABLE QString markdown(const QString &source, int size, const QColor &link = QColor());
     Q_INVOKABLE QVariantList markdown(const QString &source, const QVariantMap &style);
     Q_INVOKABLE QString markedCaption(const QString &source, const QString &needle, const QColor &ink);
     Q_INVOKABLE void highlightMatches(QQuickTextDocument *item, const QString &needle,

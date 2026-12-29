@@ -26,6 +26,7 @@ Item {
             ink: Skin.colors.accent
         }
         StateMessage {
+            objectName: state.visible ? "route-empty-message" : ""
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             labels: state.labels
@@ -35,10 +36,9 @@ Item {
                     || (!state.feed.profile ? state.labels.routeProjectMissing : state.labels.routeNoCatalog)
         }
         DeskButton {
-            objectName: "route-empty-action"
+            objectName: state.visible ? "route-empty-action" : ""
             Layout.alignment: Qt.AlignHCenter
-            visible: !state.busy && (state.retry || state.result
-                || !!state.feed.book && !state.feed.book.legacy)
+            visible: !state.busy && (state.retry || state.result || !!state.feed.book)
             symbol: state.result || state.existing ? "pipeline" : state.retry ? "refresh" : "plus"
             text: state.result || state.existing ? state.labels.routeToPipeline
                 : state.retry ? state.labels.retry : state.labels.routeNew

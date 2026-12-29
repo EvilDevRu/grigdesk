@@ -7,7 +7,7 @@ import {
   collectStableAssetProof, stableAssetNames, stablePlatforms,
 } from '../../tools/stablePlatformRelease.mts';
 
-test('STABLE-ASSETS-ALL: все семь частей относятся к одному run и plan', () => {
+test('STABLE-ASSETS-ALL: все четыре части относятся к одному run и plan', () => {
   const identity = {
     version: '0.3.1',
     commit: 'c'.repeat(40),
@@ -30,10 +30,7 @@ test('STABLE-ASSETS-ALL: все семь частей относятся к од
       'grigdesk-install',
       'grigdesk-0.3.1-linux-x64-offline.zip',
       'grigdesk_0.3.1_amd64.deb',
-      'grigdesk-0.3.1-macos-arm64-offline.zip',
       'grigdesk-0.3.1-linux-arm64-offline.zip',
-      'grigdesk-0.3.1-windows-x64-offline.zip',
-      'grigdesk-0.3.1-windows-arm64-offline.zip',
       'grigdesk-0.3.1-android-arm64.apk',
       'grigdesk-0.3.1-android-x86_64.apk',
     ]);
@@ -89,7 +86,7 @@ test('STABLE-PROMOTE: один Linux artifact без общего proof не д�
     expected), /stable_promotion_proof_invalid/u);
 });
 
-test('STABLE-ASSETS-COLLECT: девять файлов появляются целиком после сверки всех источников', async (t) => {
+test('STABLE-ASSETS-COLLECT: шесть файлов появляются целиком после сверки всех источников', async (t) => {
   const { createPublicKey } = await import('node:crypto');
   const fs = await import('node:fs/promises');
   const { default: path } = await import('node:path');
@@ -174,15 +171,8 @@ test('STABLE-ASSETS-COLLECT: девять файлов появляются це
     publicAssets: await fileRecords(built.directory, stableAssetNames('linux-x64', version)),
   }));
 
-  const windowsFiles = [
-    'grigdesk-install.ps1', 'grigdesk-install.ps1.sha256', 'grigdesk-install.ps1.sig',
-    'grigdesk-maintenance.exe', 'release.json', 'desktop.exe', 'server.zip',
-  ];
   const groups = {
-    'darwin-arm64': ['darwin-arm64'],
     'linux-arm64': ['linux-arm64'],
-    'windows-x64': ['windows-x64'],
-    'windows-arm64': ['windows-arm64'],
     android: ['android-arm64', 'android-x86_64'],
   } as const;
   const artifacts = [];
@@ -193,7 +183,7 @@ test('STABLE-ASSETS-COLLECT: девять файлов появляются це
     for (const platform of targets) {
       const directory = path.join(nativeRoot, group, platform);
       const names = group === 'android' ? ['grigdesk.apk']
-        : group.startsWith('windows-') ? windowsFiles : offlinePackageFiles('release');
+        : offlinePackageFiles('release');
 
       await fs.mkdir(directory, { recursive: true });
 
@@ -237,13 +227,13 @@ test('STABLE-ASSETS-COLLECT: девять файлов появляются це
     output,
     publicKeyPem: built.signer.publicKeyPem,
   };
-  const windowsServer = path.join(nativeRoot, 'windows-x64/windows-x64/server.zip');
-  const oldServer = await fs.readFile(windowsServer);
+  const armServer = path.join(nativeRoot, 'linux-arm64/linux-arm64/server.tar.gz');
+  const oldServer = await fs.readFile(armServer);
 
-  await fs.writeFile(windowsServer, Buffer.from(oldServer).reverse());
-  await assert.rejects(collectStableAssets(input), /stable_asset_bytes_mismatch: server.zip/u);
+  await fs.writeFile(armServer, Buffer.from(oldServer).reverse());
+  await assert.rejects(collectStableAssets(input), /stable_asset_bytes_mismatch: server.tar.gz/u);
   await assert.rejects(fs.stat(output), { code: 'ENOENT' });
-  await fs.writeFile(windowsServer, oldServer);
+  await fs.writeFile(armServer, oldServer);
 
   const armApk = path.join(nativeRoot, 'android/android-arm64/grigdesk.apk');
   const x86Apk = path.join(nativeRoot, 'android/android-x86_64/grigdesk.apk');
@@ -259,10 +249,7 @@ test('STABLE-ASSETS-COLLECT: девять файлов появляются це
     'grigdesk-install',
     `grigdesk-${version}-linux-x64-offline.zip`,
     `grigdesk_${version}_amd64.deb`,
-    `grigdesk-${version}-macos-arm64-offline.zip`,
     `grigdesk-${version}-linux-arm64-offline.zip`,
-    `grigdesk-${version}-windows-x64-offline.zip`,
-    `grigdesk-${version}-windows-arm64-offline.zip`,
     `grigdesk-${version}-android-arm64.apk`,
     `grigdesk-${version}-android-x86_64.apk`,
   ];
@@ -271,7 +258,7 @@ test('STABLE-ASSETS-COLLECT: девять файлов появляются це
   assert.deepEqual((await fs.readdir(output)).sort(), [...expected, 'stable-assets-proof.json'].sort());
   assert.equal(proof.linuxBuildArtifactId, '8');
   assert.equal(proof.linuxVerifyProofArtifactId, '9');
-  assert.deepEqual(await fs.readFile(path.join(output, expected[8]!)), oldX86);
+  assert.deepEqual(await fs.readFile(path.join(output, expected[5]!)), oldX86);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(output, 'stable-assets-proof.json'), 'utf8')),
     proof);
 });

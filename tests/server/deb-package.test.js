@@ -7,7 +7,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
-import { buildDeb, debDependencies } from '../../tools/buildDeb.mts';
+import { buildDeb } from '../../tools/buildDeb.mts';
+import { debDependencies } from '../../tools/linuxOfflinePackage.mts';
 import { signedIndex } from '../helpers/releaseV2Fixture.mjs';
 
 const execute = promisify(execFile);
@@ -51,7 +52,7 @@ test('DEB-1: версия выпуска и зависимости режима 
   assert.match(fields, /Package: grigdesk/);
   assert.match(fields, new RegExp(`Version: ${fixture.index.latest.payload.version}`));
   assert.match(fields, /Architecture: amd64/);
-  assert.match(fields, /Depends: libc6 \(>= 2\.34\).*libfuse2t64 \| libfuse2.*libxcb-cursor0/u);
+  assert.match(fields, /Depends: libc6 \(>= 2\.34\).*fuse3 \| fuse.*libxcb-cursor0/u);
   assert.match(debDependencies('2.38'), /libc6 \(>= 2\.38\)/u);
 });
 
@@ -204,6 +205,14 @@ test('DEB-BOOTSTRAP: первый запуск ставит, повтор зап
   assert.match(depends.stdout, /curl/u);
   assert.match(depends.stdout, /gzip/u);
   assert.match(depends.stdout, /coreutils/u);
+  assert.match(depends.stdout, /fuse3 \| fuse/u);
+  assert.match(depends.stdout, /libxcb-cursor0/u);
+  assert.match(depends.stdout, /libxkbcommon-x11-0/u);
+  assert.match(depends.stdout, /libopengl0/u);
+  assert.match(depends.stdout, /libegl1/u);
+  assert.match(depends.stdout, /libwayland-egl1/u);
+  assert.match(depends.stdout, /libpulse0/u);
+  assert.match(depends.stdout, /libdbus-1-3/u);
 });
 
 test('DEB-BOOTSTRAP-FAIL: отказ установщика не запускает окно', async (t) => {

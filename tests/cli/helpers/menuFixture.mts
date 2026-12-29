@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { fixtureGo } from '../../helpers/goBuildFixture.mts';
 import { createSandbox } from './sandbox.mts';
 import type { Sandbox } from './sandbox.mts';
 import { startPty } from './pty.mts';
@@ -20,7 +21,7 @@ export const up = '\x1b[A';
 export async function sourceMenu(t: TestContext) {
   const box = await createSandbox(t);
 
-  for (const name of ['server/src/app.ts', 'web/package.json', 'desktop/package.json']) {
+  for (const name of ['server/src/app.ts', 'client/CMakeLists.txt']) {
     await mkdir(path.dirname(path.join(box.root, name)), { recursive: true });
     await writeFile(path.join(box.root, name), '{}\n');
   }
@@ -29,6 +30,7 @@ export async function sourceMenu(t: TestContext) {
     await cp(path.join(repository, name), path.join(box.root, name), { recursive: true });
   }
 
+  await cp(fixtureGo('grigdesk-ctl'), path.join(box.root, 'bin/utilities/ctl'));
   box.installWindow();
   box.installRuntime();
 

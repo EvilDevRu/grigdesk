@@ -1,5 +1,8 @@
 # Happy DOM: селектор :root внутри media
 
+**История.** Эти особенности тестов прежнего интерфейса приведены для разбора старых отчётов.
+Текущая [проверка Qt](unified-client-checks.md) использует CTest и серверные фикстуры.
+
 В закреплённой версии Happy DOM `CSSStyleDeclarationComputedStyle.parseCSSRules`
 особо обрабатывает любой selectorText, начинающийся с `:root`. При рекурсивном разборе
 media он не передаёт rootElement, поэтому правило игнорируется даже при совпавшем media

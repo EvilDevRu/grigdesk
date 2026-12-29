@@ -8,7 +8,7 @@
 </p>
 
 **GrigDesk 0.3** is an open-source workspace for AI coding agents.
-Run agents on your own Linux, Windows, or macOS computer.
+Run agents on your own Linux computer.
 [Connect from Android or another computer](docs/grigdesk/guide/en/connections.md)
 to follow tasks and review changes.
 
@@ -19,8 +19,8 @@ to follow tasks and review changes.
 
 - **[Chat](docs/grigdesk/guide/en/chats.md).** Ask an agent to trace a bug, fix it, and run the
   relevant tests. [Review the diff](docs/grigdesk/guide/en/code.md) in GrigDesk.
-- **[Pipelines](docs/grigdesk/guide/en/pipelines.md).** Set up a reusable [route](docs/grigdesk/guide/en/routes.md)
-  for planning, implementation, and review. Assign agents to stages, add tests, and choose where to
+- **[Pipelines](docs/grigdesk/guide/en/pipelines.md).** Ask an agent to prepare a [route](docs/grigdesk/guide/en/routes.md)
+  for planning, implementation, and review. Check the draft, publish it, and choose where to
   [pause for approval](docs/grigdesk/guide/en/gates.md).
 - **Agent ensembles (in development).** You set a goal. A coordinator will split the work
   among agents and adjust their assignments as they investigate in parallel.
@@ -33,23 +33,18 @@ to follow tasks and review changes.
   </picture>
 </p>
 
-*A pipeline awaiting approval in the [Qt client](docs/grigdesk/guide/en/installation.md#grigdesk-qt-client),
-built separately for Linux and Android.*
+*A pipeline awaiting approval in the [Qt client](docs/grigdesk/guide/en/installation.md#grigdesk-qt-client)
+for Linux and Android.*
 
 ## Install
 
-The full release targets the platforms below. Check the
-[latest release](https://github.com/EvilDevRu/grigdesk/releases/latest) for available downloads.
+Check the [latest release](https://github.com/EvilDevRu/grigdesk/releases/latest) for available packages.
 
-- **[Linux](docs/grigdesk/guide/en/installation.md#linux)** — Choose the x64 or ARM64 offline ZIP.
-  The [installer](https://github.com/EvilDevRu/grigdesk/releases/latest/download/grigdesk-install)
-  and Debian/Ubuntu `.deb` are x64 only.
-- **[Windows](docs/grigdesk/guide/en/installation.md#windows)** — Extract the x64 or ARM64 ZIP
-  and run `.\grigdesk-install.ps1` in PowerShell.
-- **[macOS](docs/grigdesk/guide/en/installation.md#macos)** — On Apple silicon with macOS 15 or later,
-  extract the ARM64 ZIP and run the installer in Terminal.
-- **[Android](docs/grigdesk/guide/en/installation.md#android)** — Use the ARM64 APK for Android 11+
-  phones and tablets, or the `x86_64` APK for an emulator.
+- **[Linux](docs/grigdesk/guide/en/installation.md)** — Choose the x64 or ARM64 offline ZIP.
+  The [online installer](https://github.com/EvilDevRu/grigdesk/releases/latest/download/grigdesk-install)
+  and Debian/Ubuntu `.deb` target x64. Install the Qt window, the server, or both.
+- **[Android](docs/grigdesk/guide/en/installation.md#android)** — Use the ARM64 package for Android 11
+  or later. A separate development build supports x86_64 emulators.
 
 ## Start a project chat
 

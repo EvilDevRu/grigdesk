@@ -590,13 +590,13 @@ export type CodeCommitSearchResponse = ReturnType<typeof commitSearchResponse>;
  * Подтверждает один снимок истории и исходный порядок найденных коммитов.
  * Короткий hash совместим с /git, ordinal не зависит от фильтра поисковой строки.
  */
-function decodeCommitHistory(value: unknown, maxEntries: number): CodeCommitSearchResponse {
+export function parseCodeCommitSearch(value: unknown): CodeCommitSearchResponse {
   const parsed = commitSearchResponse(value, 'commitSearch');
   const hashes = new Set<string>();
   let previous = -1;
 
   if ((parsed.head && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(parsed.head))
-    || (!parsed.head && parsed.log.length) || parsed.log.length > maxEntries) {
+    || (!parsed.head && parsed.log.length) || parsed.log.length > 50) {
     throw new CodeContractError('commitSearch');
   }
 
@@ -613,22 +613,6 @@ function decodeCommitHistory(value: unknown, maxEntries: number): CodeCommitSear
   }
 
   return parsed;
-}
-
-/**
- * HTTP-поиск отдаёт не более 50 найденных строк одного снимка.
- * Поля и позиции проверяет тот же декодер, что и перенос выбора между окнами.
- */
-export function parseCodeCommitSearch(value: unknown): CodeCommitSearchResponse {
-  return decodeCommitHistory(value, 50);
-}
-
-/**
- * Перенос сохраняет выбранные записи полного окна из 200 коммитов, а не выдачу одного запроса.
- * Старые ordinals пригодны только после отдельной проверки контекста и HEAD получателем.
- */
-export function parseCodeCommitSelectionHistory(value: unknown): CodeCommitSearchResponse {
-  return decodeCommitHistory(value, 200);
 }
 
 const diffSummary = objectOf({ ok: success, summary: text });

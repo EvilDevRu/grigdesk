@@ -265,7 +265,7 @@ test('AM-PARTIAL: недоступная папка остаётся, убира
   const denied = await oldTree(artifacts, 'denied');
   const allowed = await oldTree(artifacts, 'allowed');
   const original = fs.lstat;
-  const failure = t.mock.method(fs, 'lstat', async (...args) => {
+  const failure = t.mock.method(fs, 'lstat', async (...args: Parameters<typeof original>) => {
     if (args[0] === denied) {
       throw Object.assign(new Error('Тестовый EACCES'), { code: 'EACCES' });
     }
@@ -455,6 +455,7 @@ async function packagedFixture(t: TestContext, kind: string, locale: string) {
 
   const command = kind === 'installed' ? await registeredBinary(box.home, initial, moved) : box.argv()[0];
 
+  assert.ok(command);
   await copyFile(command, path.join(initial, relative));
   await rename(initial, moved);
 

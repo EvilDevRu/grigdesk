@@ -22,7 +22,7 @@ QtObject {
     function toggle() {
         if (recording) {
             microphone.stop(false)
-        } else if (available && chatId && !transcribing) {
+        } else if (active && available && chatId && !transcribing) {
             destination = chatId
             recording = true
             microphone.start()

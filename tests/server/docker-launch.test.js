@@ -32,7 +32,7 @@ async function fixture(t, { stubNpm = false } = {}) {
 
   for (const relative of [
     'bin/utilities', 'deploy/lib', 'tools', 'server/src', 'server/scripts',
-    'server/node_modules', 'web/node_modules', 'desktop',
+    'server/node_modules', 'client',
   ]) {
     await mkdir(path.join(directory, relative), { recursive: true });
   }
@@ -44,8 +44,7 @@ async function fixture(t, { stubNpm = false } = {}) {
 
   await copyFile(fixtureGo('grigdesk-ctl'), path.join(directory, 'bin/utilities/ctl'));
   await copyFile(path.join(root, 'VERSION'), path.join(directory, 'VERSION'));
-  await writeFile(path.join(directory, 'web/package.json'), '{}\n');
-  await writeFile(path.join(directory, 'desktop/package.json'), '{}\n');
+  await writeFile(path.join(directory, 'client/CMakeLists.txt'), '{}\n');
   await copyFile(path.join(root, 'deploy/lib/runtime-env.sh'),
     path.join(directory, 'deploy/lib/runtime-env.sh'));
   await writeFile(path.join(directory, 'tools/node'), [

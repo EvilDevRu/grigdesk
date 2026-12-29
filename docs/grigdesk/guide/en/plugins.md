@@ -1,29 +1,31 @@
 # Plugins
 
-Plugins add tools and panels. System features and external installable packages are managed separately.
+Choose Plugins in Settings. The Installed tab lists built-in modules and
+separately installed packages. Search by name or identifier.
 
 ## Before you begin
 
-Built-in plugins are enabled by default. If you've toggled a plugin, your saved choice takes precedence.
-
-External packages need a trusted source and compatible version.
-Official and Community describe origin, rather than a security assessment.
+Built-in plugins are enabled by default. If you have changed a switch, the saved
+setting applies. Only install external packages from trusted sources.
+Installation changes files on the selected server.
 
 ## What to do
 
-1. Open Plugins. Catalog helps choose packages; Installed lists user packages.
-   System plugin settings are on their relevant settings pages.
-2. Choose a package/version or Install from Git with a repository and exact tag.
-3. Read the prepared source, version, changes and warnings. Application needs separate confirmation.
-4. A new external package without saved enabled status starts disabled. Enable it and open its declared panel.
-   Incompatibilities appear in its card. Saved status for the same ID applies after confirmed installation.
-5. Configure parameters and placements, then apply. Disabling a placement hides that block without disabling the plugin.
-6. Review updates or rollback packages. Resolve an unknown current operation before starting another.
-7. Delete a user package from Installed using the bin and confirmation, including old incompatible packages
-   with installed dependencies. Separate plugin data and settings remain.
-
-If the server exits during preparation, it checks that the workers have stopped
-on the next startup before marking the job interrupted.
+1. Select an installed plugin and check its switch and settings. If it has
+   placements, you can turn them off individually. Save your changes.
+   A message on the card tells you if you need to restart the server.
+2. To install a new package, select it in Catalog. You can also choose Install from Git.
+   Supply an HTTPS or SSH URL without a password that your server can access,
+   then select Find versions.
+3. Choose a version and check the repository URL and commit. Select Prepare.
+   The server downloads the package and prepares its dependencies.
+4. Select Review and install. Check the source, version, changes and warnings.
+   Confirm or cancel installation.
+5. Return to Plugins to check progress. When the job finishes, refresh the list
+   and check the package switch. A new external plugin is off by default unless
+   a previous setting for that identifier still applies.
+6. To change versions, open Details for the installed package.
+   Resolve any local changes on the server before updating.
 
 ## Other working tools
 
@@ -59,8 +61,7 @@ is reachable, then try signing in again. Other GrigDesk sections remain availabl
 
 If the terminal channel drops while the session is live, choose Restore terminal.
 If the session has ended, choose Reconnect or select another tab. Session files uses
-the open directory for uploads and downloads. In the web interface, select the pending
-decision count in the SSH header to read an agent request.
+the open directory for uploads and downloads.
 
 Catalog searches resemble chat search. Before confirming SSH, check server address and connection tab:
 the card shows the project with its icon and same tab name as SSH. Repeated connections are numbered.
@@ -113,7 +114,7 @@ to a pending request. Reopening the preview clears the column selection.
 Select Revoke to stop access immediately.
 In demo mode select Show sample request after granting access to try both steps offline.
 
-### SSH in the separate GrigDesk Qt client
+### SSH in GrigDesk Qt
 
 In the [Qt client](installation.md), open sessions appear at the top. Each project below
 shows its server count. Select a project name to collapse or expand the group. Open sessions
@@ -147,50 +148,20 @@ Use the main app to manage files.
 
 ## Result
 
-An enabled compatible package connects its capabilities. Closing installation does not cancel its active job.
-Panels can open common executor settings. Downloads and binary responses share the application's authenticated session.
-Notifications can link to a result; system-link parameters remain until its panel is available.
-Enabled packages can notify with their panel closed. Reconnection rereads missed outcomes and offers Retry on failure;
-already viewed outcomes do not distract again.
-Packages with background entries can resume after sign-in without opening a panel.
-Startup failures offer Retry. Disabling stops window background activity; closing the panel does not.
-Old notification actions stop working after disabling the package.
-Missing, disabled or incompatible panel URLs explain why and link to the package card, with retry for catalog errors.
-The application does not install or enable packages automatically. Panels support narrow screens.
-Set panel shortcuts in Interface → Keyboard shortcuts; overrides and disabled assignments survive off/on and reinstall.
-Sidebar plugin icons match built-in section sizes; menus and tool tiles use their list's size.
-The selected section on the left and the open tool on the right have a coloured background.
+Qt provides built-in screens and settings supplied by the server.
+External packages can add server operations and agent tools. They ship their own
+documentation. After you enable a plugin, the agent receives the path to its
+documentation index when one is available.
 
 ## Limits and recovery
 
-External packages may be absent from the base release. Their documentation stays inside each package;
-agents receive the contents path for enabled plugins. Core help does not copy it.
-Packages without panels receive no separate navigation item. Broken components show a reason rather than pretending readiness.
+Qt does not run web panels or background scripts from the previous client.
+Packages that relied on those panels do not gain menu entries in Qt when
+you install their server components.
 
-## Moving 3D to a separate package
-
-The updated core opens 3D through `studio3d` at `/ext/studio3d`.
-Old `/3d` URLs redirect with parameters preserved. Until installed, the panel links to its package card without installing it.
-Settings, separate library, UUID and history keep their previous ID.
-Saved enabled status applies only after confirmed installation; disabled status or an absent key leaves it disabled.
-
-Before applying, close all old windows and tabs, including remote clients, preserving profile and IndexedDB.
-Closing the panel alone is insufficient: old JavaScript could modify saved intentions after API removal.
-Update core and window, manually restart the server from an external terminal and install the approved clean Git release.
-A development directory is not an installable release. Open only updated clients.
-3D is unavailable until installation; unknown paid requests are never repeated automatically.
-
-Before rolling back core, remove the external package using the new core's normal installer:
-
-1. Close clients, preserve the existence/value of `plugins.studio3d`, disable the package and manually stop the server.
-2. Start the new server with the package disabled and uninstall the unloaded package normally.
-   Verify successful removal/recovery and no unfinished installation, update or removal before starting old core.
-3. Stop the server, restore the old release and check one built-in 3D card.
-   Restore enabled status with its normal switch. An originally absent key requires a targeted prefs edit with the server stopped.
-
-Keep the separate library, UUID, journal and unknown payments.
-Never rename managed trees manually, erase installer journals or repeat submitted POSTs.
-The 3D product's own documentation is inside its package.
+Closing Settings leaves active jobs running on the server. If the connection drops,
+refresh the list and check the job status before trying again. If the catalog is out
+of date, check the server connection to the package source.
 
 ## Related articles
 

@@ -6,9 +6,9 @@
 tests/
 ├── docs/     # переносимость Markdown-ссылок и целостность документации
 ├── engine/   # unit, contract, integration, characterization, race и fixtures
-├── qt/       # состояние Qt-клиента и сквозной тест редактора с Fastify и Git
+├── qt/       # проверки QML и сквозные сценарии Qt с сервером
 ├── server/   # API и серверные адаптеры
-└── web/      # UI-контракты
+└── shared/   # общие контракты сервера, CLI и руководства
 ```
 
 Полный безопасный прогон без запуска GrigDesk и без вызовов реальных ИИ:
@@ -18,7 +18,7 @@ bash tests/run-all.sh
 ```
 
 `tests/layout.sh` входит в этот прогон и не даёт снова создать локальные
-`engine/tests`, `server/test`, `web/test`, `engine/docs` или скрытый
+`engine/tests`, `server/test`, `web/`, `mobile/`, `desktop/`, `engine/docs` или скрытый
 `.claude/knowledge`.
 
 Только движок:
@@ -40,11 +40,11 @@ NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh \
   --test --test-concurrency=2 tests/docs/*.test.mjs tests/docs/*.test.mts
 ```
 
-Сервер и web сохраняют привычные команды:
+Проверка сервера и чистая сборка Qt с CTest и HTTP-фикстурами
 
 ```bash
 npm --prefix server test
-npm --prefix web test
+bash tools/ci/run-qt.sh test
 ```
 
 Отдельные файлы — тоже через сторож памяти: голый `node --test` его не получает, и упавший
@@ -52,20 +52,18 @@ npm --prefix web test
 ([ловушка](../docs/grigdesk/testing/happy-dom-assert-memory.md)).
 
 ```bash
-bash tests/run-node-tests-safe.sh --test tests/web/<файл>.test.js
+bash tests/run-node-tests-safe.sh --test tests/qt/<файл>.test.mjs
 NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh --test --test-concurrency=2 <файлы>
 ```
 
-Файлы внутри набора идут параллельно (`--test-concurrency`: сервер 6, web 4), а суммарный
+Файлы внутри группы запускаются парами (`--test-concurrency=2` для сервера и Qt), а суммарный
 RSS всей группы ограничивает `tests/run-node-tests-safe.sh`. Бюджет задаётся переменной
 `NODE_TEST_MAX_RSS_MB` и обязан быть не меньше гигабайта на одновременный файл — это
-проверяют контракты `tests/server/test-runner-memory.contract.test.js` и
-`tests/web/test-runner-memory.contract.test.js`.
+проверяет `tests/server/test-runner-memory.contract.test.js`.
 
 Серверные контракты отдельно фиксируют abort обоих chat executor-ов, отсутствие зависимости
 исходников от удалённого B24-проекта, чтение локальной canonical runner policy/attempt и
-безопасную команду runtime-switch. Web-тесты фиксируют provider-neutral подписи цепочки,
-модели и причины failover.
+безопасную команду runtime-switch.
 
 Harness движка держит runtime и тестовые ресурсы раздельно:
 `FACTORY_HOME=<root>/engine`, `FACTORY_TESTS_HOME=<root>/tests/engine`.

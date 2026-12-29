@@ -14,8 +14,8 @@
 описаны отдельно.
 
 - В [чате](../guide/ru/chats.md) можно работать с репозиторием без трекера.
-  Действия первого запуска сверяются с `web/src/features/settings/catalog.ts`,
-  `web/src/views/ProjectsView.vue` и английскими строками `shared/i18n/assets/locales/en/`.
+  Действия первого запуска сверяются с [руководством по настройке](../guide/en/getting-started.md)
+  и английскими строками `shared/i18n/assets/locales/en/qt.json`.
 - [Конвейер](../guide/ru/pipelines.md) следует опубликованному маршруту. Этапы, команды
   проверки и [решения человека](../guide/ru/gates.md) определяет маршрут. В примере
   конвейер ждёт решения человека после тестов и ревью, перед публикацией.
@@ -37,25 +37,15 @@ Bitrix24 и Jira Cloud берутся из `shared/trackers/driverSources.ts`.
 к соответствующим разделам [инструкции](../guide/en/installation.md).
 Сверяйте набор пакетов с `stableAssetNames` в `tools/stablePlatformRelease.mts`.
 
-- Linux и Windows — отдельные офлайн-ZIP для x64 и ARM64. Для Linux x64 также
-  предусмотрены установщик и пакет `.deb`.
-- macOS — офлайн-ZIP для Apple Silicon. Требование macOS 15 задаёт `tools/installBootstrap.sh`.
-- Android — APK для ARM64 и отдельный APK для эмулятора x86_64.
+- Linux — нативный клиент Qt в AppImage и сервер. Для x64 и ARM64 предусмотрены
+  отдельные офлайн-ZIP. Для x64 есть сетевой установщик и пакет `.deb`.
+- Android — [публичный пакет ARM64](../mobile/qt-android-release.md).
+  Вариант x86_64 для эмулятора собирают из исходников.
 
-Сборки Qt для Linux и Android поставляются отдельно. Подпись к снимку ведёт
-к [инструкции для этого клиента](../guide/en/installation.md#grigdesk-qt-client).
-
-Прямая ссылка `releases/latest/download/grigdesk-install` относится только к Linux x64.
-Имя файла одинаково у двух форматов.
-
-- В `v0.2.0` это [исполняемый файл ELF](../server/installer-archive-tail.md). Аргументы разбирает
-  `tools/maintenance.mts` из тега выпуска. Запуск через `sh` для него не подходит.
-- В [сетевой поставке](../server/lightweight-installer.md) это скрипт с первой строкой
-  `#!/bin/sh`. В `tools/installBootstrap.sh` сохранён вызов `install local|remote|server`.
-
-Поэтому [инструкция для Linux](../guide/en/installation.md#linux) предлагает дать файлу право на исполнение и вызвать
-`./grigdesk-install install local`. Для установки одного клиента или сервера достаточно
-заменить последний аргумент.
+Подпись к снимку ведёт к [инструкции для клиента Qt](../guide/en/installation.md#grigdesk-qt-client).
+Прямая ссылка `releases/latest/download/grigdesk-install` относится к Linux x64.
+В [сетевой поставке](../server/lightweight-installer.md) запускайте `sh ./grigdesk-install`
+и выбирайте `local`, `remote` или `server`.
 
 В приложении F1 открывает [руководство своего выпуска](packaged-help.md).
 Относительные ссылки ведут к статьям текущей ветки. Для [плагинов](../guide/en/plugins.md)
@@ -94,8 +84,7 @@ Bitrix24 и Jira Cloud берутся из `shared/trackers/driverSources.ts`.
 центр по вертикали на y=24, базовая линия названия на y=29. Основной цвет — `#D6DAE0`,
 светлый вариант `*-light.svg` использует `#24292F`.
 
-- Геометрия знаков исполнителей соответствует `web/src/shared/ProviderIcon.vue`.
-  Уведомления для Z.ai и Qwen хранятся в `web/public/third-party-notices.txt`.
+- Значки исполнителей в приложении отображает `client/ui/components/ProviderIcon.qml`.
 - Знак GrigDesk использует силуэт стрижа. Для Bitrix24 за основу взят
   [значок сайта](https://www.bitrix24.com/favicon-32x32.png), белые детали стали
   прозрачными, PNG встроен в SVG. Знак Jira взят из

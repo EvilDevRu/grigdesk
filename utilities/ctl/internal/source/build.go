@@ -126,17 +126,18 @@ func (runner *builder) event(kind, id string, status ...int) {
 // buildStageCount учитывает только стадии, известные до запуска выбранной цели.
 // Число стадий используется только индикатором текущей цели.
 func buildStageCount(target string) int {
-	if runtime.GOOS == "darwin" && target == "all" {
-		return 2
+	all := 6
+	if runtime.GOOS == "linux" {
+		all += 2
 	}
+
 	return map[string]int{
 		"apk":     1,
 		"qt":      2,
 		"factory": 1,
-		"web":     2,
-		"window":  5,
-		"server":  4,
-		"all":     10,
+		"window":  2,
+		"server":  5,
+		"all":     all,
 	}[target]
 }
 
@@ -227,111 +228,32 @@ func (runner *builder) runStep(ctx context.Context, id, cwd string, accepted int
 
 func (runner *builder) run(ctx context.Context) int {
 	root, target := runner.settings.Root, runner.target
-	if runtime.GOOS == "darwin" && target == "all" {
-		if code := runner.factory(ctx); code != 0 {
-			return code
-		}
-		return runner.step(ctx, "distribution.build", root, "node",
-			filepath.Join(root, "tools", "distribution.mts"), "build", "--channel", "dev")
-	}
 	switch target {
 	case "factory":
 		return runner.factory(ctx)
 	case "apk":
 		return runner.step(ctx, "apk.build", root, filepath.Join(root, "tools", "mobile"), "build")
-	case "qt":
+	case "qt", "window":
 		return runner.qt(ctx)
-	case "server":
-		if code := runner.dependencies(ctx, false, false); code != 0 {
+	case "server", "all":
+		if code := runner.dependencies(ctx); code != 0 {
 			return code
 		}
+		if target == "all" {
+			return runner.all(ctx)
+		}
+
 		return runner.server(ctx)
+	default:
+		return 2
 	}
-
-	if code := runner.dependencies(ctx, false, true); code != 0 {
-		return code
-	}
-	if target == "all" {
-		return runner.all(ctx)
-	}
-	if code := runner.web(ctx); code != 0 {
-		return code
-	}
-	if target == "web" {
-		terminalWrite(runner.term.Stdout, "Собран веб: "+filepath.Join(root, "web", "dist")+"\n")
-		terminalWrite(runner.term.Stdout, "Окно покажет новый веб после grigdesk-ctl build window.\n")
-		return 0
-	}
-	if code := runner.packageWindow(ctx); code != 0 {
-		return code
-	}
-	return runner.installWindow(ctx)
 }
 
-func (runner *builder) dependencies(ctx context.Context, forceWeb, withWeb bool) (rc int) {
-	if withWeb {
-		const id = "web.dependencies"
-		runner.event("start", id)
-		start := time.Now()
-		defer func() {
-			runner.event("end", id, rc)
-			if runner.log != nil {
-				runner.log.Record(id, time.Since(start))
-			}
-		}()
-	}
-	root := runner.settings.Root
-	if code := runner.step(ctx, "", filepath.Join(root, "server"),
-		"npm", "install", "--no-audit", "--no-fund"); code != 0 {
-		return code
-	}
-	web := filepath.Join(root, "web")
-	if _, err := os.Stat(filepath.Join(web, "node_modules")); withWeb && (forceWeb || err != nil) {
-		if code := runner.step(ctx, "", web, "npm", "install", "--no-audit", "--no-fund"); code != 0 {
-			return code
-		}
-	}
-	return 0
-}
-
-func (runner *builder) web(ctx context.Context) int {
-	return runner.step(ctx, "web.build", filepath.Join(runner.settings.Root, "web"), "npm", "run", "build")
-}
-
-// packageWindow согласует зависимости окна перед каждым запуском упаковщика.
-// Dev-пакеты нужны и при NODE_ENV=production; отказ npm сохраняет установленное окно.
-func (runner *builder) packageWindow(ctx context.Context) int {
-	root := runner.settings.Root
-	desktop := filepath.Join(root, "desktop")
-
-	if code := runner.step(ctx, "window.dependencies", desktop,
-		"npm", "install", "--include=dev", "--no-audit", "--no-fund"); code != 0 {
-		return code
-	}
-
-	return runner.step(ctx, "window.package", root, "npm", "--prefix", desktop, "run", "dist")
-}
-
-func (runner *builder) installWindow(ctx context.Context) int {
-	root := runner.settings.Root
-	argv := []string{"install"}
-	if runner.target == "all" {
-		argv = append(argv, "--keep-runtime")
-	}
-	if code := runner.step(ctx, "window.install", root, filepath.Join(root, "deploy", "desktop.sh"), argv...); code != 0 {
-		return code
-	}
-	if runner.target == "window" {
-		terminalWrite(runner.term.Stdout, "Поставлено окно: "+filepath.Join(root, "bin", "grigdesk-app")+"; веб собран.\n")
-	}
-	return 0
-}
-
-func (runner *builder) chainedWindow(ctx context.Context) int {
-	if code := runner.web(ctx); code != 0 {
-		return code
-	}
-	return runner.packageWindow(ctx)
+// Только сервер использует npm. Подготовка нужна до параллельных заданий,
+// поскольку упаковка сервера включает его зависимости и сайт руководства.
+func (runner *builder) dependencies(ctx context.Context) int {
+	return runner.step(ctx, "server.dependencies", filepath.Join(runner.settings.Root, "server"),
+		"npm", "install", "--no-audit", "--no-fund")
 }
 
 // parallelSteps дожидается всех независимых стадий, в том числе при отказе одной.
@@ -351,33 +273,21 @@ func parallelSteps(ctx context.Context, operations ...func(context.Context) int)
 	return 0
 }
 
-// all собирает независимые части параллельно и устанавливает окно после проверок.
-// Выбор сервера откладывается до следующего запуска окна.
+// Вне Linux собираются только серверные компоненты и утилиты.
+// Привязка сервера меняется только явной командой после остановки прежнего процесса.
 func (runner *builder) all(ctx context.Context) int {
-	root := runner.settings.Root
-	if code := parallelSteps(ctx, runner.server, runner.chainedWindow, runner.utilities); code != 0 {
+	steps := []func(context.Context) int{runner.server, runner.utilities}
+	summary := "Собраны сервер и утилиты Go."
+	if runtime.GOOS == "linux" {
+		steps = append(steps, runner.qt)
+		summary = "Собраны сервер, Qt-клиент и утилиты Go."
+	}
+
+	if code := parallelSteps(ctx, steps...); code != 0 {
 		return code
 	}
-	if code := runner.installWindow(ctx); code != 0 {
-		return code
-	}
-	selectServer := runner.execute(ctx, root, "node", filepath.Join(root, "server", "scripts", "ctlBuild.mts"),
-		"queue-desktop", filepath.Join(root, "bin", "grigdesk-server"))
-	answer, err := selectServer.Output()
-	if err != nil {
-		return service.ExitCode(err)
-	}
-	switch strings.TrimSpace(string(answer)) {
-	case "queued":
-		runner.event("hint", "queued-server")
-		terminalWrite(runner.term.Stdout, "При следующем запуске окно выберет сервер этой сборки.\n")
-	case "foreign":
-		runner.selectServerHint()
-	case "current":
-	default:
-		return runner.term.Fail("Не удалось определить привязку окна после полной установки.", 1)
-	}
-	return runner.term.Say("Поставлены сервер, веб, окно и утилиты Go.")
+	runner.serverHint(ctx)
+	return runner.term.Say(summary)
 }
 
 func (runner *builder) utilities(ctx context.Context) int {
@@ -426,16 +336,22 @@ func (runner *builder) server(ctx context.Context) int {
 		return code
 	}
 	if runner.target != "all" {
-		probe := runner.execute(ctx, root, "node", tool, "check-desktop", target)
-		if err := probe.Run(); err != nil {
-			runner.selectServerHint()
-		}
+		runner.serverHint(ctx)
 		terminalWrite(runner.term.Stdout, "Поставлен сервер: "+target+"\n")
 	}
 	return 0
 }
 
-func (runner *builder) selectServerHint() {
+// Подсказка появляется только после успешной сборки и при другом выборе.
+// Проба читает описание через тот же разбор, что и команда выбора.
+func (runner *builder) serverHint(ctx context.Context) {
+	root := runner.settings.Root
+	tool := filepath.Join(root, "server", "scripts", "ctlBuild.mts")
+	target := filepath.Join(root, "bin", "grigdesk-server")
+	if err := runner.execute(ctx, root, "node", tool, "check-desktop", target).Run(); err == nil {
+		return
+	}
+
 	runner.event("hint", "select-server")
 	terminalWrite(runner.term.Stdout, fmt.Sprintf("Для выбора этого сервера окном: grigdesk-ctl desktop use-server %q\n",
 		filepath.Join(runner.settings.Root, "bin", "grigdesk-server")))
@@ -446,7 +362,6 @@ func Development(ctx context.Context, settings service.Settings, name string, te
 	runner := &builder{settings: settings, term: terminal}
 	root := settings.Root
 	server := filepath.Join(root, "server")
-	web := filepath.Join(root, "web")
 	var nodeArgs []string
 	if name != "deps" {
 		helper := filepath.Join(server, "scripts", "dataHomeCheck.mts")
@@ -458,25 +373,22 @@ func Development(ctx context.Context, settings service.Settings, name string, te
 		}
 	}
 	if name == "run" && PortOpen(ctx, settings.Port) {
-		return terminal.Say("→ GrigDesk уже слушает :" + settings.Port + " — открой http://localhost:" + settings.Port)
+		return terminal.Say("→ GrigDesk уже слушает :" + settings.Port + " — откройте окно командой grigdesk-ctl open")
 	}
 	if name == "dev" || name == "run" {
 		if code := runner.factory(ctx); code != 0 {
 			return code
 		}
 	}
-	if code := runner.dependencies(ctx, name == "deps", true); code != 0 {
+	if code := runner.dependencies(ctx); code != 0 {
 		return code
 	}
 	switch name {
 	case "deps":
 		return 0
 	case "dev":
-		return runner.dev(ctx, server, web, nodeArgs)
+		return runner.dev(ctx, server, nodeArgs)
 	case "run":
-		if code := runner.web(ctx); code != 0 {
-			return code
-		}
 		terminal.Say("→ Сервер поднят: http://localhost:" + settings.Port + " (только с этой машины)")
 		args := append(nodeArgs, "src/app.ts")
 		if terminal.Screen != nil {
@@ -488,20 +400,11 @@ func Development(ctx context.Context, settings service.Settings, name string, te
 	}
 }
 
-func (runner *builder) dev(ctx context.Context, server, web string, nodeArgs []string) int {
-	active, stop := context.WithCancel(ctx)
-	defer stop()
-	vite := runner.execute(active, web, "npm", "run", "dev")
-	vite.Stdout, vite.Stderr = runner.term.Stdout, runner.term.Stderr
-	if err := vite.Start(); err != nil {
-		return runner.term.Fail(err.Error(), 1)
-	}
-	defer func() {
-		stop()
-		_ = vite.Wait()
-	}()
-	runner.term.Say("→ Dev: vite :5180 + сервер (--watch) :" + runner.settings.Port)
-	brain := runner.execute(active, server, "node", append(nodeArgs, "--watch", "src/app.ts")...)
+// В режиме разработки Node отслеживает исходники сервера.
+// Окно Qt запускается отдельной командой и переживает перезапуск API.
+func (runner *builder) dev(ctx context.Context, server string, nodeArgs []string) int {
+	runner.term.Say("→ Сервер (--watch) :" + runner.settings.Port + " · окно: grigdesk-ctl open")
+	brain := runner.execute(ctx, server, "node", append(nodeArgs, "--watch", "src/app.ts")...)
 	brain.Stdin, brain.Stdout, brain.Stderr = runner.term.Stdin, runner.term.Stdout, runner.term.Stderr
 	brain.Env = append(brain.Env, "NODE_ENV=development")
 	rc := service.ExitCode(brain.Run())

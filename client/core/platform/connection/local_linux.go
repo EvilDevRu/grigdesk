@@ -114,7 +114,7 @@ func (r runtimeConfig) validFields(data []byte) bool {
 	})
 }
 
-// Версии совпадают с shared/desktop/desktopRuntime.ts. При отсутствии окна
+// Версии совпадают с shared/runtime/desktopRuntime.ts. При отсутствии окна
 // достаточно регистрации сервера, в том числе при установке только службы.
 func (r *runtimeConfig) parse(data []byte) bool {
 	if json.Unmarshal(data, r) != nil || !r.validFields(data) {

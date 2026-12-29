@@ -1,5 +1,8 @@
 # Типы чистых модулей web и локальных сторов
 
+> **История.** Статья относится к прежней реализации клиентской части.
+> Актуальные границы описаны в [устройстве Qt](qt-client.md) и [каталоге общего кода](shared-code.md).
+
 16 модулей `web/src/shared`, helper документов `features/documents/links.ts`, три helper-а
 лимитов `features/providers` и локальные сторы `device`, `diff`, `dock`, `hotkeys`,
 `uiContext` используют TypeScript и имена `lowerCamelCase.ts`.

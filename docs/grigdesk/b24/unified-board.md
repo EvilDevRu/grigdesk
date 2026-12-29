@@ -53,7 +53,7 @@ Dashboard API и `tracker dashboard` продолжают возвращать �
 
 Подробности: [личное состояние](personal-task-state.md),
 [правила удаления встроенной доски](own-board-retirement.md),
-[исторические ссылки](../web/task-source-links.md).
+[История. исторические ссылки](../ui-history/task-source-links.md).
 
 ## Временная недоступность
 

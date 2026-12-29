@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
-  chmodSync, closeSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, statSync,
+  chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, statSync,
   writeFileSync, symlinkSync, lstatSync, rmSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -15,19 +15,19 @@ const REPO = new URL('../../', import.meta.url);
 // Состав каждого каталога проверяется отдельно, артефакты сборки остаются вне git.
 // `deepseek` — прежняя копия Harness, поставленная карточкой до npm-пакета: сервер
 // выбирает её как внешнюю по паре «ELF + квитанция», новая установка сюда не пишет.
-const BUILT = ['factory', 'deepseek', 'grigdesk-app', 'grigdesk-server'];
+const BUILT = ['factory', 'deepseek', 'grigdesk-server'];
 const UTILITIES = ['tracker', 'pipeline', 'routes', 'voice', 'ctl', 'maintenance', 'relay'];
 const RECEIPTS = {
   'deepseek.grigdesk-deepseek.json': 'прежней установки DeepSeek',
   'grigdesk-server.grigdesk-server.json': 'сервера',
 };
 const ALLOWED = new Set([
-  ...BUILT, 'utilities', 'grigdesk.png', ...Object.keys(RECEIPTS),
+  ...BUILT, 'qt-client', 'qt-toolchain', 'qt-android', 'utilities', 'grigdesk.png', ...Object.keys(RECEIPTS),
 ]);
 
 // Команда ctl вызывает эти скрипты через exec.
 // Каждый делегат должен сохранить бит исполнения.
-const DELEGATED = ['deploy/desktop.sh', 'tools/mobile', 'tools/release'];
+const DELEGATED = ['tools/mobile', 'tools/release'];
 
 /**
  * Проверяет каталог bin: только разрешённые имена, исполняемая команда grigdesk-ctl, а
@@ -40,6 +40,12 @@ function binProblems(directory: string, utilities = false): string[] {
   const expected = utilities ? new Set(UTILITIES) : ALLOWED;
   const problems = names.filter((name) => !expected.has(name))
     .map((name) => `лишний файл ${name}`);
+
+  for (const name of ['qt-client', 'qt-toolchain', 'qt-android']) {
+    if (!utilities && names.includes(name) && !lstatSync(path.join(directory, name)).isDirectory()) {
+      problems.push(name + ' не обычный каталог');
+    }
+  }
 
   if (!utilities && names.includes('utilities')) {
     const child = path.join(directory, 'utilities');
@@ -185,20 +191,14 @@ test('BD-VOICE: команда допускает только обычный EL
   assert.deepEqual(binProblems(directory, true), ['voice не обычный ELF']);
 });
 
-test('BD-02: окно в bin/ допустимо только как ELF с правами 0755, временная копия — лишняя', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'app-bin-layout-'));
-  const app = path.join(directory, 'grigdesk-app');
+test('BD-02: сборка Qt и инструменты лежат в собственных каталогах', (t) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'qt-bin-layout-'));
 
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(path.join(directory, 'qt-client'));
   assert.deepEqual(binProblems(directory), []);
-
-  writeFileSync(app, Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
-  chmodSync(app, 0o755);
-  assert.deepEqual(binProblems(directory), []);
-
-  chmodSync(app, 0o644);
-  writeFileSync(path.join(directory, '.grigdesk-app.Ab12Cd'), '');
-  assert.deepEqual(binProblems(directory),
-    ['лишний файл .grigdesk-app.Ab12Cd', 'grigdesk-app без прав 0755']);
+  writeFileSync(path.join(directory, 'qt-toolchain'), 'file');
+  assert.deepEqual(binProblems(directory), ['qt-toolchain не обычный каталог']);
 });
 
 test('BD-SERVER: ELF и private receipt допустимы, staging запрещён', (t) => {
@@ -261,9 +261,14 @@ test('BD-SERVER: gitignore допускает только точные имен
 
 test('иконка ярлыка совпадает с иконкой интерфейса', () => {
   const icon = readFileSync(new URL('bin/grigdesk.png', REPO));
-  const web = readFileSync(new URL('web/public/icon-512.png', REPO));
+  const cmake = readFileSync(new URL('client/CMakeLists.txt', REPO), 'utf8');
 
-  assert.ok(icon.equals(web), 'bin/grigdesk.png — копия web/public/icon-512.png');
+  assert.equal(icon.toString('ascii', 1, 4), 'PNG');
+  assert.equal(icon.readUInt32BE(16), 512);
+  assert.equal(icon.readUInt32BE(20), 512);
+  assert.match(cmake, /qt_add_resources\(.*brand .*bin\/grigdesk\.png\)/);
+  assert.match(cmake, /QT_ANDROID_APP_ICON "@mipmap\/ic_launcher"/);
+  assert.match(cmake, /drawable\/ic_swift\.xml/);
 });
 
 test('BD-GO-CTL: отсутствие сборки допустимо, Bash по пути Go CLI отклоняется', (t) => {

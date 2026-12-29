@@ -5,10 +5,7 @@ import { parseEnv } from 'node:util';
 
 import { runtimeInstallationRoot, runtimeRoot } from '../../../../server/src/lib/runtimePaths.ts';
 
-import { isPortableBundle } from '../../../../shared/node/bundleLayout.ts';
-
 import { dataHome, dataPath, envFilePath } from '../../../../shared/runtime/dataHome.ts';
-import { desktopRuntimePath, parseRuntimeDescriptor } from '../../../../shared/desktop/desktopRuntime.ts';
 import { resolveRuntimeSettings } from '../../../../shared/runtime/runtimeSettings.ts';
 import type { Settings as RuntimeSettings } from '../../../../shared/runtime/runtimeSettings.ts';
 import { HELP_TEXT, parseArgs, CliArgumentError } from './args.ts';
@@ -52,19 +49,6 @@ export function readSettings(
     ...settings,
     relayProject: (Object.hasOwn(env, key) ? env[key] : file[key]) || null,
   };
-}
-
-/**
- * Переходный режим open: исправный runtime.json значит, что установлено новое окно, и
- * сервер оно поднимает само. Нет файла или он не разбирается — прежний путь через службу.
- */
-export async function windowStartsServer(env: NodeJS.ProcessEnv): Promise<boolean> {
-  const text = await readText(desktopRuntimePath({
-    env,
-    home: env.HOME || os.homedir(),
-  }));
-
-  return text !== null && parseRuntimeDescriptor(text) !== null;
 }
 
 /**
@@ -159,19 +143,7 @@ export async function runCli(argv: readonly string[], output: CliOutput = plainO
     }
 
     if (args.kind === 'open') {
-      const windowCode = await openWindow(root, settings, process.env, output);
-
-      if (await isPortableBundle(root) || await windowStartsServer(process.env)) {
-        return windowCode;
-      }
-
-      const serverCode = await serverCommand({
-        ...args,
-        kind: 'server',
-        action: 'start',
-      }, root, settings, output);
-
-      return windowCode || serverCode;
+      return openWindow(root, settings, process.env, output);
     }
 
     if (args.kind === 'status' || args.action === 'status') {

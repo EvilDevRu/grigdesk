@@ -1,11 +1,9 @@
 import locales from './assets/locales/catalog.json' with { type: 'json' };
 import ruCore from './assets/locales/ru/core.json' with { type: 'json' };
 import ruSettings from './assets/locales/ru/settings.json' with { type: 'json' };
-import ruDesktop from './assets/locales/ru/desktop.json' with { type: 'json' };
 import ruNative from './assets/locales/ru/native.json' with { type: 'json' };
 import enCore from './assets/locales/en/core.json' with { type: 'json' };
 import enSettings from './assets/locales/en/settings.json' with { type: 'json' };
-import enDesktop from './assets/locales/en/desktop.json' with { type: 'json' };
 import enNative from './assets/locales/en/native.json' with { type: 'json' };
 import { createTranslator, messageRef, type MessageParams, type UiText } from './core.ts';
 
@@ -15,19 +13,17 @@ export const messages = {
   ru: {
     core: ruCore,
     settings: ruSettings,
-    desktop: ruDesktop,
     native: ruNative,
   },
   en: {
     core: enCore,
     settings: enSettings,
-    desktop: enDesktop,
     native: enNative,
   },
 };
 
 export type MessageKey = `core.${keyof typeof ruCore}` | `settings.${keyof typeof ruSettings}`
-  | `desktop.${keyof typeof ruDesktop}` | `native.${keyof typeof ruNative}`;
+  | `native.${keyof typeof ruNative}`;
 
 export const translator = createTranslator({ locales, messages });
 

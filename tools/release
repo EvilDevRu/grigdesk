@@ -195,14 +195,14 @@ build_notes() {
 # ── Тесты, тег и публикация ──────────────────────────────────────────────────────
 
 # Тот же набор, что в tools/release-check. Каждый шаг возвращает отказ явно: внутри условия
-# errexit не действует, и без return сборка web пошла бы после упавших тестов сервера.
+# errexit не действует, и без return сборка Qt пошла бы после упавших тестов сервера.
 run_checks() {
   if [ -n "${GRIGDESK_RELEASE_CHECK_COMMAND:-}" ]; then
     ( cd "$ROOT" && bash -c "$GRIGDESK_RELEASE_CHECK_COMMAND" ) || return 1
     return 0
   fi
   ( cd "$ROOT/server" && npm test ) || return 1
-  ( cd "$ROOT/web" && npm test && npm run build ) || return 1
+  bash "$ROOT/tools/ci/run-qt.sh" test || return 1
 }
 
 # GitHub Release не влияет на обнаружение релиза GrigDesk (он смотрит теги), но входит в

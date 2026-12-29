@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "audio/microphone.h"
 #include "chat/images.h"
 #include "feedReader.h"
 #include "video/recordings.h"
@@ -34,6 +35,37 @@
 #include "libgrigdesk_core.h"
 
 /**
+ * Демо не обращается к серверу. Каталог встроен в Qt вместе с файлами статей.
+ * Обращение по сети из обычного окна обрабатывает модуль workspace в Go.
+ */
+static QVariantMap demoGuide(const QString &language) {
+    const auto root = QStringLiteral(":/guide/") + (language == "en" ? "en/" : "ru/");
+    QFile catalog(root + "catalog.json");
+    if (!catalog.open(QFile::ReadOnly)) {
+        return {{"error", "invalid"}};
+    }
+
+    QVariantList articles;
+    for (const auto &entry : QJsonDocument::fromJson(catalog.readAll()).array()) {
+        auto article = entry.toObject().toVariantMap();
+        QFile source(root + article.value("file").toString());
+        if (!source.open(QFile::ReadOnly)) {
+            return {{"error", "invalid"}};
+        }
+
+        article["markdown"] = QString::fromUtf8(source.readAll());
+        articles.append(article);
+    }
+
+    const QVariantMap rows{
+        {"articles", articles},
+        {"locale", language},
+        {"version", QCoreApplication::applicationVersion()}
+    };
+    return {{"rows", rows}};
+}
+
+/**
  * Настройки оформления могут быть доступны другим пользователям системы.
  * Для текста заранее создаём отдельный файл профиля с правами только владельца.
  * При отказе оставляем черновики в памяти окна.
@@ -61,6 +93,10 @@ static QUrl draftLocation() {
  * C.CString, его можно освободить сразу после разбора независимо от жизни модели.
  */
 static QVariantMap readPage(quint64 request, int port, const QVariantMap &query) {
+    if (port == 0 && query.value("module") == "guide") {
+        GrigdeskCancel(request);
+        return demoGuide(query.value("locale").toString());
+    }
     if (query.value("module") == "video" && query.value("kind") == "files") {
         GrigdeskCancel(request);
         return Recordings::inspect(query.value("urls").toList());
@@ -423,56 +459,6 @@ void PageReader::reset() {
     emit invalidated();
 }
 
-#ifndef Q_OS_ANDROID
-/**
- * Захватываем моно PCM только по нажатию. Запись ограничена минутой, целиком
- * остаётся в памяти и уничтожается при отмене или закрытии окна.
- */
-Microphone::Microphone(QObject *parent) : QObject(parent) {
-    limit.setSingleShot(true);
-    connect(&limit, &QTimer::timeout, this, [this]() {
-        stop(false);
-    });
-    connect(&recorder, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            limit.stop();
-            emit captured({}, false);
-        }
-    });
-    connect(&recorder, &QProcess::finished, this, [this]() {
-        limit.stop();
-        auto data = recorder.readAllStandardOutput();
-        emit captured(cancelled ? QString() : QString::fromLatin1(data.toBase64()), cancelled);
-    });
-}
-
-Microphone::~Microphone() {
-    recorder.disconnect(this);
-    if (recorder.state() != QProcess::NotRunning) {
-        recorder.kill();
-        recorder.waitForFinished();
-    }
-}
-
-/**
- * Для интеграции с PulseAudio и PipeWire используется системный клиент parec.
- * Пользовательские строки и данные чата не попадают в аргументы процесса.
- */
-void Microphone::start() {
-    if (recorder.state() != QProcess::NotRunning) {
-        return;
-    }
-    cancelled = false;
-    recorder.start(QStringLiteral("parec"), {"--raw", "--format=s16le", "--rate=16000", "--channels=1"});
-    limit.start(60000);
-}
-
-void Microphone::stop(bool discard) {
-    cancelled = discard;
-    recorder.kill();
-}
-#endif
-
 /**
  * Окно и системные уведомления используют один набор подписей.
  * Каталоги читаются из ресурсов приложения при первом обращении.
@@ -521,10 +507,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
         return;
     }
 
-    QObject *microphone = nullptr;
-#ifndef Q_OS_ANDROID
-    microphone = new Microphone(&engine);
-#endif
+    auto *microphone = new Microphone(&engine);
     // Ожидание SSE и чтение внешних досок могут длиться десятки секунд.
     // На малоядерных машинах оставляем поток для взаимодействия с окном.
     auto *pool = QThreadPool::globalInstance();
@@ -535,7 +518,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     QVariantMap readers;
     for (const auto *name : {"list", "history", "chatStatus", "runningChats", "chatReceipt", "chatRequests",
             "chatPreview", "chatMedia", "chatResults", "chatResultFile",
-                             "registry", "workspace", "usage", "usageCheck", "resetForecast",
+                             "registry", "guide", "workspace", "usage", "usageCheck", "resetForecast",
                              "writer", "monitor",
                              "dictation", "navigation", "resources", "section", "dock", "browser",
                              "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",
@@ -625,6 +608,10 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     options.insert("exitReader", QVariant::fromValue(new PageReader(0, &engine)));
     auto dir = profile.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8()
                                  : profile.toUtf8();
+#ifdef GRIGDESK_ANDROID_PROBE
+    extern void configureProbeService();
+    configureProbeService();
+#endif
     GrigdeskConfigure(dir.data(), port, deviceVault);
     engine.setInitialProperties({
         {"options", options},

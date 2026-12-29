@@ -8,15 +8,11 @@ its server stores the data and performs actions.
 [Install GrigDesk](installation.md). One agent is enough for your first chat.
 You can start without a task tracker or pipeline.
 
-The [Qt client](installation.md#grigdesk-qt-client) is a separate build for Linux and Android.
-On Linux it can start an installed local server. On Android or a computer with only the client,
-[connect to the machine with your projects](connections.md).
-
 ## What to do
 
-1. Open GrigDesk from the applications menu on Linux or the Start menu on Windows.
-   On macOS, run `grigdesk-ctl open` in Terminal. On Android, tap the app icon.
-   For a portable Linux package, open `GrigDesk` in the extracted folder.
+1. On Linux, open GrigDesk from the applications menu. The client starts the installed local
+   server if needed. On Android or a computer with only the client,
+   [connect to the machine with your projects](connections.md).
 2. Check the saved machine selection. A remote machine stays selected until you change it;
    a new local server does not replace it automatically.
 3. Open Settings and follow the setup instructions for your agent. Sign in or enter an API key
@@ -24,6 +20,8 @@ On Linux it can start an installed local server. On Android or a computer with o
 4. Register a working copy in Projects if you will work with code. Create a conversation in Chats
    and check its model, permissions and working folder.
 5. Send a small request. If the agent asks for permission, read the exact action before answering.
+
+By default, Chats appears between Board and Sandboxes in the left menu.
 
 On desktop, startup shows a compact burgundy splash with layered relief and the GrigDesk name.
 The lower-left status describes loading, checking, starting or preparing the server, or waiting for VPN.

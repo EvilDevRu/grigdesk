@@ -11,6 +11,8 @@ import { promisify } from 'node:util';
 
 import { storedChat } from '../server/helpers/history.mts';
 import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
+import { createHelpService } from '../../server/src/lib/help/service.ts';
+import helpModule from '../../server/src/modules/help/index.ts';
 import { DocumentReader } from '../../server/src/lib/documents/reader.ts';
 import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
 import documentsModule from '../../server/src/modules/documents/index.ts';
@@ -680,6 +682,46 @@ test('Qt называет текущее действие хода, держит
 
   assert.ok(events.some(e => e.event === 'chat-step' && e.data?.step?.id === 'bash'));
   assert.equal(requests.filter(r => r.route === '/api/chat/active').length > 0, true);
+});
+
+test('Qt открывает раздел справки по ссылке из чата и по F1 с текущего сервера', {
+  timeout: 50000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const root = await mkdtemp(path.join(os.tmpdir(), 'qt-guide-'));
+
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const help = createHelpService({ root: path.resolve(import.meta.dirname, '../..'), kind: 'source' });
+  const { app } = await chatAppFixture(t, {
+    root,
+    executor: controlledExecutor().executor,
+    withSsePlugin: true,
+    beforeChat: async server => {
+      registerWindow(server, [device], requests, 'guide');
+      await server.register(helpModule, { help });
+    },
+  });
+
+  await saveChat(app, 'qt-guide', {
+    workdir: { kind: 'grigdesk' },
+    mode: 'default',
+    messages: [{
+      role: 'assistant',
+      text: '[Открыть руководство](#/help/installation#android)',
+    }],
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  await openWindow(root, app.server.address().port, device, 'guide', 'guideFromChat');
+
+  const reads = requests.filter(item => item.route === '/api/help');
+
+  assert.deepEqual(reads.map(item => [item.device, item.method]), [
+    ['computer', 'GET'],
+    ['computer', 'GET'],
+  ]);
 });
 
 test('Qt открывает и скачивает подготовленный файл через защищённые маршруты чата', {

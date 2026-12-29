@@ -14,7 +14,7 @@ ColumnLayout {
     readonly property var modules: ({
         automation: {4: ["analysis", "shelf", "inbox"]},
         integrations: {1: ["github"], 2: ["telegram"], 3: ["ssh"], 4: ["db"]},
-        tools: {1: ["docker"], 2: ["code"], 3: ["showcase"]},
+        tools: {0: ["docker"], 1: ["code"], 2: ["showcase"]},
         speech: {1: ["video"]},
         agents: {3: ["usage-forecast"]}
     })
@@ -23,7 +23,7 @@ ColumnLayout {
     readonly property string channel: section === "integrations" && (tab === 1 || tab === 2)
         ? connected[0] || "" : ""
     readonly property string panel: section === "integrations" && tab >= 3
-        ? connected[0] || "" : section === "tools" && tab === 2 ? "editor" : ""
+        ? connected[0] || "" : section === "tools" && tab === 1 ? "editor" : ""
     readonly property var destination: panel
         ? pane.nav.allRight.concat(pane.nav.allLeft).find(entry => entry.id === panel) : null
 
@@ -101,13 +101,6 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         sourceComponent: TrackerSettings { pane: view.pane }
-    }
-    Loader {
-        active: view.section === "tools" && view.tab === 0
-        visible: active
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        sourceComponent: BrowserSettings { pane: view.pane }
     }
     SettingsResource {
         pane: view.pane

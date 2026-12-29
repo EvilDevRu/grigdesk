@@ -1,5 +1,8 @@
 # Happy DOM: кэш стиля после изменения viewport и указателя
 
+**История.** Эти особенности тестов прежнего интерфейса приведены для разбора старых отчётов.
+Текущая [проверка Qt](unified-client-checks.md) использует CTest и серверные фикстуры.
+
 В установленной версии Happy DOM изменение `happyDOM.setWindowSize()` обновляет
 `matchMedia`, но само по себе не сбрасывает ранее вычисленный `getComputedStyle`.
 Изменение `happyDOM.settings.navigator.maxTouchPoints` также меняет результат

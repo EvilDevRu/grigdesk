@@ -1,21 +1,19 @@
-import { parseBrowserAction } from '../../../../shared/browser/browserActions.ts';
+import { parseBrowserAction, type BrowserAction } from '../../../../shared/browser/browserActions.ts';
 import { browserUrl } from '../../../../shared/browser/browserContract.ts';
+import type { BrowserPermit } from './browserBroker.ts';
+import type { TabAccessChange } from './browserTabs.ts';
 
 interface Grant {
   owner: string;
-  tabId: string;
   grantEpoch: number;
-  hostGeneration: number;
-  url: string;
-  paused: boolean;
-  missing?: boolean;
+  pendingCloses: number;
+  missing: boolean;
 }
 
-interface NativeTabResult {
+interface TabResult {
   tabId: string;
   grantEpoch: number;
   url: string;
-  pageEpoch?: number;
 }
 
 /**
@@ -23,153 +21,109 @@ interface NativeTabResult {
  * Команда запоминает epoch до очереди, поэтому revoke/regrant не оживляет старый click.
  */
 export function createBrowserAccess(port: {
-  generation(): number;
   exists(owner: string): Promise<boolean>;
-  queue(owner: string, input: unknown, options: {
-    grantEpoch: number;
-    authorize(): Promise<boolean>;
-    signal?: AbortSignal;
-  }): Promise<unknown>;
+  queue(owner: string, input: BrowserAction, permit: BrowserPermit): Promise<unknown>;
 }) {
+  let closed = false;
   const grants = new Map<string, Grant>();
-  const closing = new Set<Grant>();
-  const key = (owner: string, tabId: string) => JSON.stringify([owner, tabId]);
 
   /**
-   * Native metadata регистрируется только после результата своего open/manual grant.
-   * Отзыв всех предыдущих записей вкладки сохраняет единственного текущего grantee.
+   * Вкладка принадлежит одному владельцу. При новой выдаче меняется сам объект,
+   * поэтому прежняя команда не получит доступ даже при совпадении номера эпохи.
    */
   const commit = (owner: string, raw: unknown) => {
-    const tab = raw as NativeTabResult;
+    const tab = raw as TabResult;
 
     if (!tab || !/^[A-Za-z0-9_-]{1,160}$/u.test(tab.tabId)
       || !Number.isSafeInteger(tab.grantEpoch) || tab.grantEpoch < 1) {
       throw new Error('browser_result_invalid');
     }
 
-    const url = browserUrl(tab.url);
+    browserUrl(tab.url);
 
-    for (const [id, grant] of grants) {
-      if (grant.tabId === tab.tabId) {
-        grants.delete(id);
-      }
-    }
-
-    grants.set(key(owner, tab.tabId), {
+    grants.set(tab.tabId, {
       owner,
-      tabId: tab.tabId,
       grantEpoch: tab.grantEpoch,
-      hostGeneration: port.generation(),
-      url,
-      paused: false,
+      pendingCloses: 0,
+      missing: false,
     });
+  };
+
+  /**
+   * Вкладка могла сменить владельца или эпоху за время последней проверки прав.
+   * Устаревший ответ open и строка list не дают новых полномочий.
+   */
+  const visible = (owner: string, tab: TabResult) => {
+    const current = grants.get(tab.tabId);
+
+    return current?.owner === owner && !current.missing && current.grantEpoch === tab.grantEpoch;
   };
 
   return {
     commitGrant: commit,
     /**
-     * Отзыв удаляет все серверные записи одной вкладки независимо от owner.
-     * Повторная выдача получит другую эпоху и не оживит ожидающую команду.
+     * Закрытие страницы опережает ответ на команду close. Оставляем запись до
+     * подтверждения только для её инициатора. Явный отзыв отменяет и это право.
      */
-    revoke(tabId: string) {
-      for (const [id, grant] of grants) {
-        if (grant.tabId === tabId) {
-          grants.delete(id);
-        }
+    tabChanged(id: string, change: TabAccessChange) {
+      const grant = grants.get(id);
+
+      if (change === 'closed' && grant && grant.pendingCloses > 0) {
+        grant.missing = true;
+      } else {
+        grants.delete(id);
       }
     },
-    clear() {
+    close() {
+      closed = true;
       grants.clear();
     },
     /**
-     * Heartbeat меняет эпоху/паузу только уже известного grant и никогда не назначает owner.
-     * Переход origin в native снимает grant; old-origin projection не расширяет его.
-     */
-    reconcile(rows: {
-      tabId: string;
-      grantEpoch: number;
-      pageEpoch: number;
-      paused: boolean
-    }[]) {
-      const byTab = new Map(rows.map((row) => [row.tabId, row]));
-
-      for (const [id, grant] of grants) {
-        const row = byTab.get(grant.tabId);
-
-        if (!row && closing.has(grant) && grant.hostGeneration === port.generation()) {
-          grant.missing = true;
-
-          continue;
-        }
-
-        if (!row || grant.hostGeneration !== port.generation()) {
-          grants.delete(id);
-
-          continue;
-        }
-
-        if (row.grantEpoch >= grant.grantEpoch) {
-          grant.grantEpoch = row.grantEpoch;
-          grant.paused = row.paused;
-          grant.missing = false;
-        }
-      }
-    },
-    /**
-     * Proof validator принадлежит конкретному request, а не общей переменной owner.
-     * Проверка повторяется в очереди, перед выдачей, authorize и при результате.
+     * Проверка полномочий относится к одной команде. Очередь вызывает её перед
+     * исполнением и каждым действием, включая запрос с доказательством запуска этапа.
      */
     async invoke(owner: string, raw: unknown, options: {
       signal?: AbortSignal;
       authorize?: () => Promise<boolean>;
     } = {}) {
       const input = parseBrowserAction(raw);
-      const generation = port.generation();
-      const grant = input.tabId ? grants.get(key(owner, input.tabId)) : undefined;
-      const epoch = grant?.grantEpoch ?? 0;
-      let closingStarted = false;
+      const { tabId } = input;
+      const grant = tabId ? grants.get(tabId) : undefined;
+      let closing = false;
+
       /**
-       * Проверка связывает существующего владельца, proof и поколение host.
-       * После await grant должен по-прежнему совпадать с захваченной эпохой.
+       * Пока проверяем владельца и попытку, человек может отозвать доступ.
+       * Перед выдачей разрешения перечитываем запись именно этой вкладки.
        */
       const authorize = async () => {
         const exists = await port.exists(owner);
         const proof = !options.authorize || await options.authorize();
 
-        if (!exists || !proof || generation !== port.generation()) {
+        if (closed || !exists || !proof) {
           return false;
         }
 
-        if (!input.tabId) {
+        if (!tabId) {
           return true;
         }
 
-        const current = grants.get(key(owner, input.tabId));
-
-        return Boolean(current && (!current.missing || closingStarted && current === grant)
-          && !current.paused && current.grantEpoch === epoch
-          && current.hostGeneration === generation);
+        return grant?.owner === owner && grants.get(tabId) === grant && (!grant.missing || closing);
       };
 
       if (!await authorize()) {
         throw new Error('browser_access_denied');
       }
 
-      /**
-       * Native close удаляет вкладку до ACK, а heartbeat может прийти раньше ответа.
-       * Только этот запрос сохраняет право завершения через пропавшую проекцию;
-       * явный revoke, regrant, смена host и proof по-прежнему отменяют его.
-       */
       if (input.action === 'close' && grant) {
-        closingStarted = true;
-        closing.add(grant);
+        closing = true;
+        grant.pendingCloses += 1;
       }
 
       let result: unknown;
 
       try {
         result = await port.queue(owner, input, {
-          grantEpoch: epoch,
+          grantEpoch: grant?.grantEpoch ?? 0,
           authorize,
           signal: options.signal,
         });
@@ -178,11 +132,11 @@ export function createBrowserAccess(port: {
           throw new Error('browser_access_denied');
         }
       } finally {
-        if (closingStarted && grant) {
-          closing.delete(grant);
+        if (closing && grant && tabId) {
+          grant.pendingCloses -= 1;
 
-          if (grant.missing && grants.get(key(owner, grant.tabId)) === grant) {
-            grants.delete(key(owner, grant.tabId));
+          if (grant.missing && grant.pendingCloses === 0 && grants.get(tabId) === grant) {
+            grants.delete(tabId);
           }
         }
       }
@@ -191,27 +145,14 @@ export function createBrowserAccess(port: {
         return result;
       }
 
-      if (input.action === 'open') {
-        commit(owner, result);
-      }
-
-      if (input.action === 'close') {
-        for (const [id, item] of grants) {
-          if (item.tabId === input.tabId) {
-            grants.delete(id);
-          }
-        }
+      if (input.action === 'open' && !visible(owner, result as TabResult)) {
+        throw new Error('browser_access_denied');
       }
 
       if (input.action === 'list') {
-        const source = result as { tabs?: NativeTabResult[] };
+        const source = result as { tabs?: TabResult[] };
 
-        return { ok: true, tabs: (source.tabs ?? []).filter((tab) => {
-          const allowed = grants.get(key(owner, tab.tabId));
-
-          return allowed && !allowed.paused && allowed.grantEpoch === tab.grantEpoch
-            && allowed.hostGeneration === generation;
-        }) };
+        return { ok: true, tabs: (source.tabs ?? []).filter((tab) => visible(owner, tab)) };
       }
 
       return result;

@@ -87,10 +87,10 @@ export function decodeReleaseChecks(value: unknown): ReleaseChecks {
  * Даже разрешённый пропуск не выдаёт отказавший тест за успешный.
  * Full требует успех обоих jobs; skip/reuse допускают только их фактический пропуск.
  */
-export function assertReleaseCheckResults(checks: ReleaseChecks, server: string, web: string): void {
+export function assertReleaseCheckResults(checks: ReleaseChecks, server: string, qt: string): void {
   const expected = checks.mode === 'full' ? 'success' : 'skipped';
 
-  if (server !== expected || web !== expected) {
+  if (server !== expected || qt !== expected) {
     throw new Error('release_checks_job_result_invalid');
   }
 }
@@ -149,7 +149,7 @@ async function main(): Promise<void> {
     await fs.appendFile(process.env.GITHUB_OUTPUT!,
       `run_tests=${checks.mode === 'full'}\nmode=${checks.mode}\n`);
   } else if (command === 'gate') {
-    assertReleaseCheckResults(checks, process.env.SERVER_RESULT ?? '', process.env.WEB_RESULT ?? '');
+    assertReleaseCheckResults(checks, process.env.SERVER_RESULT ?? '', process.env.QT_RESULT ?? '');
 
     if (checks.mode === 'reused') {
       const receipt: unknown = JSON.parse(await fs.readFile(path.join(path.dirname(file),

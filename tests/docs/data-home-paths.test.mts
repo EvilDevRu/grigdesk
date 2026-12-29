@@ -89,13 +89,10 @@ test('DP-1 данные не вычисляются от дерева кода',
   const files = [
     ...codeFiles('server/src', /\.(?:ts|js|mjs)$/, true),
     ...codeFiles('server/scripts', /\.(?:mts|mjs)$/),
-    ...['cli', 'shared', 'desktop/src'].flatMap((dir) => codeFiles(dir, /\.ts$/, dir === 'shared')),
+    ...['cli', 'shared'].flatMap((dir) => codeFiles(dir, /\.ts$/, dir === 'shared')),
     ...codeFiles('deploy', /\.sh$/, true),
     ...codeFiles('tools', /\.(?:ts|mts|mjs)$/),
-    ...codeFiles('web/scripts', /\.(?:mjs|mts)$/),
-    ...codeFiles('desktop/scripts', /\.mts$/),
     'deploy/grigdesk-server.service', 'tools/build-go-utilities.sh', 'tools/mobile', 'tools/relay',
-    'web/vite.config.js',
   ];
   const findings = pathFindings(root, files);
 
@@ -124,6 +121,9 @@ test('DP-2 gitignore скрывает также ссылку на состоя�
   assert.ok(readFileSync(path.join(root, '.gitignore'), 'utf8').split('\n').includes('/server/.state'));
 });
 
-test('DP-3 Vite выбирает общий файл окружения', () => {
-  assert.match(readFileSync(path.join(root, 'web/vite.config.js'), 'utf8'), /envFilePath\(/);
+test('DP-3 Qt читает окружение через общий контракт путей', () => {
+  const local = readFileSync(path.join(root, 'client/core/platform/connection/local_linux.go'), 'utf8');
+
+  assert.match(local, /os\.Getenv\("GRIGDESK_ENV_FILE"\)/);
+  assert.match(local, /os\.Getenv\("GRIGDESK_HOME"\)/);
 });

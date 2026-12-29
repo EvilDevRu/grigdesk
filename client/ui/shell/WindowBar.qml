@@ -281,6 +281,18 @@ Rectangle {
             }
         }
         BarAction {
+            objectName: "help"
+            // Лимиты и работающий таймер остаются на виду даже при ширине 320.
+            // В тесном окне справка всегда доступна в заголовке настроек.
+            visible: !bar.nav.phone || (!bar.extra && bar.width >= Skin.limits.narrowBar
+                && (!timers.present || !!timers.task))
+            description: bar.labels.guideTitle + "   " + Commands.help
+            enabled: bar.desk.connected
+            flatStyle: true
+            symbol: "help"
+            onClicked: bar.desk.help()
+        }
+        BarAction {
             objectName: "settings"
             description: bar.labels.settings
             flatStyle: true

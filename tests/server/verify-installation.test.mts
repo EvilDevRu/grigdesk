@@ -12,7 +12,7 @@ import { gzipSync } from 'node:zlib';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { build } from '../../web/node_modules/esbuild/lib/main.js';
+import { build } from '../../server/node_modules/esbuild/lib/main.js';
 import { canonicalJson } from '../../shared/lib/canonicalJson.ts';
 import { shellQuote } from '../../shared/lib/shellQuote.ts';
 import { sha256 } from '../../shared/node/hash.ts';
@@ -162,7 +162,6 @@ test('ACCEPT-THREE-MODES: настоящая установка всех реж�
         expectedCommit: box.release.envelope.payload.commit
       },
       installRoot,
-      xvfb: false,
     });
 
   assert.equal(proofs.length, 3);

@@ -60,7 +60,7 @@ test('BL-WRITE-FAIL: отказ открытия журнала понятен �
   await mkdir(box.env.GRIGDESK_HOME, { recursive: true });
   await writeFile(path.join(box.env.GRIGDESK_HOME, 'artifacts'), 'не каталог');
 
-  const session = launchBuild(t, box, 'web');
+  const session = launchBuild(t, box, 'server');
   const result = await session.done;
 
   assert.notEqual(result.code, 0, 'Сборка прошла, хотя журнал создать невозможно');

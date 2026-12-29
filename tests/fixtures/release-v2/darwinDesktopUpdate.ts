@@ -3,14 +3,15 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 
+import { assertInstallationReleaseTrust } from './installationPolicy.ts';
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
-import { assertInstallationReleaseTrust, MAC_APP_EXECUTABLE } from '../../../shared/node/bundleLayout.ts';
-import { rollbackAttemptPattern } from '../../../shared/node/darwinRollbackAttempt.ts';
+import { MAC_APP_EXECUTABLE } from '../../../shared/node/bundleLayout.ts';
+import { rollbackAttemptPattern } from './darwinRollbackAttempt.ts';
 import type { InstallationReceipt } from '../../../shared/node/installedLayout.ts';
 import {
   assertInstallationPath, readInstallationJson, readInstalledPointer, writeInstallationJson,
 } from '../../../shared/node/installedLayout.ts';
-import { launchInstalledProcess } from '../../../shared/node/installedProcess.ts';
+import { launchInstalledProcess } from './installedProcess.ts';
 import { verifyReleaseEnvelope } from '../../../shared/node/releaseTrust.ts';
 import { findDarwinDesktopProcesses, readDarwinProcessIdentity }
   from '../../../shared/node/processIdentity.ts';

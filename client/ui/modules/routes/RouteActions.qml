@@ -13,21 +13,13 @@ ColumnLayout {
     readonly property var view: panel.view
     readonly property var session: panel.session
     readonly property bool tiny: width < Skin.limits.boardCompact
-    readonly property bool plain: !feed.editing && !feed.preview && !feed.book?.legacy
+    readonly property bool plain: !feed.editing && !feed.preview
     readonly property bool waiting: session.agent.profile === feed.profile && !!session.agent.turn
     readonly property string key: JSON.stringify([feed.profile, feed.draft, view.route])
     readonly property bool cause: !feed.demo || (view.route === "debug"
         && !view.nodes.some(step => step.origin === "gate_cause"))
     spacing: Skin.space.sm
 
-    Caption {
-        visible: !!actions.feed.book?.legacy
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        text: actions.labels.routeOldServer
-        wrapMode: Text.Wrap
-        color: Skin.colors.muted
-    }
     RowLayout {
         visible: actions.feed.preview
         Layout.fillWidth: true

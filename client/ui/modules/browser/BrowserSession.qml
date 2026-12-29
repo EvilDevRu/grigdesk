@@ -9,7 +9,7 @@ QtObject {
     required property bool watching
     required property bool running
 
-    property string target: ""
+    property bool listed: false
     property var tabs: []
     property string selected: ""
     property bool selectionLost: false
@@ -21,7 +21,6 @@ QtObject {
     property string frameId: ""
     property string image: ""
     property bool mounted: false
-    readonly property bool server: target === "server"
     readonly property bool busy: pending !== ""
     readonly property bool writing: busy && !["status", "frame"].includes(pending)
     readonly property var tab: tabs.find(item => item.tabId === selected) || null
@@ -50,7 +49,7 @@ QtObject {
         selected = ""
         selectionLost = false
         tabs = []
-        target = ""
+        listed = false
         clearFailure()
         clearFrame()
         refresh()
@@ -85,10 +84,7 @@ QtObject {
         }
 
         const query = { module: "browser", kind: kind }
-        if (kind === "mode") {
-            query.previous = target
-            query.enabled = !server
-        } else if (kind === "prepare") {
+        if (kind === "prepare") {
             query.chatId = chatId
             query.url = values.url
         } else if (kind !== "status") {
@@ -124,7 +120,7 @@ QtObject {
      */
     function receiveList(page) {
         const previous = tab
-        target = page.target
+        listed = true
         tabs = Array.from(page.tabs || [])
         if (previous?.grantEpoch !== tab?.grantEpoch || previous?.pageEpoch !== tab?.pageEpoch) {
             clearFrame()
@@ -153,7 +149,7 @@ QtObject {
             clearFrame()
             if (kind === "status") {
                 tabs = []
-                target = ""
+                listed = false
                 readFailure = page.error === "expired" ? "browserUnsupported" : page.error
             } else if (kind === "frame") {
                 readFailure = page.error === "expired" ? "browserStale" : page.error
@@ -180,13 +176,7 @@ QtObject {
             selectionLost = false
             selected = page.tab.tabId
         }
-        if (kind === "mode") {
-            target = page.target
-            selectionLost = false
-            selected = ""
-            tabs = []
-        }
-        if (["pause", "resume", "prepare", "close", "mode"].includes(kind)) {
+        if (["pause", "resume", "prepare", "close"].includes(kind)) {
             clearFrame()
         }
         refresh()
@@ -199,9 +189,6 @@ QtObject {
     function actionError(kind, error) {
         if (error === "access") {
             return error
-        }
-        if (kind === "mode") {
-            return error === "expired" ? "browserModeChanged" : "browserModeFailed"
         }
         if (kind === "prepare") {
             return "browserPrepareFailed"

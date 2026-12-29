@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { parseBrowserAction, browserActions } from '../../shared/browser/browserActions.ts';
 import { BROWSER_DESCRIPTOR } from '../../shared/browser/browserTool.ts';
-import { browserToolResult } from '../../server/src/lib/executors/work-tools/browser.ts';
+import { browserToolResult } from '../../server/src/lib/browser/browserResult.ts';
 
 test('A01: runtime parser закрывает authority/CDP/протоколы независимо от model schema', () => {
   for (const input of [
@@ -84,6 +84,9 @@ test('A02: snapshot untrusted; image остаётся image без private outpu
     untrusted: true,
   });
 
+  assert.deepEqual(browserToolResult({ ok: 'invalid' }, 'snapshot'),
+    { ok: false, error: 'browser_result_invalid' });
+
   const image = {
     format: 'grigdesk-work-content-v1',
     imagePath: '/private/path',
@@ -94,9 +97,16 @@ test('A02: snapshot untrusted; image остаётся image без private outpu
     }],
   };
 
-  assert.deepEqual(browserToolResult(image, 'screenshot'), {
-    format: image.format, content: image.content,
-  });
+  const clean = { format: image.format, content: image.content };
+
+  assert.deepEqual(browserToolResult(image, 'screenshot'), clean);
+  assert.deepEqual(browserToolResult({
+    ...image,
+    content: [{ ...image.content[0], imagePath: '/private/path' }],
+  }, 'screenshot'), clean);
+  assert.deepEqual(browserToolResult(image, 'list'), { ok: false, error: 'browser_result_invalid' });
+  assert.deepEqual(browserToolResult({ ok: true }, 'screenshot'),
+    { ok: false, error: 'browser_result_invalid' });
   assert.deepEqual(browserToolResult({
     ...image,
     content: [{ ...image.content[0], data: '!' }],

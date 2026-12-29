@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 import routesModule from '../../server/src/modules/routes/index.ts';
 import authPlugin, { SESSION_COOKIE } from '../../server/src/plugins/auth.ts';
 import { makeCatalogInput, makeDraft } from '../fixtures/routes-editor.mjs';
@@ -17,10 +18,13 @@ const DRAFT_BASE = '/api/routes/sample/drafts';
 async function fixture(t, { authenticated = false } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-routes-editor-api-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
+
   const config = {
     routesDir: path.join(root, 'routes'),
     routesAuthoringDir: path.join(root, 'routes.authoring'),
     profilesDir: path.join(root, 'profiles'),
+    factoryHome: path.resolve('engine'),
+    factoryBin: testFactoryBinary(),
   };
   const prefs = {
     read: () => ({ projects: { sample: {}, another: {} } }),

@@ -1,5 +1,8 @@
 # Таймаут навигации браузерной фикстуры
 
+> **История.** Здесь описаны тесты прежнего клиента и их окружение.
+> Актуальные команды приведены в [проверках Qt](unified-client-checks.md).
+
 В `tests/web/provider-install.browser.test.js` ожидание элементов ограничено вызовом
 `page.setDefaultTimeout(10_000)`, а навигации — `page.setDefaultNavigationTimeout(30000)`.
 Первое открытие страницы явно использует `timeout: 30000` и `waitUntil: 'domcontentloaded'`,

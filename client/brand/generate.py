@@ -38,7 +38,7 @@ def generate() -> None:
     path = bird['d']
     color = bird['fill']
 
-    subprocess.run(['gdk-pixbuf-thumbnailer', '-s', '512', master, BRAND / 'icon.png'], check=True)
+    subprocess.run(['gdk-pixbuf-thumbnailer', '-s', '512', master, BRAND.parent.parent / 'bin/grigdesk.png'], check=True)
     android_background(document)
 
     for name, ink in [('swift', color), ('swift-ink', '#12131A')]:

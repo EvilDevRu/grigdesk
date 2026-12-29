@@ -1,3 +1,5 @@
+//go:build !grigdesk_probe
+
 package transport
 
 import (

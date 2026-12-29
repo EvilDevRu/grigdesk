@@ -3,8 +3,10 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
+
 import {
-  ROOT, ENGINE, TASK, ATTEMPT, RUN, fixture, repository, saveProject,
+  ROOT, TASK, ATTEMPT, RUN, fixture, repository, saveProject,
   run, ok, hook, configure, context, put,
 } from '../fixtures/pipelineSample.mjs';
 
@@ -137,7 +139,7 @@ test('SAMPLE-PROJECT-03: invalid description never executes or configures anothe
   assert.notEqual(invalidSource.status, 0);
   assert.match(invalidSource.stderr, /project\.json/);
 
-  const checked = run(path.join(ENGINE, 'bin/factory-check'), [f.project.id, '--quick'],
+  const checked = run(testFactoryBinary(), ['profile-check', f.project.id, '--quick'],
     { env: f.env, timeout: 10000 });
 
   assert.notEqual(checked.status, 0);

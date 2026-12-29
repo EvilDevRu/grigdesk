@@ -11,12 +11,12 @@ for required in \
   tests/docs \
   tests/engine \
   tests/server \
-  tests/web \
+  client/ui \
   tests/relay \
   tests/tracker \
   tests/routes \
-  tests/mobile \
-  tests/desktop; do
+  client/android \
+  tests/qt; do
   if [[ -d "$PROJECT_ROOT/$required" ]]; then
     printf 'ok - %s\n' "$required"
   else
@@ -32,18 +32,18 @@ for forbidden in \
   engine/tests \
   server/test \
   server/tests \
-  web/test \
-  web/tests \
+  web \
+  tests/web \
   relay/test \
   relay/tests \
   tracker/test \
   tracker/tests \
   routes/test \
   routes/tests \
-  mobile/test \
-  mobile/tests \
-  desktop/test \
-  desktop/tests; do
+  mobile \
+  tests/mobile \
+  desktop \
+  tests/desktop; do
   if [[ ! -e "$PROJECT_ROOT/$forbidden" ]]; then
     printf 'ok - нет устаревшего %s\n' "$forbidden"
   else

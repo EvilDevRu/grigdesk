@@ -3,10 +3,12 @@
 Сервер публикует ключ окна только после успешного `listen`. Асинхронный `onListen`
 сначала атомарно записывает файл, затем устанавливает ключ в памяти. До окончания
 публикации обмен отвечает 503. Ошибка записи оставляет сервер доступным и ключ
-недоступным; неудачный bind не меняет ключ процесса, занявшего порт. При закрытии
-конечный файл не удаляется.
+недоступным. Если порт уже занят, ключ работающего сервера сохраняется. При закрытии
+конечный файл не удаляется. Правила одинаковы для службы и дочернего процесса Qt.
+Сервер не передаёт ключ родителю через IPC. Если UID определить нельзя, вход по ключу
+остаётся недоступным.
 
-Общий resolver `shared/desktop/windowKeyPath.ts` получает env, uid и port явно и не зависит
+Общий resolver `shared/runtime/windowKeyPath.ts` получает env, uid и port явно и не зависит
 от Node или браузера. Абсолютный
 `GRIGDESK_WINDOW_KEY_PATH` важнее `XDG_RUNTIME_DIR`. Без этих переменных на Linux
 используется `/run/user/<uid>/grigdesk/window-key-<порт>`, на macOS —
@@ -51,8 +53,8 @@ HttpOnly, SameSite=Lax, Max-Age; на локальном HTTP без Secure. С�
 разбора тела; access logging выключен только у этого маршрута, чтобы не записывать
 секрет, ошибочно переданный клиентом в query.
 
-Проверки: `tests/server/window-key.test.js`, `auth-window-session.test.js`,
-`loopback-only.test.mts`, `app-boot-smoke.test.js`. Boot-фикстуры явно задают путь
+Публикацию и вход проверяют `tests/server/window-key.test.js`, `desktop-parent.test.js`,
+`auth-window-session.test.js`, `loopback-only.test.mts` и `app-boot-smoke.test.js`. Boot-фикстуры явно задают путь
 ключа под своим root; helper передаёт единый effectiveEnv в before, child и чтение
 собственных файлов. Внешний или относительный override отвергается до spawn.
 Проверки запуска используют только свои порты и серверы, без обращения к рабочему GrigDesk.

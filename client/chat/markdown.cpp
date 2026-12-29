@@ -91,7 +91,8 @@ QString mediaPath(const QString &source) {
  * У прочих медиассылок обе команды доступны на панели прослушивания.
  */
 QString chatLink(const QString &source, const QString &label) {
-    if (webAddress(source)) {
+    static const QRegularExpression guide(R"(^#/help/[a-z][a-z0-9-]*(#[^\s#]*)?$)");
+    if (webAddress(source) || guide.match(source).hasMatch()) {
         return source;
     }
     const auto name = mediaPath(source);
@@ -506,7 +507,7 @@ QVariantList PageReader::markdown(const QString &source, const QVariantMap &opti
  * Документы конвейера используют HTML в одном выделяемом поле. Сохраняем
  * их форматирование и заменяем изображения подписями перед выводом.
  */
-QString PageReader::markdown(const QString &source, int size) {
+QString PageReader::markdown(const QString &source, int size, const QColor &link) {
     OfflineDocument document;
     auto font = QGuiApplication::font();
     font.setPixelSize(size);
@@ -514,8 +515,15 @@ QString PageReader::markdown(const QString &source, int size) {
     const QTextDocument::MarkdownFeatures github(QTextDocument::MarkdownDialectGitHub);
     document.setMarkdown(source, github | QTextDocument::MarkdownNoHTML);
 
+    QList<QTextFragment> links;
     QList<QTextFragment> images;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        if (link.isValid() && !block.textList()) {
+            QTextBlockFormat spacing;
+            spacing.setTopMargin(block.blockFormat().headingLevel() > 0 ? size : size * 0.45);
+            spacing.setBottomMargin(size * 0.45);
+            QTextCursor(block).mergeBlockFormat(spacing);
+        }
         if (block.textList()) {
             QTextBlockFormat listStyle;
             listStyle.setTopMargin(size * 0.4);
@@ -525,8 +533,21 @@ QString PageReader::markdown(const QString &source, int size) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             if (it.fragment().charFormat().isImageFormat()) {
                 images.prepend(it.fragment());
+            } else if (link.isValid() && it.fragment().charFormat().isAnchor()) {
+                links.append(it.fragment());
             }
         }
+    }
+
+    // Стандартный синий цвет ссылок Qt почти неразличим на тёмной теме.
+    // Сначала меняем оформление, пока замена картинок не сдвинула позиции.
+    for (const auto &fragment : links) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(fragment.position());
+        cursor.setPosition(fragment.position() + fragment.length(), QTextCursor::KeepAnchor);
+        QTextCharFormat style;
+        style.setForeground(link);
+        cursor.mergeCharFormat(style);
     }
 
     for (const auto &image : images) {

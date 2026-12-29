@@ -16,11 +16,6 @@ import {
   turnBody,
   waitFor
 } from './helpers/chat-turns.js';
-import {
-  chatStoreFixture,
-  sseOf
-} from '../web/helpers/chat-store.js';
-
 const modelRef = {
   provider: 'gigacode',
   model: MODEL_A
@@ -201,54 +196,6 @@ test('очередь A→B без окна и ACK передаёт актуал�
   assert.equal(second.split('Ответ fixture').length, 2);
   assert.equal(second.split('Вопрос B').length, 2);
   assert.match(second, /Вопрос A/u);
-});
-
-test('F5: настоящий store получает pending, убирает «Пишет» и не дублирует историю', async (t) => {
-  const w = await world(t, {
-    delays: {
-      'session/prompt': 300
-    }
-  });
-
-  await saveChat(w.app, 'gigacode-f5', {
-    modelRef,
-    model: MODEL_A,
-    workdir: {
-      kind: 'path',
-      path: w.workspace
-    },
-  });
-
-  const first = await w.openWindow();
-
-  await first.store.send('gigacode-f5', 'Первый вопрос');
-  first.close();
-
-  await waitFor(async () => (await w.requests()).some((entry) => entry.message?.method ===
-    'session/prompt'), {
-    what: 'CLI получил prompt',
-  });
-  await waitFor(async () => {
-    const result = await w.app.inject({
-      method: 'GET',
-      url: '/api/chat/pending'
-    });
-
-    return result.json().pending.length === 1;
-  }, {
-    what: 'итог в pending'
-  });
-
-  const reloaded = await w.openWindow();
-
-  t.after(() => reloaded.close());
-  await waitFor(() => reloaded.store.session('gigacode-f5').messages
-    .some((message) => message.role === 'assistant' && message.text === 'Ответ fixture'), {
-      what: 'ответ после F5',
-    });
-  assert.equal(reloaded.store.session('gigacode-f5').sending, false);
-  assert.equal(reloaded.store.session('gigacode-f5').messages
-    .filter((message) => message.role === 'assistant').length, 1);
 });
 
 test('общий auth guard отклоняет GigaCode API до создания CLI', async (t) => {

@@ -17,7 +17,7 @@ Check the selected environment: actions affect a real daemon.
 5. Refresh after the operation and use the daemon's stated reason if it fails.
 
 Compose-group actions affect the entire project even if filters hide some rows.
-Search matches names, images, projects and ports. In the web interface, use the checkbox to include stopped containers.
+Search matches names, images, projects and ports.
 Container terminals depend on exec permission settings.
 Volume removal and clearing all unused images may be separately prohibited.
 
@@ -57,7 +57,6 @@ state before retrying an action. Reopen the terminal if needed.
 ## Result
 
 The panel shows actual Docker state. Space measurements come from the daemon and differ by resource type.
-In the web interface, loading placeholders preserve row spacing, including narrow layouts.
 
 ## Limits and recovery
 

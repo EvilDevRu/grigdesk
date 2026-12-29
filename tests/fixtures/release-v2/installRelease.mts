@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import * as nodeFs from 'node:fs';
+import { installationTrustFields } from './installationPolicy.ts';
 import { assertInstallParents } from './installPaths.mts';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,7 +19,7 @@ import { writeInstallationJson, assertInstallationPath }
   from '../../../shared/node/installedLayout.ts';
 import type { InstallationReceipt, InstalledPointer } from '../../../shared/node/installedLayout.ts';
 import { shellQuote } from '../../../shared/lib/shellQuote.ts';
-import { desktopRuntimePath, parseRuntimeDescriptor } from '../../../shared/desktop/desktopRuntime.ts';
+import { desktopRuntimePath, parseRuntimeDescriptor } from '../../../shared/runtime/desktopRuntime.ts';
 import { InstalledUpdateManager } from './installedUpdate.ts';
 import { probeInstalledComponent } from './installedUpdateService.ts';
 import { readUpdateProcess } from '../../../shared/node/updateProcessOwner.ts';
@@ -26,7 +27,6 @@ import { syncDirectory } from '../../../shared/node/files.ts';
 import { checkDataHomePlacement } from '../../../shared/node/dataHomePlacement.ts';
 import { dataHome } from '../../../shared/runtime/dataHome.ts';
 import { installDarwinRelease, retireDarwinInstallIntent } from './installDarwinRelease.mts';
-import { installationTrustFields } from '../../../shared/node/bundleLayout.ts';
 
 const execute = promisify(execFile);
 

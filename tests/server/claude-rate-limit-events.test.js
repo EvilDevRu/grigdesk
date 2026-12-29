@@ -7,7 +7,6 @@ import test from 'node:test';
 import claude, { parseClaudeUsagePayload } from '../../server/src/lib/executors/claude.ts';
 import { acceptPatch, projectUsage } from '../../server/src/lib/providerUsageLive.ts';
 import { normalizeProviderUsage } from '../../server/src/lib/providerUsage.ts';
-import { remainingUsagePercent } from '../../web/src/features/providers/providerUsageSummary.ts';
 
 /**
  * Фальшивый CLI печатает документированные синтетические события без обращения к модели.
@@ -77,7 +76,6 @@ for (const stream of [false, true]) {
     assert.equal(patches.length, 2, 'rejected без чисел не вызывает обработчик');
     assert.deepEqual(patches[0].bars.map((bar) => [bar.key, bar.pct]),
       [['session', 99.6], ['weekly_all', 28]]);
-    assert.equal(remainingUsagePercent(patches[0].bars[0].pct), '<1%');
     assert.equal(patches[0].bars[0].resetsAt, new Date(1792310400 * 1000).toISOString());
     assert.deepEqual(patches[1].bars.map((bar) => bar.key), ['weekly_all']);
 

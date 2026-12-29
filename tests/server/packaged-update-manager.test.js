@@ -621,7 +621,7 @@ const { installedFixture, installedRelease } = await import('../helpers/installe
 });
 
 /**
- * Electron пробы без DBUS-адреса печатает ERROR dbus/bus.cc в stderr при валидном
+ * При запуске Qt проба без DBUS-адреса печатает ERROR dbus/bus.cc в stderr при валидном
  * stdout: шум запуска не доказывает подмену, поэтому подготовка продолжается,
  * а фактический вывод сохраняется в probe-лог рядом с заданием.
  */

@@ -20,7 +20,6 @@ Rectangle {
     readonly property var selected: nav.desk.selected
     readonly property bool canPrepare: !!selected && !selected.archived && nav.desk.ready
     property bool preparing: false
-    property string confirming: ""
     property string chosenLink: ""
     readonly property string link: links.some(row => row.title === chosenLink)
         ? chosenLink : links[0]?.title || ""
@@ -57,8 +56,7 @@ Rectangle {
 
     Connections {
         target: pane.session
-        function onTargetChanged() {
-            pane.confirming = ""
+        function onListedChanged() {
             pane.preparing = false
         }
     }
@@ -92,65 +90,36 @@ Rectangle {
                 height: Math.max(implicitHeight, scroll.height)
                 spacing: Skin.space.md
                 StateMessage {
-                    visible: !!pane.session.failure || (pane.reloadable && !pane.session.target)
+                    visible: !!pane.session.failure || (pane.reloadable && !pane.session.listed)
                     Layout.fillWidth: true
                     labels: pane.labels
                     failure: pane.session.failure
                     busy: !failure
                 }
-                RowLayout {
-                    visible: pane.reloadable && !!pane.session.target
-                    Layout.fillWidth: true
-                    Glyph {
-                        name: "server"
-                        ink: pane.session.server ? Skin.colors.ok : Skin.colors.muted
-                    }
-                    Caption {
-                        Layout.fillWidth: true
-                        text: pane.session.server ? pane.labels.browserEnabled
-                            : pane.session.target === "grigdesk"
-                                ? pane.labels.browserDesktop : pane.labels.browserOff
-                        font.weight: Skin.text.strong
-                        wrapMode: Text.Wrap
-                    }
-                    DeskButton {
-                        objectName: "browserEnable"
-                        enabled: !pane.busy
-                        text: pane.confirming ? pane.labels.cancel
-                            : pane.session.server ? pane.labels.browserDisable : pane.labels.browserEnable
-                        onClicked: pane.confirming = pane.confirming ? "" : pane.session.target
-                    }
-                }
                 Caption {
-                    visible: !!pane.confirming || !pane.reloadable
-                        || (!!pane.session.target && !pane.session.server)
+                    visible: !pane.reloadable
                     Layout.fillWidth: true
-                    text: !pane.reloadable ? pane.labels.browserDemo
-                        : pane.session.server ? pane.labels.browserDisableHint
-                        : pane.labels.browserEnableHint
-                    color: pane.confirming ? Skin.colors.pending : Skin.colors.muted
+                    text: pane.labels.browserDemo
+                    color: Skin.colors.muted
                     wrapMode: Text.Wrap
                 }
-                DeskButton {
-                    objectName: "browserConfirm"
-                    visible: !!pane.confirming
-                    enabled: !pane.busy && pane.confirming === pane.session.target
-                    primary: true
-                    text: pane.session.server ? pane.labels.browserStopAll : pane.labels.browserStart
-                    onClicked: {
-                        pane.confirming = ""
-                        pane.session.send("mode")
-                    }
+                Caption {
+                    visible: pane.session.listed && !pane.session.tab && !pane.preparing
+                    Layout.fillWidth: true
+                    text: pane.session.selectionLost ? pane.labels.browserChoose : pane.labels.browserEmpty
+                    color: Skin.colors.muted
+                    wrapMode: Text.Wrap
                 }
                 RowLayout {
-                    visible: pane.session.server && !pane.confirming
+                    visible: pane.session.listed && (pane.canPrepare || tabs.items.length > 0)
                     Layout.fillWidth: true
                     Choice {
                         id: tabs
                         objectName: "browserTabs"
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        enabled: !pane.session.writing && items.length > 0
+                        visible: items.length > 0
+                        enabled: !pane.session.writing
                         label: pane.labels.browserTabs
                         items: pane.session.tabs.map(tab => ({id: tab.tabId, label: pane.title(tab)}))
                         value: pane.session.selected
@@ -162,7 +131,9 @@ Rectangle {
                         enabled: !pane.session.writing
                         symbol: pane.preparing ? "minus" : "plus"
                         selected: pane.preparing
-                        description: pane.labels.browserPrepare
+                        primary: !pane.preparing && tabs.items.length === 0
+                        description: pane.preparing ? pane.labels.cancel : pane.labels.browserPrepare
+                        text: tabs.items.length ? "" : description
                         onClicked: {
                             address.text = pane.link
                             pane.preparing = !pane.preparing
@@ -200,15 +171,8 @@ Rectangle {
                     }
                 }
                 Caption {
-                    visible: pane.session.server && !pane.session.tab && !pane.preparing && !pane.confirming
-                    Layout.fillWidth: true
-                    text: pane.session.selectionLost ? pane.labels.browserChoose : pane.labels.browserEmpty
-                    color: Skin.colors.muted
-                    wrapMode: Text.Wrap
-                }
-                Caption {
                     objectName: "browserOrigin"
-                    visible: !!pane.session.tab?.paused && !pane.confirming && !!tabs.contentItem?.truncated
+                    visible: !!pane.session.tab?.paused && !!tabs.contentItem?.truncated
                     Layout.fillWidth: true
                     text: pane.session.tab ? pane.title(pane.session.tab) : ""
                     color: Skin.colors.soft
@@ -216,7 +180,7 @@ Rectangle {
                     elide: Text.ElideNone
                 }
                 BrowserFrame {
-                    visible: !pane.confirming && !!pane.session.tab
+                    visible: !!pane.session.tab
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     session: pane.session

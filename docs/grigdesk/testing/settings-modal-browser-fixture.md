@@ -1,5 +1,8 @@
 # Браузерный стенд настроек
 
+> **История.** Здесь описаны тесты прежнего клиента и их окружение.
+> Актуальные команды приведены в [проверках Qt](unified-client-checks.md).
+
 `tests/web/e2e/settings-modal.e2e.mjs` запускается отдельно от компонентных тестов.
 Helper `fixtures/settings-modal/browser.mjs` поднимает собственный Vite без web-конфига
 и env-файлов, с отключённым наблюдением и кэшем внутри GRIGDESK_ARTIFACTS_DIR/browser.
@@ -18,7 +21,7 @@ Entry использует настоящую createWebHashHistory, guard и п�
 mount/unmount; anchor и hash проверяют сохранение того же DOM. UI01–10 измеряют шесть
 размеров, header/footer, независимый scroll, поиск и draft на 390, keyboard tree,
 ошибку/empty/loading и вложенный touch-диалог. PNG сохраняются в artifacts/browser.
-Масштаб здесь моделируется доступным CSS viewport; настоящий setZoomFactor — в Electron.
+Масштаб в фикстуре моделируется доступным CSS viewport.
 
 `tests/web/e2e/settings-visual.e2e.mjs` использует тот же helper: каждый тест V02–V14
 поднимает свой стенд, открывает страницу и меряет вычисленные стили и геометрию —

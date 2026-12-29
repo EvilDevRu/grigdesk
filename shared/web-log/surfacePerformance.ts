@@ -2,7 +2,7 @@ export const SURFACE_KINDS = ['route', 'tool', 'settings', 'dialog'] as const;
 export const SURFACE_PHASES = ['start', 'pending', 'ready', 'error', 'cancelled', 'suspended'] as const;
 export const SURFACE_ORIGINS = ['navigation', 'input', 'observed', 'surface'] as const;
 export const SURFACE_TARGETS = [
-  'board', 'pipeline', 'sandboxes', 'studio3d', 'browser', 'showcase', 'chats', 'diff',
+  'board', 'pipeline', 'sandboxes', 'studio3d', 'showcase', 'chats', 'diff',
   'documents', 'terminal', 'ssh', 'db', 'docker', 'routes', 'projects',
   'code', 'shelf', 'tools', 'ext', 'video', 'inbox', 'github', 'telegram', 'surface',
   'settings', 'dialog', 'task', 'document', 'other',
@@ -12,7 +12,7 @@ export const SURFACE_TARGETS = [
   'automation.shelf', 'automation.inbox', 'speech.dictation', 'speech.videoTasks',
   'connections.devices', 'connections.mobile', 'connections.ssh', 'connections.db', 'connections.telegram',
   'connections.github', 'tools.code', 'tools.docker', 'tools.studio3d', 'tools.showcase',
-  'tools.browser', 'plugins.installed', 'system.startup', 'system.network', 'system.updates',
+  'plugins.installed', 'system.startup', 'system.network', 'system.updates',
   'system.diagnostics', 'system.processes',
 ] as const;
 

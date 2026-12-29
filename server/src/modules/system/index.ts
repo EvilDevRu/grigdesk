@@ -12,7 +12,7 @@ import { factoryUpdateDrainOwnerDead, readFactoryUpdateDrainOwner, type UpdateDr
 // (режим запуска, перезапуск, автозапуск и ярлык — из «Настройки → Сервер»).
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { API_VERSION } from '../../../../shared/client/apiVersion.ts';
@@ -34,20 +34,6 @@ import { VpnGateInputError, VpnGateService } from '../../lib/vpnGate.ts';
 import type { SystemAdapter } from '../../adapters/system.ts';
 import type { StorageCleanupService } from '../../lib/storageCleanup.ts';
 import { registerStorageRoutes } from './storageRoutes.ts';
-
-// Отказ пересборки словами: машинный код для интерфейса и текст человеку.
-interface RebuildFailure {
-  code: string;
-  message: string;
-}
-
-// Состояние пересборки бандла. Живёт в памяти процесса — см. комментарий ниже.
-interface WebRebuildState {
-  status: 'running' | 'done' | 'failed';
-  startedAt: string;
-  finishedAt: string | null;
-  error: RebuildFailure | null;
-}
 
 // Отказ релиза уже назван кодом и статусом; всё остальное — не наша ошибка.
 interface ReleaseError {
@@ -101,8 +87,6 @@ export interface SystemModuleOptions {
   factoryAdmission?: FactoryLaunchAdmission;
   releases?: GrigDeskReleaseService | PackagedReleaseService;
   updates?: GrigDeskUpdateManager | PackagedUpdateManager;
-  // Подмена для тестов: реальный билд в них не гоняем.
-  webRebuilder?: () => Promise<RebuildFailure | null>;
   // Подмена для тестов: systemctl и ярлык в них не трогаем.
   launcher?: LauncherService;
   // Подмена для тестов: настоящий машинный .env в тестах не читается и не пишется.
@@ -185,14 +169,6 @@ async function systemModule(
     desktop: () => Boolean(opts.desktop?.connected),
     origin: `http://127.0.0.1:${config.port}`,
     cliTokenPath: config.cliTokenPath,
-  });
-  // Статус пересборки web-бандла (см. эндпоинты ниже). В памяти процесса: перезапуск
-  // сервера обнуляет его, а сиротевший npm при этом дособирает сам — dist не портится.
-  let webRebuild: WebRebuildState | null = null;
-  const rebuildBusy = () => webRebuild?.status === 'running';
-  const rebuildConflict = (reply: FastifyReply) => reply.code(409).send({
-    error: 'rebuild_in_progress',
-    message: 'Идёт пересборка web-бандла — дождитесь её конца.',
   });
 
   fastify.get('/api/system', async () => opts.storage
@@ -357,9 +333,6 @@ async function systemModule(
       return packageRequired(reply);
     }
 
-    // Гонка с пересборкой web: worker обновления публикует dist атомарным rename,
-    // а бегущий vite build писал бы в него поверх старых исходников — мешанина.
-    if (rebuildBusy()) return rebuildConflict(reply);
     try {
       const job = await updates.startApply(request.body);
       return reply.code(202).send({ ok: true, job });
@@ -383,7 +356,6 @@ async function systemModule(
       return packageRequired(reply);
     }
 
-    if (rebuildBusy()) return rebuildConflict(reply);
     try {
       const job = await updates.startUpdate(request.body);
       return reply.code(202).send({ ok: true, job });
@@ -413,12 +385,6 @@ async function systemModule(
   // systemd поднял бы второй экземпляр против юнита и отправил service в бесконечный
   // restart loop (см. комментарий в deploy/grigdesk-server.service).
   fastify.post('/api/system/restart', async (_request, reply) => {
-    // Рестарт гасит процесс → статус пересборки (в памяти) потеряется, а клиент
-    // останется ждать. Проще запретить, чем восстанавливать неизвестное состояние.
-    if (rebuildBusy()) {
-      return rebuildConflict(reply);
-    }
-
     try {
       await updates.assertIdle();
     } catch (error) {
@@ -592,7 +558,7 @@ async function systemModule(
         pid: number;
         installationId: string;
         instanceId: string;
-        purpose?: 'desktop-quit' | 'server-stop';
+        purpose: 'server-stop';
         admissionId?: string;
       };
     }>('/api/system/factory-quit-admission', {
@@ -600,13 +566,13 @@ async function systemModule(
         body: {
           type: 'object',
           additionalProperties: false,
-          required: ['action', 'pid', 'installationId', 'instanceId'],
+          required: ['action', 'pid', 'installationId', 'instanceId', 'purpose'],
           properties: {
             action: { enum: ['acquire', 'confirm', 'release'] },
             pid: { type: 'integer', minimum: 2 },
             installationId: { type: 'string', maxLength: 36 },
             instanceId: { type: 'string', maxLength: 36 },
-            purpose: { enum: ['desktop-quit', 'server-stop'] },
+            purpose: { const: 'server-stop' },
             admissionId: { type: 'string', maxLength: 36 },
           },
         },
@@ -629,27 +595,16 @@ async function systemModule(
         }
 
         const owner = probe.identity;
-        const purpose = body.purpose ?? 'desktop-quit';
 
-        if (purpose === 'server-stop') {
-          if (owner.executable !== path.join(registeredInstallation.root, 'update/maintenance')) {
-            return reject();
-          }
-        } else {
-          const source = await installationForExecutable(owner.executable);
-
-          if (registeredInstallation.mode !== 'local'
-            || source?.installationId !== registeredInstallation.installationId
-            || !/\/grigdesk\.app\/Contents\/MacOS\/grigdesk$/u.test(owner.executable)) {
-            return reject();
-          }
+        if (owner.executable !== path.join(registeredInstallation.root, 'update/maintenance')) {
+          return reject();
         }
 
-        const key = `${purpose}:${body.instanceId}:${owner.pid}:${owner.starttime}`;
+        const key = `${body.purpose}:${body.instanceId}:${owner.pid}:${owner.starttime}`;
 
         if (body.action === 'acquire' && body.admissionId === undefined) {
           const id = admission.acquire(key);
-          /** Подтверждённая смерть окна освобождает его токен. */
+          /** После завершения служебной программы сервер освобождает её токен. */
           const check = () => {
             const timer = setTimeout(async () => {
               if (!admission.owns(id, key)) {
@@ -921,90 +876,6 @@ async function systemModule(
         probe: request.body.probe ?? '',
       });
     } catch (error) { return sendVpnGateError(reply, error); }
-  });
-
-  // ── Пересборка web-бандла из текущего рабочего дерева ──
-  // Лёгкий путь рядом с полным «применить checkout» (updates): без git-preflight,
-  // временного снимка, smoke-тестов и перезапуска — npm install + vite build прямо
-  // в web/. В сборку попадают и незакоммиченные правки (типовой случай: подправил
-  // фронт и хочешь увидеть живьём). dist — статика, серверу перезапуск не нужен.
-  function runNpm(args: string[]) {
-    return new Promise<{ code: number; timedOut: boolean; output: string }>((resolve) => {
-      execFile('npm', args, {
-        cwd: path.join(config.rootDir, 'web'),
-        timeout: 10 * 60_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8',
-      }, (error, stdout = '', stderr = '') => resolve({
-        code: error ? (Number.isInteger(error.code) ? Number(error.code) : 1) : 0,
-        timedOut: !!error?.killed,
-        output: `${stdout}\n${stderr}`,
-      }));
-    });
-  }
-
-  // Хвост вывода npm для сообщения об ошибке: полный лог мегабайты, а причина — внизу.
-  function outputTail(text: unknown) {
-    return String(text || '').split('\n').map((line) => line.trimEnd()).filter(Boolean)
-      .slice(-8).join('\n').slice(-600);
-  }
-
-  async function rebuildWebBundle(): Promise<RebuildFailure | null> {
-    // `--include=dev` обязателен. Юнит GrigDesk ставит NODE_ENV=production, а `npm
-    // install` наследует его от сервера и по этому признаку не просто пропускает
-    // devDependencies, а ВЫЧИЩАЕТ уже стоящие. Весь инструмент сборки (vite,
-    // @vitejs/plugin-vue, vite-plugin-pwa) лежит именно там — кнопка сносила то,
-    // чем через строчку собирается бандл, и валилась на «vite: not found», оставив
-    // web/node_modules без dev-зависимостей до ручного `npm install`.
-    const install = await runNpm(['install', '--include=dev', '--no-audit', '--no-fund']);
-    if (install.code !== 0) {
-      return { code: 'web_dependencies_failed', message: `npm install завершился ошибкой${install.timedOut ? ' (таймаут)' : ''}.\n${outputTail(install.output)}` };
-    }
-    const build = await runNpm(['run', 'build']);
-    if (build.code !== 0) {
-      return { code: 'web_build_failed', message: `vite build завершился ошибкой${build.timedOut ? ' (таймаут)' : ''}.\n${outputTail(build.output)}` };
-    }
-    return null;
-  }
-
-  // Инъекция для тестов: реальный билд в них не гоняем.
-  const webRebuilder = opts.webRebuilder || rebuildWebBundle;
-
-  fastify.get('/api/system/web-rebuild', async () => ({ rebuild: webRebuild || { status: 'idle' } }));
-
-  fastify.post('/api/system/web-rebuild', async (_request, reply) => {
-    if (packaged) {
-      return packageRequired(reply);
-    }
-
-    try { await updates.assertIdle(); }
-    catch (error) { return sendReleaseError(reply, error); }
-    if (rebuildBusy()) return rebuildConflict(reply);
-    const started: WebRebuildState = {
-      status: 'running',
-      startedAt: new Date().toISOString(),
-      finishedAt: null,
-      error: null,
-    };
-
-    webRebuild = started;
-    // Сборка ~минута — дольше таймаутов гейтвея, поэтому фоном, а клиент опрашивает GET.
-    Promise.resolve()
-      .then(() => webRebuilder())
-      .then((failure) => {
-        webRebuild = {
-          ...started, status: failure ? 'failed' : 'done',
-          finishedAt: new Date().toISOString(), error: failure || null,
-        };
-      })
-      .catch((error: unknown) => {
-        webRebuild = {
-          ...started, status: 'failed', finishedAt: new Date().toISOString(),
-          error: {
-            code: 'rebuild_failed',
-            message: (error as Error)?.message || 'Пересборка неожиданно завершилась.',
-          },
-        };
-      });
-    return reply.code(202).send({ ok: true });
   });
 
   if (!registeredInstallation) {

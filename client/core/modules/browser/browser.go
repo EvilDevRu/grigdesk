@@ -21,8 +21,6 @@ var token = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,160}$`)
 
 type Query struct {
 	Kind       string
-	Previous   string
-	Enabled    bool
 	ChatID     string
 	URL        string
 	TabID      string
@@ -48,17 +46,12 @@ type Tab struct {
 }
 
 type Result struct {
-	Target  string `json:"target,omitempty"`
 	Tabs    []Tab  `json:"tabs,omitempty"`
 	Tab     *Tab   `json:"tab,omitempty"`
 	FrameID string `json:"frameId,omitempty"`
 	Data    string `json:"data,omitempty"`
 	Closed  bool   `json:"closed,omitempty"`
 	Error   string `json:"error,omitempty"`
-}
-
-func target(name string) bool {
-	return name == "legacy" || name == "grigdesk" || name == "server"
 }
 
 // Отбрасываем URL со схемой файлов, данными для входа или без сервера.
@@ -73,15 +66,8 @@ func webAddress(value string) bool {
 // Тип действия задаёт единственный путь и перечень полей для сервера.
 // Даже если в запросе присутствует текст ввода, он не попадёт в другие команды.
 func command(q Query) (string, map[string]any) {
-	switch q.Kind {
-	case "mode":
-		if target(q.Previous) && q.Enabled != (q.Previous == "server") {
-			return "/mode", map[string]any{"previous": q.Previous, "enabled": q.Enabled}
-		}
-	case "prepare":
-		if len(q.ChatID) <= 64 && token.MatchString(q.ChatID) && webAddress(q.URL) {
-			return "/prepare", map[string]any{"chatId": q.ChatID, "url": q.URL}
-		}
+	if q.Kind == "prepare" && len(q.ChatID) <= 64 && token.MatchString(q.ChatID) && webAddress(q.URL) {
+		return "/prepare", map[string]any{"chatId": q.ChatID, "url": q.URL}
 	}
 	if !token.MatchString(q.TabID) {
 		return "", nil
@@ -168,8 +154,8 @@ func validResult(q Query, result Result) bool {
 		return false
 	}
 	switch q.Kind {
-	case "status", "mode":
-		if !target(result.Target) {
+	case "status":
+		if result.Tabs == nil {
 			return false
 		}
 		for _, tab := range result.Tabs {

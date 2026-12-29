@@ -3,20 +3,18 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import { runtimeRoot } from '../../../../server/src/lib/runtimePaths.ts';
-import { isPortableBundle } from '../../../../shared/node/bundleLayout.ts';
 import { readCliContext } from './commands.ts';
 import { runArtifactsCleanupMenu } from './artifactsCleanupMenu.ts';
-import { runBuildProgress } from './buildProgress.ts';
 import { cliTranslator } from '../../../../cli/i18n.ts';
 import { sourceInstallation } from './interactive.ts';
 import { menuLines } from './menuView.ts';
 import { runPresentedCommand } from './presentation.ts';
 import { scrollScreen, showScreen } from './screen.ts';
 import { readServer } from './server.ts';
-import { readText } from './system.ts';
+import { readText, runAttached } from './system.ts';
 import { TerminalSession } from '../../../../cli/terminal.ts';
 import type { TerminalKey } from '../../../../cli/terminal.ts';
-import { readWindow } from './window.ts';
+import { isPortableBundle, readWindow } from './window.ts';
 
 export interface MenuItem {
   label: string;
@@ -46,7 +44,7 @@ function menuItems(source: boolean): MenuItem[] {
     description: `${name}Description`,
     argv: [component, name],
   }));
-  const build = ['all', 'server', 'web', 'window', 'apk'].map((variant) => ({
+  const build = ['all', 'server', 'qt', 'apk'].map((variant) => ({
     label: variant === 'server' ? 'serverOnly' : variant,
     description: `${variant === 'server' ? 'serverOnly' : variant}Description`,
     variant,
@@ -272,7 +270,8 @@ export async function runMenu(root: string): Promise<number> {
             argv.push(value);
           }
 
-          const code = item.variant ? await runBuildProgress(root, item.variant, session)
+          const code = item.variant
+            ? await runAttached(path.join(root, 'bin/utilities/ctl'), ['build', item.variant])
             : await runMenuAction(root, argv, session);
 
           if (item.label === 'open' || ['dev', 'run'].includes(item.label) || item.variant && code !== 0) {

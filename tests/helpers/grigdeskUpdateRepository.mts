@@ -19,7 +19,7 @@ export async function git(cwd: string, ...args: string[]) {
 
 /**
  * Минимальный пакет позволяет настоящему npm ci отработать offline.
- * Зависимостей модели нет, web build пишет только fixture dist.
+ * Метка в node_modules позволяет проверить, что опубликован целевой снимок.
  */
 async function writePackage(dir: string, name: string) {
   await mkdir(dir, { recursive: true });
@@ -28,7 +28,7 @@ async function writePackage(dir: string, name: string) {
     version: '1.0.0',
     private: true,
     type: 'module',
-    ...(name === 'fixture-web' ? { scripts: { build: 'node build.js' } } : {}),
+    scripts: { postinstall: 'node prepare.js' },
   }, null, 2)}\n`);
   await writeFile(path.join(dir, 'package-lock.json'), `${JSON.stringify({
     name,
@@ -45,8 +45,8 @@ async function writePackage(dir: string, name: string) {
  */
 export async function fixtureRepository(
   temp: string,
-  { brokenBuild = false, runtimeGate = null, binaryContract = false }: {
-    brokenBuild?: boolean;
+  { brokenInstall = false, runtimeGate = null, binaryContract = false }: {
+    brokenInstall?: boolean;
     runtimeGate?: string | null;
     binaryContract?: boolean;
   } = {},
@@ -60,7 +60,7 @@ export async function fixtureRepository(
   await git(publisher, 'config', 'user.email', 'grigdesk@example.invalid');
   await writeFile(path.join(publisher, '.gitignore'), [
     'server/node_modules/', 'server/.state/', 'bin/', 'cache/', 'homes/',
-    'web/node_modules/', 'web/dist/', '',
+    '',
   ].join('\n'));
   await writeFile(path.join(publisher, 'VERSION'), '0.1.0\n');
   await writeFile(path.join(publisher, 'release.txt'), 'one\n');
@@ -72,12 +72,11 @@ export async function fixtureRepository(
     '',
   ].join('\n'));
   await writePackage(path.join(publisher, 'server'), 'fixture-server');
-  await writePackage(path.join(publisher, 'web'), 'fixture-web');
-  await writeFile(path.join(publisher, 'web', 'build.js'), [
+  await writeFile(path.join(publisher, 'server', 'prepare.js'), [
     "import { mkdir, readFile, writeFile } from 'node:fs/promises';",
-    "await mkdir('dist', { recursive: true });",
+    "await mkdir('node_modules', { recursive: true });",
     "const value = await readFile('../release.txt', 'utf8');",
-    "await writeFile('dist/index.html', value);",
+    "await writeFile('node_modules/release.txt', value);",
     '',
   ].join('\n'));
   await mkdir(path.join(publisher, 'tests', 'server'), { recursive: true });
@@ -130,9 +129,9 @@ await assertReleasePublishContract(process.cwd(), process.env.GRIGDESK_RELEASE_P
 
   }
 
-  if (brokenBuild) {
-    await writeFile(path.join(publisher, 'web', 'build.js'),
-      "throw new Error('fixture build failed');\n");
+  if (brokenInstall) {
+    await writeFile(path.join(publisher, 'server', 'prepare.js'),
+      "throw new Error('fixture install failed');\n");
   }
 
   await git(publisher, 'add', '.');
@@ -149,9 +148,8 @@ await assertReleasePublishContract(process.cwd(), process.env.GRIGDESK_RELEASE_P
   await git(root, 'reset', '--hard', first);
   await git(root, 'tag', '-d', 'v0.2.0');
   await mkdir(path.join(root, 'server', 'node_modules'), { recursive: true });
-  await mkdir(path.join(root, 'web', 'dist'), { recursive: true });
   await writeFile(path.join(root, 'server', 'node_modules', 'old.txt'), 'old\n');
-  await writeFile(path.join(root, 'web', 'dist', 'index.html'), 'old\n');
+  await writeFile(path.join(root, 'server', 'node_modules', 'release.txt'), 'old\n');
 
   return {
     root,

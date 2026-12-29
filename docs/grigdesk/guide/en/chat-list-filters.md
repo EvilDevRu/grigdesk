@@ -55,8 +55,7 @@ check the remaining selection before trying again.
 ## Project
 
 Choose a project in the rail on the left. GrigDesk Qt marks the selected project
-with a short coloured bar to the left of its icon. The web app highlights the icon's
-background. The tooltip shows the project name.
+with a short coloured bar to the left of its icon. The tooltip shows the project name.
 On Android phones, tap the project icon to the left
 of search and the new chat button to see project icons and names. Other compact layouts
 show the project name in the "Chat project" selector above search.
@@ -129,7 +128,6 @@ appears as soon as the server confirms it. The list stays visible and the Active
 increases by one. Pinned chats and chats waiting for your reply stay above the new chat.
 “Show more” picks up where you left off.
 If you selected a project or entered a search, Qt clears both when you create a chat.
-The web app keeps your selected project and search text. A search may hide the new row.
 Sending a message moves the conversation up in All chats and in its project.
 A draft updates the preview and keeps the conversation in place. New questions
 and run starts and completions update the state filters in connected windows.

@@ -10,7 +10,7 @@ import { darwinFactoryToolEnvironment } from '../../../shared/node/processIdenti
 const execute = promisify(execFile);
 const homebrewRoot = '/opt/homebrew';
 const systemPath = '/usr/bin:/bin:/usr/sbin:/sbin';
-export const darwinEngineFormulas = [
+const darwinEngineFormulas = [
   ['bash', 'bin', ['bash']],
   ['coreutils', 'libexec/gnubin', ['timeout', 'date', 'stat', 'realpath', 'sha256sum']],
   ['gnu-sed', 'libexec/gnubin', ['sed']],

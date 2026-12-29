@@ -11,10 +11,8 @@
 каталогов и сохраняет совместимый экспорт `userCliPath`; ранний граф через него не проходит.
 Поиск вызывается при подготовке packaged-запуска там, где нужны найденные CLI.
 
-`shared/node/bundleLayout.ts` содержит синхронные marker/receipt readers для определения
-корня установки до config. Асинхронный поиск AppImage вынесен в
-`shared/node/portableWindowPath.ts`; его вызывает desktop portable runtime, а ранний
-серверный граф этот модуль не импортирует.
+Синхронные функции `shared/node/bundleLayout.ts` определяют корень установки
+по маркерам и квитанциям до загрузки конфигурации сервера.
 
 DB-07 в `tests/server/data-home-boot.test.mts` проверяет первый import и его ранние зависимости.
 Из `processIdentity.ts` и `hash.ts` bootstrap вызывает синхронные функции. Ленивый импорт

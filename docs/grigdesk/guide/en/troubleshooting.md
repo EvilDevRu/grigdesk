@@ -53,9 +53,10 @@ For a running service with an unreachable public port, check DNS, NAT and provid
 The wizard does not disable protection or alter unrelated services.
 Do not delete phone profiles or relay configuration for network failures.
 
-If Window installation reports an invalid server ELF description after successful server/AppImage builds,
-save the build log. Old installers hardcoded the release number; the corrected installer checks protocol compatibility
-independently of version. Update source and repeat the build, preserving application data.
+If the Qt window fails to open, run `grigdesk --version` in a graphical session.
+If the AppImage cannot mount, try `APPIMAGE_EXTRACT_AND_RUN=1 grigdesk`.
+In a source checkout, look for `grigdesk-qt` and `libgrigdesk_core.so` in
+`bin/qt-client/`. If needed, rerun `grigdesk-ctl build qt` and keep the build log.
 
 If a startup error names forbidden `GRIGDESK_HOME` or `GRIGDESK_ENV_FILE`, remove that
 assignment from `.env`. Data roots come from the installation or launch environment;
@@ -85,10 +86,10 @@ The corrected watchdog bounds shutdown of its own server, including stuck DNS, f
 Another live server's socket stays protected. Do not delete it manually or kill all processes by name.
 These fixes require a package update and manual restart.
 
-After a desktop renderer crash, a native dialog offers Reload interface or Keep window.
-Reload affects only the interface; server/jobs continue, but unsaved input may be lost.
-Another crash requires another answer; there is no automatic retry.
-Record time and terminal Desktop messages if available; page logs may lack native crash reasons.
+If the window crashes, record the time and keep the terminal output.
+Reopen the application, check the selected machine and inspect the server's task
+status before repeating an operation.
+
 Do not resolve unknown outcomes by deleting data/locks or repeating operations in bulk.
 If manual recovery is requested, keep backups and contact the machine owner.
 Help does not execute repairs itself.

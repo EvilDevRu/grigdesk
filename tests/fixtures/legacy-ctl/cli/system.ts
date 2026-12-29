@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
-import { access, readFile, readlink, realpath, stat } from 'node:fs/promises';
+import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { constants as osConstants } from 'node:os';
 
 export interface RunResult {
@@ -32,18 +32,6 @@ export async function realPath(file: string): Promise<string> {
 }
 
 /**
- * Возвращает только текст цели ссылки, не читая содержимое файла по ссылке.
- * Отсутствующая либо недоступная блокировка окна не прерывает снимок статуса.
- */
-export async function readLink(file: string): Promise<string | null> {
-  try {
-    return await readlink(file);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Наличие установленного окна требует обычного исполняемого файла.
  * Ошибка доступа означает отсутствие пригодной установки, без запуска приложения.
  */
@@ -56,20 +44,6 @@ export async function executable(file: string): Promise<boolean> {
     return info.isFile();
   } catch {
     return false;
-  }
-}
-
-/**
- * Сигнал ноль проверяет существование PID и никогда не завершает процесс.
- * EPERM подтверждает живой чужой процесс, ESRCH и прочие ошибки дают отсутствие.
- */
-export function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 

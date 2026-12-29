@@ -33,5 +33,5 @@ if [ -n "$(git -C "$ROOT" ls-remote --tags origin "refs/tags/$TAG")" ]; then
 fi
 
 ( cd "$ROOT/server" && npm test )
-( cd "$ROOT/web" && npm test && npm run build )
+bash "$ROOT/tools/ci/run-qt.sh" test
 echo "Готово к публикации $TAG: создай аннотированный тег и GitHub Release явными командами."

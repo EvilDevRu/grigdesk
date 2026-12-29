@@ -1,13 +1,10 @@
 import path from 'node:path';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { build } from '../../../web/node_modules/vite/dist/node/index.js';
-import vue from '../../../web/node_modules/@vitejs/plugin-vue/dist/index.mjs';
+import { copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+
 import type { HelpBundle } from '../../../shared/help/helpContracts.ts';
 import { verifyHelpBundle } from '../../../shared/node/helpSources.ts';
 
-const execute = promisify(execFile);
 /**
  * Путь исходного модуля сопоставляется с корнем его npm-пакета только для лицензий.
  * В публичный сайт и payload список путей машины не записывается.
@@ -28,7 +25,7 @@ function packageRoot(file: string): string | null {
   return name ? prefix + name : null;
 }
 /**
- * Самостоятельный Vite entry использует общий reader, но не загружает всё приложение.
+ * Сайт содержит только поиск и чтение статей. Все его файлы статические.
  * Корпус приходит из сборки сервера и больше не перечитывается из рабочего guide.
  */
 export async function buildHelpSite(input: {
@@ -51,66 +48,45 @@ export async function buildHelpSite(input: {
     throw new Error('help_release_mismatch');
   }
 
-  const webRoot = path.join(input.sourceRoot, 'web');
-  const modules = new Set<string>();
+  const directory = path.join(input.sourceRoot, 'server/scripts/help');
+  const assets = path.join(input.output, 'assets');
+  const labels: Record<string, Record<string, string>> = {};
 
-  await execute(process.execPath, [path.join(webRoot, 'scripts/buildMarkdownRenderer.mjs')], {
-    cwd: webRoot, maxBuffer: 1024 * 1024,
-  });
-  await build({
-    configFile: false,
-    root: path.join(webRoot, 'help'),
-    base: './',
-    envDir: false,
-    publicDir: false,
-    plugins: [vue(), {
-      name: 'help-license-inputs',
-      /**
-       * Собирает модули реальных chunks для полного списка лицензий сайта.
-       * Локальные пути используются только билдером и не публикуются.
-       */
-      generateBundle(_options, outputs) {
-        for (const output of Object.values(outputs)) {
-          if (output.type === 'chunk') {
-            for (const id of Object.keys(output.modules)) {
-              modules.add(id);
-            }
-          }
-        }
-      },
-    }],
-    build: {
-      outDir: input.output,
-      emptyOutDir: true,
-      sourcemap: false,
-      assetsInlineLimit: 0
-    },
-  });
-  await mkdir(input.output, {
-    recursive: true
-  });
-  await writeFile(path.join(input.output, 'help.json'), JSON.stringify(input.bundle));
-  await writeFile(path.join(input.output, 'help.en.json'), JSON.stringify(input.englishBundle));
+  for (const locale of ['ru', 'en']) {
+    const file = path.join(input.sourceRoot, 'shared/i18n/assets/locales', locale, 'core.json');
+    const strings = JSON.parse(await readFile(file, 'utf8')) as Record<string, string>;
 
-  const rendererFile = path.join(webRoot, '.generated/markdown/mermaid-renderer.meta.json');
-  const renderer = JSON.parse(await readFile(rendererFile, 'utf8')) as {
-    inputs: Record<string, unknown>;
-  };
-
-  for (const id of Object.keys(renderer.inputs)) {
-    modules.add(path.resolve(webRoot, id));
+    labels[locale] = Object.fromEntries(Object.entries(strings)
+      .filter(([key]) => key.startsWith('help') || ['system', 'loading'].includes(key)));
   }
 
+  await mkdir(assets, { recursive: true });
+
+  const result = await build({
+    absWorkingDir: input.sourceRoot,
+    entryPoints: [path.join(directory, 'reader.ts')],
+    bundle: true,
+    platform: 'browser',
+    target: 'es2022',
+    minify: true,
+    metafile: true,
+    define: { GUIDE_LABELS: JSON.stringify(labels) },
+    outfile: path.join(assets, 'reader.js'),
+  });
   const roots = new Set<string>();
 
-  for (const id of modules) {
-    const root = packageRoot(id);
+  for (const file of Object.keys(result.metafile.inputs)) {
+    const root = packageRoot(path.resolve(input.sourceRoot, file));
 
     if (root) {
       roots.add(await realpath(root));
     }
   }
 
+  await copyFile(path.join(directory, 'index.html'), path.join(input.output, 'index.html'));
+  await copyFile(path.join(directory, 'reader.css'), path.join(assets, 'reader.css'));
+  await writeFile(path.join(input.output, 'help.json'), JSON.stringify(input.bundle));
+  await writeFile(path.join(input.output, 'help.en.json'), JSON.stringify(input.englishBundle));
   await writeFile(path.join(input.output, 'latest.html'), latestHtml);
   await writeFile(path.join(input.output, 'latest.js'), latestScript);
 

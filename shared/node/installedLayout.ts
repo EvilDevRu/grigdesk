@@ -7,7 +7,6 @@ import { canonicalJson } from '../lib/canonicalJson.ts';
 import { compareProductVersions, parseProductVersion } from '../runtime/productReleaseVersion.ts';
 import { syncDirectory } from './files.ts';
 import { decodeInstallationReceipt } from './bundleLayout.ts';
-import { acquireInstallLock } from './binaryInstall.ts';
 import { sha256 } from './hash.ts';
 import type { InstallationReceipt } from './bundleLayout.ts';
 
@@ -189,19 +188,6 @@ export async function publishInstallFile(
   }
 
   return proof;
-}
-
-/**
- * Все владельцы обновления используют одну блокировку I. Electron может
- * передать FD стабильному maintenance, который уже содержит native helper.
- */
-export async function acquireInstalledUpdateLock(root: string) {
-  await assertInstallationPath(root, 'update');
-
-  return acquireInstallLock(path.join(root, 'update/installation'), {
-    waitMs: 0,
-    darwinMaintenance: path.join(root, 'update/maintenance'),
-  });
 }
 
 /**

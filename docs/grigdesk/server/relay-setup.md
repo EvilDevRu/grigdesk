@@ -61,7 +61,7 @@ trust/replace либо reject по одноразовому challenge текущ
 
 На Linux x64 сервер из исходников или собранный в рабочей копии `bin/grigdesk-server`
 использует `bin/utilities/relay`. Для ELF проверяются признаки рабочей копии
-(`server/src/app.ts`, `web/package.json`, `desktop/package.json`, `tools/build-go-utilities.sh`),
+(`server/src/app.ts`, `client/CMakeLists.txt`, `tools/build-go-utilities.sh`),
 исключаются зарегистрированные поколения и комплекты с `release.json` или `bin/bundle.json`.
 Сервер проверяет путь, владельца, режим и заголовок ELF. Из приватной копии запускается
 `--runtime-info --json` без окружения сервера. Нужен Go-ретранслятор для Linux amd64

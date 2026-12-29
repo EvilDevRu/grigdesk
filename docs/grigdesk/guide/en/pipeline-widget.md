@@ -12,18 +12,18 @@ appears on the widget.
 
 ## How to read it
 
-- "Running" — tasks with a live executor.
-- "Waiting for you" — a gate, a scout question or a stop that needs a human.
-- "Stalled" — the pipeline crashed and waits for analysis.
-- The line next to the title shows the update time or a status ("Updating…", "Offline",
-  "No machine", "Unlock needed", "Pairing needed", "Update the app", "Update the server").
-- Dashes mean there is no successful snapshot for this machine yet. Switching machines hides old counters.
+- Running counts tasks with an active agent.
+- Awaiting you counts tasks that need a decision or an answer.
+- Stopped counts pipeline tasks that need attention after an interruption.
+- The title shows an update time or a status message. Dashes mean the numbers
+  are unavailable. Switching computers or losing access clears the old numbers.
 
 ## Updates and tap
 
-Counters refresh on a 15-minute schedule and on pipeline events while the app is open
-or backgrounded with the background link enabled. The first event requests a refresh immediately;
-the last event in a burst is retained for the end of the 10-second window. Android and network
-conditions can delay execution. The arrow button requests a refresh; repeated presses are queued. Tapping the widget opens the Pipeline section; with the app lock
-enabled you unlock first. The widget uses the machine selected in the app; counters
-keep updating while locked because they are numbers, not conversations.
+The system schedules updates about every 15 minutes. Android or network conditions
+can delay a request. Events in the open Pipeline view also trigger updates.
+The counters can refresh while the GrigDesk window is closed.
+
+Tap the arrow to refresh manually. Repeated taps are combined, with at least
+10 seconds between requests. Tap the widget itself to open Pipeline.
+If you have not selected a computer, connect to one in the app first.

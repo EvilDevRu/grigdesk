@@ -8,7 +8,7 @@ import test from 'node:test';
 import { insideUnit, insideWindowScope, readSettings } from '../../tests/fixtures/legacy-ctl/cli/commands.ts';
 import { deriveServerState, gateReason, parseShow } from '../../tests/fixtures/legacy-ctl/cli/server.ts';
 import type { UnitInfo } from '../../tests/fixtures/legacy-ctl/cli/server.ts';
-import type { GrigDeskProbe } from '../../shared/runtime/grigDeskReadiness.ts';
+import type { GrigDeskProbe } from '../fixtures/legacy-ctl/cli/grigDeskReadiness.ts';
 import { parseArgs } from '../../tests/fixtures/legacy-ctl/cli/args.ts';
 import { completed, createSandbox } from './helpers/sandbox.mts';
 
@@ -93,9 +93,8 @@ test('CS-4 точный сегмент cgroup и несколько строк v
   assert.equal(insideUnit(`1:cpu:/other\n2:memory:/${unitName}`, unitName), true);
 });
 
-test('CS-4b scope окна Electron: только app-<executableName>-<pid>.scope', async () => {
-  const manifest = JSON.parse(await readFile(new URL('../../desktop/package.json', import.meta.url), 'utf8'));
-  const name = manifest.build.executableName;
+test('CS-4b scope GrigDesk совпадает только с точным именем и номером процесса', () => {
+  const name = 'grigdesk';
   const slice = '0::/user.slice/user-1000.slice/user@1000.service/app.slice';
 
   assert.equal(insideWindowScope(`${slice}/app-${name}-4242.scope`), true);

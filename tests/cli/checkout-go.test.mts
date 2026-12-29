@@ -11,7 +11,7 @@ import { buildLog, chooseBuild, launchBuild, terminalBuildFixture } from './help
 import { down, menuTitle, up, visibleLines } from './helpers/menuFixture.mts';
 import { assertRestored, startPty } from './helpers/pty.mts';
 
-const qtMenuOffset = Number(process.platform === 'linux');
+const menuOffset = process.platform === 'linux' ? 0 : -1;
 
 test('CTL-GO-01: состояние берётся из указанного физического checkout', async (t) => {
   const fixture = await createSandbox(t, { go: true });
@@ -66,48 +66,48 @@ test('CTL-GO-RELAY: статус читает связи сервера без �
   assert.ok(fixture.calls().every((call) => !call.startsWith('docker ')));
 });
 
-test('CTL-GO-02: меню запускает web-сборку, сохраняет вывод и показывает результат', async (t) => {
-  const fixture = await terminalBuildFixture(t, true);
-  const session = launchBuild(t, fixture, 'web', true);
+test('CTL-GO-02: меню запускает сборку сервера, сохраняет вывод и показывает результат', async (t) => {
+  const fixture = await terminalBuildFixture(t);
+  const session = launchBuild(t, fixture, 'server', true);
 
-  await chooseBuild(session, 'web', true);
-  await session.wait(/50%.*Веб: сборка/u);
+  await chooseBuild(session, 'server');
+  await session.wait(/60%.*Сервер: сборка/u);
   await session.wait(/Сборка завершена|Сборка выполнена/iu);
 
   const log = await buildLog(fixture);
 
-  assert.match(session.output(), /Веб: зависимости/u);
-  assert.match(session.output(), /50%.*Веб: сборка/u);
+  assert.match(session.output(), /Сервер: зависимости/u);
+  assert.match(session.output(), /60%.*Сервер: сборка/u);
   assert.match(log.text, /fixture-out.*build/u);
   assert.match(log.text, /fixture-err/u);
   await returnFromBuild(session);
 });
 
 test('CTL-GO-BUILD-GROUPS: отдельные сборки видны, стрелки пропускают заголовки', async (t) => {
-  const fixture = await terminalBuildFixture(t, true);
+  const fixture = await terminalBuildFixture(t);
   const session = launchBuild(t, fixture, 'apk', true);
 
   await session.wait(menuTitle);
 
   const beforeBuild = session.output().length;
 
-  session.write(down.repeat(5 + qtMenuOffset) + '\r');
+  session.write(down.repeat(5 + menuOffset) + '\r');
   await session.wait(/Esc назад/u, 4000, beforeBuild);
 
   const rows = visibleLines(session.output().slice(beforeBuild))
-    .map((line) => line.trim().replace(/\s+›$/u, ''));
+    .map((line) => line.trim().replace(/^›\s+|\s+›$/gu, ''));
   const buildRows = rows.slice(rows.lastIndexOf('Сборка') + 1);
-  const expected = [
-    'ПРИЛОЖЕНИЕ', 'Окно вместе с вебом', 'ОТДЕЛЬНЫЕ СБОРКИ', 'Android APK',
-  ];
+  const expected = ['ПРИЛОЖЕНИЕ', 'Всё', 'Только сервер'];
 
-  if (qtMenuOffset) {
+  if (process.platform === 'linux') {
     expected.push('Qt-клиент');
   }
 
+  expected.push('ОТДЕЛЬНЫЕ СБОРКИ', 'Android APK');
+
   assert.deepEqual(buildRows.filter((line) => expected.includes(line)), expected);
   assert.ok(!buildRows.includes('DeepSeek Harness'));
-  session.write(down.repeat(4) + '\r');
+  session.write(down.repeat(process.platform === 'linux' ? 3 : 2) + '\r');
   await session.wait(/Сборка завершена|Сборка выполнена/iu);
 
   const log = await buildLog(fixture);
@@ -147,6 +147,7 @@ test('CTL-GO-QT: отдельная сборка и открытие Qt чере
     'printf "%s\\n" "$@" "$GRIGDESK_WINDOW_KEY_PATH" > "$STUB_HOME/qt-launch"',
     'APP',
     '  chmod +x "$2/grigdesk-qt"',
+    '  touch "$2/libgrigdesk_core.so"',
     'fi',
   ].join('\n'), { mode: 0o755 });
 
@@ -211,18 +212,18 @@ test('CTL-GO-QT: отдельная сборка и открытие Qt чере
 
 for (const outcome of ['failed', 'cancelled'] as const) {
   test(`CTL-GO-07: исход сборки ${outcome} остаётся внутри меню`, async (t) => {
-    const fixture = await terminalBuildFixture(t, true);
+    const fixture = await terminalBuildFixture(t);
 
     if (outcome === 'failed') {
-      await fixture.fail('npm', 'build', 17);
+      await fixture.fail('npm', 'build:binary', 17);
     }
 
-    const session = launchBuild(t, fixture, 'web', true);
+    const session = launchBuild(t, fixture, 'server', true);
 
-    await chooseBuild(session, 'web', true);
+    await chooseBuild(session, 'server');
 
     if (outcome === 'cancelled') {
-      await session.wait(/Веб: зависимости/u);
+      await session.wait(/Сервер: зависимости/u);
       session.write('\x03');
       await session.wait(/Действие прервано/u);
     } else {
@@ -245,7 +246,7 @@ async function returnFromBuild(session: ReturnType<typeof startPty>) {
 
   assert.doesNotMatch(session.output(), /\x1b\[\?1049l/u);
   session.write('\r');
-  await session.wait(/› Только веб/u, 4000, beforeResult);
+  await session.wait(/› Только сервер/u, 4000, beforeResult);
 
   const beforeParent = session.output().length;
 
@@ -263,84 +264,72 @@ async function returnFromBuild(session: ReturnType<typeof startPty>) {
   assertRestored(result, output);
 }
 
-for (const [index, target, label] of [
-  [0, 'linux-x64', 'Linux x64'], [1, 'windows-x64', 'Windows x64'],
-] as const) {
-  test(`CTL-GO-08: ${label} запускает свою цель и возвращается в меню`, {
-    skip: process.platform !== 'linux' || process.arch !== 'x64',
-  }, async (t) => {
-    const fixture = await terminalBuildFixture(t, true);
-    const script = path.join(fixture.root, 'tools/distribution.mts');
-    const expected = JSON.stringify(['build', '--target', target, '--channel', 'dev']);
-
-    await writeFile(script, [
-      'if (process.env.GRIGDESK_CTL_DIST_PROGRESS !== "1") process.exit(2);',
-      `if (JSON.stringify(process.argv.slice(2)) !== ${JSON.stringify(expected)}) process.exit(2);`,
-      'process.stderr.write("\\r25% Подготовка дистрибутива");',
-      'await new Promise((resolve) => setTimeout(resolve, 300));',
-      'process.stderr.write("\\r100% Готово\\n");',
-      'process.stdout.write("Кандидат собран\\n");',
-    ].join('\n'));
-
-    const session = launchBuild(t, fixture, 'web', true);
-
-    await session.wait(menuTitle);
-
-    const root = session.output().length;
-
-    session.write(down.repeat(8 + qtMenuOffset) + '\r');
-    await session.wait(/› Linux x64/u, 4000, root);
-
-    if (index > 0) {
-      session.write(down);
-      await session.wait(new RegExp('› ' + label, 'u'), 4000, root);
-    }
-
-    session.write('\r');
-    await session.wait(/25% Подготовка дистрибутива/u);
-    await session.wait(/Кандидат собран/u);
-    await session.wait(/Enter \/ Esc — назад/u);
-
-    const beforeResult = session.output().length;
-
-    session.write('\x1b');
-    await session.wait(new RegExp('› ' + label, 'u'), 4000, beforeResult);
-    assert.doesNotMatch(session.output(), /\x1b\[\?1049l/u);
-    session.write('\x03');
-
-    const result = await session.done;
-
-    assert.equal(result.code, 130);
-    assertRestored(result, session.output());
-  });
-}
-
-test('CTL-GO-DIST: заблокированные платформы сохраняют выбор, Android запускает сборку APK', {
+test('CTL-GO-08: Linux x64 запускает свою цель и возвращается в меню', {
   skip: process.platform !== 'linux' || process.arch !== 'x64',
 }, async (t) => {
-  const fixture = await terminalBuildFixture(t, true);
+  const fixture = await terminalBuildFixture(t);
+  const script = path.join(fixture.root, 'tools/distribution.mts');
+  const expected = JSON.stringify(['build', '--target', 'linux-x64', '--channel', 'dev']);
+
+  await writeFile(script, [
+    'if (process.env.GRIGDESK_CTL_DIST_PROGRESS !== "1") process.exit(2);',
+    `if (JSON.stringify(process.argv.slice(2)) !== ${JSON.stringify(expected)}) process.exit(2);`,
+    'process.stderr.write("\\r25% Подготовка дистрибутива");',
+    'await new Promise((resolve) => setTimeout(resolve, 300));',
+    'process.stderr.write("\\r100% Готово\\n");',
+    'process.stdout.write("Кандидат собран\\n");',
+  ].join('\n'));
+
+  const session = launchBuild(t, fixture, 'server', true);
+
+  await session.wait(menuTitle);
+
+  const root = session.output().length;
+
+  session.write(down.repeat(8 + menuOffset) + '\r');
+  await session.wait(/› Linux x64/u, 4000, root);
+
+  session.write('\r');
+  await session.wait(/25% Подготовка дистрибутива/u);
+  await session.wait(/Кандидат собран/u);
+  await session.wait(/Enter \/ Esc — назад/u);
+
+  const beforeResult = session.output().length;
+
+  session.write('\x1b');
+  await session.wait(/› Linux x64/u, 4000, beforeResult);
+  assert.doesNotMatch(session.output(), /\x1b\[\?1049l/u);
+  session.write('\x03');
+
+  const result = await session.done;
+
+  assert.equal(result.code, 130);
+  assertRestored(result, session.output());
+});
+
+test('CTL-GO-DIST: недоступная сборка ARM64 сохраняет выбор, Android запускает сборку APK', {
+  skip: process.platform !== 'linux' || process.arch !== 'x64',
+}, async (t) => {
+  const fixture = await terminalBuildFixture(t);
   const session = launchBuild(t, fixture, 'apk', true);
 
   await session.wait(menuTitle);
-  session.write(down.repeat(8 + qtMenuOffset) + '\r');
+  session.write(down.repeat(8 + menuOffset) + '\r');
   await session.wait(/› Linux x64/u);
-  session.write(down.repeat(3));
+  session.write(down.repeat(2));
 
-  for (const label of ['macOS Apple Silicon', 'Linux ARM64', 'Windows ARM64']) {
-    const selected = new RegExp('› ' + label + ' · недоступно', 'u');
+  const selected = /› Linux ARM64 · недоступно/u;
 
-    await session.wait(selected);
+  await session.wait(selected);
 
-    const before = session.output().length;
+  const disabled = session.output().length;
 
-    session.write('\r');
-    await session.wait(selected, 4000, before);
-    session.write(down);
-  }
+  session.write('\r');
+  await session.wait(selected, 4000, disabled);
 
   const before = session.output().length;
 
-  session.write(up.repeat(4));
+  session.write(up);
   await session.wait(/› Android APK/u, 4000, before);
   session.write('\r');
   await session.wait(/Сборка завершена|Сборка выполнена/iu);
@@ -376,7 +365,7 @@ for (const mode of ['color', 'no-color', 'dumb'] as const) {
     const root = session.output();
 
     assert.match(root, /› Открыть окно/u);
-    assert.match(root, /Открыть окно \(legacy\)/u);
+    assert.equal(root.match(/Открыть окно/gu)?.length, 1);
     assert.match(root, /Сервер [○●✗]/u);
     assert.match(root, /ПРИЛОЖЕНИЕ/u);
     assert.match(root, /РАЗРАБОТЧИКУ/u);
@@ -393,7 +382,7 @@ for (const mode of ['color', 'no-color', 'dumb'] as const) {
 
     const before = session.output().length;
 
-    session.write(down.repeat(2 + qtMenuOffset) + '\r');
+    session.write(down.repeat(2 + menuOffset) + '\r');
     await session.wait(/› Запустить/u, 4000, before);
 
     const resizedAt = session.output().length;
@@ -422,8 +411,8 @@ for (const mode of ['color', 'no-color', 'dumb'] as const) {
 }
 
 test('CTL-GO-03: события сборки идут по fd 3 и не загрязняют stdout', async (t) => {
-  const fixture = await terminalBuildFixture(t, true);
-  const [file, ...argv] = fixture.argv(['build', 'web']);
+  const fixture = await terminalBuildFixture(t);
+  const [file, ...argv] = fixture.argv(['build', 'apk']);
   const child = spawn(file!, argv, {
     env: { ...fixture.env, GRIGDESK_CTL_BUILD_OBSERVED: '1' },
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
@@ -439,96 +428,26 @@ test('CTL-GO-03: события сборки идут по fd 3 и не загр
   const [rc] = await once(child, 'close');
 
   assert.equal(rc, 0);
-  assert.match(stdout, /Собран веб/u);
+  assert.match(stdout, /fixture-out build/u);
   assert.doesNotMatch(stdout, /start\t|end\t/u);
-  assert.equal(events, 'start\tweb.dependencies\nend\tweb.dependencies\t0\n'
-    + 'start\tweb.build\nend\tweb.build\t0\n');
+  assert.equal(events, 'start\tapk.build\nend\tapk.build\t0\n');
 });
 
-/**
- * Упаковщик фикстуры требует установленный esbuild, а npm восстанавливает его только с dev-пакетами.
- * Серверная цепочка и Go-сборщики остаются заглушками и не затрагивают живую установку.
- */
-async function windowDependenciesFixture(t: Parameters<typeof terminalBuildFixture>[0]) {
-  const fixture = await terminalBuildFixture(t, true);
-  const desktop = path.join(fixture.root, 'desktop');
-  const dependency = path.join(desktop, 'node_modules/esbuild/package.json');
-  const npm = path.join(fixture.env.PATH.split(':')[0]!, 'npm');
-  const original = await readFile(npm, 'utf8');
-  const anchor = 'const failed = failure.command === command && args.includes(failure.argument);';
-
-  assert.ok(original.includes(anchor));
-  await writeFile(npm, original.replace(anchor, [
-    anchor,
-    `const dependency = ${JSON.stringify(dependency)};`,
-    `if (process.cwd() === ${JSON.stringify(desktop)} && args.includes('install') && !failed) {`,
-    "  if (!args.includes('--include=dev')) process.exit(81);",
-    "  fs.mkdirSync(require('node:path').dirname(dependency), { recursive: true });",
-    "  fs.writeFileSync(dependency, '{}');",
-    '}',
-    "if (args.includes('dist') && !fs.existsSync(dependency)) process.exit(82);",
-  ].join('\n')));
-
-  for (const name of ['build-factory.sh', 'build-go-utilities.sh']) {
-    await writeFile(path.join(fixture.root, 'tools', name), '#!/bin/bash\nexit 0\n');
-  }
-
-  return {
-    fixture,
-    desktop,
-    dependency,
-  };
-}
-
-for (const target of ['all', 'window']) {
-  for (const installed of [false, true]) {
-    test(`CTL-GO-DEPS: ${target} восстанавливает dev-пакеты окна, node_modules=${installed}`, {
-      skip: process.platform !== 'linux',
-    }, async (t) => {
-      const { fixture, desktop, dependency } = await windowDependenciesFixture(t);
-
-      if (installed) {
-        await mkdir(path.join(desktop, 'node_modules'));
-      }
-
-      const [file, ...argv] = fixture.argv(['build', target]);
-      const result = await completed(spawn(file!, argv, {
-        env: {
-          ...fixture.env,
-          NODE_ENV: 'production',
-          npm_config_omit: 'dev',
-        },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }));
-      const calls = await fixture.calls();
-      const dependencies = calls.findIndex((call: { cwd: string; args: string[] }) =>
-        call.cwd === desktop && call.args.includes('install'));
-      const packaged = calls.findIndex((call: { args: string[] }) => call.args.includes('dist'));
-
-      assert.equal(result.code, 0, result.stderr);
-      await stat(dependency);
-      assert.ok(dependencies >= 0);
-      assert.ok(packaged > dependencies);
-      assert.ok(calls.some((call: { command: string }) => call.command === 'desktop'));
-    });
-  }
-
-  test(`CTL-GO-DEPS: ${target} сохраняет окно при отказе установки зависимостей`, {
+for (const target of ['all', 'window', 'qt']) {
+  test(`CTL-GO-QT: ${target} сохраняет отказ CMake и закрывает запуск прежней сборки`, {
     skip: process.platform !== 'linux',
   }, async (t) => {
-    const { fixture } = await windowDependenciesFixture(t);
+    const fixture = await terminalBuildFixture(t);
+    const ready = path.join(fixture.root, 'bin/qt-client/.ctl-ready');
 
-    await fixture.fail('npm', '--include=dev', 31);
+    await mkdir(path.dirname(ready), { recursive: true });
+    await writeFile(ready, '');
+    await fixture.fail('cmake', '--build', 31);
 
-    const [file, ...argv] = fixture.argv(['build', target]);
-    const result = await completed(spawn(file!, argv, {
-      env: fixture.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }));
-    const calls = await fixture.calls();
+    const result = await fixture.run(['build', target]);
 
     assert.equal(result.code, 31, result.stderr);
-    assert.ok(!calls.some((call: { args: string[] }) => call.args.includes('dist')));
-    assert.ok(!calls.some((call: { command: string }) => call.command === 'desktop'));
+    await assert.rejects(stat(ready), { code: 'ENOENT' });
+    assert.equal((await fixture.run(['open'])).code, 1);
   });
 }

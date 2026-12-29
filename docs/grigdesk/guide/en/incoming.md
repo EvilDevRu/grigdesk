@@ -16,16 +16,6 @@ network availability and settings.
 4. Confirm the proposed action. Track message processing separately from the resulting task.
 5. Restore failed source access in settings and retry the specific failed action.
 
-Select the messages for one task and choose **Create task**. If several boards
-are available, choose a board in the dialog, select a project if needed and confirm.
-Your choice applies to this task only. The project and assignee from the channel
-rule apply only to the primary board. With one available board, there is no board
-selection step. If the board rejects the task fields, choose **Create task** again
-to specify a project on boards that support projects.
-
-In the web interface, the Pending and History tabs preserve filters. Channels expands connection and intake settings.
-Initial loading reserves tab and search positions so the loaded queue does not shift them.
-
 ## Inbox in GrigDesk Qt
 
 Open **Inbox** to review requests from Telegram and GitHub Issues.
@@ -48,6 +38,13 @@ Demo mode is read-only.
    the list shows how many are left.
 5. Once every message has a decision, the request moves to **History**. To review a skipped
    message again, choose **Reopen** below it. Existing tasks are preserved.
+
+Select the messages for one task and choose **Create task**. If several boards
+are available, choose a board in the dialog, select a project if needed and confirm.
+Your choice applies to this task only. The project and assignee from the channel
+rule apply only to the primary board. With one available board, there is no board
+selection step. If the board rejects the task fields, choose **Create task** again
+to specify a project on boards that support projects.
 
 ## Telegram in GrigDesk Qt
 
@@ -77,6 +74,9 @@ conversation, then to the list. If the conversation asks for an update, upgrade 
 GrigDesk server along with the client.
 
 ## Result
+
+The confirmation shows the task number and board. If the board cannot accept files,
+the description includes the attachment analysis. Share the originals separately if needed.
 
 The material receives an explicit decision; created tasks are available for evaluation and launch.
 The confirmation shows the task number and board. If the board cannot accept files,

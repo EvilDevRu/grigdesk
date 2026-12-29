@@ -41,7 +41,7 @@ case "$2" in
     touch "$FACTORY_STATUS_REQUEST_DIR/browser/host.ready"
     while :; do sleep .05; done
     ;;
-  mode) printf 'grigdesk\n' ;;
+  ready) printf 'ready\n' ;;
   cleanup) test -s /proc/self/fd/9; touch broker-cleaned ;;
   *) exit 77 ;;
 esac
@@ -67,6 +67,42 @@ test -n "$FACTORY_BROWSER_NONCE" && test ! -e /proc/self/fd/9 || exit 92
 	process := filepath.Join(run.Store.ControlDir, "runner-processes", "t8101.active")
 	if _, err := os.Stat(process); !os.IsNotExist(err) {
 		t.Fatalf("право на завершившийся запуск осталось: %v", err)
+	}
+}
+
+// Файл host.ready не заменяет проверку срока действия через helper.
+// Уже завершившийся relay не даёт разрешения даже при свежем ответе.
+func TestBrowserReadyRequiresLiveRelay(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("брокер использует Linux identity")
+	}
+	for _, tt := range []struct {
+		name, script, reason string
+		exited               bool
+	}{
+		{"incomplete", "echo partial", "browser_ready_invalid", false},
+		{"expired", "echo ready; exit 1", "browser_ready_invalid", false},
+		{"overflow", "printf 'ready%5000s' ''", "browser_ready_invalid", false},
+		{"exited", "echo ready", "browser_transport_dead", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			scope := &browserScope{
+				run:         Run{Dir: dir},
+				node:        fakeRunnerCLI(t, dir, "helper", tt.script),
+				directory:   dir,
+				relayExited: make(chan struct{}),
+			}
+			if tt.exited {
+				close(scope.relayExited)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "host.ready"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := scope.waitReady(t.Context()); err == nil || err.Error() != tt.reason {
+				t.Fatalf("опасное подтверждение готовности: %v, ожидалось %s", err, tt.reason)
+			}
+		})
 	}
 }
 

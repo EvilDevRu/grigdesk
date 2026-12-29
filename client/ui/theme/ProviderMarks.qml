@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// Те же контуры, что в web/src/shared/ProviderIcon.vue и docs/images/integrations/.
+// Контуры соответствуют изображениям в docs/images/integrations/.
 // Размер кадра учитывает пропорции знака. Цвет нужен до загрузки каталога и в демо.
 QtObject {
     readonly property var items: ([

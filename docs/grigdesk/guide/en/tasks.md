@@ -31,11 +31,10 @@ quotes and the `Bearer ` prefix before Test connection. The tracker verifies the
 successful testing does not save credentials. Empty secret input keeps the previous secret.
 The test explanation refers to current form input.
 
-Click a task to open its card in the main window. In the desktop app, click **Detach window** (↗)
-in the card header to open it in a separate window. The new window may show a connecting message
-before loading. Detaching the same task again brings its existing window forward. Click
-**Reattach window** (↙) in the separate window's header to return the card to the main window
-and close the separate one. A draft stays in the window where you entered it and survives reconnecting.
+Choose a task on the board to open its card in the workspace.
+Before switching to another task, save your changes and check the board.
+If the task already has a [pipeline](pipelines.md), select the pipeline status button
+to open Pipelines. The card stays open if navigation fails.
 
 ## What to do
 
@@ -64,21 +63,12 @@ Assignments counts tasks you assigned to other people. Self-assigned tasks appea
 according to the tracker's rules. Unassigned tasks remain in the tracker project.
 Phones use tabs or horizontal swipes. The wide-screen loading summary does not duplicate My tasks.
 
-In the browser and Electron, the clock shows the number of active task timers. It stays visible at `0`
-and displays a dash until the count is available. A line separates it from the pipeline counter
-when both indicators are visible. On narrower screens, task timers are in System Status.
-On phones, find them under Sections.
-
 Old `grigdesk:<id>` links show Task not found and never open an external task with the same number.
 Close that card and choose the current external task.
 Triage takes the first 8,000 description characters and last 15 comments of up to 1,500 characters each.
 Unopened links reduce confidence. The selected cloud model receives task materials.
 Triage reads code without starting an environment, running tests or changing source files.
 
-
-During a connection failure in the browser or Electron, the board and timers keep the last data with
-an age warning. Age belongs to the failed source; another tracker's success does not refresh it.
-If no data has been received, an error appears rather than a loaded empty board.
 For a transient network failure, the Discript CRM driver retries the failed board request once
 within the current refresh.
 Reading resumes automatically after recovery. Use Retry on the board, in the timer panel or
@@ -102,7 +92,7 @@ revocation of access, clears previous server data.
 
 ## Board in GrigDesk Qt
 
-Open Board in the [separate Qt client](installation.md#grigdesk-qt-client).
+Open Board in the [Qt client](installation.md#grigdesk-qt-client).
 The client uses the boards enabled on the selected server. Demo mode lets you
 try actions until the app closes.
 
@@ -113,6 +103,7 @@ try actions until the app closes.
    fit together, only the names are shown.
 2. Select the source icons and choose your boards. The same number on different
    boards refers to different tasks. Search for a number, key or words.
+   For an exact task number, type `#` before the number, for example `#123`.
    On a computer press Ctrl+F to focus search.
    If there are no results, select Reset filters. In a short window, the button
    appears next to the message and is labeled Reset.

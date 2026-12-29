@@ -95,7 +95,7 @@ test('CE-4 справка и версия', () => {
 });
 
 test('CE-BUILD: справка перечисляет цели сборки и оба типа серверной установки окна', () => {
-  assert.match(HELP_TEXT, /grigdesk-ctl build \[all\|server\|web\|window\|apk\]/);
+  assert.match(HELP_TEXT, /grigdesk-ctl build \[all\|server\|window\|apk\]/);
   assert.match(HELP_TEXT, /grigdesk-ctl desktop use-server <ELF\|R>/);
   assert.match(HELP_TEXT, /по умолчанию|без аргументов/);
 });
@@ -167,7 +167,7 @@ test('CE-8 ссылка из каталога с пробелами, cwd /', asy
 test('CE-9 старые скрипты получают argv и возвращают код', async (t) => {
   const box = await createSandbox(t);
 
-  for (const command of ['desktop', 'tracker', 'mobile', 'release']) {
+  for (const command of ['tracker', 'mobile', 'release']) {
     const result = await box.run([command, 'example', 'two words']);
 
     assert.equal(result.code, 7, result.stderr);
@@ -203,9 +203,9 @@ test('CE-11 справка команд разработчика ничего н
     const result = await box.run(argv);
 
     assert.equal(result.code, 0, `${argv.join(' ')}: ${result.stderr}`);
-    assert.match(result.stdout, /grigdesk-ctl build \[all\|server\|web\|window(?:\|factory)?\|apk(?:\|qt)?\]/,
+    assert.match(result.stdout, /grigdesk-ctl build \[all\|server\|window(?:\|factory)?\|apk(?:\|qt)?\]/,
       argv.join(' '));
-    assert.doesNotMatch(result.stdout + result.stderr, /Сборка web|npm i|уже слушает/, argv.join(' '));
+    assert.doesNotMatch(result.stdout + result.stderr, /Сборка Qt|npm i|уже слушает/, argv.join(' '));
   }
 
   assert.deepEqual(box.calls(), []);
@@ -359,13 +359,12 @@ test('DIST-SOURCE: установленный ELF не перехватывае�
   const box = await createSandbox(t);
   const marker = path.join(box.home, 'wrong-elf');
 
-  for (const directory of ['server/src', 'web', 'desktop', 'tools']) {
+  for (const directory of ['server/src', 'client', 'tools']) {
     mkdirSync(path.join(box.root, directory), { recursive: true });
   }
 
   writeFileSync(path.join(box.root, 'server/src/app.ts'), 'export {};\n');
-  writeFileSync(path.join(box.root, 'web/package.json'), '{}\n');
-  writeFileSync(path.join(box.root, 'desktop/package.json'), '{}\n');
+  writeFileSync(path.join(box.root, 'client/CMakeLists.txt'), '{}\n');
   writeFileSync(path.join(box.root, 'tools/distribution.mts'),
     'process.stdout.write("dist-source-ok\\n");\n');
   writeFileSync(path.join(box.root, 'bin/grigdesk-server'),

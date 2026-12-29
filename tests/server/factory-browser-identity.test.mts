@@ -435,7 +435,7 @@ test('BR17-H: revoke binding идемпотентен и оставляет пр
 test('Этап управляет серверной вкладкой через сокет только до смены попытки',
   { skip: !real || process.platform === 'win32', timeout: 30000 }, async (t) => {
     const f = await fixture(t);
-    const { root, service, request, invoke } = await serverBrowserFixture(t, true, f.port);
+    const { root, service, request, invoke } = await serverBrowserFixture(t, f.port);
     const url = await serverBrowserSite(t);
     const file = browserRelaySocket(root);
     const run = (input: unknown) => requestBrowserSocket(file, {
@@ -446,14 +446,12 @@ test('Этап управляет серверной вкладкой через
     let current = ATTEMPT;
 
     service.owners.register('task', {
-      list: async () => [],
       owner: async (key) => key === f.proof.task ? JSON.stringify(['task', 'fixture', key, current]) : null,
     });
 
     const probe = await run({ action: 'probe' });
 
-    assert.equal(probe.mode, 'grigdesk');
-    assert.equal(probe.available, true);
+    assert.equal(path.isAbsolute(String(probe.evidenceRoot)), true);
 
     const opened = await run({ action: 'open', url });
     const input = { action: 'snapshot', tabId: opened.tabId };
