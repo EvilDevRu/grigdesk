@@ -281,8 +281,9 @@ Access is off by default. Review each command above the message box in the agent
 chat or open the request details from the notification bell.
 
 Choose Insert into SSH below a shell snippet in an agent reply. If the snippet has several
-lines, select one by its number and text. Review the session and command, then choose Insert.
-Press Enter in the terminal to run the command. Repeat for the next command.
+lines, select one by its number and text. Review the session and command. Press Enter
+or choose Insert to paste the line into the terminal. Press Enter in the terminal
+to run the command. Repeat for the next command.
 Ctrl+Shift+V previews clipboard text, which must be a single line. Use the search icon or
 Ctrl+Shift+F to search terminal output. Select text and press Ctrl+Shift+C to copy it
 or choose Add to draft to quote it in a chat. Check the recipient and remove secrets

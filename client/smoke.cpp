@@ -4311,6 +4311,8 @@ private slots:
         snapshot("ssh-terminal");
         click("ssh-session-action");
         QTRY_VERIFY(item("ssh-cancel-decision")->isVisible());
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(item("ssh-cancel-decision")->isVisible());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(item("ssh-cancel-decision") && !item("ssh-cancel-decision")->isVisible());
         QCOMPARE(screen->phase(), "online");
@@ -4349,7 +4351,12 @@ private slots:
         QTRY_VERIFY(item("ssh-preview")->isVisible());
         QCOMPARE(item("ssh-preview")->property("text").toString(), "hostname");
         snapshot("ssh-preview");
-        click("ssh-confirm");
+        QTest::keyPress(window, Qt::Key_Return);
+        QKeyEvent repeat(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, {}, true);
+        QCoreApplication::sendEvent(window, &repeat);
+        QVERIFY(item("ssh-preview")->isVisible());
+        QTest::keyRelease(window, Qt::Key_Return);
+        QTRY_VERIFY(screen->hasActiveFocus());
         QTRY_VERIFY(screen->findNext("hostname"));
         QVERIFY(!screen->findNext("dev.north.test"));
         QVERIFY(!screen->insert("one\rtwo"));
@@ -4395,6 +4402,8 @@ private slots:
         QCOMPARE(ssh->property("proposal").toString(), "pwd\nhostname");
         QVERIFY(!screen->canInsert("pwd\nhostname"));
         QVERIFY(!item("ssh-confirm")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(item("ssh-confirm")->isVisible());
         snapshot("ssh-lines");
         QVERIFY(item("ssh-line-choice") && item("ssh-line-choice")->isVisible());
         click("ssh-line-choice");
@@ -4414,7 +4423,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(item("ssh-preview")->property("text").toString(), "hostname");
         QVERIFY(!screen->findNext("hostname"));
-        click("ssh-confirm");
+        QTest::keyClick(window, Qt::Key_Enter, Qt::KeypadModifier);
         QTRY_VERIFY(screen->findNext("hostname"));
         QVERIFY(!screen->findNext("pwd"));
         QVERIFY(!screen->findNext("api.atlas.test"));

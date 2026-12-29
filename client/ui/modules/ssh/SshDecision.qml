@@ -18,7 +18,12 @@ Rectangle {
     readonly property string command: lines.length
         ? lines.find(line => line.id === lineId)?.text || "" : ssh.proposal
     readonly property bool acceptable: screen.canInsert(command)
+    readonly property bool canPaste: !ending && !ssh.busy && area.preview && area.online && acceptable
     property bool rejected: false
+    property int insertKey: 0
+
+    onCanPasteChanged: insertKey = 0
+    onCommandChanged: insertKey = 0
 
     onLinesChanged: {
         lineId = ""
@@ -36,10 +41,35 @@ Rectangle {
             review.area.dismiss()
         }
     }
+    // Возвращаем фокус терминалу только после отпускания Enter, иначе
+    // автоповтор той же клавиши может выполнить вставленную команду.
+    Keys.onPressed: event => {
+        if (review.canPaste && !cancel.activeFocus && !(event.modifiers & ~Qt.KeypadModifier)
+                && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+            event.accepted = true
+            if (!event.isAutoRepeat) {
+                review.insertKey = event.key
+            }
+        }
+    }
+    Keys.onReleased: event => {
+        if (review.insertKey && event.key === review.insertKey && !event.isAutoRepeat) {
+            event.accepted = true
+            review.insertKey = 0
+            if (review.canPaste) {
+                review.confirm()
+            }
+        }
+    }
     onVisibleChanged: {
+        insertKey = 0
         rejected = false
         if (visible) {
-            cancel.forceActiveFocus()
+            if (ending) {
+                cancel.forceActiveFocus()
+            } else {
+                review.forceActiveFocus()
+            }
         }
     }
 
@@ -50,7 +80,7 @@ Rectangle {
     function confirm() {
         if (ending) {
             ssh.perform("close", {id: area.sessionId})
-        } else if (area.online && area.preview && acceptable) {
+        } else if (canPaste) {
             if (screen.insert(command)) {
                 area.dismiss()
             } else {
@@ -120,6 +150,7 @@ Rectangle {
                     onPicked: id => {
                         review.lineId = id
                         review.rejected = false
+                        review.forceActiveFocus()
                     }
                 }
                 Caption {
@@ -138,7 +169,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: review.ending ? review.labels.sshEndHint : !review.acceptable
                         ? review.labels.sshSingleLine : !review.area.online || review.rejected
-                            ? review.labels.sshOffline : review.labels.sshInsertHint
+                            ? review.labels.sshOffline : review.labels.sshInsertKeyHint
                     font.pixelSize: Skin.text.caption
                     color: review.ending || !review.acceptable ? Skin.colors.warn : Skin.colors.soft
                     wrapMode: Text.Wrap
@@ -164,8 +195,7 @@ Rectangle {
                     DeskButton {
                         objectName: "ssh-confirm"
                         Layout.fillWidth: true
-                        enabled: !review.ssh.busy
-                            && (review.ending || review.acceptable && review.area.online)
+                        enabled: review.ending ? !review.ssh.busy : review.canPaste
                         text: review.ending ? review.labels.sshEnd : review.labels.sshInsert
                         primary: !review.ending
                         ink: review.ending ? Skin.colors.warn : Skin.colors.accentInk

@@ -602,6 +602,8 @@ Go-тесты `TestResetForecast`, `TestResetPackets`, `TestResetDeadline` и `T
 SSE и WebSocket.
 В `qt_smoke` сценарии `terminalScreen`, `sshPanel`, `sshExchange`, `sshProfiles`
 и `sshSessionLife` проверяют сетку, вход, обмен с чатом и жизненный цикл на примере.
+`sshExchange` и `sshCommandLines` проверяют вставку по Enter с основной и цифровой
+клавиатуры, автоповтор, выбор строки и отдельное нажатие для запуска в терминале.
 `sshAgentAccess` проверяет переключатель под терминалом, отметки доступа в шапке
 и списке, изоляцию сессий и размер терминала в узкой и широкой панели.
 `sshSessionLife` и `databaseSessions` проверяют возврат через сохранённый профиль,

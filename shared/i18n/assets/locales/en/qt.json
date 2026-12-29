@@ -690,6 +690,7 @@
   "sshChooseLine": "Choose a line to insert",
   "sshSingleLine": "Insert one line of up to 4096 characters without control codes.",
   "sshInsertHint": "Check the destination and command. Press Enter in the terminal to submit.",
+  "sshInsertKeyHint": "Check the destination and command. Press Enter to insert, then Enter again in the terminal to run.",
   "sshInsert": "Insert",
   "sshConflict": "Check the name and role. This connection may already exist in the project.",
   "sshPasswordRequired": "Enter a password of up to 16 KB.",
