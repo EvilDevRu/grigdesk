@@ -249,10 +249,7 @@ export class ProviderInstallService {
    * Приватные backup paths и ownership не покидают stateStore.
    */
   async currentLifecycle(): Promise<ProviderLifecycleSnapshot> {
-    await this.initialize();
-    await this.writes;
-
-    return this.lifecycleSnapshot();
+    return this.publishedSnapshot(() => this.lifecycleSnapshot());
   }
 
   private get home(): string {
@@ -681,10 +678,24 @@ export class ProviderInstallService {
    * Даже повреждённый state возвращается как явная блокировка вместо новой установки.
    */
   async current(): Promise<ProviderInstallSnapshot> {
-    await this.initialize();
-    await this.writes;
+    return this.publishedSnapshot(() => this.snapshot());
+  }
 
-    return this.snapshot();
+  /**
+   * Во время записи прогресса в очередь может встать итог операции. Оба API
+   * читают состояние в памяти только после сохранения соответствующей ревизии.
+   */
+  private async publishedSnapshot<T>(read: () => T): Promise<T> {
+    await this.initialize();
+
+    let tail: Promise<void>;
+
+    do {
+      tail = this.writes;
+      await tail;
+    } while (tail !== this.writes);
+
+    return read();
   }
 
   /**

@@ -49,7 +49,7 @@
 - [Остановка проверки лимитов Kimi: отмена опроса и завершение своих потомков](kimi-usage-lifecycle.md)
 - [Окружение запуска и источники лимитов всех встроенных исполнителей](provider-runtime-environments.md)
 - [Очистка private homes GigaCode: PID/starttime и общий reader из packageInstall](gigacode-private-home-recovery.md)
-- [Lifecycle внешних CLI: четыре операции, PTY/factory и восстановление](external-cli-lifecycle.md)
+- [Обслуживание внешних CLI, сохранение результата, PTY и конвейер](external-cli-lifecycle.md)
 - [Reader lease: исчезнувший посторонний процесс не срывает завершение Qwen](cli-lease-process-exit.md)
 - [Живые сессии держат копию: инспекция holders и подтверждение закрытия в окне установки](provider-session-holders-close.md)
 - [Переустановка сохраняет старый prefix вместо текущего каталога пользовательского npm](provider-reinstall-prefix.md)

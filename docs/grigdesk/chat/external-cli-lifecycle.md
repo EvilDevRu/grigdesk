@@ -10,6 +10,11 @@ installer update/reinstall запускают `installation(config).install`, un
 Сервис один: общий admission, один worker, общий
 durable-state и одна lease-область.
 
+Оба маршрута `installations/current` и `installations/v2/current` дожидаются
+сохранения возвращаемой ревизии. Если за время записи прогресса в очередь
+добавился итог установки, чтение ждёт и его записи. Иначе карточка уже
+показывала завершение, а новая операция ещё могла получить `busy`.
+
 ## Подготовка и mutation
 
 Для npm `prepare` разрешает точную версию, скачивает пакет без scripts в приватный

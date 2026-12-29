@@ -19,6 +19,29 @@ import { registerProviderInstallations } from '../../server/src/modules/provider
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = require('fastify');
 
+test('чтение в момент смены прогресса на финал не опережает запись следующей ревизии', async (t) => {
+  const { service, events } = await fixture(t);
+
+  await service.current();
+
+  // Две записи очереди без таймеров. Пока читатели ждут сохранения прогресса,
+  // в памяти уже возникает новая ревизия. Выдавать её до записи ещё нельзя.
+  const progress = service.publish();
+  const pending = Promise.all([service.current(), service.currentLifecycle()]);
+
+  await progress;
+
+  const final = service.publish();
+  const snapshots = await pending;
+  const saved = events.at(-1).revision;
+
+  await final;
+
+  for (const snapshot of snapshots) {
+    assert.ok(snapshot.revision <= saved, 'Снимок текущей операции опередил сохранение');
+  }
+});
+
 test('HTTP prepare отдаёт переводимые коды отказа настоящей проверки npm до старта', async (t) => {
   for (const code of ['installer_strategy_unverified', 'npm_graph_invalid']) {
     await t.test(code, async (scenario) => {
