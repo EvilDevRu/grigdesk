@@ -144,19 +144,32 @@ test('ELF и HTTP: расписание чата восстанавливает 
     model: fixture.model,
   };
 
+  /**
+   * Адресный запрос возвращает сохранённые ответы и после перезапуска сервера.
+   * У фонового запуска есть runId, но нет идентификатора клиентской отправки.
+   */
+  async function deliveries() {
+    const response = await app.inject('/api/chat/store/chat/schedule-chat?window=1');
+
+    assert.equal(response.statusCode, 200, response.body);
+
+    const messages: Record<string, unknown>[] = response.json().chat.messages;
+
+    return messages.filter((row) => row.role === 'assistant' && row.serverCanonical === true
+      && !row.turnId && row.kind !== 'assistant-block');
+  }
+
   t.after(async () => app.close());
 
   for (const id of ['schedule-chat', 'other-chat']) {
     const stored = await app.inject({
-      method: 'PUT',
-      url: '/api/chat/store/chat',
+      method: 'PATCH',
+      url: `/api/chat/store/chat/${id}`,
       payload: {
-        chat: {
-          id,
+        patch: {
           modelRef,
+          mode: 'auto',
           workdir: { kind: 'path', path: fixture.cwd },
-          messages: [],
-          revision: 0,
         },
       },
     });
@@ -170,6 +183,7 @@ test('ELF и HTTP: расписание чата восстанавливает 
     payload: {
       chatKey: 'schedule-chat',
       modelRef,
+      mode: 'auto',
       message: 'Запланируй синтетическое поручение',
     },
   });
@@ -186,7 +200,7 @@ test('ELF и HTTP: расписание чата восстанавливает 
   app = await startChat();
   await pause(7000);
   assert.equal(fixture.mock.requests.length, 3);
-  assert.deepEqual((await app.inject('/api/chat/pending')).json().pending, []);
+  assert.deepEqual(await deliveries(), []);
 
   const disabled = await app.inject({
     method: 'POST',
@@ -194,6 +208,7 @@ test('ELF и HTTP: расписание чата восстанавливает 
     payload: {
       chatKey: 'other-chat',
       modelRef,
+      mode: 'auto',
       message: 'Проверь схему без настройки',
     },
   });
@@ -206,24 +221,23 @@ test('ELF и HTTP: расписание чата восстанавливает 
   app = await startChat();
 
   const signal = AbortSignal.timeout(25_000);
-  let pending: Array<Record<string, unknown>> = [];
+  let delivered = await deliveries();
 
-  while (!pending.length) {
+  while (!delivered.length) {
     await pause(200, undefined, { signal });
-    pending = (await app.inject('/api/chat/pending')).json().pending;
+    delivered = await deliveries();
   }
 
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0]?.chatKey, 'schedule-chat');
-  assert.equal(pending[0]?.reply, 'Доставка по расписанию');
-  assert.equal(pending[0]?.unsolicited, true);
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0]?.text, 'Доставка по расписанию');
+  assert.ok(delivered[0]?.runId);
   assert.equal(effects, 1);
 
   await app.close();
   app = await startChat();
   await pause(1500);
   assert.equal(effects, 1);
-  assert.equal((await app.inject('/api/chat/pending')).json().pending.length, 1);
+  assert.deepEqual(await deliveries(), delivered);
 });
 
 for (const scenario of ['без выдачи', 'с выдачей', 'стоп'] as const) {

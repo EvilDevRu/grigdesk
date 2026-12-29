@@ -1,12 +1,12 @@
-// Удалённый чат не воскресает из страховочной копии другого устройства:
-// удаление оставляет памятку в chats/deleted.json, и saveOne для отсутствующего
-// файла отвергается вместо молчаливого создания нового.
+// Идентификаторы удалённых чатов остаются занятыми после перезапуска.
+// Повторная отправка с устройства не создаёт чат под прежним id.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { inspectHistory } from './helpers/history.mts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -31,6 +31,9 @@ const chatOf = (id, over = {}) => ({
 test('удалённый чат не воссоздаётся страховочной копией другого окна', async (t) => {
   const dir = await freshDir(t);
   const store = new ChatHistoryStore({ chatsDir: dir });
+
+  t.after(() => store.closeCatalog());
+
   const chat = chatOf('deleted-1');
 
   await store.saveOne(chat, false);
@@ -42,8 +45,7 @@ test('удалённый чат не воссоздаётся страховоч
     (error) => error.code === 'chat_deleted' && error.statusCode === 409,
   );
 
-  const state = await store.read();
-  assert.equal(state.sessions.length, 0, 'файл чата не воссоздан');
+  assert.equal((await store.webHeads()).length, 0, 'чат не воссоздан');
 });
 
 test('памятка переживает рестарт процесса хранилища', async (t) => {
@@ -53,20 +55,28 @@ test('памятка переживает рестарт процесса хра
   await first.saveOne(chatOf('deleted-restart'), false);
   await first.remove('deleted-restart');
 
+  await first.closeCatalog();
+
   // Новый экземпляр читает тот же каталог: окно телефона может опоздать на дни.
   const second = new ChatHistoryStore({ chatsDir: dir });
+
+  t.after(() => second.closeCatalog());
 
   await assert.rejects(() => second.saveOne(chatOf('deleted-restart'), false),
     (error) => error.code === 'chat_deleted');
 
-  const raw = JSON.parse(await fs.readFile(path.join(dir, 'deleted.json'), 'utf8'));
-  assert.equal(raw.deleted.length, 1);
-  assert.equal(raw.deleted[0].id, 'deleted-restart');
+  assert.deepEqual(tombstones(dir), ['deleted-restart']);
 });
 
-test('памятка отвергает повторную запись; bulk-save стора удалён', async (t) => {
+function tombstones(root) {
+  return inspectHistory(root, (db) => db.all('SELECT id FROM tombstones ORDER BY id').map(({ id }) => id));
+}
+
+test('памятка отвергает повторную запись старого окна', async (t) => {
   const dir = await freshDir(t);
   const store = new ChatHistoryStore({ chatsDir: dir });
+
+  t.after(() => store.closeCatalog());
 
   await store.saveOne(chatOf('deleted-put'), false);
   await store.remove('deleted-put');
@@ -87,47 +97,48 @@ test('памятка отвергает повторную запись; bulk-sa
   // Полной синхронизации каталога больше нет: API стора не имеет bulk-save.
   assert.equal(typeof store.save, 'undefined', 'bulk-save удалён вместе с PUT');
 
-  assert.equal((await store.scan()).size, 0);
+  assert.equal((await store.storedChatIds()).size, 0);
 });
 
 test('повторное удаление отсутствующего чата не оставляет памятку', async (t) => {
   const dir = await freshDir(t);
   const store = new ChatHistoryStore({ chatsDir: dir });
 
+  t.after(() => store.closeCatalog());
+
   assert.equal(await store.remove('never-existed'), false);
 
   // Чата никогда не было — новый чат с таким id записывается как обычно.
   await store.saveOne(chatOf('never-existed'), false);
-  const state = await store.read();
-  assert.equal(state.sessions.length, 1);
+  assert.equal((await store.webHeads()).length, 1);
 });
 
-test('памятки старше срока забываются при следующем удалении', async (t) => {
+test('запрет воскрешения переживает 91 день и следующее удаление', async (t) => {
   const dir = await freshDir(t);
   const start = Date.UTC(2026, 9, 1);
   let clock = start;
   const store = new ChatHistoryStore({ chatsDir: dir, now: () => clock });
 
+  t.after(() => store.closeCatalog());
+
   await store.saveOne(chatOf('old-chat'), false);
   await store.remove('old-chat');
 
-  // Через 91 день человек удаляет другой чат: старая памятка выходит за срок.
+  // За границей прежнего TTL нет оснований снова выдать старый id.
   clock = start + 91 * DAY;
   await store.saveOne(chatOf('fresh-chat'), false);
   await store.remove('fresh-chat');
 
-  const raw = JSON.parse(await fs.readFile(path.join(dir, 'deleted.json'), 'utf8'));
-  assert.deepEqual(raw.deleted.map((entry) => entry.id), ['fresh-chat']);
-
-  // Забытая памятка больше не блокирует создание: очень старое удаление
-  // не держит каталог навсегда (документированный крайний случай).
-  await store.saveOne(chatOf('old-chat'), false);
-  assert.equal((await store.scan()).size, 1, 'только воссозданный старый чат');
+  assert.deepEqual(tombstones(dir), ['fresh-chat', 'old-chat']);
+  await assert.rejects(store.saveOne(chatOf('old-chat'), false), { code: 'chat_deleted' });
+  assert.equal((await store.storedChatIds()).size, 0);
 });
 
 test('companion после удаления создаётся заново с новым id', async (t) => {
   const dir = await freshDir(t);
   const store = new ChatHistoryStore({ chatsDir: dir });
+
+  t.after(() => store.closeCatalog());
 
   const first = await store.ensureByPurpose({ purpose: 'companion', taskId: '123' });
   assert.equal(first.created, true);

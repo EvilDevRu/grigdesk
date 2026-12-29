@@ -378,7 +378,7 @@ test('Qwen получает доступ к сохранённому разго�
   const f = await fixture(t, 'qwen');
   const chat = await f.chat('44');
 
-  t.mock.method(ChatHistoryStore.prototype, 'heads', async () => []);
+  t.mock.method(ChatHistoryStore.prototype, 'browserRecipients', async function* () {});
   assert.deepEqual(await f.browser.owners.list(), []);
   await f.turn(chat);
 

@@ -20,7 +20,7 @@ export const STEP_DIFF_LIMIT = 2000;
 // Размышление — единственный шаг, который человек читает целиком и ради которого
 // раскрывает ленту. Общий лимит строки (1200) резал его на полуслове: у Codex и Kimi
 // «размышления» выглядели обрывком фразы. Отдельный лимит больше, но не безграничен:
-// лента уезжает в SSE и в файл истории чата.
+// лента уезжает в SSE и в историю чата.
 export const STEP_THINK_LIMIT = 6000;
 
 // Шаг ленты в нейтральном контракте: род (`k`) и поля, которые заполняет normalizer
@@ -64,6 +64,21 @@ export function lineCount(value: unknown): number {
 }
 
 /**
+ * Единый вид края окна для живого потока и восстановления из журнала.
+ * После обрыва используем время фиксации итоговой ошибки.
+ */
+export function hiddenStepsMarker(dropped: number, at: number): ChatStep {
+  return {
+    k: 'note',
+    level: 'warn',
+    truncated: true,
+    dropped,
+    text: `… ранние шаги хода скрыты: ${dropped}`,
+    at,
+  };
+}
+
+/**
  * Кладёт шаг в ленту и удерживает её в пределах окна.
  *
  * Вытеснение НЕ молчит: место самого старого шага занимает строка-счётчик. Раньше начало
@@ -88,14 +103,8 @@ export function pushChatStep(
   const removed = steps.splice(0, steps.length - (limit - 1));
   const dropped = Number(removed.find((old) => old.truncated)?.dropped || 0)
     + removed.filter((old) => !old.truncated).length;
-  steps.unshift({
-    k: 'note',
-    level: 'warn',
-    truncated: true,
-    dropped,
-    text: `… ранние шаги хода скрыты: ${dropped}`,
-    at: now(),
-  });
+
+  steps.unshift(hiddenStepsMarker(dropped, now()));
   return steps;
 }
 

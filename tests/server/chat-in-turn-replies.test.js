@@ -22,9 +22,16 @@ import { IN_TURN_BLOCK_TEXT_LIMIT, utf8Bytes } from '../../shared/chat/chatInTur
 async function makeFixture(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-replies-'));
 
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-
   const store = new ChatHistoryStore({ chatsDir: path.join(dir, 'chats') });
+
+  t.after(async () => {
+    await store.closeCatalog();
+    await fs.rm(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+    });
+  });
 
   await store.ensureDir();
 
@@ -38,6 +45,7 @@ async function makeFixture(t, options = {}) {
     writer,
     nextSequence: options.nextSequence || (() => 0),
     onMessage: options.onMessage || (() => {}),
+    onFailure: options.onFailure,
     log: options.log ?? null,
   });
 
@@ -373,3 +381,157 @@ test('abandonOpen закрывает незавершённый блок и не
   assert.equal(abandonedEvents.length, 1);
   assert.equal(abandonedEvents[0].assistantMessageId, 'block-2');
 });
+
+test('длинный запуск выгружает закрытые блоки и узнаёт повтор и итог после вытеснения', async (t) => {
+  let seq = 0;
+  let sent = 0;
+  const { publisher, writer } = await makeFixture(t, {
+    nextSequence: () => ++seq,
+    onMessage: () => ++sent,
+  });
+  const chatKey = 'fixture-chat';
+  const runId = 'run-many-publications';
+  const block = (n) => ({
+    assistantMessageId: 'published-' + n,
+    text: 'Часть ' + n,
+    complete: true,
+    sourceRevision: 1,
+  });
+
+  for (let n = 1; n <= 200; n++) {
+    await publisher.publish(runId, chatKey, block(n));
+  }
+
+  assert.ok(publisher.byRun(runId).length <= 100);
+  assert.equal(publisher.get(runId, 'published-70'), null);
+
+  const old = await writer.readHead(chatKey);
+
+  await publisher.publish(runId, chatKey, block(70));
+  await publisher.publish(runId, chatKey, { ...block(70), complete: false });
+  assert.equal((await writer.readHead(chatKey)).version, old.version);
+  assert.equal(sent, 200);
+
+  const match = await publisher.finalBlock(chatKey, runId, '', 'Часть 71');
+  const specific = await publisher.finalBlock(chatKey, runId, 'published-72', 'Другой текст');
+
+  assert.equal(match.sequence, 71);
+  assert.equal(specific.sequence, 72);
+  await publisher.settleRun(runId);
+});
+
+test('закрытый текст не подтверждается в SSE до успешной повторной записи', async (t) => {
+  const events = [];
+  const { publisher, writer } = await makeFixture(t, {
+    onMessage: (row) => events.push(row),
+  });
+  const held = store_breaker(writer);
+
+  await publisher.publish('run-1', 'fixture-chat', {
+    assistantMessageId: 'block-1',
+    text: 'Сохрани ещё раз',
+    complete: true,
+    sourceRevision: 1,
+  });
+
+  assert.equal(events.length, 0);
+  held.restore();
+  await publisher.flush('run-1');
+  await publisher.flush('run-1');
+  assert.equal(events.length, 1);
+  assert.equal(events[0].complete, true);
+  assert.deepEqual((await writer.read('fixture-chat')).messages.map((m) => m.text), ['Сохрани ещё раз']);
+});
+
+/**
+ * Номера начинаются после первой страницы. Как только вытеснен первый
+ * закрытый блок, для любого неизвестного id понадобится чтение из истории.
+ */
+async function pagedPublisher(t) {
+  const events = [];
+  const failures = [];
+  let sequence = 100;
+  const { publisher, writer } = await makeFixture(t, {
+    nextSequence: () => ++sequence,
+    onMessage: (event) => events.push(event),
+    onFailure: (event) => failures.push(event),
+  });
+  const chat = 'fixture-chat';
+  const run = 'session-long';
+  const publish = (event) => publisher.publish(run, chat, event);
+
+  for (let n = 0; n < 34; n++) {
+    await publish({
+      assistantMessageId: 'old-' + n,
+      text: 'Часть ' + n,
+      sourceRevision: n,
+      complete: true,
+    });
+  }
+
+  assert.equal(publisher.get(run, 'old-0'), null);
+  events.length = 0;
+
+  return {
+    publisher,
+    writer,
+    events,
+    failures,
+    chat,
+    run,
+    publish,
+  };
+}
+
+test('общее чтение блока после вытеснения не позволяет поздней дельте заменить готовый текст',
+  async (t) => {
+    const { publisher, writer, publish, events, failures, chat, run } = await pagedPublisher(t);
+    const complete = {
+      assistantMessageId: 'closing',
+      sourceRevision: 40,
+      text: 'Уже закрыт',
+      complete: true,
+    };
+    const late = {
+      ...complete,
+      text: 'Ещё пишется',
+      sourceRevision: 39,
+      complete: false,
+    };
+
+    await Promise.all([publish(complete), publish(late), publish({ ...late, abandoned: true })]);
+    await publisher.settleRun(run);
+
+    const messages = (await writer.read(chat)).messages;
+
+    assert.equal(messages.length, 35);
+    assert.equal(messages.at(-1).text, complete.text);
+    assert.equal(messages.at(-1).abandoned, undefined);
+    assert.deepEqual(events.map((event) => event.text), [complete.text]);
+    assert.deepEqual(failures, []);
+  });
+
+test('ошибка чтения вытесненного блока не создаёт дубликат и останавливает автора единожды',
+  async (t) => {
+    const { publisher, writer, publish, events, failures, chat, run } = await pagedPublisher(t);
+    const event = {
+      assistantMessageId: 'old-0',
+      sourceRevision: 40,
+      text: 'Повтор',
+      complete: true,
+    };
+    const failed = t.mock.method(writer, 'publishedBlock', async () => {
+      throw new Error('Временный отказ');
+    });
+
+    await Promise.all([publish(event), publish(event)]);
+    await publisher.flush(run);
+
+    assert.equal(failed.mock.callCount(), 2);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].runId, run);
+    assert.equal(events.length, 0);
+    assert.equal((await writer.read(chat)).messages[0].text, 'Часть 0');
+    failed.mock.restore();
+    await publisher.settleRun(run);
+  });

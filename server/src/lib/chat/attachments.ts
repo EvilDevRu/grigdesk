@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import { syncDirectory } from '../../../../shared/node/files.ts';
 import type { InTurnAttachment } from '../../../../shared/chat/chatInTurnContracts.ts';
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -39,21 +40,22 @@ export async function storeChatAttachment(
   const id = randomBytes(9).toString('base64url');
   const name = `${id}-${safeName}`;
 
-  await fs.mkdir(root, { recursive: true });
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
 
-  const directory = path.join(await fs.realpath(root), month);
+  const base = await fs.realpath(root);
+  const directory = path.join(base, month);
 
-  await fs.mkdir(directory, { recursive: true });
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
 
   if (!(await fs.lstat(directory)).isDirectory()) {
     throw new Error('invalid_chat_attachment_directory');
   }
 
   const temporary = path.join(directory, `.upload-${id}`);
-  const handle = await fs.open(temporary, 'wx');
+  const handle = await fs.open(temporary, 'wx', 0o600);
 
   try {
-    await pipeline(source, handle.createWriteStream());
+    await pipeline(source, handle.createWriteStream({ flush: true }));
 
     if (source.truncated) {
       return null;
@@ -61,8 +63,16 @@ export async function storeChatAttachment(
 
     await fs.rename(temporary, path.join(directory, name));
 
+    // Соседняя загрузка могла ещё не подтвердить первую папку месяца.
+    if (process.platform !== 'win32') {
+      await syncDirectory(directory);
+      await syncDirectory(base);
+      await syncDirectory(path.dirname(base));
+    }
+
     return { file: `${month}-${name}`, path: path.join(root, month, name) };
   } finally {
+    await handle.close().catch(() => {});
     await fs.rm(temporary, { force: true });
   }
 }
@@ -105,6 +115,39 @@ export async function resolveChatAttachment(
   }
 
   return null;
+}
+
+/**
+ * При скачивании открываем уже проверенное расположение и сверяем
+ * дескриптор с текущим файлом. Размер ответа фиксируем до начала чтения.
+ * За закрытие при обрыве отвечает поток, возвращённый HTTP-серверу.
+ */
+export async function openChatAttachment(file: string) {
+  const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let streaming = false;
+
+  try {
+    const stat = await handle.stat();
+    const current = await fs.lstat(file);
+
+    if (!stat.isFile() || !current.isFile() || stat.nlink !== 1 || stat.ino !== current.ino
+      || stat.dev !== current.dev || await fs.realpath(file) !== file) {
+      return null;
+    }
+    if (stat.size === 0) {
+      return { size: 0, stream: Buffer.alloc(0) };
+    }
+
+    const stream = handle.createReadStream({ start: 0, end: stat.size - 1 });
+
+    streaming = true;
+
+    return { size: stat.size, stream };
+  } finally {
+    if (!streaming) {
+      await handle.close();
+    }
+  }
 }
 
 /** Старый клиент сохранял абсолютный path; принимаем его только внутри того же root. */

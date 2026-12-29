@@ -1096,3 +1096,26 @@ test('подпись строки истории: черновик законч�
     assert.match(done, /План записан\./);
     assert.doesNotMatch(done, /Пишет|Ответ оборван/);
   });
+
+test('уточнение из истории без журнала доставки не ждёт подтверждения завершённого хода', async (t) => {
+  const { session, wrapper, flushPromises, run } = await mountChat(t, { sending: false });
+
+  session.messages.push({
+    role: 'user',
+    kind: 'in-turn',
+    serverCanonical: true,
+    messageId: 'history-clarification',
+    runId: run.runId,
+    text: 'Уточнение в истории',
+    receipt: { acceptedAt: 4 },
+  });
+  await flushPromises();
+
+  const delivery = '[data-role="chat-in-turn-delivery"]';
+
+  assert.match(wrapper.text(), /Уточнение в истории/);
+  assert.equal(wrapper.find(delivery).exists(), false);
+  session.messages.at(-1).receipt.state = 'failed';
+  await flushPromises();
+  assert.equal(wrapper.find(delivery).exists(), true);
+});

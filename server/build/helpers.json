@@ -2,6 +2,20 @@
   "schema": 1,
   "helpers": [
     {
+      "id": "chat-history-worker",
+      "entry": "server/src/lib/chat/storage/worker.ts",
+      "entryKind": "script",
+      "exports": [],
+      "description": "Единственное рабочее соединение SQLite истории чатов."
+    },
+    {
+      "id": "chat-storage",
+      "entry": "server/scripts/chatStorage.mts",
+      "entryKind": "main",
+      "exports": ["main"],
+      "description": "Офлайн-перенос, проверка, резервная копия и экспорт истории."
+    },
+    {
       "id": "run-logged-server",
       "entry": "server/scripts/runLoggedServer.mts",
       "entryKind": "main",
@@ -55,6 +69,7 @@
       "entryKind": "library",
       "exports": [
         "RoutesStore",
+        "readRouteAuthoringSnapshot",
         "validateBootstrap",
         "validateCatalog",
         "validatePromptFiles",

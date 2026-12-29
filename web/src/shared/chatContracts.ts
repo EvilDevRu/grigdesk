@@ -14,10 +14,11 @@ import { normalizeChatWorkdir } from '../../../shared/chat/chatWorkdir.ts';
 import type { ChatWorkdir } from '../../../shared/chat/chatWorkdir.ts';
 import type { ChatContextUsage } from '../../../shared/chat/chatContextUsage.ts';
 import type { ChatRunSnapshot } from '../../../shared/chat/chatRun.ts';
+import { canTransition } from '../../../shared/chat/chatInTurnContracts.ts';
 import type { ChatInTurnRun } from '../stores/chatInTurn.ts';
 import type { InTurnPage, InTurnAvailability, InTurnReceipt, InTurnAssistantBlock }
   from '../../../shared/chat/chatInTurnContracts.ts';
-import type { InTurnAttachment } from '../../../shared/chat/chatInTurnContracts.ts';
+import type { InTurnAttachment, InTurnDeliveryState } from '../../../shared/chat/chatInTurnContracts.ts';
 
 const t = localeTranslator(uiLocalePort);
 
@@ -652,6 +653,15 @@ function isChatRunEvent(value: unknown): value is ChatRunEvent {
 }
 
 /**
+ * Окно истории и живая квитанция принимают одинаковые статусы.
+ * Неизвестный ответ транспорта нельзя приравнять к доставке.
+ */
+function deliveryState(value: unknown): value is InTurnDeliveryState {
+  return typeof value === 'string'
+    && ['accepted', 'delivering', 'forwarded', 'consumed', 'failed', 'unknown'].includes(value);
+}
+
+/**
  * Подтверждение уточнения требует устойчивых id и известного состояния доставки.
  * Неверный ACK оставляет прежний messageId для сверки и не разрешает новый POST.
  */
@@ -663,8 +673,7 @@ export function isInTurnEntry(value: unknown): value is InTurnReceipt | InTurnAs
   }
 
   return typeof value.messageId === 'string'
-    ? typeof value.state === 'string'
-      && ['accepted', 'delivering', 'forwarded', 'consumed', 'failed', 'unknown'].includes(value.state)
+    ? deliveryState(value.state)
     : typeof value.assistantMessageId === 'string' && typeof value.complete === 'boolean';
 }
 
@@ -905,10 +914,45 @@ export function decodeChatPage(value: unknown) {
 }
 
 /**
+ * Запись и квитанция могут жить разное время. Из снимка журнала разрешаем
+ * перенести только доставку той же реплики. Текст и вложения остаются из ленты.
+ */
+function applyWindowReceipt(messages: ChatMessage[], hint: unknown) {
+  if (!isRecord(hint) || !Number.isSafeInteger(hint.index)
+    || !deliveryState(hint.state) || typeof hint.messageId !== 'string'
+    || typeof hint.runId !== 'string' || !Number.isSafeInteger(hint.sequence)
+    || !Number.isSafeInteger(hint.revision) || Number(hint.revision) < 1
+    || !Number.isSafeInteger(hint.acceptedAt) || Number(hint.acceptedAt) < 1) {
+    return;
+  }
+
+  const item = messages[Number(hint.index)];
+  const current = item?.receipt;
+  const revision = Number(hint.revision);
+  const acceptedAt = Number(hint.acceptedAt);
+
+  if (item?.role !== 'user' || item.kind !== 'in-turn' || item.messageId !== hint.messageId
+    || item.runId !== hint.runId || item.sequence !== hint.sequence
+    || (current?.acceptedAt !== undefined && current.acceptedAt !== acceptedAt)
+    || (current?.revision ?? 0) >= revision
+    || (current?.state && !canTransition(current.state, hint.state))) {
+    return;
+  }
+
+  item.receipt = {
+    acceptedAt,
+    revision,
+    state: hint.state,
+  };
+}
+
+/**
  * Граница окна подтверждается числом серверных сообщений и digest префикса.
  * Локальные runtime-флаги и неподтверждённые добавления здесь не принимаются.
  */
-export function decodeChatWindow(value: unknown, count: number): ChatHistoryWindow {
+export function decodeChatWindow(value: unknown, messages: ChatMessage[] | number): ChatHistoryWindow {
+  const count = typeof messages === 'number' ? messages : messages.length;
+
   if (!isRecord(value) || !Number.isSafeInteger(value.offset) || Number(value.offset) < 0
     || !Number.isSafeInteger(value.end) || Number(value.end) - Number(value.offset) !== count
     || !Number.isSafeInteger(value.total) || Number(value.total) < Number(value.end)
@@ -921,6 +965,18 @@ export function decodeChatWindow(value: unknown, count: number): ChatHistoryWind
     || !Number.isSafeInteger(value.baseEnd) || Number(value.baseEnd) < Number(value.end)
     || typeof value.baseHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.baseHash)) {
     throw new Error(t('core.chatHistoryWindowInvalid'));
+  }
+
+  if (Array.isArray(value.receipts) && Array.isArray(messages)) {
+    const { receipts, ...window } = value;
+
+    if (receipts.length <= count) {
+      for (const hint of receipts) {
+        applyWindowReceipt(messages, hint);
+      }
+    }
+
+    return window as unknown as ChatHistoryWindow;
   }
 
   return value as unknown as ChatHistoryWindow;

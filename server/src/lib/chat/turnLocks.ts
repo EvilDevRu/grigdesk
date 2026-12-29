@@ -21,6 +21,7 @@ export function turnLockKeys({ chatKey, provider, sessionId }: TurnScope = {}): 
 }
 
 export class ChatTurnLocks {
+  private closed = false;
   private tails: Map<string, Promise<void>>;
 
   constructor() {
@@ -31,16 +32,46 @@ export class ChatTurnLocks {
     return turnLockKeys(scope).some((key) => this.tails.has(key));
   }
 
+  /**
+   * Одно задание занимает очередь чата и его сессии до завершения.
+   * Отказ предыдущего задания не должен заблокировать следующее.
+   */
   async run<Value>(scope: TurnScope, job: () => Promise<Value>): Promise<Value> {
+    if (this.closed) {
+      throw new Error('Владелец очереди записей уже закрыт.');
+    }
+
     const keys = turnLockKeys(scope);
-    if (!keys.length) return job();
+
+    if (!keys.length) {
+      return job();
+    }
+
     const waits = keys.map((key) => this.tails.get(key) ?? Promise.resolve());
     const next = Promise.all(waits).then(job, job);
     const settled = next.then(() => {}, () => {});
-    for (const key of keys) this.tails.set(key, settled);
+
+    for (const key of keys) {
+      this.tails.set(key, settled);
+    }
+
     settled.then(() => {
-      for (const key of keys) if (this.tails.get(key) === settled) this.tails.delete(key);
+      for (const key of keys) {
+        if (this.tails.get(key) === settled) {
+          this.tails.delete(key);
+        }
+      }
     });
+
     return next;
+  }
+
+  /**
+   * Закрываем вход синхронно. В журналах каждый писатель использует
+   * непустой ключ, поэтому завершения последних операций достаточно.
+   */
+  async close() {
+    this.closed = true;
+    await Promise.all(this.tails.values());
   }
 }

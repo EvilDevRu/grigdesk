@@ -1,10 +1,11 @@
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
+import type { ProjectTarget } from '../chat/storage/catalog.ts';
 import type { createDbSessionManager } from './sessionManager.ts';
 
 type Sessions = Pick<ReturnType<typeof createDbSessionManager>, 'get' | 'setChatAccess' | 'endTurn'>;
 
 interface ChatDirectory {
-  heads(): Promise<WebChatHead[]>;
+  heads(project: string): Promise<ProjectTarget[]>;
   head(key: string): Promise<WebChatHead | null>;
   project(task: string | null, workdir: unknown): Promise<string | null>;
   active(key: string): string;
@@ -31,7 +32,7 @@ function fail(code: string): never {
 export function createDbChatAccess(sessions: Sessions) {
   let directory: ChatDirectory | undefined;
 
-  function target(head: WebChatHead) {
+  function target(head: ProjectTarget) {
     return {
       chatKey: head.id,
       title: String(head.title || head.id).slice(0, 160),
@@ -50,7 +51,7 @@ export function createDbChatAccess(sessions: Sessions) {
       return fail('session_not_found');
     }
 
-    const heads = await directory.heads();
+    const heads = await directory.heads(session.projectId);
 
     return heads.filter((head) => !head.archived && head.catalogProjectId === session.projectId)
       .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))

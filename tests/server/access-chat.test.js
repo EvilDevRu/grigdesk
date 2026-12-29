@@ -107,7 +107,18 @@ test('AP18_work_lifecycle: needs-auth сохраняет историю и вх�
 
   const after = (await f.request('GET', '/api/chat/store/chat/access-chat')).chat;
 
-  assert.deepEqual(after.messages, before.messages);
+  // Синхронный вход уже записал вопрос перед резервированием доступа.
+  // Отказ завершает именно этот ход, предыдущие сообщения остаются целы.
+  assert.deepEqual(after.messages.slice(0, -2), before.messages);
+
+  const [question, failure] = after.messages.slice(-2);
+
+  assert.equal(question.role, 'user');
+  assert.equal(question.text, 'Ход без входа');
+  assert.ok(question.turnId);
+  assert.equal(failure.role, 'error');
+  assert.equal(failure.turnId, question.turnId);
+  assert.equal(failure.text, response.json().message);
   assert.equal(active(await profiles(f)).authState, 'needs-auth');
 });
 

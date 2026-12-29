@@ -81,7 +81,8 @@ test('backup/restore и retention cleanup не зависят от chat PUT', as
   assert.equal((await store.read('chat-a')).sessionId, 'restore-me');
 
   clock += 2_000;
-  assert.deepEqual(await store.cleanup({ activeChatKeys: ['chat-a'], now: clock }), []);
-  assert.deepEqual(await store.cleanup({ activeChatKeys: [], now: clock }), ['chat-a']);
+  await store.sweep(async () => false);
+  assert.equal((await store.read('chat-a')).sessionId, 'restore-me');
+  await store.sweep(async (id) => id === 'chat-a');
   assert.equal(await store.read('chat-a'), null);
 });

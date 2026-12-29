@@ -27,13 +27,17 @@ export interface BriefMessage {
 const STOP_REPLY_TEXT = '⏹ Ход остановлен.';
 // Явный «сброс памяти» из UI: после него досье воскрешало бы то, что человек
 // просил забыть, — note с этим текстом позже stopped-сообщения отменяет выжимку.
-const USER_RESET_NOTE = 'Память агента сброшена';
+export const USER_RESET_NOTE = 'Память агента сброшена';
 // Хвост важнее начала: у длинного хода досье описывает, к чему агент пришёл.
 const STEP_LINES_LIMIT = 20;
 const STEP_LINE_LIMIT = 160;
 const PARTIAL_TEXT_LIMIT = 800;
 
-function isStoppedAssistant(message: BriefMessage | null | undefined): boolean {
+/**
+ * При восстановлении проверяем флаг и текст старой заглушки.
+ * Похожие реплики других ролей остановкой не считаются.
+ */
+export function isStoppedAssistant(message: BriefMessage | null | undefined): boolean {
   if (message?.role !== 'assistant') return false;
   if (message.stopped === true) return true;
   return String(message.text || '').trim() === STOP_REPLY_TEXT;

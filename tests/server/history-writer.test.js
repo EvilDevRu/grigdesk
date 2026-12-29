@@ -7,19 +7,28 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { inspectHistory, seedChat, storedChat } from './helpers/history.mts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
 
 /**
- * Каждому писателю даём отдельное файловое хранилище.
- * Функция file находит запись на диске для сверки с результатом чтения.
+ * Каждому писателю даём отдельный временный каталог.
+ * Проверяем состояние отдельным соединением и закрываем worker до удаления папки.
  */
 async function makeFixture(t, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-history-writer-'));
 
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
 
   const store = new ChatHistoryStore({ chatsDir: path.join(root, 'chats'), ...options });
+
+  t.after(async () => {
+    await store.closeCatalog();
+    await fs.rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+    });
+  });
 
   await store.ensureDir();
 
@@ -33,7 +42,7 @@ async function makeFixture(t, options = {}) {
     root,
     store,
     writer,
-    file: (id, createdAt) => store.fileOf({ id, createdAt: createdAt || Date.now() })
+    persisted: (id) => storedChat(store.dir, id),
   };
 }
 
@@ -54,7 +63,7 @@ test('писатель отклоняет недопустимый id до со�
 });
 
 test('два запуска с одинаковым id блока сохраняют оба финала в исходном порядке', async (t) => {
-  const { writer, file } = await makeFixture(t);
+  const { writer, persisted } = await makeFixture(t);
   const id = 'reused-block';
   const createdAt = Date.UTC(2026, 11, 11);
 
@@ -83,7 +92,7 @@ test('два запуска с одинаковым id блока сохраня
     await writer.appendFinal(id, final);
   }
 
-  const chat = JSON.parse(await fs.readFile(file(id, createdAt), 'utf8'));
+  const chat = persisted(id);
 
   assert.deepEqual(chat.messages.map(({ runId, turnId, text }) => [runId, turnId, text]), [
     ['run-1', 'turn-1', 'Ответ 1'],
@@ -95,8 +104,8 @@ test('два запуска с одинаковым id блока сохраня
   ]);
 });
 
-test('durable-аппенд: реплики, блоки, финалы и метаданные лежат в файле после resolve', async (t) => {
-  const { store, writer, file } = await makeFixture(t);
+test('durable-аппенд: реплики, блоки, финалы и метаданные сохранены на диске после resolve', async (t) => {
+  const { store, writer, persisted } = await makeFixture(t);
 
   await writer.create({
     id: 'chat-a',
@@ -131,8 +140,7 @@ test('durable-аппенд: реплики, блоки, финалы и мета
   await writer.patchMeta('chat-a', { sessionId: 'sess-9', title: 'Новый заголовок' });
 
   // Отдельное чтение с диска, минуя память писателя: данные переживают «crash» процесса.
-  const entry = await fs.readFile(file('chat-a', Date.UTC(2026, 10, 1)), 'utf8');
-  const chat = JSON.parse(entry);
+  const chat = persisted('chat-a');
 
   assert.deepEqual(chat.messages.map((m) => [m.role, m.text]), [
     ['user', 'вопрос'],
@@ -149,12 +157,16 @@ test('durable-аппенд: реплики, блоки, финалы и мета
   assert.equal(head.id, 'chat-a');
   assert.equal(head.title, 'Новый заголовок');
 
-  const fresh = new ChatHistoryWriter({
-    store: new ChatHistoryStore({ chatsDir: store.dir }),
-    usageIntervalMs: 0,
-  });
+  await store.closeCatalog();
 
-  assert.equal((await fresh.read('chat-a')).messages.length, 3, 'второй процесс видит ленту');
+  const reopened = new ChatHistoryStore({ chatsDir: store.dir });
+  const fresh = new ChatHistoryWriter({ store: reopened, usageIntervalMs: 0 });
+
+  try {
+    assert.equal((await fresh.read('chat-a')).messages.length, 3, 'после перезапуска видна лента');
+  } finally {
+    await reopened.closeCatalog();
+  }
 });
 
 test('идемпотентность ключей: повтор не создаёт дубль, no-op не повышает revision', async (t) => {
@@ -275,7 +287,7 @@ test('запись блока после финала не меняет текс
 });
 
 test('при закрытии старого черновика после блока итог занимает последнюю строку своего хода', async (t) => {
-  const { writer, file } = await makeFixture(t);
+  const { writer, persisted } = await makeFixture(t);
   const createdAt = Date.UTC(2026, 11, 11);
   const answer = {
     role: 'assistant',
@@ -319,7 +331,7 @@ test('при закрытии старого черновика после бл�
 
     const saved = await writer.appendFinal(id, final);
     const repeated = await writer.appendFinal(id, final);
-    const { messages } = JSON.parse(await fs.readFile(file(id, createdAt), 'utf8'));
+    const { messages } = persisted(id);
 
     assert.equal(repeated.version, saved.version);
     assert.equal(messages.length, 2);
@@ -431,7 +443,7 @@ test('разные чаты пишутся параллельно без вза�
   assert.notEqual(receipts[0].version, receipts[1].version);
 });
 
-test('crash между append и фоновым сбросом: сообщения в файле, тики usage потеряны', async (t) => {
+test('crash между append и фоновым сбросом: сообщения на диске, тики usage потеряны', async (t) => {
   const { store, writer } = await makeFixture(t);
 
   await writer.create({ id: 'chat-c', createdAt: Date.UTC(2026, 10, 1) });
@@ -500,7 +512,7 @@ test('событие changed: только реальная запись; no-op 
 
   assert.equal(events.length, 2, 'создание и одна запись: повтор ключа события не даёт');
   assert.equal(events[1].id, 'chat-e');
-  assert.equal(events[1].version.length, 64, 'version — SHA-256 байт файла');
+  assert.equal(events[1].version.length, 64, 'version — непрозрачный отпечаток');
 
   const window = await writer.readWindow('chat-e');
 
@@ -577,4 +589,411 @@ test('первый запрос связанного чата хранит те�
   assert.equal(receipt.provisionalTitle, undefined);
   assert.equal(head.title, '');
   assert.equal(head.autoTitle, 'Импорт данных');
+});
+
+test('20 закрытых блоков возвращают 2100 позиций из 200 сохранённых действий', async (t) => {
+  const { writer, store } = await makeFixture(t);
+  const steps = [];
+
+  await writer.create({ id: 'blocks' });
+
+  for (let i = 0; i < 20; i++) {
+    for (let j = 0; j < 10; j++) {
+      steps.push({
+        at: i * 10 + j,
+        k: 'tool',
+        text: 'Одинаковая команда',
+      });
+    }
+
+    await writer.appendBlock('blocks', {
+      role: 'assistant',
+      text: 'Продолжаю',
+      runId: 'running',
+      assistantMessageId: 'item-' + i,
+      sequence: i + 1,
+      startedAt: i + 1,
+    });
+    await writer.appendSteps('blocks', 'running', [...steps]);
+  }
+
+  const { messages } = await writer.read('blocks');
+
+  for (const [i, row] of messages.entries()) {
+    assert.deepEqual(row.steps, steps.slice(0, (i + 1) * 10));
+  }
+
+  assert.equal(messages.reduce((n, m) => n + m.steps.length, 0), 2100);
+  assert.equal(inspectHistory(store.dir, (db) => db.get('SELECT count(*) AS n FROM steps').n), 200);
+});
+
+test('утрата подтверждения A, сброс B и новые тики A сохраняют точные суммы после drain', async (t) => {
+  const { writer, store } = await makeFixture(t);
+  const commit = store.commit.bind(store);
+  let lost = false;
+
+  await writer.create({ id: 'alpha' });
+  await writer.create({ id: 'beta' });
+  store.commit = async (id, mutation, now) => {
+    const result = await commit(id, mutation, now);
+
+    if (mutation.type === 'usage' && id === 'alpha' && !lost) {
+      lost = true;
+
+      throw Object.assign(new Error('ACK'), { code: 'history_uncertain' });
+    }
+
+    return result;
+  };
+
+  writer.usage.add('alpha', { inputTokens: 7, at: 1 });
+  await writer.flush('alpha');
+  writer.usage.add('beta', { inputTokens: 100, at: 2 });
+  await writer.flush('beta');
+  writer.usage.add('alpha', { inputTokens: 2, at: 3 });
+  await writer.drain();
+
+  const first = await writer.read('alpha');
+  const second = await writer.read('beta');
+
+  assert.ok(lost);
+  assert.equal(first.usage.inputTokens, 9);
+  assert.equal(first.revision, 3);
+  assert.equal(second.usage.inputTokens, 100);
+  assert.equal(second.revision, 2);
+});
+
+test('сбой до commit порции и смена ленты не переносят старые тики в новый чат', async (t) => {
+  const { writer, store } = await makeFixture(t);
+  const commit = store.commit.bind(store);
+  const id = 'renewed';
+  let failed = false;
+
+  await writer.create({ id });
+  store.commit = (key, mutation, now) => {
+    if (!failed && mutation.type === 'usage') {
+      failed = true;
+
+      throw new Error('ENOSPC');
+    }
+
+    return commit(key, mutation, now);
+  };
+  writer.usage.add(id, { cost: 5, at: 1 });
+  await writer.flush(id);
+
+  const other = new ChatHistoryWriter({ store, usageIntervalMs: 0 });
+
+  await other.mutateChat(id, () => ({ historyClearId: 'new' }), { clear: true });
+  writer.usage.add(id, { cost: 2, at: 2 });
+  await writer.drain();
+  assert.ok(failed);
+  assert.equal((await writer.read(id)).usage.cost, 2);
+});
+
+test('поздняя запись уточнения сохраняет sequence перед блоком, принятым во время fsync', async (t) => {
+  const { writer, persisted } = await makeFixture(t);
+  const id = 'accepted-before-block';
+  const turnId = 'turn-original';
+  const runId = 'run-ordered';
+
+  await writer.appendUser(id, {
+    role: 'user',
+    text: 'Вопрос',
+    turnId,
+    sentAt: 1,
+  });
+  await writer.appendBlock(id, {
+    role: 'assistant',
+    runId,
+    assistantMessageId: 'block-after',
+    text: 'Блок',
+    startedAt: 3,
+    sequence: 2,
+    revision: 1,
+  });
+
+  const previous = await writer.readWindow(id, { limit: 1 });
+
+  await writer.appendUser(id, {
+    role: 'user',
+    text: 'Уточнение',
+    turnId,
+    sentAt: 2,
+    inTurn: {
+      messageId: 'message-first',
+      runId,
+      sequence: 1,
+    },
+  });
+
+  const { messages } = persisted(id);
+
+  assert.deepEqual(messages.map((row) => row.text), ['Вопрос', 'Уточнение', 'Блок']);
+  assert.deepEqual(messages.map((row) => row.sequence), [undefined, 1, 2]);
+  await assert.rejects(writer.readWindow(id, { before: previous.window.before, limit: 1 }), {
+    code: 'chat_window_changed',
+  });
+});
+
+for (const committed of [false, true]) {
+  test('повтор блока не отдаёт свою позицию следующему при обрыве ' + (committed ? 'после' : 'до')
+    + ' commit', async (t) => {
+    const { writer, store, persisted } = await makeFixture(t);
+    const id = 'writer-ack';
+    const original = store.commit;
+    const calls = [];
+
+    await writer.create({ id });
+    t.mock.method(store, 'commit', async function (key, change, now) {
+      calls.push(change.block.assistantMessageId);
+
+      if (calls.length === 1) {
+        if (committed) {
+          await original.call(this, key, change, now);
+        }
+
+        throw Object.assign(new Error('Обрыв'), { code: 'history_uncertain', statusCode: 503 });
+      }
+
+      return original.call(this, key, change, now);
+    });
+
+    await Promise.all(['first', 'second'].map((text) => writer.appendBlock(id, {
+      role: 'assistant',
+      runId: 'run-ack',
+      assistantMessageId: text,
+      startedAt: 1,
+      text,
+    })));
+
+    assert.deepEqual(calls, ['first', 'first', 'second']);
+    assert.equal(persisted(id).revision, 3);
+    assert.deepEqual(persisted(id).messages.map((row) => row.text), ['first', 'second']);
+  });
+}
+
+test('блок без шагов и финал прежнего поколения не возвращаются после очистки', async (t) => {
+  const { writer, persisted } = await makeFixture(t);
+  const id = 'cleared-generation';
+  const event = {
+    role: 'assistant',
+    text: 'Позднее событие',
+    runId: 'run-before-clear',
+    assistantMessageId: 'late-block',
+    generation: '',
+  };
+
+  await writer.create({ id });
+  await writer.mutateChat(id, () => ({ historyClearId: 'new-generation' }), { clear: true });
+
+  const previous = persisted(id);
+
+  await assert.rejects(writer.appendBlock(id, { ...event, startedAt: 123 }), { code: 'chat_changed' });
+  await assert.rejects(writer.appendFinal(id, {
+    ...event,
+    turnId: 'late-turn',
+    at: 123,
+  }), {
+    code: 'chat_changed',
+  });
+  assert.deepEqual(persisted(id), previous);
+});
+
+test('промежуточный блок старого формата с turnId остаётся перед отдельным итогом', async (t) => {
+  const { store, writer, persisted } = await makeFixture(t);
+  const id = 'legacy-turn-block';
+  const turnId = 'turn-one';
+  const runId = 'run-one';
+  const block = {
+    role: 'assistant',
+    kind: 'assistant-block',
+    runId,
+    turnId,
+    text: 'Часть ответа',
+    assistantMessageId: 'legacy-part',
+    sequence: 1,
+    serverCanonical: true,
+    steps: [{ k: 'tool', at: 1001 }],
+  };
+
+  await seedChat(store.dir, {
+    id,
+    messages: [{
+      role: 'user',
+      text: 'Вопрос',
+      turnId,
+    }, block],
+  });
+
+  const final = {
+    runId,
+    turnId,
+    role: 'assistant',
+    text: 'Ответ после перезапуска',
+    at: 2000,
+    replay: true,
+  };
+  const saved = await writer.appendFinal(id, final);
+  const repeated = await writer.appendFinal(id, final);
+  const { messages } = persisted(id);
+
+  assert.deepEqual(repeated.version, saved.version);
+  assert.deepEqual(messages.map((row) => row.text), ['Вопрос', block.text, final.text]);
+  assert.deepEqual(messages[1], block);
+  assert.equal(messages[2].assistantMessageId, undefined);
+  assert.equal((await store.request('verify', undefined)).messages, 3);
+});
+
+test('ошибка после видимого блока не исчезает и не стирает промежуточный текст', async (t) => {
+  const { store, writer, persisted } = await makeFixture(t);
+  const id = 'partial';
+  const runId = 'run-partial';
+  const turnId = 'turn-partial';
+  const partial = {
+    role: 'assistant',
+    runId,
+    assistantMessageId: 'shown',
+    text: 'Успел проверить один файл',
+    startedAt: 1200,
+  };
+
+  await writer.create({ id });
+  await writer.appendBlock(id, partial);
+
+  const error = {
+    ...partial,
+    turnId,
+    at: 2000,
+    role: 'error',
+    deliveryFailure: true,
+    text: 'Ответ оборвался',
+  };
+  const saved = await writer.appendFinal(id, error);
+  const retry = await writer.appendFinal(id, error);
+  const { messages } = persisted(id);
+
+  assert.equal(retry.version, saved.version);
+  assert.deepEqual(messages.map(({ role, text }) => [role, text]), [
+    ['assistant', partial.text], ['error', error.text],
+  ]);
+  assert.equal(messages[0].assistantMessageId, partial.assistantMessageId);
+  assert.equal(messages[1].assistantMessageId, undefined);
+  assert.equal(messages[1].turnId, turnId);
+  assert.equal(messages[1].deliveryFailure, true);
+  assert.equal((await store.request('verify', undefined)).messages, 2);
+});
+
+test('конфликт пары turnId и runId не меняет ни итог, ни владельца его шагов', async (t) => {
+  const { store, writer, persisted } = await makeFixture(t);
+  const id = 'two-identities';
+  const first = {
+    role: 'assistant',
+    runId: 'run-1',
+    turnId: 'turn-1',
+    assistantMessageId: 'one-block',
+    text: 'Успешный ответ',
+    steps: [{ k: 'tool', at: 1001 }],
+    at: 2000,
+  };
+
+  await writer.create({ id });
+
+  const saved = await writer.appendFinal(id, first);
+
+  for (const mismatch of [{ runId: 'run-2' }, { turnId: 'turn-2' }]) {
+    const next = {
+      ...first,
+      ...mismatch,
+      steps: undefined,
+      text: 'Другая запись',
+    };
+
+    await assert.rejects(writer.appendFinal(id, next), { code: 'turn_conflict' });
+  }
+
+  assert.equal((await store.readEntry(id)).version, saved.version);
+  assert.equal(persisted(id).messages[0].text, first.text);
+  assert.equal((await store.request('verify', undefined)).messages, 1);
+});
+
+test('поздняя остановка не заменяет подтверждённый итог заглушкой', async (t) => {
+  const { writer, persisted } = await makeFixture(t);
+  const id = 'late-interruption';
+  const first = {
+    role: 'assistant',
+    runId: 'run-1',
+    turnId: 'turn-1',
+    text: 'Успешный ответ',
+    at: 1001,
+  };
+
+  await writer.create({ id });
+
+  const saved = await writer.appendFinal(id, first);
+  const late = await writer.appendFinal(id, {
+    ...first,
+    text: 'Ход прерван',
+    stopped: true,
+    interruptedBy: 'server_shutdown',
+    at: 2001,
+  });
+
+  assert.equal(late.version, saved.version);
+  assert.equal(persisted(id).messages[0].text, first.text);
+});
+
+test('дополнение прежнего итога сохраняет известную часть пары и не меняет связь шагов', async (t) => {
+  const { store, writer, persisted } = await makeFixture(t);
+  const id = 'missing-identities';
+  const first = {
+    role: 'assistant',
+    runId: 'live-run',
+    turnId: 'one-turn',
+    text: 'Часть ответа',
+    steps: [{ k: 'text', at: 1001 }],
+    at: 2000,
+  };
+
+  await writer.create({ id });
+  await writer.appendFinal(id, first);
+
+  for (const patch of [{ runId: '' }, { turnId: '' }]) {
+    const next = {
+      ...first,
+      ...patch,
+      steps: undefined,
+      text: 'Подтверждённый итог',
+    };
+
+    await writer.appendFinal(id, next);
+
+    const { messages } = persisted(id);
+
+    assert.equal(messages.length, 1);
+    assert.deepEqual(messages[0], {
+      ...first,
+      text: next.text,
+      serverCanonical: true,
+    });
+    assert.equal((await store.request('verify', undefined)).messages, 1);
+  }
+
+  const other = 'legacy-no-run';
+
+  await seedChat(store.dir, {
+    id: other,
+    messages: [{ ...first, runId: undefined }],
+  });
+  await writer.appendFinal(other, {
+    ...first,
+    steps: undefined,
+    text: 'Уточнённый ответ',
+  });
+
+  const message = persisted(other).messages[0];
+
+  assert.deepEqual(message.steps, first.steps);
+  assert.equal(message.runId, first.runId);
+  assert.equal((await store.request('verify', undefined)).messages, 2);
 });

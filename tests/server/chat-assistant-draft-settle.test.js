@@ -265,6 +265,8 @@ test('после падения сервера открытый блок про�
   // Падение: незакрытый блок жил только в памяти публикаций — на диске его нет.
   // Новый процесс поднимается на том же root и сверяет журнал ходов: незавершённый
   // получает в ленту ошибку с меткой перезапуска, фантомного блока не появляется.
+  await crashed.app.close();
+
   const revived = await chatAppFixture(t, {
     executor: controlledExecutor().executor, root: crashed.root,
   });
@@ -318,6 +320,8 @@ test('после перезапуска у пояснения и прерван�
   const before = (await app.inject(url + '?window=1')).json().chat;
 
   assert.deepEqual(before.messages.at(-1).modelRef, TEST_MODEL_REF);
+
+  await app.close();
 
   const second = controlledExecutor();
   const revived = await chatAppFixture(t, {

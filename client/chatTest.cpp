@@ -2493,9 +2493,10 @@ private slots:
                 QVERIFY(itemBounds("composer").contains(stop));
             }
         }
-        // Уточнение внутри того же запуска входит в хронологию итога и не
-        // создаёт отдельную строку между вопросом и ответом.
-        QTRY_VERIFY_WITH_TIMEOUT(item("message-1"), 12000);
+        // Пока агент работает, вторая строка может содержать само уточнение.
+        // Ждём итог в модели, затем проверяем, как окно свернуло уточнение в шаги.
+        QTRY_COMPARE_WITH_TIMEOUT(threadText(1), QStringLiteral("Общий итог"), 12000);
+        QTRY_VERIFY(item("message-1"));
         QCOMPARE(item("message-1")->property("text").toString(), "Общий итог");
         auto *progress = item("message-1")->property("progress").value<QObject *>();
         QVERIFY(progress);

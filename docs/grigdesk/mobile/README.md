@@ -45,7 +45,7 @@ Android-приложение использует общий интерфейс 
 - [Упаковка Linux в APK: rootfs, PRoot и target SDK в DroidDeck](android-linux-packaging.md)
 - [Gradle Wrapper в git: зачем хранится, сверка jar и архива Gradle](gradle-wrapper.md)
 - [Проверка release-варианта без создания ключа](release-check.md)
-- [Чаты в APK: совместимость Git-ворктри, порции истории, realtime и диагностика](packaged-chat-history.md)
+- [Чаты в APK, совместимость Git-ворктри, история SQLite через HTTP, локальный сервер, порции и диагностика](packaged-chat-history.md)
 - [Завершение привязки не отменяет выбранный человеком раздел](pairing-navigation.md)
 
 ## Проверки

@@ -5,6 +5,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { migrateFixture } from './helpers/history.mts';
+import { storagePaths } from '../../server/src/lib/chat/storage/paths.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { getExecutor, getProviderAdapters } from '../../server/src/lib/executors/index.ts';
 import {
@@ -31,17 +33,24 @@ test('снятый адаптер отсутствует в карточках �
   assert.equal(await getExecutor('ollama'), null);
 });
 
+/**
+ * Фиксируем время и реестр для сверки версии после преобразования.
+ * Рабочий поток завершается до удаления синтетического каталога.
+ */
 async function tempStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-schema-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
-  return {
-    root,
-    store: new ChatHistoryStore({
-      chatsDir: path.join(root, 'chats'),
-      registryProvider: async () => registry,
-      now: () => Date.UTC(2026, 7, 1),
-    }),
-  };
+  const store = new ChatHistoryStore({
+    chatsDir: path.join(root, 'chats'),
+    registryProvider: async () => registry,
+    now: () => Date.UTC(2026, 7, 1),
+  });
+
+  t.after(async () => {
+    await store.closeCatalog();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  return { root, store };
 }
 
 test('modelRef разрешается строго внутри указанного provider без fallback', () => {
@@ -82,6 +91,8 @@ test('сохранённый schema-2 ref на свёрнутый [1m] мигр�
     updatedAt: Date.UTC(2026, 7, 1),
   }));
 
+  await migrateFixture(path.dirname(monthDir));
+
   const chat = await store.readOne('retired-1m');
   assert.deepEqual(chat.modelRef, { provider: 'claude', model: 'claude-opus-5' });
   assert.equal(chat.model, 'claude-opus-5', 'rollback dual-write тоже становится каноническим');
@@ -114,8 +125,10 @@ test('legacy store мигрирует atomically, получает server-owned 
     defMode: fixture.defMode,
   }));
 
-  const state = await store.read();
-  const chat = state.sessions[0];
+  await migrateFixture(chatsDir);
+
+  const chat = await store.readOne('legacy-claude');
+  const state = await store.readMetaRaw();
   assert.equal(chat.schema, 2);
   assert.equal(chat.surface, 'chats');
   assert.equal(chat.revision, 0);
@@ -127,10 +140,7 @@ test('legacy store мигрирует atomically, получает server-owned 
   });
   assert.deepEqual(state.defModelRef, { provider: 'claude', model: 'claude-opus-5' });
 
-  const backupsRoot = path.join(chatsDir, '.migration-backups');
-  const backups = await fs.readdir(backupsRoot);
-  assert.equal(backups.length, 1);
-  const backupDir = path.join(backupsRoot, backups[0]);
+  const backupDir = storagePaths(chatsDir).originals;
   const backupChat = JSON.parse(await fs.readFile(
     path.join(backupDir, '2026-08', 'legacy-claude.json'),
     'utf8',
@@ -174,25 +184,25 @@ test('подготовка сохраняет байты нормализова�
     messages: [],
   }), 'latin1');
 
-  t.after(() => store.closeCatalog());
   await fs.mkdir(monthDir, { recursive: true });
   await fs.writeFile(path.join(monthDir, 'formatted.json'), formatted);
   await fs.writeFile(path.join(monthDir, 'extra-field.json'), needsMigration);
   await fs.writeFile(path.join(monthDir, 'malformed.json'), malformed);
 
-  const { backupDir } = await store.ensureMigrated();
-
+  await assert.rejects(migrateFixture(chatsDir), { code: 'history_invalid' });
+  assert.deepEqual(await fs.readFile(path.join(monthDir, 'malformed.json')), malformed);
+  await fs.rename(path.join(monthDir, 'malformed.json'), path.join(root, 'damaged.json'));
+  await migrateFixture(chatsDir);
   await store.prepareWeb();
 
+  const backupDir = storagePaths(chatsDir).originals;
   const head = await store.webHead(chat.id);
-  const malformedHead = await store.webHead('malformed');
-  const malformedDetail = await store.readEntry('malformed');
   const backedUp = await fs.readFile(path.join(backupDir, '2026-08', 'extra-field.json'), 'utf8');
 
   assert.equal(head.version, createHash('sha256').update(formatted).digest('hex'));
-  assert.equal(await fs.readFile(path.join(monthDir, 'formatted.json'), 'utf8'), formatted);
-  assert.equal(malformedHead.version, store.versionOf(malformedDetail.json));
-  assert.deepEqual(await fs.readdir(path.join(backupDir, '2026-08')), ['extra-field.json']);
+  assert.equal(await fs.readFile(path.join(backupDir, '2026-08', 'formatted.json'), 'utf8'), formatted);
+  assert.deepEqual((await fs.readdir(path.join(backupDir, '2026-08'))).sort(),
+    ['extra-field.json', 'formatted.json']);
   assert.equal(backedUp, needsMigration);
   assert.deepEqual((await store.readOne('extra-field')).modelRef, chat.modelRef);
 });

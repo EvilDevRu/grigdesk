@@ -116,3 +116,43 @@ test('прерванная лимитом загрузка не оставляе
   assert.equal(response.statusCode, 413, response.body);
   assert.deepEqual(await fs.readdir(path.join(config.chatsDir, 'attachments', month)), []);
 });
+
+test('содержимое закрытого вложения уходит потоком и доступно после удаления ссылки', async (t) => {
+  const { app, config } = await chatAppFixture(t, {
+    beforeChat: (server) => server.register(multipart),
+  });
+  const bytes = CHAT_IMAGE_FIXTURES.png;
+  const response = await upload(app, bytes);
+  const { path: file, url, ...link } = response.json();
+
+  assert.equal(response.statusCode, 200);
+  await saveChat(app, 'attachments-chat', { messages: [{ role: 'user', attachments: [link] }] });
+  await saveChat(app, 'share-chat', { extra: { draftAttachments: [link] } });
+
+  const removed = await app.inject({ method: 'DELETE', url: '/api/chat/store/chat/attachments-chat' });
+
+  assert.equal(removed.statusCode, 200, removed.body);
+
+  const readFile = fs.readFile;
+  const reads = [];
+
+  t.mock.method(fs, 'readFile', (target, ...args) => {
+    if (String(target).startsWith(path.join(config.chatsDir, 'attachments'))) {
+      reads.push(target);
+    }
+
+    return readFile(target, ...args);
+  });
+
+  const downloaded = await app.inject({ url });
+
+  assert.equal(downloaded.statusCode, 200);
+  assert.deepEqual(downloaded.rawPayload, bytes);
+  assert.equal(Number(downloaded.headers['content-length']), bytes.length);
+  assert.deepEqual(reads, []);
+
+  if (process.platform !== 'win32') {
+    assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+    assert.equal((await fs.stat(path.dirname(file))).mode & 0o777, 0o700);
+  }
+});

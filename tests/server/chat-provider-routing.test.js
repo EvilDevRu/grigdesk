@@ -1072,19 +1072,19 @@ for (const accepted of [false, true]) {
        */
       async run(options) {
         options.onProgress(8, { contextTokens: 3300, contextMetric: 'active-input-v1' });
-        // Отказывает только запись замера из catch. Итог и журнал остаются настоящими.
-        const mutate = ChatHistoryWriter.prototype.mutateChat;
+        // Ошибка и замер теперь входят в одну транзакцию. Первая
+        // попытка их совместной записи отказывает до COMMIT.
+        const append = ChatHistoryWriter.prototype.appendFinal;
+        let failed = false;
 
-        t.mock.method(ChatHistoryWriter.prototype, 'mutateChat', function (id, update) {
-          return mutate.call(this, id, (record, exists) => {
-            const patch = update(record, exists);
+        t.mock.method(ChatHistoryWriter.prototype, 'appendFinal', async function (id, final, span) {
+          if (!failed && final.card?.contextTokens === 3300) {
+            failed = true;
 
-            if (patch?.contextTokens === 3300) {
-              throw new Error('fixture-history-unavailable');
-            }
+            throw new Error('fixture-history-unavailable');
+          }
 
-            return patch;
-          });
+          return append.call(this, id, final, span);
         });
 
         throw Object.assign(new Error('fixture-original-turn-error'), { code: 'fixture_turn_failed' });

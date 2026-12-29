@@ -26,6 +26,7 @@ type HistoryMessage = Record<string, unknown>;
 type HistoryMessageIndex = {
   receipts: Map<string, HistoryMessage>;
   assistants: Map<string, HistoryMessage>;
+  finals: Set<string>;
 };
 
 interface AssistantFinalIdentity {
@@ -224,6 +225,7 @@ function reuseHistoryMessage(old: HistoryMessage | undefined, next: HistoryMessa
 function indexHistoryMessages(messages: HistoryMessage[], runId: string): HistoryMessageIndex {
   const receipts = new Map<string, HistoryMessage>();
   const assistants = new Map<string, HistoryMessage>();
+  const finals = new Set<string>();
 
   for (const message of messages) {
     if (message.runId !== runId) {
@@ -236,12 +238,20 @@ function indexHistoryMessages(messages: HistoryMessage[], runId: string): Histor
     if (typeof messageId === 'string' && !receipts.has(messageId)) {
       receipts.set(messageId, message);
     }
-    if (typeof assistantMessageId === 'string' && !assistants.has(assistantMessageId)) {
-      assistants.set(assistantMessageId, message);
+    if (typeof assistantMessageId === 'string' && assistantMessageId) {
+      if (message.role === 'assistant' && message.kind !== 'assistant-block') {
+        finals.add(assistantMessageId);
+      } else if (!assistants.has(assistantMessageId)) {
+        assistants.set(assistantMessageId, message);
+      }
     }
   }
 
-  return { receipts, assistants };
+  return {
+    receipts,
+    assistants,
+    finals,
+  };
 }
 
 /**
@@ -255,6 +265,15 @@ function historyMessage(
 ): HistoryMessage {
   if (isInTurnReceipt(entry)) {
     const old = previous.receipts.get(entry.messageId);
+    const current = old?.receipt as Partial<InTurnReceipt> | undefined;
+
+    // Журнал мог быть прочитан раньше окна. Подтверждённое состояние
+    // не меняем на более раннюю доставку той же отправки.
+    if (old && current?.state && ((current.revision ?? 0) > entry.revision
+      || (current.revision === entry.revision && current.state !== entry.state)
+      || !canTransition(current.state, entry.state))) {
+      return old;
+    }
 
     return reuseHistoryMessage(old, {
       ...old,
@@ -305,7 +324,12 @@ export function materializeInTurnMessages(
   }
 
   const previous = indexHistoryMessages(messages, run.runId);
-  const group = entries.map((entry) => historyMessage(entry, run, previous));
+  // Ответ с тем же id мог стать финалом, пока шёл GET журнала.
+  // В таком случае оставляем его на месте со всеми полями из окна.
+  const group = entries
+    .filter((entry) => isInTurnReceipt(entry) || !previous.finals.has(entry.assistantMessageId))
+    .map((entry) => historyMessage(entry, run, previous));
+  const supplied = group.length;
   const seen = new Set(entries.map(inTurnEntryKey));
   const kept: HistoryMessage[] = [];
   let previousAnchor = -1;
@@ -330,7 +354,7 @@ export function materializeInTurnMessages(
     }
   }
 
-  if (group.length > entries.length) {
+  if (group.length > supplied) {
     group.sort((left, right) => Number(left.sequence ?? Infinity) - Number(right.sequence ?? Infinity));
   }
 

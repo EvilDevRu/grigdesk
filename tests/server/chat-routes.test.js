@@ -1,3 +1,4 @@
+import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 // HTTP-контракт серверного автора истории (контракт §7, §12): приём и дубликаты по
 // turnId, чтение list/head/window, PATCH view-состояния, DELETE с tombstone и —
 // главное — ОТСУТСТВИЕ клиентской записи истории: ни одного PUT /api/chat/store*.
@@ -449,7 +450,8 @@ test('очистка резервирует чат до чтения ленты 
   const { executor, runs, waitForRuns } = controlledExecutor();
   const { app } = await chatAppFixture(t, { executor });
   const url = `/api/chat/store/chat/${CHAT_ID}`;
-  const { file } = await saveChat(app, CHAT_ID, {
+
+  await saveChat(app, CHAT_ID, {
     messages: [{ role: 'user', text: 'Старый вопрос' }],
     sessionId: 'old-session',
     workdir: { kind: 'grigdesk' },
@@ -461,17 +463,17 @@ test('очистка резервирует чат до чтения ленты 
 
   const reached = Promise.withResolvers();
   const unblock = Promise.withResolvers();
-  const readFile = fs.readFile;
+  const read = ChatHistoryStore.prototype.readMetadata;
   let paused = false;
 
-  t.mock.method(fs, 'readFile', async (target, ...args) => {
-    if (target === file && !paused) {
+  t.mock.method(ChatHistoryStore.prototype, 'readMetadata', async function (target) {
+    if (target === CHAT_ID && !paused) {
       paused = true;
       reached.resolve();
       await unblock.promise;
     }
 
-    return readFile(target, ...args);
+    return read.call(this, target);
   });
 
   const clearing = app.inject({ method: 'POST', url: url + '/clear' }).then((result) => result);

@@ -22,7 +22,11 @@ npm использует `npm_config_cache` либо cache/npm,
 контекст SEA и замену module URL. Внешними остаются npm и builtin. Warning esbuild и
 наружный собственный import останавливают выпуск. Banner связывает require с физическим
 `server/grigdesk-server`, а не с cwd. Blob и исполняемый файл используют один Node.
-Helpers собираются отдельными ESM. Команды `grigdesk-ctl`, `tracker`, `pipeline`,
+Helpers собираются отдельными ESM, включая worker истории и CLI переноса.
+Аудит требует полный список сгенерированных обёрток из
+`server/build/compatibility.json`. Другие собственные исходники в поставку
+не допускаются. Список для проверки берётся из той же описи, что и при сборке ELF.
+Команды `grigdesk-ctl`, `tracker`, `pipeline`,
 `routes`, `voice` и `grigdesk-relay` собираются в staging из Go-исходников.
 
 `release.json` содержит schema 1, версию из VERSION, packagingVersion 1,

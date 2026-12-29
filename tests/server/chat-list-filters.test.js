@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import test from 'node:test';
 
 import {
@@ -12,7 +13,7 @@ import {
 import { ChatCatalogPaging } from '../../server/src/lib/chat/catalogPaging.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 
-import { chatPath, jsonRequest, listFixture, sampleChat } from './helpers/chat-list.js';
+import { jsonRequest, listFixture, readChat, sampleChat } from './helpers/chat-list.js';
 
 import { controlledExecutor, turnBody, waitFor } from './helpers/chat-turns.js';
 
@@ -163,6 +164,7 @@ test('CHAT-PIN: закрепление меняет первую порцию и
 
   const restarted = new ChatHistoryStore({ chatsDir: fixture.config.chatsDir });
   assert.equal((await restarted.webHead(older.id)).pinned, true);
+  await restarted.closeCatalog();
 
   const archived = await jsonRequest(app, 'PATCH', path, { patch: { archived: true, closedAt: 30 } });
   assert.equal(archived.head.pinned, true);
@@ -194,22 +196,30 @@ function head(id, extra = {}) {
 }
 
 /**
- * Каталог подменяется короткими проекциями: предикаты фильтров проверяются
- * без Fastify и без чтения файлов, с управляемыми waiting/working/реестром.
+ * Предикаты исполняются на тестовой БД без Fastify.
+ * Часы, активность и реестр контролируются сценарием в основном потоке.
  */
+async function unitPaging(t, heads, { waiting = [], working = [], registry = {} } = {}) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'catalog-unit-'));
+  const history = new ChatHistoryStore({ chatsDir: root, registryProvider: async () => registry });
 
-function unitPaging(heads, { waiting = [], working = [], registry = {} } = {}) {
-  const history = {
-    webCatalog: async () => heads,
-    catalogHeads: async (selected) => selected,
-    searchWeb: async () => [],
-    registry: async () => registry,
-  };
+  t.after(async () => {
+    await history.closeCatalog();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  for (const chat of heads) {
+    await history.commit(chat.id, {
+      type: 'replace',
+      base: '',
+      chat,
+    });
+  }
 
   return new ChatCatalogPaging(history, () => new Set(waiting), () => new Set(working));
 }
 
-test('FILTER-UNIT-STATE: unread/waiting/working сужают выдачу независимо', async () => {
+test('FILTER-UNIT-STATE: unread/waiting/working сужают выдачу независимо', async (t) => {
   const heads = [
     head('h1', { unread: true }),
     head('h2'),
@@ -217,7 +227,7 @@ test('FILTER-UNIT-STATE: unread/waiting/working сужают выдачу нез
     head('h4'),
   ];
 
-  const paging = unitPaging(heads, { waiting: ['h3'], working: ['h4'] });
+  const paging = await unitPaging(t, heads, { waiting: ['h3'], working: ['h4'] });
 
   const unread = await paging.page({ archived: '0', unread: '1' });
 
@@ -240,7 +250,7 @@ test('FILTER-UNIT-STATE: unread/waiting/working сужают выдачу нез
   assert.deepEqual(both.sessions, []);
 });
 
-test('FILTER-UNIT-TASK: номер сравнивается строкой, any/none проверяют наличие', async () => {
+test('FILTER-UNIT-TASK: номер сравнивается строкой, any/none проверяют наличие', async (t) => {
   const heads = [
     head('t1', { taskId: 42 }),
     head('t2', { taskId: '42' }),
@@ -248,7 +258,7 @@ test('FILTER-UNIT-TASK: номер сравнивается строкой, any/
     head('t4'),
   ];
 
-  const paging = unitPaging(heads);
+  const paging = await unitPaging(t, heads);
 
   const number = await paging.page({ archived: '0', task: '42' });
 
@@ -280,7 +290,7 @@ test('FILTER-UNIT-FRESH: окно считается от updatedAt, в архи
     }),
   ];
 
-  const paging = unitPaging(heads);
+  const paging = await unitPaging(t, heads);
 
   const day = await paging.page({ archived: '0', fresh: 'day' });
 
@@ -299,14 +309,14 @@ test('FILTER-UNIT-FRESH: окно считается от updatedAt, в архи
   assert.deepEqual(archivedWeek.archived.map((entry) => entry.id), ['a1']);
 });
 
-test('FILTER-UNIT-PROVIDER: modelRef прямо, legacy через реестр, неизвестный не совпадает', async () => {
+test('FILTER-UNIT-PROVIDER: modelRef прямо, legacy через реестр, неизвестный не совпадает', async (t) => {
   const heads = [
     head('p1', { modelRef: { provider: 'qwen', model: 'm1' } }),
     head('p2', { model: 'opus' }),
     head('p3', { model: 'unknown-model' }),
   ];
 
-  const paging = unitPaging(heads, { registry: { claude: [{ id: 'opus' }] } });
+  const paging = await unitPaging(t, heads, { registry: { claude: [{ id: 'opus' }] } });
 
   const qwen = await paging.page({ archived: '0', provider: 'qwen' });
 
@@ -677,11 +687,10 @@ test('PROJECT-CATALOG-BOUNDS: дедупликация task и ограниче�
   assert.equal(reads.length, tasks.length * 2);
   assert.equal(peak <= 8, true);
 
-  const file = chatPath(fixture, records[0]);
-  const before = await fs.readFile(file, 'utf8');
+  const before = await readChat(fixture, records[0]);
 
   await jsonRequest(fixture.app, 'GET', '/api/chat/store/list?page=1&archived=0');
-  assert.equal(await fs.readFile(file, 'utf8'), before);
+  assert.deepEqual(await readChat(fixture, records[0]), before);
 
   const restarted = new ChatHistoryStore({
     chatsDir: fixture.config.chatsDir,
@@ -689,6 +698,8 @@ test('PROJECT-CATALOG-BOUNDS: дедупликация task и ограниче�
     catalogTaskProject: async () => 'beta',
   });
   const restored = await restarted.webHeads();
+
+  await restarted.closeCatalog();
 
   assert.equal(restored.every((head) => head.catalogProjectId === 'beta'), true);
   assert.equal(restored.find((head) => head.id === records[0].id).version,

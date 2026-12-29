@@ -16,7 +16,9 @@ function fixture() {
   let project: string | null = 'sample';
   const source = createChatBrowserOwnerSource({
     history: {
-      heads: async () => [...records.values()],
+      async *browserRecipients() {
+        yield* [...records.values()].toReversed();
+      },
       readHead: async (key) => records.get(key) || null,
     },
     trustedProject: async () => project,

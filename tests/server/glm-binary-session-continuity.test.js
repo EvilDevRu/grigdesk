@@ -9,7 +9,7 @@ import {
   ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
 } from '../helpers/deepseekBinary.mts';
 import { glmBinaryFixture } from '../helpers/glmBinary.mts';
-import { chatAppFixture } from './helpers/chat-turns.js';
+import { chatAppFixture, seedChatFile } from './helpers/chat-turns.js';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { ChatSessionBindingStore } from '../../server/src/lib/chat/sessionBindingStore.ts';
 import { inspectSessionJournal, sessionJournalDirectory } from '../../server/src/lib/deepseek/journal.ts';
@@ -49,20 +49,12 @@ async function boundGlmChat(t, pair) {
 
   Object.assign(g.config, f.config, { rootDir: f.cwd });
 
-  const saved = await g.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
-      id: 'bound-chat',
-      modelRef,
-      messages: [initialMessage],
-      revision: 0,
-      // Без workdir чат резолвится в home, а журнал сессии ищется под f.cwd.
-      workdir: { kind: 'path', path: f.cwd },
-    } },
+  await seedChatFile(g.app, {
+    id: 'bound-chat',
+    modelRef,
+    messages: [initialMessage],
+    workdir: { kind: 'path', path: f.cwd },
   });
-
-  assert.equal(saved.statusCode, 200, saved.body);
 
   return {
     ...f,
@@ -96,6 +88,7 @@ async function boundGlmChat(t, pair) {
           chatKey: 'bound-chat',
           modelRef,
           message,
+          mode: 'auto',
           workspaceKey: preview.json().workspaceKey,
         },
       });
@@ -112,16 +105,24 @@ test('GLM binary сохраняет память при A→B→A и отвер�
   await t.test('A→B→A: та же sessionId, стабильный home и предыдущие сообщения на HTTP', async (subtest) => {
     const f = await glmBinaryFixture(subtest, { pair });
     const profileA = await f.adapter.sessionBinding.securityProfile(f.config);
-    const first = await f.run({ message: 'glm-first-on-a' });
+    const first = await f.run({ permissionMode: 'auto', message: 'glm-first-on-a' });
 
     f.config.deepseekBin = pair.b.binary;
 
     const profileB = await f.adapter.sessionBinding.securityProfile(f.config);
-    const second = await f.run({ sessionId: first.sessionId, message: 'glm-second-on-b' });
+    const second = await f.run({
+      permissionMode: 'auto',
+      sessionId: first.sessionId,
+      message: 'glm-second-on-b',
+    });
 
     f.config.deepseekBin = pair.a.binary;
 
-    const third = await f.run({ sessionId: second.sessionId, message: 'glm-third-on-a' });
+    const third = await f.run({
+      permissionMode: 'auto',
+      sessionId: second.sessionId,
+      message: 'glm-third-on-a',
+    });
     const home = path.join(f.config.glmRuntimeHome, 'chats',
       createHash('sha256').update('fixture-chat').digest('hex'));
 
@@ -141,7 +142,9 @@ test('GLM binary сохраняет память при A→B→A и отвер�
     const directory = sessionJournalDirectory(home, f.cwd, third.sessionId);
 
     await fs.rename(directory, `${directory}.saved`);
-    await assert.rejects(f.run({ sessionId: third.sessionId }), { code: 'glm_session_missing' });
+    await assert.rejects(f.run({ permissionMode: 'auto', sessionId: third.sessionId }), {
+      code: 'glm_session_missing',
+    });
     assert.equal(f.mock.requests.length, 3);
   });
 
@@ -212,7 +215,13 @@ test('GLM binary сохраняет память при A→B→A и отвер�
     const bytes = await fs.readFile(journal.file);
 
     await fs.writeFile(future, bytes);
-    await f.history.patchExecution('bound-chat', () => ({ pendingSeed: 'glm-pending-seed' }));
+
+    try {
+      await f.history.patchExecution('bound-chat', () => ({ pendingSeed: 'glm-pending-seed' }));
+    } finally {
+      await f.history.closeCatalog();
+    }
+
     f.barrier(async (input) => ({
       ...input,
       onSessionCreated: async (id) => {

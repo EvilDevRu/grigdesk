@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
+import { seedChat, storedChat } from './helpers/history.mts';
 import { chatAppFixture, TEST_MODEL_REF, waitFor, seedChatFile } from './helpers/chat-turns.js';
 
 /**
@@ -440,6 +441,7 @@ test('рестарт после seedClaim сбрасывает частичну�
     sessionId: 'partial',
     workdirState: { ...record.workdirState, seedClaim: { id: 'claimed-turn' } },
   }));
+  await history.closeCatalog();
 
   const next = await chatAppFixture(t, { root: f.root, executor: f.executor });
   const recovered = await read(next.app);
@@ -533,7 +535,10 @@ test('рестарт из ready завершает commit без повторн�
   const { ChatHistoryStore } = await import('../../server/src/lib/chat/historyStore.ts');
   const history = new ChatHistoryStore({ chatsDir: f.config.chatsDir });
 
-  await history.patchExecution('moving-chat', (record) => ({
+  const record = await history.readMetadata('moving-chat');
+
+  await seedChat(f.config.chatsDir, {
+    ...record,
     workdir: { kind: 'path', path: f.first },
     sessionId: 'session-1',
     // Плашка перехода пишется только в чат с разговором: пустому чату переносить нечего.
@@ -543,7 +548,8 @@ test('рестарт из ready завершает commit без повторн�
       committed: record.workdirState.sessionWorkspace,
       transition: { ...record.workdirState.transition, phase: 'ready' },
     },
-  }));
+  });
+  await history.closeCatalog();
 
   const next = await chatAppFixture(t, { root: f.root, executor: f.executor });
   const recovered = await read(next.app);
@@ -560,7 +566,7 @@ test('рестарт из ready завершает commit без повторн�
  * Так выглядят все чаты, которые шли на прежнем сервере.
  */
 async function withConversation(f) {
-  // «Разговор был» до выбора папки: ленту севаем прямым файлом, не запуская
+  // «Разговор был» до выбора папки: записываем ленту в фикстуру, не запуская
   // исполнителя — живой session-процесс здесь мешает сценарию перехода.
   const current = await read(f.app);
 
@@ -585,12 +591,6 @@ async function withConversation(f) {
   });
 }
 
-function historyFile(app, chat) {
-  const month = new Date(chat.createdAt).toISOString().slice(0, 7);
-
-  return path.join(app.chatConfig.chatsDir, month, `${chat.id}.json`);
-}
-
 function notesOf(chat) {
   return (chat.messages || []).filter((message) => message.role === 'note').map((message) => message.text);
 }
@@ -605,14 +605,14 @@ test('плашка перехода называет исходную папку
   assert.equal(moved.response.statusCode, 200, moved.response.body);
 
   const chat = await read(f.app);
-  const stored = JSON.parse(await fs.readFile(historyFile(f.app, chat), 'utf8'));
+  const stored = storedChat(f.config.chatsDir, chat.id);
   const expected = [`Папка: ${await fs.realpath(f.first)} → ${await fs.realpath(f.second)}`];
 
   assert.deepEqual(notesOf(stored), expected);
   assert.deepEqual(notesOf(chat), expected);
 });
 
-test('история скрывает старый значок только у служебного перехода и сохраняет файл', async (t) => {
+test('история скрывает старый значок только у служебного перехода и сохраняет исходные данные', async (t) => {
   const f = await fixture(t);
   const current = await read(f.app);
   const route = 'Папка: /old → /new/📁';
@@ -632,8 +632,7 @@ test('история скрывает старый значок только у 
     revision: current.revision + 1,
     messages,
   });
-  const file = historyFile(f.app, chat);
-  const original = await fs.readFile(file, 'utf8');
+  const original = storedChat(f.config.chatsDir, chat.id);
 
   for (const query of ['', '?window=1']) {
     const response = await f.app.inject(`/api/chat/store/chat/moving-chat${query}`);
@@ -642,7 +641,7 @@ test('история скрывает старый значок только у 
     assert.deepEqual(response.json().chat.messages.map((row) => row.text), [text, text, text, route]);
   }
 
-  assert.equal(await fs.readFile(file, 'utf8'), original);
+  assert.deepEqual(storedChat(f.config.chatsDir, chat.id), original);
 });
 
 test('пустой чат и выбор той же папки меняют выбор без плашки в истории', async (t) => {

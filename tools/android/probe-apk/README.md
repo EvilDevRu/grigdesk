@@ -27,7 +27,11 @@
 - `AndroidManifest.xml` — probe-overlay: служба длительного выполнения локальных задач
   с `foregroundServiceType="specialUse"`. Разрешение наследуется из основного манифеста.
 - `build-server-bundle.sh` и `build-server-bundle.mts` — собирают
-  `server-bundle.cjs` и его зависимости в `assets/runtime.zip`. SEA проверяется отдельно.
+  `server-bundle.cjs` и его зависимости в `assets/runtime.zip`. В архив входят также
+  `server/src/lib/chat/storage/worker.ts` и `server/scripts/chatStorage.mts`.
+  Нужны `node:sqlite` с FTS5 и `worker_threads`. Перед запуском с помесячной
+  историей нужна [офлайн-миграция](../../../docs/grigdesk/chat/history-migration.md)
+  под владельцем данных при остановленной службе. SEA проверяется отдельно.
 - `device-fixture.mjs` — автономная loopback-фикстура OpenAI-compatible API
   (без импортов репозитория):
   синтетический ключ, уникальная метка `probe-3a-<runId>`, журнал запросов.

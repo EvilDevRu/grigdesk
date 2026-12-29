@@ -15,6 +15,7 @@ import routesModule from '../../../server/src/modules/routes/index.ts';
 import documentsModule from '../../../server/src/modules/documents/index.ts';
 import { DocumentReader } from '../../../server/src/lib/documents/reader.ts';
 import { createProjectsService } from '../../../server/src/modules/projects/service.ts';
+import { inspectHistory } from './history.mts';
 import { writeChat } from './chat-list.js';
 import { chatAppFixture, Fastify, TEST_MODEL_REF } from './chat-turns.js';
 
@@ -163,7 +164,20 @@ export async function pdFixture(t, { source = 'both', git = false } = {}) {
  * Паспорт исключён: именно его жизненный цикл меняет проверяемая операция.
  */
 export async function pdSnapshot(f) {
-  const files = {};
+  const files = inspectHistory(h.config.chatsDir, (db) => {
+    const rows = {};
+    const tables = ['chats', 'tapes', 'drafts', 'turns', 'messages', 'steps', 'attachments', 'text_chunks'];
+
+    for (const table of tables) {
+      rows[table] = db.all('SELECT * FROM ' + table);
+
+      if (table === 'chats') {
+        rows[table] = rows[table].map(({ normalized, ...entry }) => entry);
+      }
+    }
+
+    return rows;
+  });
 
   /**
    * Обход сохраняет байты каждого файла владельца под относительным именем.
@@ -172,6 +186,10 @@ export async function pdSnapshot(f) {
   async function visit(dir) {
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
+
+      if (entry.name.startsWith('.history-')) {
+        continue;
+      }
 
       if (entry.isDirectory()) {
         await visit(file);
@@ -302,7 +320,7 @@ export function pdChat(id, workdir = PD_CHOICE) {
  * Проверка статуса отделяет ошибку fixture от ожидаемого отказа удаления.
  */
 export async function pdSeedHistory(h, f) {
-  // Ленту пишет только сервер; фикстура сеет файлы напрямую (PUT истории удалён).
+  // Создаём начальные записи через серверное хранилище во временной папке.
   for (const [id, workdir] of [['legacy', PD_CHOICE], ['explicit', { kind: 'grigdesk' }],
   ['neighbor', {
     kind: 'project',
@@ -406,11 +424,24 @@ export async function pdAssertHistory(h, f, ref) {
 }
 
 /**
- * Байты истории и привязок сравниваются до следующего хода исполнителя.
+ * Сравниваем содержимое таблиц и привязок до следующего хода исполнителя.
  * Служебные снимки корней и defaults не относятся к содержимому разговоров.
  */
 export async function pdHistoryBytes(h) {
-  const files = {};
+  const files = inspectHistory(h.config.chatsDir, (db) => {
+    const rows = {};
+    const tables = ['chats', 'tapes', 'drafts', 'turns', 'messages', 'steps', 'attachments', 'text_chunks'];
+
+    for (const table of tables) {
+      rows[table] = db.all('SELECT * FROM ' + table);
+
+      if (table === 'chats') {
+        rows[table] = rows[table].map(({ normalized, ...entry }) => entry);
+      }
+    }
+
+    return rows;
+  });
 
   /**
    * Обход сохраняет байты каждого файла владельца под относительным именем.
@@ -421,6 +452,10 @@ export async function pdHistoryBytes(h) {
 
     for (const entry of entries) {
       const file = path.join(dir, entry.name);
+
+      if (entry.name.startsWith('.history-')) {
+        continue;
+      }
 
       if (entry.isDirectory()) {
         await visit(file);

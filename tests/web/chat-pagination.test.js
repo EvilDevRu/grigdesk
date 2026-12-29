@@ -759,3 +759,57 @@ test('PAGE-META: reconnect обновляет папки и сохраняет �
   await view.chat._resyncStore();
   assert.deepEqual(view.chat.defWorkdir, local);
 });
+
+for (const source of ['sse', 'head', 'reconnect']) {
+  test(`PAGE-FIRST-${source}: обновление скрытой ленты после очистки ждёт открытия окна`, async (t) => {
+    const records = chats(1);
+    const world = await serverWorld(t, records);
+    const view = await world.open();
+    const id = records[0].id;
+
+    view.chat.selectChat(id);
+    await view.chat.ensureChatMessages(id);
+    assert.equal(await view.chat.clearChat(id), true);
+
+    const session = view.chat.session(id);
+
+    assert.equal(session.historyWindow, undefined);
+    assert.equal(view.chat._visible(id), false);
+
+    const current = await readChat(world, records[0]);
+
+    await writeChat(world, {
+      ...current,
+      messages: records[0].messages,
+      updatedAt: Date.now(),
+    });
+    session.draft = 'Набираю ответ';
+
+    const before = view.calls.length;
+
+    if (source === 'reconnect') {
+      await view.chat._resyncStore();
+    } else {
+      const head = source === 'head'
+        ? (await jsonRequest(world.app, 'GET', `/api/chat/store/head/${id}`)).head : undefined;
+
+      await view.chat._pullChat(id, false, head);
+    }
+
+    const requests = () => view.calls.slice(before)
+      .filter((call) => call.method === 'GET' && call.url.includes('/store/chat/'))
+      .map((call) => call.url);
+
+    assert.deepEqual(requests(), []);
+    assert.deepEqual(session.messages, []);
+    assert.equal(session.draft, 'Набираю ответ');
+
+    const surface = view.chat.registerSurface('first-window', { chatId: id, visible: true });
+
+    t.after(() => surface.dispose());
+    await view.chat.ensureChatMessages(id, { jumpToLatest: true });
+    assert.deepEqual(requests(), [`/api/chat/store/chat/${id}?window=1`]);
+    assert.deepEqual(session.messages, records[0].messages.slice(-40));
+    assert.equal(session.draft, 'Набираю ответ');
+  });
+}

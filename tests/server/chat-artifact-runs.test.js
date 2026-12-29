@@ -833,6 +833,71 @@ test('ARTIFACT-RUN: общее хранилище проекта и чтение
   assert.equal((await reader.read(resolved.ref)).content, '# Отчёт\n');
 });
 
+test('ротация сохраняет ссылку из вытесненного блока длинного хода', linux, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'history-artifact-'));
+  const artifacts = path.join(root, 'artifacts');
+  const index = path.join(root, 'index');
+  const runs = new ChatArtifactRuns(index, artifacts);
+  const control = controlledExecutor();
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  control.executor.workdir = { switch: 'resume', roots: 'multi' };
+
+  const { app } = await chatAppFixture(t, {
+    root,
+    executor: control.executor,
+    syntheticPorts: { artifactRuns: runs },
+  });
+  const id = 'artifact-history';
+
+  await saveChat(app, id);
+
+  const accepted = await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: turnBody(id, 'artifact-history-turn'),
+  });
+
+  assert.equal(accepted.statusCode, 202);
+
+  const [run] = await control.waitForRuns(1);
+  const active = (await app.inject('/api/chat/active')).json().active[0];
+  const file = path.join(artifacts, 'chat-runs', active.runId, 'tmp', 'report.txt');
+  const link = '[Отчёт](' + file + ')';
+
+  await fs.writeFile(file, 'результат');
+
+  // Между начальной страницей и коротким хвостом закрытые блоки уже живут в SQLite.
+  for (let i = 0; i < 100; i++) {
+    await run.options.onAssistantMessage({
+      assistantMessageId: 'published-' + i,
+      text: i === 55 ? link : 'Блок ' + i,
+      sourceRevision: 1,
+      complete: true,
+    });
+  }
+
+  run.release('Готово');
+  await waitFor(async () => !(await app.inject('/api/chat/active')).json().active.length);
+
+  const { chat } = (await app.inject('/api/chat/store/chat/' + id)).json();
+
+  assert.ok(chat.messages.some((message) => message.text === link));
+
+  // После перезапуска реестр защищает запуск со ссылкой, соседний подлежит очистке.
+  const neighbor = await runs.begin(id, runId(), null, { environment: 'other' });
+  const unused = path.join(neighbor.directory, 'tmp', 'other.txt');
+
+  await fs.writeFile(unused, 'временный');
+  await neighbor.finish();
+
+  const restarted = new ChatArtifactRuns(index, artifacts);
+
+  assert.equal(await restarted.sweep(Date.now() + 2 * 86400000), 0);
+  await assert.rejects(fs.stat(unused), { code: 'ENOENT' });
+  assert.equal(await fs.readFile(file, 'utf8'), 'результат');
+});
+
 test('предупреждение о крупном ходе не останавливает его, жёсткая квота включает кэш', linux, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'storage-warning-'));
   const runs = new ChatArtifactRuns(path.join(root, 'index'), path.join(root, 'artifacts'));

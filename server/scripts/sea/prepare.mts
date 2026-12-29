@@ -79,12 +79,14 @@ export async function prepareRelease(input: {
     });
   }
 
-  const compatibility = input.compatibility ?? await json('server/build/compatibility.json');
+  const compatibility: CompatibilityManifest = input.compatibility
+    ?? await json('server/build/compatibility.json');
 
   await writeCompatibility(directory, compatibility, helpers);
 
   return {
     helpers,
+    wrapperPaths: compatibility.wrappers.map(({ path }) => path),
     dependencies,
     helpPackages,
   };

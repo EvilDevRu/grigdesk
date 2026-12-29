@@ -13,6 +13,10 @@ import {
   chatAppFixture, controlledExecutor, TEST_MODEL_REF, turnBody, waitFor,
 } from './helpers/chat-turns.js';
 
+import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
+import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
+import { inspectHistory, storedChat } from './helpers/history.mts';
+
 const CHAT_ID = 'crash-chat-1';
 
 /**
@@ -48,12 +52,9 @@ async function seedLedger(config, entry) {
   await fs.writeFile(path.join(dir, `${entry.turnId}.json`), JSON.stringify(entry));
 }
 
-/** Читает ленту чата с диска, минуя HTTP: доказательство durability после «crash». */
+/** Проверяем состояние на диске независимо от ответа сервера. */
 async function readTape(app, id) {
-  const month = new Date(Date.UTC(2026, 8, 1)).toISOString().slice(0, 7);
-  const file = path.join(app.chatConfig.chatsDir, month, `${id}.json`);
-
-  return JSON.parse(await fs.readFile(file, 'utf8'));
+  return storedChat(app.chatConfig.chatsDir, id);
 }
 
 test('running-ход прошлого процесса получает итог-ошибку с interruptedBy', async (t) => {
@@ -493,6 +494,12 @@ for (const state of ['missing', 'cleared', 'old-clear', 'deleted']) {
             : state === 'cleared' ? { historyClearId: 'new-generation' } : {};
 
           await seedTape(config, CHAT_ID, [], extra);
+        } else {
+          await fs.mkdir(config.chatsDir, { recursive: true });
+          await fs.writeFile(path.join(config.chatsDir, 'deleted.json'), JSON.stringify({
+            schema: 1,
+            deleted: [{ id: CHAT_ID, at }],
+          }));
         }
 
         const result = await seedLegacy(config, turnId, at);
@@ -564,4 +571,233 @@ test('Версия серверной истории видна Qt до запи
   assert.equal(updated.json().head.pinned, true);
   assert.equal((await write(revision, { pinned: false })).statusCode, 409);
   assert.equal(runs.length, 0);
+});
+
+test('последняя подтверждённая порция шагов переживает обрыв до публикации блока', async (t) => {
+  const { executor, runs } = controlledExecutor();
+  const turnId = 'turn-before-crash';
+  const runId = 'run-before-crash';
+  const steps = Array.from({ length: 415 }, (_, i) => ({
+    k: 'res',
+    at: i + 1,
+    text: 'Итог ' + i,
+  }));
+  const { app, config } = await chatAppFixture(t, {
+    executor,
+    async beforeChat(_, { config }) {
+      const store = new ChatHistoryStore({ chatsDir: config.chatsDir });
+      const writer = new ChatHistoryWriter({ store, usageIntervalMs: 0 });
+
+      try {
+        await writer.appendUser(CHAT_ID, {
+          turnId,
+          role: 'user',
+          text: 'Запрос',
+          sentAt: 123,
+        });
+        await writer.appendEvents(CHAT_ID, '', {
+          runId,
+          from: 0,
+          events: steps,
+        });
+        await seedLedger(config, {
+          turnId,
+          runId,
+          chatKey: CHAT_ID,
+          state: 'running',
+          acceptedAt: 123,
+        });
+      } finally {
+        await store.closeCatalog();
+      }
+    },
+  });
+  const { messages } = await readTape(app, CHAT_ID);
+
+  assert.equal(runs.length, 0);
+  assert.equal(messages.at(-1).interruptedBy, 'server_shutdown');
+  assert.equal(messages.at(-1).steps[0].dropped, 16);
+  assert.deepEqual(messages.at(-1).steps.slice(1), steps.slice(16));
+  assert.equal(inspectHistory(config.chatsDir, (db) => db.get('SELECT state FROM turns').state), 'done');
+});
+
+test('старый журнал из разных порций восстанавливает блоки в порядке sequence', async (t) => {
+  const turnId = 'turn-many-blocks';
+  const runId = 'run-many-blocks';
+  const { executor, runs } = controlledExecutor();
+  const sizes = [];
+  const original = ChatHistoryWriter.prototype.recover;
+
+  t.mock.method(ChatHistoryWriter.prototype, 'recover', function (...args) {
+    sizes.push(args.at(-1).length);
+
+    return original.apply(this, args);
+  });
+
+  const count = 145;
+  const { app } = await chatAppFixture(t, {
+    executor,
+    /**
+     * Квитанции не упорядочены по имени. Объём и число блоков требуют
+     * нескольких порций при сверке с записью исходного вопроса.
+     */
+    async beforeChat(_, { config }) {
+      await seedTape(config, CHAT_ID, [{
+        role: 'user',
+        text: 'Вопрос',
+        turnId,
+      }]);
+      await seedLedger(config, {
+        turnId,
+        runId,
+        chatKey: CHAT_ID,
+        state: 'running',
+        acceptedAt: Date.now(),
+      });
+
+      const dir = path.join(config.chatsDir, 'in-turn-assistant', runId);
+
+      await fs.mkdir(dir, { recursive: true });
+
+      for (let i = 0; i < count; i++) {
+        const assistantMessageId = 'progress-' + i;
+        const sequence = (i * 13) % count + 1;
+
+        await fs.writeFile(path.join(dir, assistantMessageId + '.json'), JSON.stringify({
+          runId,
+          parentTurnId: turnId,
+          chatKey: CHAT_ID,
+          assistantMessageId,
+          text: 'Большой блок ' + 'x'.repeat(24000),
+          complete: true,
+          sequence,
+        }));
+      }
+    },
+  });
+  const { messages } = await readTape(app, CHAT_ID);
+
+  assert.deepEqual(messages.slice(1, -1).map((row) => row.sequence),
+    Array.from({ length: count }, (_, i) => i + 1));
+  assert.equal(messages.at(-1).interruptedBy, 'server_shutdown');
+  assert.equal(runs.length, 0);
+  assert.ok(sizes.length >= 4 && Math.max(...sizes) <= 64, sizes.join(','));
+});
+
+test('отказ БД при импорте не меняет единственный файл ответа и не запускает исполнителя', async (t) => {
+  const turnId = 'turn-import-eio';
+  const runId = 'run-import-eio';
+  const { executor, runs } = controlledExecutor();
+  const raw = JSON.stringify({
+    id: turnId,
+    chatKey: CHAT_ID,
+    runId,
+    reply: 'Успешный ответ до сбоя',
+  }, null, 2);
+  const mock = t.mock.method(ChatHistoryWriter.prototype, 'appendFinal', async () => {
+    throw Object.assign(new Error('Ошибка теста'), { code: 'EIO' });
+  });
+  const { app, config, root } = await chatAppFixture(t, {
+    executor,
+    /**
+     * Имитируем оставшийся после рестарта единственный итог хода.
+     * Файл должен остаться побайтово прежним при отказе новой попытки.
+     */
+    async beforeChat(_, { config }) {
+      await seedTape(config, CHAT_ID, [{
+        role: 'user',
+        text: 'Вопрос',
+        turnId,
+      }]);
+      await seedLedger(config, {
+        turnId,
+        runId,
+        chatKey: CHAT_ID,
+        state: 'running',
+        acceptedAt: Date.now(),
+      });
+
+      const dir = path.join(config.chatsDir, 'turn-results');
+
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, turnId + '.json'), raw);
+    },
+  });
+  const file = path.join(config.chatsDir, 'turn-results', turnId + '.json');
+
+  assert.equal(await fs.readFile(file, 'utf8'), raw);
+  assert.equal((await readTape(app, CHAT_ID)).messages.length, 1);
+  await app.close();
+
+  mock.mock.restore();
+
+  const { app: next } = await chatAppFixture(t, { root, executor });
+
+  assert.deepEqual((await readTape(next, CHAT_ID)).messages.map((row) => row.text),
+    ['Вопрос', 'Успешный ответ до сбоя']);
+  assert.equal(runs.length, 0);
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  await next.close();
+});
+
+test('старт с каноническим блоком и turnId сохраняет блок и один терминальный исход', async (t) => {
+  const { executor, runs } = controlledExecutor();
+  const turnId = 'turn-intermediate';
+  const runId = 'run-intermediate';
+  const block = {
+    role: 'assistant',
+    kind: 'assistant-block',
+    turnId,
+    runId,
+    text: 'Уже видно до падения',
+    sequence: 1,
+    serverCanonical: true,
+    assistantMessageId: 'message-first',
+    steps: [{ k: 'text', at: 1010 }],
+  };
+  const entry = {
+    turnId,
+    runId,
+    chatKey: CHAT_ID,
+    state: 'running',
+    acceptedAt: Date.now(),
+    userText: 'Вопрос',
+  };
+  const { app, config } = await chatAppFixture(t, {
+    executor,
+    beforeChat: async (_app, { config }) => {
+      await seedTape(config, CHAT_ID, [{
+        role: 'user',
+        text: entry.userText,
+        turnId,
+      }, block]);
+      await seedLedger(config, entry);
+    },
+  });
+
+  await app.ready();
+
+  const first = await readTape(app, CHAT_ID);
+
+  assert.deepEqual(first.messages[1], block);
+  assert.equal(first.messages.length, 3);
+  assert.equal(first.messages[2].role, 'error');
+  assert.equal(first.messages[2].interruptedBy, 'server_shutdown');
+  assert.equal(first.messages[2].turnId, turnId);
+  assert.equal(first.messages[2].runId, runId);
+  await app.close();
+
+  const restored = await chatAppFixture(t, {
+    executor,
+    root: path.dirname(config.chatsDir),
+  });
+
+  await restored.app.ready();
+
+  const response = await restored.app.inject('/api/chat/store/chat/' + CHAT_ID + '?window=1');
+
+  assert.equal(response.statusCode, 200, response.body);
+  assert.deepEqual(response.json().chat.messages, first.messages);
+  assert.equal(runs.length, 0);
+  await restored.app.close();
 });

@@ -31,10 +31,11 @@ Folders are created on demand: a missing folder means the feature has not been u
 | `3d/` | Library of the 3D section |
 | `browser/`, `provider-cli-leases/` | Browser relay socket and external CLI executor leases. With a long data folder path, the socket uses a private temporary folder |
 
-Each chat is a separate file `chats/YYYY-MM/<id>.json`, where `YYYY-MM` is the chat's creation month.
-To find a chat by the ID in the interface address, look for `<id>.json` in the month folders.
-Defaults for new chats live in `meta.json` and deletion records in `deleted.json`.
-Reading conversations is only allowed with explicit human permission.
+The server stores conversations, drafts and chat settings in SQLite. Back up
+the entire `chats/` folder, including hidden files, journals, attachments
+and session bindings. Copying `history.sqlite` alone can lose recent changes.
+Use the chat list and search on the correct server to find a conversation.
+Reading someone else's conversations requires explicit permission.
 
 New attachments go in `chats/attachments/YYYY-MM/` by UTC upload month.
 Older attachments stay directly in `chats/attachments/` and their existing links still work.
@@ -51,6 +52,53 @@ Older attachments stay directly in `chats/attachments/` and their existing links
 5. Restore with processes stopped. Restore consistent folders and permissions, start one server instance
    and verify the machine and history.
 
+## Updating the conversation database
+
+If your server already stores conversations in SQLite, you do not need to
+run migration commands for each update. Make a full backup before updating.
+The server applies the changes included in the new release at startup, even
+if you skipped several releases.
+
+If the disk ran out of space, free up space outside the chat folder and start
+the server again. Uncommitted schema changes roll back. If you see
+`history_schema`, check whether the server supports this database version.
+Rolling back the program leaves a completed database upgrade in place.
+Keep your latest history and start a compatible server version.
+
+## Moving chat history during an update
+
+If the old server stored monthly JSON files, transfer the history before
+starting the new server. An empty installation needs no transfer.
+
+If you connect from a phone, the server administrator handles the transfer.
+The offline Windows package includes the utility. Finish the transfer before
+opening the app. A Windows program rollback leaves the data folder unchanged,
+so returning to JSON requires an export.
+
+1. Finish active turns and stop the server. Keep an independent full backup.
+   Rehearse the transfer on a copy.
+2. Have the administrator run `chat-storage` in `dry-run` mode on the `chats`
+   folder. Check the conversation count, free space and errors. If the check
+   fails, keep the originals in place and investigate. For `unknown_layout`,
+   select the folder that contains the monthly folders. Its parent and a single
+   month folder cannot be used. Do not remove or move individual files.
+   For `missing_archive`, check whether hidden files were included.
+   Preserve all journals and restore the complete folder from a single consistent backup.
+3. You can resume an interrupted `migrate` by running it again. Wait for
+   `verify` to succeed before starting the server. Check `attachments` even after
+   a successful run. If `missing` or `unidentified` is above zero, compare the
+   attachments folder with your original. These counts cover unavailable files
+   and old links without file IDs. Keep `.history-v2/legacy`.
+   It contains the original conversations, including any you delete later.
+4. Start one new server. Check recent replies, earlier messages, search and
+   attachments. Do not open the same folder with the old version.
+5. If you have new messages and need to roll back, stop the server and make
+   a fresh `backup`. Use `export` to write the current history to a separate
+   folder for the previous release. Check the export before switching.
+   Keep the full new backup. The old release can show only agent actions
+   included in the saved message windows. The `projection.stepsOutsideWindows`
+   field in the `export` report counts actions outside all these windows.
+
 ## Result
 
 You have a consistent copy of working data, rather than program binaries alone.
@@ -65,6 +113,10 @@ New runs give the agent separate locations for results (`results/`), temporary d
 and reproducible caches. Compatible runs in the same project can share a cache.
 Keep important files in the results folder and back them up. Executors that cannot use a
 run directory continue to use the previous layout.
+
+If the agent shares a path to a file in its own `tmp/` folder, GrigDesk keeps
+that run for manual review. This also applies to intermediate replies in long
+conversations. Save any files you need before deleting the run manually.
 
 By default, GrigDesk clears temporary data and local caches 24 hours after a run finishes.
 After 90 days it can delete the run folder along with its results. Change these periods in

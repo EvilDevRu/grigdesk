@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
+import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
+import { HistoryClient } from '../../server/src/lib/chat/storage/client.ts';
 import test from 'node:test';
 
 import { historyWindowCursor } from '../../server/src/lib/chat/historyWindow.ts';
 import { sha256 } from '../../shared/node/hash.ts';
-import { chatPath, jsonRequest, listFixture, readChat, sampleChat, writeChat } from './helpers/chat-list.js';
+import { jsonRequest, listFixture, readChat, sampleChat, writeChat } from './helpers/chat-list.js';
 
 const url = '/api/chat/store/chat/indexed?window=1';
 
 /**
  * Размер истории превышает несколько страниц. Вложенное поле messages,
- * кавычки и многобайтные символы проверяют смещения в байтах исходного файла.
+ * кавычки и многобайтные символы проверяют байтовый бюджет и отпечатки префиксов.
  */
 function archive() {
   return sampleChat('indexed', {
@@ -27,62 +29,32 @@ function archive() {
 }
 
 /**
- * Полное чтение может идти через путь или уже открытый дескриптор.
- * Измеряем объём независимо от скорости машины и дискового кэша ОС.
+ * Берём счётчики того же worker, что отвечает на HTTP-запросы.
+ * Закрываем только ссылку проверяющего, даже при падении assertion.
  */
-function countReads(t, path, { short = false } = {}) {
-  let total = 0;
-  let full = 0;
-  const open = fs.open;
-  const readFile = fs.readFile;
+async function observe(fixture, job) {
+  const store = new ChatHistoryStore({ chatsDir: fixture.config.chatsDir });
 
-  t.mock.method(fs, 'readFile', async (file, ...args) => {
-    if (file === path) {
-      full += 1;
-    }
-
-    return readFile(file, ...args);
-  });
-  t.mock.method(fs, 'open', async (file, ...args) => {
-    const handle = await open(file, ...args);
-
-    if (file === path) {
-      const read = handle.read.bind(handle);
-      const readAll = handle.readFile.bind(handle);
-
-      t.mock.method(handle, 'readFile', (...params) => {
-        full += 1;
-
-        return readAll(...params);
-      });
-      t.mock.method(handle, 'read', async (buffer, offset, length, position) => {
-        const result = await read(buffer, offset, short ? length - 1 : length, position);
-
-        total += result.bytesRead;
-
-        return result;
-      });
-    }
-
-    return handle;
-  });
-
-  return () => ({
-    total,
-    full,
-  });
+  try {
+    return await job(store);
+  } finally {
+    await store.closeCatalog();
+  }
 }
 
-test('повторное открытие и ранняя порция читают только запрошенные сообщения', async (t) => {
+function reads(fixture) {
+  return observe(fixture, async (store) => (await store.request('stats')).reads);
+}
+
+test('холодное открытие, повтор и ранняя порция читают только запрошенные сообщения', async (t) => {
   const chat = archive();
   const fixture = await listFixture(t, [chat]);
-  const path = chatPath(fixture, chat);
 
   await jsonRequest(fixture.app, 'GET', '/api/chat/store/list?page=1');
 
-  const source = await fs.readFile(path);
+  const source = await jsonRequest(fixture.app, 'GET', '/api/chat/store/head/indexed');
+  const before = await reads(fixture);
   const latest = await jsonRequest(fixture.app, 'GET', url);
-  const reads = countReads(t, path);
   const again = await jsonRequest(fixture.app, 'GET', url);
   const older = await jsonRequest(fixture.app, 'GET', url + '&limit=3&before=' + latest.window.before);
 
@@ -93,31 +65,33 @@ test('повторное открытие и ранняя порция чита�
   for (const page of [latest, older]) {
     const { offset, end } = page.window;
 
-    assert.equal(page.version, sha256(source));
+    assert.equal(page.version, source.head.version);
     assert.equal(page.window.baseHash, sha256(JSON.stringify(chat.messages)));
     assert.equal(page.window.prefixHash, sha256(JSON.stringify(chat.messages.slice(0, offset))));
     assert.equal(page.window.before, historyWindowCursor(chat, offset));
     assert.deepEqual(page.chat.messages, chat.messages.slice(offset, end));
   }
 
-  assert.equal(reads().full, 0);
-  assert.ok(reads().total <= 2 * 256 * 1024);
+  const after = await reads(fixture);
+  const requested = latest.chat.messages.length * 2 + older.chat.messages.length;
+
+  assert.equal(after.messages - before.messages, requested);
+  assert.equal(after.steps - before.steps, requested);
+  assert.ok(after.bytes - before.bytes <= 3 * 256 * 1024);
 });
 
 test('замена с тем же размером и временем меняет старые шаги и отклоняет курсор', async (t) => {
   const chat = archive();
   const fixture = await listFixture(t, [chat]);
   const first = await jsonRequest(fixture.app, 'GET', url);
-  const file = chatPath(fixture, chat);
-  const original = await fs.stat(file);
   const current = await readChat(fixture, chat);
+  const original = Buffer.byteLength(JSON.stringify(current.messages));
 
   current.messages[0].steps[0].text = 'Право\n'.repeat(650);
-  await fs.writeFile(file + '.new', JSON.stringify(current));
-  await fs.utimes(file + '.new', original.atime, original.mtime);
-  await fs.rename(file + '.new', file);
+  assert.equal(Buffer.byteLength(JSON.stringify(current.messages)), original);
+  await writeChat(fixture, current);
+  assert.equal((await readChat(fixture, chat)).updatedAt, current.updatedAt);
 
-  assert.equal((await fs.stat(file)).size, original.size);
   await jsonRequest(fixture.app, 'GET', '/api/chat/store/head/indexed');
 
   const changed = await fixture.app.inject(url + '&before=' + first.window.before);
@@ -130,32 +104,36 @@ test('замена с тем же размером и временем меня�
   assert.notEqual(next.version, first.version);
   assert.notEqual(next.window.baseHash, first.window.baseHash);
 
-  await fs.unlink(file);
+  await jsonRequest(fixture.app, 'DELETE', '/api/chat/store/chat/indexed');
   assert.equal((await fixture.app.inject(url)).statusCode, 404);
 });
 
-test('форматирование файла, добавление после курсора и очистка сохраняют правила окна', async (t) => {
+test('правка метаданных, добавление после курсора и очистка сохраняют правила окна', async (t) => {
   const chat = archive();
   const fixture = await listFixture(t, [chat]);
   const first = await jsonRequest(fixture.app, 'GET', url);
   const current = await readChat(fixture, chat);
 
-  current.messages.push({
-    role: 'user',
-    text: 'Продолжение',
+  await observe(fixture, async (store) => {
+    const writer = new ChatHistoryWriter({ store, usageIntervalMs: 0 });
+
+    await writer.appendUser(chat.id, {
+      role: 'user',
+      turnId: 'continued-turn',
+      sentAt: Date.now(),
+      text: 'Продолжение',
+    });
+    await writer.patchMeta(chat.id, { title: 'Новое название' });
   });
-  current.title = 'Новое название';
-  await fs.writeFile(chatPath(fixture, chat), JSON.stringify(current, null, 2));
 
   const earlier = await jsonRequest(fixture.app, 'GET', url + '&before=' + first.window.before);
 
   assert.equal(earlier.window.baseHash, first.window.baseHash);
-  assert.equal(earlier.window.total, current.messages.length);
-  assert.equal(earlier.chat.title, current.title);
+  assert.equal(earlier.window.total, current.messages.length + 1);
+  assert.equal(earlier.chat.title, 'Новое название');
   assert.equal(earlier.window.end, first.window.offset);
 
-  current.mobileHistoryEpoch = 1;
-  await writeChat(fixture, current);
+  await jsonRequest(fixture.app, 'POST', '/api/chat/store/chat/indexed/clear');
 
   const reset = await fixture.app.inject(url + '&before=' + first.window.before);
 
@@ -169,19 +147,17 @@ test('отметка прочтения обновляет шапку и сох�
   chat.unread = true;
 
   const fixture = await listFixture(t, [chat]);
-  const path = chatPath(fixture, chat);
 
   await jsonRequest(fixture.app, 'GET', '/api/chat/store/list?page=1');
 
   const first = await jsonRequest(fixture.app, 'GET', url);
-  const reads = countReads(t, path);
+  const before = await reads(fixture);
   const saved = await jsonRequest(fixture.app, 'PATCH', '/api/chat/store/chat/indexed', {
     expectedRevision: first.chat.revision,
     patch: { unread: false },
   });
-  const full = reads().full;
 
-  assert.ok(full <= 2, 'достаточно чтений писателя и новой шапки без отдельного чтения для рассылки');
+  assert.deepEqual(await reads(fixture), before);
 
   const earlier = await jsonRequest(fixture.app, 'GET', url + '&before=' + first.window.before);
 
@@ -189,22 +165,27 @@ test('отметка прочтения обновляет шапку и сох�
   assert.equal(earlier.chat.revision, first.chat.revision + 1);
   assert.equal(earlier.window.baseHash, first.window.baseHash);
   assert.equal(earlier.version, saved.head.version);
-  assert.equal(reads().full, full);
+  assert.equal((await reads(fixture)).messages - before.messages, earlier.chat.messages.length);
 });
 
-test('при коротком чтении диапазона сервер возвращает страницу из целого снимка', async (t) => {
-  const chat = archive();
-  const fixture = await listFixture(t, [chat]);
-
-  await jsonRequest(fixture.app, 'GET', '/api/chat/store/list?page=1');
-
+test('отказ RPC страницы не выдаёт частичную ленту, повтор видит целый снимок', async (t) => {
+  const fixture = await listFixture(t, [archive()]);
   const first = await jsonRequest(fixture.app, 'GET', url);
-  const reads = countReads(t, chatPath(fixture, chat), { short: true });
-  const again = await jsonRequest(fixture.app, 'GET', url);
+  const call = HistoryClient.prototype.call;
+  const failed = t.mock.method(HistoryClient.prototype, 'call', async function (name, input) {
+    if (name === 'page') {
+      throw new Error('Временный отказ');
+    }
 
-  assert.ok(reads().total > 0);
-  assert.equal(reads().full, 1);
-  assert.deepEqual(again, first);
+    return call.call(this, name, input);
+  });
+
+  const failure = await fixture.app.inject(url);
+
+  assert.equal(failure.statusCode, 500);
+  assert.equal(failure.json().chat, undefined);
+  failed.mock.restore();
+  assert.deepEqual(await jsonRequest(fixture.app, 'GET', url), first);
 });
 
 test('крупный ответ приходит целиком, тема старого чата берётся из первой реплики', async (t) => {
@@ -222,7 +203,7 @@ test('крупный ответ приходит целиком, тема ста
   await jsonRequest(fixture.app, 'GET', '/api/chat/store/list?page=1');
 
   const first = await jsonRequest(fixture.app, 'GET', url);
-  const reads = countReads(t, chatPath(fixture, chat));
+  const before = await reads(fixture);
   const second = await jsonRequest(fixture.app, 'GET', url);
   const older = await jsonRequest(fixture.app, 'GET', url + '&before=' + first.window.before);
   const invalid = await fixture.app.inject(url + '&before=invalid');
@@ -234,5 +215,5 @@ test('крупный ответ приходит целиком, тема ста
   assert.equal(older.window.end, chat.messages.length - 1);
   assert.equal(invalid.statusCode, 400);
   assert.equal(invalid.json().error, 'bad_chat_cursor');
-  assert.equal(reads().full, 0);
+  assert.equal((await reads(fixture)).messages - before.messages, 1 + older.chat.messages.length);
 });

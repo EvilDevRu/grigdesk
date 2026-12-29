@@ -1,49 +1,43 @@
-import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import { IN_TURN_ID_RE } from '../../../../shared/chat/chatInTurnContracts.ts';
-import { turnJournalMessageKey } from '../../../../shared/chat/chatMessageIdentity.ts';
 import type { ChatMessage, StoredChat } from './historyStore.ts';
 import type { ChatHistoryWriter } from './historyWriter.ts';
 import type { ChatInTurnLedger } from './inTurnLedger.ts';
-import type { TurnEntry } from './turnLedger.ts';
+import { readReceipt, receiptDirectory, receiptFiles } from './receiptFiles.ts';
+import type { ChatTurnLedger, TurnEntry } from './turnLedger.ts';
+import type { TurnWorkspace } from './workdirMemory.ts';
+import { isRecord } from '../../../../shared/lib/objects.ts';
+
+const RECOVERY_ROWS = 64;
+const RECOVERY_BYTES = 1024 * 1024;
 
 /**
  * В прежнем формате законченные блоки могли существовать только в журнале запуска.
  * Читаем исключительно каталог подтверждённого запуска, без индексов и черновиков.
  */
-async function readBlocks(root: string, entry: TurnEntry, runId: string) {
-  const dir = path.join(root, 'in-turn-assistant', runId);
-  const files = await fs.readdir(dir, { withFileTypes: true }).catch((error) => {
-    if (error.code === 'ENOENT') {
-      return [];
-    }
+async function* readBlocks(
+  root: string, entry: TurnEntry, runId: string,
+): AsyncGenerator<ChatMessage | null> {
+  const parent = path.join(root, 'in-turn-assistant');
+  const dir = path.join(parent, runId);
 
-    throw error;
-  });
-  const messages: ChatMessage[] = [];
-  let invalid = 0;
+  if (!await receiptDirectory(parent)) {
+    return;
+  }
 
-  for (const file of files) {
-    const id = file.name.slice(0, -5);
+  for await (const name of receiptFiles(dir)) {
+    const id = name.slice(0, -5);
 
-    if (!file.isFile() || !file.name.endsWith('.json') || !IN_TURN_ID_RE.test(id)) {
+    if (!IN_TURN_ID_RE.test(id)) {
       continue;
     }
 
-    const raw = await fs.readFile(path.join(dir, file.name), 'utf8');
-    let block;
+    const block = await readReceipt(path.join(dir, name));
 
-    try {
-      block = JSON.parse(raw);
-    } catch {
-      invalid += 1;
-      continue;
-    }
-
-    if (block?.runId !== runId || block.chatKey !== entry.chatKey || block.assistantMessageId !== id
-      || (block.parentTurnId && block.parentTurnId !== entry.turnId)) {
-      invalid += 1;
+    if (!isRecord(block) || block.runId !== runId || block.chatKey !== entry.chatKey
+      || block.assistantMessageId !== id || (block.parentTurnId && block.parentTurnId !== entry.turnId)) {
+      yield null;
       continue;
     }
     if (block.complete !== true || block.abandoned
@@ -51,22 +45,52 @@ async function readBlocks(root: string, entry: TurnEntry, runId: string) {
       continue;
     }
 
-    messages.push({
+    yield {
       role: 'assistant',
       kind: 'assistant-block',
       runId,
       parentTurnId: entry.turnId,
       assistantMessageId: id,
       text: block.text,
-      sequence: block.sequence,
+      sequence: Number(block.sequence),
       revision: block.revision,
       startedAt: block.startedAt,
       completedAt: block.completedAt,
       serverCanonical: true,
-    });
+    };
+  }
+}
+
+/**
+ * Пути предоставляет только квитанция принявшего ход сервера. Резервный
+ * ответ ссылается на прежнюю сессию и уже подтверждённый ключ папки.
+ */
+export async function restoredWorkspace(
+  ledger: ChatTurnLedger, entry: TurnEntry, result: Record<string, unknown>,
+): Promise<TurnWorkspace | undefined> {
+  const marker = result.historyCompletion;
+
+  if (!isRecord(marker) || typeof marker.previousRunId !== 'string'
+    || !entry.runId || entry.runId !== result.runId) {
+    return;
   }
 
-  return { rows: messages, invalid };
+  const source = await ledger.read(entry.turnId);
+  const workspace = source?.workspace;
+
+  if (!workspace?.workspaceKey || source?.chatKey !== entry.chatKey
+    || source.runId !== entry.runId || workspace.workspaceKey !== marker.workspaceKey) {
+    return;
+  }
+
+  const summary = isRecord(result.compact) && result.compact.kind === 'summary';
+
+  return {
+    workspace,
+    previousRunId: marker.previousRunId,
+    consumeSeed: marker.consumeSeed === true,
+    ...(summary ? { summarySeed: String((result.compact as { seed?: string }).seed || '') } : {}),
+  };
 }
 
 /**
@@ -77,48 +101,6 @@ export function clearedBeforeUpgrade(chat: StoredChat, entry: TurnEntry): boolea
   return !chat.historyClearId && Number(chat.mobileHistoryEpoch || 0) > 0
     && Number(chat.mobileHistoryEpoch) !== entry.mobileHistoryEpoch
     && !chat.messages?.some((m) => m.role === 'user' && m.kind !== 'in-turn' && m.turnId === entry.turnId);
-}
-
-/**
- * Не меняем уже записанные сообщения и поля сессии. Новые строки вставляем по
- * sequence до финала своего хода, даже если на диске есть начало следующего.
- */
-function insertMissing(chat: StoredChat, entry: TurnEntry, runId: string, rows: ChatMessage[]) {
-  const messages = [...(chat.messages || [])];
-  const known = new Set(messages.map(turnJournalMessageKey));
-  const question = messages.findIndex((m) => m.role === 'user' && m.kind !== 'in-turn'
-    && m.turnId === entry.turnId);
-
-  if (question < 0 || chat.historyClearId !== entry.historyClearId) {
-    return null;
-  }
-
-  let cursor = question + 1;
-
-  for (const row of rows.sort((a, b) => Number(a.sequence) - Number(b.sequence))) {
-    const key = turnJournalMessageKey(row);
-
-    if (!key || known.has(key)) {
-      continue;
-    }
-
-    while (cursor < messages.length) {
-      const current = messages[cursor]!;
-
-      if (current.runId !== runId || !['in-turn', 'assistant-block'].includes(String(current.kind))
-        || Number(current.sequence) > Number(row.sequence)) {
-        break;
-      }
-
-      cursor += 1;
-    }
-
-    messages.splice(cursor, 0, row);
-    known.add(key);
-    cursor += 1;
-  }
-
-  return messages.length === chat.messages?.length ? null : { messages };
 }
 
 /**
@@ -137,15 +119,53 @@ export async function recoverTurnHistory(
     return 0;
   }
 
-  const { rows, invalid } = await readBlocks(root, entry, runId);
+  let rows: ChatMessage[] = [];
+  let bytes = 0;
+  let invalid = 0;
 
-  for (const receipt of ledger.byRun(runId)) {
-    if (receipt.chatKey !== chatKey || receipt.parentTurnId !== entry.turnId
+  /**
+   * Очерёдность файлов не влияет на вставку в ленту. При обрыве
+   * следующие порции продолжат сверку по исходным ключам сообщений.
+   */
+  const flush = async () => {
+    if (rows.length) {
+      await writer.recover(chatKey, entry.turnId, runId, entry.historyClearId, rows);
+      rows = [];
+      bytes = 0;
+    }
+  };
+
+  /**
+   * Даже множество блоков одного старого запуска не попадает в один RPC.
+   * Единственное сообщение крупнее целевой порции передаётся отдельно.
+   */
+  const enqueue = async (message: ChatMessage) => {
+    const size = Buffer.byteLength(JSON.stringify(message));
+
+    if (rows.length >= RECOVERY_ROWS || bytes + size > RECOVERY_BYTES) {
+      await flush();
+    }
+
+    rows.push(message);
+    bytes += size;
+  };
+
+  for await (const block of readBlocks(root, entry, runId)) {
+    if (block) {
+      await enqueue(block);
+    } else {
+      invalid++;
+    }
+  }
+
+  for await (const receipt of ledger.records(chatKey)) {
+    if (receipt.runId !== runId || receipt.parentTurnId !== entry.turnId
+      || (receipt.historyClearId !== undefined && receipt.historyClearId !== (entry.historyClearId || ''))
       || !['forwarded', 'consumed'].includes(receipt.state)) {
       continue;
     }
 
-    rows.push({
+    await enqueue({
       role: 'user',
       kind: 'in-turn',
       text: receipt.text,
@@ -154,16 +174,13 @@ export async function recoverTurnHistory(
       runId,
       sequence: receipt.sequence,
       sentAt: receipt.acceptedAt,
+      receipt: { acceptedAt: receipt.acceptedAt },
       serverCanonical: true,
       ...(receipt.attachments?.length ? { attachments: receipt.attachments } : {}),
     });
   }
 
-  if (rows.length) {
-    await writer.mutateChat(chatKey, (chat, exists) => (
-      exists ? insertMissing(chat, entry, runId, rows) : null
-    ), { keepOrder: true });
-  }
+  await flush();
 
   return invalid;
 }

@@ -28,7 +28,7 @@ export function canonicalChatBrowserOwner(projectId: string | null, key: string)
  * иной canonical owner; grants прежнего проекта ему не наследуются.
  */
 export function createChatBrowserOwnerSource(options: {
-  history: Pick<ChatHistoryStore, 'heads' | 'readHead'>;
+  history: Pick<ChatHistoryStore, 'browserRecipients' | 'readHead'>;
   trustedProject(taskId: string | null | undefined): Promise<string | null>;
 }) {
   /**
@@ -55,7 +55,7 @@ export function createChatBrowserOwnerSource(options: {
 
   return {
     /**
-     * Прямой вызов сверяет файл конкретного чата и его актуальную архивность.
+     * Прямой вызов сверяет карточку конкретного чата и его актуальную архивность.
      * Ошибка task/project authority снимает доступ вместо выбора запасного scope.
      */
     async owner(key: string): Promise<string | null> {
@@ -85,11 +85,11 @@ export function createChatBrowserOwnerSource(options: {
       // Между вызовами task/project authority не кешируется.
       const projects = new Map<string, Promise<string | null | undefined>>();
 
-      for (const head of (await options.history.heads()).toReversed()) {
-        if (rows.length >= limit) {
-          break;
-        }
+      if (limit <= 0) {
+        return rows;
+      }
 
+      for await (const head of options.history.browserRecipients()) {
         const key = chatKey(head.id);
 
         if (!key || head.archived) {
@@ -103,13 +103,19 @@ export function createChatBrowserOwnerSource(options: {
           pending = project(taskId).catch(() => undefined);
           // undefined означает отказ authority, null — корректный свободный чат.
           // Отказ не превращается в разрешение с другим project scope.
-          projects.set(taskId, pending);
+          if (projects.size < 256) {
+            projects.set(taskId, pending);
+          }
         }
 
         const projectId = await pending;
 
         if (projectId !== undefined) {
           rows.push({ owner: canonicalChatBrowserOwner(projectId, key), label: `Чат ${key}`.slice(0, 160) });
+
+          if (rows.length >= limit) {
+            break;
+          }
         }
       }
 

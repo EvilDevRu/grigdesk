@@ -1,8 +1,10 @@
-// Server-owned sidecar связи chatKey ↔ provider session. Он намеренно не является
-// частью chat JSON: client-wins merge, stale PUT и старое окно не могут назначить resume id.
+// Идентичность сессии проверяет только сервер. Метаданные разговора
+// не дают права подключиться к чужой памяти исполнителя.
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+
+import { writeDurableFile } from '../durableFile.ts';
 
 const SCHEMA = 1;
 const REQUIRED_IDENTITY = ['provider', 'cwdRealpath', 'model', 'authProfileId', 'securityProfile'];
@@ -80,6 +82,7 @@ export class ChatSessionBindingStore {
   readonly now: () => number;
 
   private mutationTail: Promise<unknown>;
+  private closed = false;
 
   constructor({ dir, retentionMs = 30 * 24 * 60 * 60 * 1000, now = () => Date.now() }: {
     dir: string;
@@ -102,13 +105,12 @@ export class ChatSessionBindingStore {
     return path.join(this.dir, `${fileKey(requiredText(chatKey, 'chatKey'))}.json`);
   }
 
+  /**
+   * И разрешение на первый prompt, и последующий resume требуют устойчивой
+   * записи привязки и предыдущего поколения до подтверждения автору.
+   */
   async writeAtomic(file: string, value: unknown): Promise<void> {
-    await this.ensureDir();
-    const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-    const bytes = `${JSON.stringify(value, null, 2)}\n`;
-    await fs.writeFile(temp, bytes, { mode: 0o600, flag: 'wx' });
-    await fs.rename(temp, file);
-    await fs.chmod(file, 0o600).catch(() => {});
+    await writeDurableFile(file, `${JSON.stringify(value, null, 2)}\n`);
   }
 
   async _readFile(file: string): Promise<BindingRecord | null> {
@@ -134,24 +136,80 @@ export class ChatSessionBindingStore {
     return clone(record);
   }
 
-  async list(): Promise<BindingRecord[]> {
-    let names: string[] = [];
-    try { names = await fs.readdir(this.dir); } catch (error) {
-      if ((error as { code?: unknown } | null)?.code === 'ENOENT') return [];
-      throw error;
+  /**
+   * Потоковый просмотр нужен проверке уникальности и фоновой уборке.
+   * Файл с несовпадающим именем нельзя принять за разрешение на resume.
+   */
+  private async *records(signal?: AbortSignal) {
+    const dir = await fs.opendir(this.dir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+
+      return null;
+    });
+
+    if (dir) {
+      for await (const item of dir) {
+        if (signal?.aborted) {
+          break;
+        }
+        if (!/^[a-f0-9]{64}\.json$/.test(item.name)) {
+          continue;
+        }
+        if (!item.isFile()) {
+          throw new BindingStoreError('binding_corrupt', 'Ожидался файл привязки.');
+        }
+
+        const file = path.join(this.dir, item.name);
+        const record = await this._readFile(file);
+
+        if (record && this.fileOf(record.chatKey) !== file) {
+          throw new BindingStoreError('binding_collision', 'Имя файла не соответствует владельцу.');
+        }
+        if (record) {
+          yield record;
+        }
+      }
     }
-    const records: BindingRecord[] = [];
-    for (const name of names.sort()) {
-      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
-      const record = await this._readFile(path.join(this.dir, name));
-      if (record) records.push(record);
-    }
-    return clone(records);
   }
 
+  /**
+   * Полный список требуется только для явного экспорта привязок.
+   * Сортировка сохраняет прежний детерминированный порядок имён.
+   */
+  async list(): Promise<BindingRecord[]> {
+    const records: BindingRecord[] = [];
+
+    for await (const record of this.records()) {
+      records.push(record);
+    }
+
+    return records.sort((a, b) => fileKey(a.chatKey).localeCompare(fileKey(b.chatKey)));
+  }
+
+  /**
+   * Завершаем ранее поставленные записи до передачи каталога следующему
+   * серверу. Запоздалый id сессии из прежнего запуска уже не применяем.
+   */
+  async close() {
+    this.closed = true;
+    await this.mutationTail;
+  }
+
+  /**
+   * Для проверки уникальности и смены поколения действует одна очередь.
+   * Даже при ошибке владельца следующая проверка получит актуальное состояние.
+   */
   async _serialized<Value>(job: () => Promise<Value>): Promise<Value> {
+    if (this.closed) {
+      throw new BindingStoreError('binding_closed', 'Журнал сессий закрыт.');
+    }
+
     const next = this.mutationTail.then(job, job);
+
     this.mutationTail = next.then(() => {}, () => {});
+
     return next;
   }
 
@@ -169,17 +227,29 @@ export class ChatSessionBindingStore {
     };
   }
 
-  async _assertSessionUnique(
-    chatKey: string,
-    provider: string,
-    sessionId: string | null,
-  ): Promise<void> {
-    if (!sessionId) return;
-    const owner = (await this.list()).find((record) => (
-      record.provider === provider && record.sessionId === sessionId && record.chatKey !== chatKey
-    ));
+  /**
+   * Поиск владельца удерживает одну запись, не весь архив профилей.
+   * Повреждённая привязка останавливает проверку до выдачи полномочий.
+   */
+  private async otherOwner(chatKey: string, provider: string, sessionId: string) {
+    for await (const record of this.records()) {
+      if (record.provider === provider && record.sessionId === sessionId && record.chatKey !== chatKey) {
+        return record;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Один и тот же provider/session может принадлежать только одному чату.
+   * Сверка и CAS следующего поколения выполняются в общей очереди записи.
+   */
+  private async assertSessionUnique(chatKey: string, provider: string, sessionId: string | null) {
+    const owner = sessionId && await this.otherOwner(chatKey, provider, sessionId);
+
     if (owner) {
-      throw new BindingStoreError('session_owned_by_another_chat', 'provider session уже связана с другим чатом', {
+      throw new BindingStoreError('session_owned_by_another_chat', 'Сессия уже связана с другим чатом.', {
         ownerChatKey: owner.chatKey,
       });
     }
@@ -218,7 +288,8 @@ export class ChatSessionBindingStore {
         throw new BindingStoreError('binding_identity_changed', 'нельзя перенести sessionId между профилями binding');
       }
       const sessionId = input?.sessionId == null ? null : requiredText(input.sessionId, 'sessionId');
-      await this._assertSessionUnique(chatKey, identity.provider, sessionId);
+
+      await this.assertSessionUnique(chatKey, identity.provider, sessionId);
       const timestamp = new Date(this.now()).toISOString();
       const record: BindingRecord = {
         schema: SCHEMA,
@@ -244,50 +315,94 @@ export class ChatSessionBindingStore {
     return this.compareAndSwap({ ...input, sessionId: null }, expectedGeneration);
   }
 
+  /**
+   * Исключаем гонку с записью следующего поколения при проверке
+   * всех остальных ссылок на сессию этого исполнителя.
+   */
   async assertResumeOwner({ chatKey, provider, sessionId }: {
     chatKey: unknown;
     provider: string;
     sessionId: string;
   }): Promise<BindingRecord> {
-    const record = await this.read(chatKey);
-    if (!record || record.provider !== provider || record.sessionId !== sessionId) {
-      throw new BindingStoreError('forged_session', 'resume session не принадлежит этому чату');
-    }
-    const other = (await this.list()).find((candidate) => (
-      candidate.chatKey !== chatKey
-        && candidate.provider === provider
-        && candidate.sessionId === sessionId
-    ));
-    if (other) throw new BindingStoreError('cross_chat_session', 'session связана более чем с одним чатом');
-    return record;
-  }
-
-  async remove(chatKey: unknown): Promise<boolean> {
     return this._serialized(async () => {
-      const file = this.fileOf(chatKey);
-      const existed = !!(await this._readFile(file));
-      if (existed) {
-        await fs.rm(file, { force: true });
-        await fs.rm(`${file}.previous`, { force: true });
+      const record = await this.read(chatKey);
+
+      if (!record || record.provider !== provider || record.sessionId !== sessionId) {
+        throw new BindingStoreError('forged_session', 'Сессия не принадлежит этому чату.');
       }
-      return existed;
+      if (await this.otherOwner(record.chatKey, provider, sessionId)) {
+        throw new BindingStoreError('cross_chat_session', 'Сессия связана более чем с одним чатом.');
+      }
+
+      return record;
     });
   }
 
-  /** Удаляет sidecar только для уже отсутствующих чатов и только после retention window. */
-  async cleanup({ activeChatKeys = [], now = this.now() }: {
-    activeChatKeys?: Iterable<unknown>;
-    now?: number;
-  } = {}): Promise<string[]> {
-    const active = new Set([...activeChatKeys].map(String));
-    const removed: string[] = [];
-    for (const record of await this.list()) {
-      if (active.has(record.chatKey)) continue;
-      const updated = Date.parse(record.updatedAt || '');
-      if (!Number.isFinite(updated) || now - updated < this.retentionMs) continue;
-      if (await this.remove(record.chatKey)) removed.push(record.chatKey);
+  /**
+   * Файл предыдущего поколения не является самостоятельным разрешением.
+   * Сначала удаляем его, чтобы сбой уборки можно было повторить.
+   */
+  private async unlink(chatKey: string) {
+    const file = this.fileOf(chatKey);
+
+    await fs.rm(`${file}.previous`, { force: true });
+    await fs.rm(file, { force: true });
+  }
+
+  /**
+   * Перед явным сбросом проверяем владельца точно так же, как при resume.
+   * Неизвестный чат и уже удалённая привязка дают идемпотентный отказ.
+   */
+  async remove(chatKey: unknown): Promise<boolean> {
+    return this._serialized(async () => {
+      const record = await this.read(chatKey);
+
+      if (!record) {
+        return false;
+      }
+
+      await this.unlink(record.chatKey);
+
+      return true;
+    });
+  }
+
+  private expired(record: BindingRecord, now: number) {
+    const updated = Date.parse(record.updatedAt || '');
+
+    return Number.isFinite(updated) && now - updated >= this.retentionMs;
+  }
+
+  /**
+   * Внутри очереди повторно проверяем срок и факт удаления в истории.
+   * Ошибка запроса останавливает действие до удаления любого из файлов.
+   */
+  async cleanupOne(chatKey: string, deleted: (key: string) => Promise<boolean>, now = this.now()) {
+    return this._serialized(async () => {
+      const record = await this.read(chatKey);
+
+      if (!record || !this.expired(record, now) || !await deleted(record.chatKey)) {
+        return false;
+      }
+
+      await this.unlink(record.chatKey);
+
+      return true;
+    });
+  }
+
+  /**
+   * Отложенный проход проверяет только просроченные записи по одной.
+   * Между ними свободна очередь CAS. Остановка сервера прерывает обход.
+   */
+  async sweep(deleted: (key: string) => Promise<boolean>, signal?: AbortSignal) {
+    const now = this.now();
+
+    for await (const entry of this.records(signal)) {
+      if (!signal?.aborted && this.expired(entry, now)) {
+        await this.cleanupOne(entry.chatKey, deleted, now);
+      }
     }
-    return removed;
   }
 
   /** Immutable backup перед миграциями/ремонтом sidecar. */

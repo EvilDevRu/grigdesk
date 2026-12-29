@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -7,12 +7,11 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-import { IN_TURN_PAGE_LIMIT } from '../../shared/chat/chatInTurnContracts.ts';
+import { storagePaths } from '../../server/src/lib/chat/storage/paths.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
-import { ChatTurnLedger } from '../../server/src/lib/chat/turnLedger.ts';
+import { HistoryClient } from '../../server/src/lib/chat/storage/client.ts';
 import {
   assertLight,
-  chatPath,
   headsOf,
   jsonRequest,
   listFixture,
@@ -123,54 +122,58 @@ test('LIST-HEADS: тысяча строк без истории и тел вло
   assert.deepEqual(detail.chat.messages, chats[2].messages);
 });
 
-test('LIST-CACHE: неизменные JSON не читаются, изменённый читается один раз', async (t) => {
-
+test('LIST-CACHE: каталог и дельта не восстанавливают тела сообщений', async (t) => {
   const chats = [sampleChat('cached-one'), sampleChat('cached-two')];
-
   const fixture = await listFixture(t, chats);
-
   const initial = await jsonRequest(fixture.app, 'GET', LIST);
+  const history = restartedHistory(fixture);
 
-  const reads = t.mock.method(fs, 'readFile');
+  t.after(() => history.closeCatalog());
 
-  const countReads = () => reads.mock.calls.filter((call) =>
-    chats.some((chat) => String(call.arguments[0]) === chatPath(fixture, chat))).length;
+  const stats = () => history.request('stats', undefined).then((status) => status.reads);
+  const before = await stats();
 
   await jsonRequest(fixture.app, 'GET', LIST);
   await jsonRequest(fixture.app, 'POST', CHANGES, { known: versionsOf(initial) });
-  assert.equal(countReads(), 0);
-  await writeChat(fixture, {
-    ...chats[0],
-    title: 'Изменённое название длиннее',
+  await jsonRequest(fixture.app, 'PATCH', `/api/chat/store/chat/${chats[0].id}`, {
+    patch: { title: 'Изменённое название длиннее' },
   });
 
   const delta = await jsonRequest(fixture.app, 'POST', CHANGES, { known: versionsOf(initial) });
 
-  assert.equal(countReads(), 1);
+  assert.deepEqual(await stats(), before);
   assert.deepEqual(headsOf(delta).map((head) => head.id), [chats[0].id]);
 });
 
-test('LIST-POINT: карточка проверяет только свой файл, внешняя запись меняет ревизию', async (t) => {
+test('LIST-POINT: адресный запрос не сканирует соседей, второй владелец отклонён', async (t) => {
   const chats = [sampleChat('point-one'), sampleChat('point-two')];
   const fixture = await listFixture(t, chats);
   const initial = await jsonRequest(fixture.app, 'GET', LIST);
-  const watched = new Set(chats.map((chat) => chatPath(fixture, chat)));
-  const stats = t.mock.method(fs, 'stat');
+  const calls = t.mock.method(HistoryClient.prototype, 'call');
   const route = '/api/chat/store/head/point-one';
 
   await jsonRequest(fixture.app, 'GET', route);
-  assert.deepEqual(stats.mock.calls.flatMap(({ arguments: [file] }) =>
-    watched.has(String(file)) ? [file] : []), [chatPath(fixture, chats[0])]);
 
-  await execute(process.execPath, ['--eval', [
-    'const fs = require("node:fs");',
-    'const file = process.argv[1];',
-    'const chat = JSON.parse(fs.readFileSync(file, "utf8"));',
-    'chat.title = "Внешняя правка";',
-    'const temp = file + ".tmp";',
-    'fs.writeFileSync(temp, JSON.stringify(chat));',
-    'fs.renameSync(temp, file);',
-  ].join('\n'), chatPath(fixture, chats[0])]);
+  const lookups = calls.mock.calls.map((call) => call.arguments);
+
+  assert.deepEqual(lookups, [['snapshot', 'point-one']]);
+
+  const reader = new URL('../../server/src/lib/chat/storage/client.ts', import.meta.url);
+
+  const repeated = await execute(process.execPath, ['--input-type=module', '--eval', `
+    import { HistoryClient } from '${reader.href}';
+
+    try {
+      const client = await HistoryClient.open(process.argv[1]);
+
+      await client.close();
+    } catch (error) {
+      console.log(error.code);
+    }
+  `, fixture.config.chatsDir]);
+
+  assert.equal(repeated.stdout.trim(), 'history_busy');
+  await writeChat(fixture, { ...await readChat(fixture, chats[0]), title: 'Внешняя правка' });
 
   const delta = await jsonRequest(fixture.app, 'POST', CHANGES, { known: versionsOf(initial) });
   const revised = (await jsonRequest(fixture.app, 'GET', route)).head;
@@ -222,8 +225,7 @@ test('LIST-DELTA: версии переживают равные даты, ар�
 
   const known = versionsOf(initial);
 
-  // Внешняя правка сохраняет уже мигрированную запись и её служебные поля.
-  // Иначе следующий старт закономерно меняет байты старого формата и его digest.
+  // Второй автор сохраняет запись со служебными полями миграции.
   const savedOne = await readChat(fixture, one);
 
   await writeChat(fixture, {
@@ -231,15 +233,11 @@ test('LIST-DELTA: версии переживают равные даты, ар�
     title: 'Правка без изменения времени',
     archived: true,
   });
-  await fs.rm(chatPath(fixture, two));
-  // Новая запись уже в серверной нормализованной форме: рестарт не должен
-  // менять байты и, следом, digest (так же делает серверный автор ленты).
+  await jsonRequest(fixture.app, 'DELETE', `/api/chat/store/chat/${two.id}`);
+  // При перезапуске нормализованная запись сохранит версию.
   await writeChat(fixture, {
-    ...sampleChat('delta-new'),
-    schema: 2,
-    surface: 'chats',
-    modelRefState: { state: 'resolved' },
-    sessionBindingState: { state: 'none' },
+    ...savedOne,
+    id: 'delta-new',
   });
 
   const delta = await jsonRequest(fixture.app, 'POST', CHANGES, { known });
@@ -268,13 +266,10 @@ test('LIST-DELTA: версии переживают равные даты, ар�
 
   const restarted = await listFixture(t, [], { root: fixture.root });
 
-  // Первый читатель после рестарта доканчивает миграцию внешнего файла
-  // (writeChat сеет JSON напрямую), второй сверяется уже по серверным байтам.
-  await jsonRequest(restarted.app, 'GET', LIST);
-
   const after = await jsonRequest(restarted.app, 'GET', LIST);
   const empty = await jsonRequest(restarted.app, 'POST', CHANGES, { known: versionsOf(after) });
 
+  assert.deepEqual(versionsOf(after), versionsOf(current));
   assert.deepEqual(headsOf(empty), []);
   assert.deepEqual(empty.gone, []);
 
@@ -286,118 +281,80 @@ test('LIST-DELTA: версии переживают равные даты, ар�
   assert.equal(two.id in versionsOf(after), false);
 });
 
-test('LIST-PERSISTENT: рестарт сверяет stat, реестр и изменённые файлы', async (t) => {
+test('LIST-PERSISTENT: смена реестра меняет только карточки, версии переживают рестарт', async (t) => {
   const chats = [sampleChat('persist-one', { effort: 'high', mode: 'plan' }), sampleChat('persist-two')];
   const fixture = await listFixture(t, chats);
   const initial = await jsonRequest(fixture.app, 'GET', LIST);
 
   await fixture.app.close();
 
-  const reads = t.mock.method(fs, 'readFile');
-  const chatReads = () => reads.mock.calls.filter((call) =>
-    chats.some((chat) => String(call.arguments[0]) === chatPath(fixture, chat))).length;
-
-  assert.deepEqual(await restartedHistory(fixture).webHeads(), headsOf(initial));
-  assert.equal(chatReads(), 0, 'неизменный каталог не читает истории после рестарта');
-  await restartedHistory(fixture, {
+  const writing = restartedHistory(fixture, {
     'test-provider': [{ id: 'test-model', efforts: ['high'] }],
-  }).prepareWeb();
-  assert.equal(chatReads(), 0, 'динамические усилия модели не влияют на миграцию чатов');
+  });
 
-  const writing = restartedHistory(fixture);
-
+  assert.deepEqual(await writing.webHeads(), headsOf(initial));
   await writing.patchExecution(chats[1].id, (current) => ({ ...current, title: 'После записи' }));
-  await writing.webHeads();
 
-  const afterWrite = chatReads();
+  const afterWrite = await writing.webHeads();
 
-  await restartedHistory(fixture).webHeads();
-  assert.equal(chatReads(), afterWrite, 'нормализованная запись тоже прогревает кэш следующего процесса');
+  assert.equal((await writing.request('stats')).reads.messages, 0);
+  await writing.closeCatalog();
 
-  const chat = await readChat(fixture, chats[0]);
-  const before = await fs.stat(chatPath(fixture, chat));
+  const current = restartedHistory(fixture);
 
-  await writeChat(fixture, { ...chat, title: 'Название' });
-  await fs.utimes(chatPath(fixture, chat), before.atimeMs / 1000, before.mtimeMs / 1000);
-  assert.equal((await fs.stat(chatPath(fixture, chat))).size, before.size);
+  assert.deepEqual(await current.webHeads(), afterWrite);
+  assert.equal((await current.request('stats')).reads.messages, 0);
+  await current.closeCatalog();
 
-  const baseline = chatReads();
-  const changed = await restartedHistory(fixture).webHeads();
+  const changed = restartedHistory(fixture, {});
 
-  assert.equal(chatReads() - baseline, 1, 'перечитывается только изменённый файл');
-  assert.equal(changed.find((head) => head.id === chat.id).title, 'Название');
-
-  const migrationReads = chatReads();
-
-  await restartedHistory(fixture, {}).prepareWeb();
-  assert.equal(chatReads() - migrationReads, 2, 'смена реестра повторяет прежнюю миграцию');
+  await changed.prepareWeb();
+  assert.equal((await changed.request('stats')).reads.messages, 0);
   assert.equal((await readChat(fixture, chats[1])).modelRefState.state, 'unknown_provider');
+  await changed.closeCatalog();
 });
 
-test('LIST-PERSISTENT-BAD: битый, чужой и неподдерживаемый кэш перестраивается', async (t) => {
+test('LIST-PERSISTENT-BAD: чужой файловый кэш не подменит каталог или перенос', async (t) => {
   const chat = sampleChat('cache-rebuild');
   const fixture = await listFixture(t, [chat]);
   const initial = await jsonRequest(fixture.app, 'GET', LIST);
 
   await fixture.app.close();
 
-  const file = path.join(fixture.config.chatsDir, '.web-heads.json');
-  const original = JSON.parse(await fs.readFile(file, 'utf8'));
-  const brokenEntries = JSON.stringify({
-    [chat.id]: { file: '../../escape.json' },
-  });
-  const invalidShape = JSON.parse(original.entries);
+  const root = fixture.config.chatsDir;
+  const file = path.join(root, '.web-heads.json');
+  const broken = '{"entries":{"cache-rebuild":{"file":"../../escape.json"}}}';
 
-  invalidShape[chat.id].web.lastReply = { key: 17, text: null };
+  await fs.writeFile(file, broken);
 
-  const invalidEntries = JSON.stringify(invalidShape);
-  const variants = [
-    '{',
-    JSON.stringify({ ...original, root: '/other-catalog' }),
-    JSON.stringify({ ...original, format: 999 }),
-    JSON.stringify({ ...original, digest: 'broken' }),
-    JSON.stringify({
-      ...original,
-      entries: brokenEntries,
-      digest: createHash('sha256').update(brokenEntries).digest('hex'),
-    }),
-    JSON.stringify({
-      ...original,
-      entries: invalidEntries,
-      digest: createHash('sha256').update(invalidEntries).digest('hex'),
-    }),
-  ];
+  const history = restartedHistory(fixture);
+  const heads = await history.webHeads();
 
-  for (const variant of variants) {
-    await fs.writeFile(file, variant);
+  assert.deepEqual(heads, headsOf(initial));
+  assertLight(heads);
+  await history.closeCatalog();
+  assert.equal(await fs.readFile(file, 'utf8'), broken);
 
-    const heads = await restartedHistory(fixture).webHeads();
-
-    assert.deepEqual(heads, headsOf(initial));
-    assertLight(heads);
-    assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
-    assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).format, 3);
+  if (process.platform !== 'win32') {
+    assert.equal((await fs.stat(storagePaths(root).file)).mode & 0o777, 0o600);
   }
 });
 
-test('LIST-PERSISTENT-WRITE: отказ записи производного кэша не закрывает историю', async (t) => {
+test('LIST-PERSISTENT-WRITE: неподдерживаемую версию БД не перезаписываем', async (t) => {
   const fixture = await listFixture(t, [sampleChat('cache-write-failed')]);
-  const initial = await jsonRequest(fixture.app, 'GET', LIST);
 
   await fixture.app.close();
-  await fs.unlink(path.join(fixture.config.chatsDir, '.web-heads.json'));
 
-  const write = fs.writeFile.bind(fs);
+  const file = storagePaths(fixture.config.chatsDir).file;
+  const db = new DatabaseSync(file);
 
-  t.mock.method(fs, 'writeFile', async (file, ...args) => {
-    if (path.basename(String(file)).startsWith('.web-heads.json.')) {
-      throw Object.assign(new Error('Кэш недоступен для записи'), { code: 'EACCES' });
-    }
+  db.exec('PRAGMA user_version=999');
+  db.close();
 
-    return write(file, ...args);
-  });
+  const original = await fs.readFile(file);
 
-  assert.deepEqual(await restartedHistory(fixture).webHeads(), headsOf(initial));
+  await assert.rejects(restartedHistory(fixture).webHeads(), { code: 'history_schema' });
+  assert.deepEqual(await fs.readFile(file), original);
 });
 
 test('LIST-WORKTREE: занятость папки переживает перезапуск, путь не выходит в список', async (t) => {
@@ -428,6 +385,7 @@ test('LIST-WORKTREE: занятость папки переживает пере
     assert.equal(counts.get(root), 2);
     assert.equal(counts.get(root + '-other'), 0);
     assert.equal(JSON.stringify(await store.webHeads()).includes(root), false);
+    await store.closeCatalog();
   }
 });
 
@@ -448,11 +406,10 @@ test('LIST-RECOVERY: шапки выбирают только незавершё
     await writeChat(fixture, chat);
   }
 
-  const history = restartedHistory(fixture);
-
-  assert.deepEqual((await history.workdirRecoveryIds()).sort(), ['recovery-claim', 'recovery-ready']);
-  assert.deepEqual((await restartedHistory(fixture).workdirRecoveryIds()).sort(),
-    ['recovery-claim', 'recovery-ready']);
+  for (const history of [restartedHistory(fixture), restartedHistory(fixture)]) {
+    assert.deepEqual((await history.workdirRecoveryIds()).sort(), ['recovery-claim', 'recovery-ready']);
+    await history.closeCatalog();
+  }
 });
 
 test('LIST-PREPARATION: запрос ожидания разрешений отвечает до окончания прогрева', {
@@ -525,7 +482,7 @@ test('SEARCH-CONTRACT: весь текст, первое совпадение и
   }
 });
 
-test('SEARCH-CACHE: новые запросы используют тексты, правка и удаление инвалидируют кэш', async (t) => {
+test('SEARCH-INDEX: правка, архив и удаление меняют выдачу к моменту ответа', async (t) => {
   const chat = sampleChat('search-cached', {
     messages: [{ role: 'user', text: 'Первый ТоКен' }],
   });
@@ -533,13 +490,19 @@ test('SEARCH-CACHE: новые запросы используют тексты,
   const search = (query, archived = 0) => jsonRequest(fixture.app, 'GET',
     `${SEARCH}?q=${encodeURIComponent(query)}&archived=${archived}`);
   const first = await search('токен');
-  const reads = t.mock.method(fs, 'readFile');
-  const chatReads = () => reads.mock.calls.filter((call) =>
-    /^search-(cached|unchanged)\.json$/.test(path.basename(String(call.arguments[0])))).length;
+  const history = restartedHistory(fixture);
+
+  t.after(() => history.closeCatalog());
+
+  const before = (await history.request('stats')).reads;
 
   assert.deepEqual(await search('токен'), first);
+  assert.deepEqual((await history.request('stats')).reads, before);
   assert.equal((await search('первый')).matches[0].snippetSource, 'Первый ТоКен');
-  assert.equal(chatReads(), 0, 'кэш повторно используется также другим запросом');
+  assert.deepEqual((await history.request('stats')).reads, {
+    ...before,
+    bytes: before.bytes + Buffer.byteLength(JSON.stringify('Первый ТоКен')),
+  });
 
   const current = await readChat(fixture, chat);
   const changed = { ...current, messages: [{ role: 'assistant', text: 'Второй Маркер' }] };
@@ -548,40 +511,11 @@ test('SEARCH-CACHE: новые запросы используют тексты,
   assert.deepEqual((await search('токен')).matches, []);
   assert.equal((await search('маркер')).matches[0].snippetSource, 'Второй Маркер');
 
-  const afterChange = chatReads();
-
-  await search('второй');
-  assert.equal(chatReads(), afterChange);
-  assert.equal(reads.mock.calls.some((call) =>
-    path.basename(String(call.arguments[0])) === 'search-unchanged.json'), false);
-
   await writeChat(fixture, { ...changed, archived: true });
-
-  /**
-   * Событие файловой системы может прийти позже завершения записи.
-   * Повторяем поиск до обновления кэша с ограничением общего времени.
-   */
-  const until = async (fn, what) => {
-    const deadline = Date.now() + 5000;
-
-    for (;;) {
-      if (await fn()) {
-        return;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`не дождались: ${what}`);
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  };
-
-  await until(async () => (await search('маркер')).matches.length === 0, 'правка архива инвалидировала кэш');
-  await until(async () => (await search('маркер', 1)).matches.length > 0,
-    'архивный поиск нашёл переехавший чат');
+  assert.equal((await search('маркер')).matches.length, 0);
   assert.equal((await search('маркер', 1)).matches[0].id, chat.id);
-  await fs.unlink(chatPath(fixture, chat));
-  await until(async () => (await search('маркер', 1)).matches.length === 0, 'unlink инвалидировал кэш');
+  await jsonRequest(fixture.app, 'DELETE', `/api/chat/store/chat/${chat.id}`);
+  assert.equal((await search('маркер', 1)).matches.length, 0);
 });
 
 test('SEARCH-ALL: совпадения не теряются после обычного лимита страницы', async (t) => {
@@ -668,7 +602,7 @@ test('HEAD-PATCH-REJECT: запрещённые поля и типы не зап
 
   await jsonRequest(fixture.app, 'GET', '/api/chat/store/list');
 
-  const original = await fs.readFile(chatPath(fixture, chat), 'utf8');
+  const original = await readChat(fixture, chat);
 
   // model — разрешённое view-поле (контракт §7); запрещённые — лента, папка и мусор.
   for (const patch of [{ messages: [] }, { workdir: {} }, { unknown: 1 },
@@ -681,7 +615,7 @@ test('HEAD-PATCH-REJECT: запрещённые поля и типы не зап
     });
 
     assert.equal(response.statusCode, 400, JSON.stringify(patch));
-    assert.equal(await fs.readFile(chatPath(fixture, chat), 'utf8'), original);
+    assert.deepEqual(await readChat(fixture, chat), original);
   }
 
   const missing = await fixture.app.inject({

@@ -58,7 +58,13 @@ async function dispatch(message) {
       root: message.root,
       env: message.env,
       vendor,
-      config: message.config,
+      // Тест делит профиль доступа между процессами. Каталог истории
+      // принадлежит только одному серверу, включая привязки исполнителей.
+      config: {
+        ...message.config,
+        chatsDir: path.join(message.root, `chats-${process.pid}`),
+        chatBindingsDir: path.join(message.root, `bindings-${process.pid}`),
+      },
       ...(message.config.accessFactoryFixture ? { factoryState: factoryState(message.config) } : {}),
       fault(point) {
         if (point === message.faultPoint) {

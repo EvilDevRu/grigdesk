@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
+import { migrateFixture, seedChat } from './history.mts';
 import chatModule from '../../../server/src/modules/chat/index.ts';
 
 const requireFromServer = createRequire(new URL('../../../server/package.json', import.meta.url));
@@ -111,11 +112,17 @@ export function controlledExecutor({ id = 'test-provider' } = {}) {
 }
 
 /**
+ * @typedef {{ root: string, config: { chatsDir: string } }} ChatFixturePaths
+ * @typedef {import('fastify').FastifyInstance} ChatTestServer
+ * @typedef {(app: ChatTestServer, ctx: ChatFixturePaths) => void | Promise<void>} BeforeChat
+ */
+
+/**
  * Модуль чата во временном каталоге. `sse` — куда уходят события: по умолчанию они
  * только копятся в `events`, тест может раздавать их окнам через `onEvent`.
  */
 export async function chatAppFixture(t, {
-  executor,
+  executor = /** @type {ReturnType<typeof controlledExecutor>['executor'] | undefined} */ (undefined),
   prefs: givenPrefs = null,
   root: givenRoot = '',
   onEvent = null,
@@ -124,7 +131,7 @@ export async function chatAppFixture(t, {
   shutdownGraceMs = 30,
   shutdownInterruptMs = 150,
   extraRoutes = null,
-  beforeChat = null,
+  beforeChat = /** @type {BeforeChat | null} */ (null),
   taskEnv = null,
   modelsRegistry = async () => ({ 'test-provider': [{ id: 'test-model', efforts: [] }] }),
   syntheticPorts = {},
@@ -185,6 +192,7 @@ export async function chatAppFixture(t, {
 
   app.chatConfig = config;
   await beforeChat?.(app, { root, config });
+  await migrateFixture(config.chatsDir);
 
   await app.register(chatModule, {
     config,
@@ -254,16 +262,12 @@ export async function chatAppFixture(t, {
 
 /**
  * Посеять сохранённый чат с моделью теста: история пишется сервером, а клиентский
- * PUT удалён, поэтому фикстура кладёт файл напрямую в каталог тестовой папки данных.
+ * PUT удалён, поэтому фикстура передаёт серверу полную синтетическую ленту.
  */
 export async function saveChat(app, id, extra = {}) {
   const config = app.chatConfig;
   const createdAt = extra.createdAt || Date.UTC(2026, 8, 1);
-  const month = new Date(createdAt).toISOString().slice(0, 7);
-  const file = path.join(config.chatsDir, month, `${id}.json`);
-
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, JSON.stringify({
+  const result = await seedChat(config.chatsDir, {
     id,
     title: extra.title || `Чат ${id}`,
     modelRef: TEST_MODEL_REF,
@@ -283,23 +287,18 @@ export async function saveChat(app, id, extra = {}) {
     ...(extra.mode !== undefined ? { mode: extra.mode } : {}),
     ...(extra.workdirState ? { workdirState: extra.workdirState } : {}),
     ...(extra.extra || {}),
-  }));
+  });
 
-  return { id, file };
+  return { id, revision: result.receipt.revision };
 }
 
 /**
- * Посеять чат целиком (бывший seeding через PUT истории): пишет файл ленты напрямую,
- * как это делал сервер при приёме записи. Окно-читатель такие чаты просто перечитывает.
+ * Загрузка полной записи через серверное хранилище фикстуры.
+ * В том числе имитирует второе устройство с очередью записи того же чата.
  */
 export async function seedChatFile(appOrConfig, chat) {
   const config = appOrConfig?.chatConfig ?? appOrConfig;
   const createdAt = chat.createdAt || Date.UTC(2026, 8, 1);
-  const month = new Date(createdAt).toISOString().slice(0, 7);
-  const file = path.join(config.chatsDir, month, `${chat.id}.json`);
-
-  await fs.mkdir(path.dirname(file), { recursive: true });
-
   const record = {
     schema: 2,
     surface: 'chats',
@@ -310,7 +309,9 @@ export async function seedChatFile(appOrConfig, chat) {
     createdAt,
   };
 
-  await fs.writeFile(file, JSON.stringify(record));
+  const result = await seedChat(config.chatsDir, record);
+
+  record.revision = result.receipt.revision;
 
   return {
     statusCode: 200,
@@ -318,7 +319,7 @@ export async function seedChatFile(appOrConfig, chat) {
     body: JSON.stringify({
       ok: true,
       written: true,
-      revision: chat.revision ?? 1,
+      revision: record.revision,
     }),
     json: () => ({
       ok: true,

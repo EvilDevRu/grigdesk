@@ -6,6 +6,7 @@ import test from 'node:test';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { projectRepos } from '../../server/src/lib/projects.ts';
 import { resolveChatWorkdir } from '../../server/src/lib/chat/workdir.ts';
+import { inspectHistory, storedChat } from './helpers/history.mts';
 import { writeChat } from './helpers/chat-list.js';
 import { TEST_MODEL_REF } from './helpers/chat-turns.js';
 import {
@@ -24,6 +25,7 @@ async function metaFixture(t) {
     isProjectDeleted: (id) => deleted && id === 'demo',
   });
 
+  t.after(() => history.closeCatalog());
   await history.saveOne(pdChat('old'), false);
   await history.saveMeta({
 
@@ -47,12 +49,14 @@ async function metaFixture(t) {
 
 test('PD-meta: удаляется только default/recent указанного проекта', async (t) => {
   const f = await metaFixture(t);
-  const before = await f.history.scan();
+  const before = storedChat(path.join(f.root, 'chats'), 'old');
   let finalized = false;
 
   assert.equal(typeof f.history.withProjectPreferencesRemoved, 'function', 'очистка меты отсутствует');
   await f.history.withProjectPreferencesRemoved('demo', () => {
-    const published = JSON.parse(requireRead(path.join(f.root, 'chats', 'meta.json'), 'utf8'));
+    const published = inspectHistory(path.join(f.root, 'chats'), (db) => {
+      return JSON.parse(db.get("SELECT value FROM settings WHERE key='meta'").value);
+    });
 
     assert.deepEqual(published.defWorkdir, { kind: 'grigdesk' });
     assert.equal(published.recentWorkdirs.some((item) => item.projectId === 'demo'), false);
@@ -70,25 +74,25 @@ test('PD-meta: удаляется только default/recent указанног
   assert.equal(meta.activeId, 'old');
   assert.equal(meta.defMode, 'plan');
   assert.equal(meta.defEffort, 'high');
-  assert.deepEqual(await f.history.scan(), before);
+  assert.deepEqual(storedChat(path.join(f.root, 'chats'), 'old'), before);
 });
 
 test('PD-meta-race: поздний saveMeta не возвращает удалённый default', async (t) => {
   const f = await metaFixture(t);
   const entered = pdDeferred();
   const release = pdDeferred();
-  const writeAtomic = f.history.writeAtomic.bind(f.history);
+  const request = f.history.request.bind(f.history);
   let pause = true;
 
   assert.equal(typeof f.history.withProjectPreferencesRemoved, 'function', 'очистка меты отсутствует');
-  f.history.writeAtomic = async (...args) => {
-    if (pause && args[0].endsWith('meta.json')) {
+  f.history.request = async (...args) => {
+    if (pause && args[0] === 'saveMeta') {
       pause = false;
       entered.resolve();
       await release.promise;
     }
 
-    return writeAtomic(...args);
+    return request(...args);
   };
 
   const saving = f.history.saveMeta({ defEffort: 'low' });
@@ -116,23 +120,14 @@ test('PD-meta-race: поздний saveMeta не возвращает удалё
 for (const fault of ['json', 'EACCES']) {
   test(`PD-meta-read-error: повреждение меты не вызывает finalize (${fault})`, async (t) => {
     const f = await metaFixture(t);
-    const file = path.join(f.root, 'chats', 'meta.json');
+    const before = await f.history.readMetaRaw();
     let finalized = false;
-
-    assert.equal(typeof f.history.withProjectPreferencesRemoved, 'function', 'строгая очистка отсутствует');
-
-    if (fault === 'json') {
-      await fs.writeFile(file, '{сломано');
-    }
-
-    const bytes = await fs.readFile(file);
-    const readFile = fs.readFile.bind(fs);
-    const mock = t.mock.method(fs, 'readFile', async (name, ...args) => {
-      if (fault === 'EACCES' && String(name) === file) {
-        throw Object.assign(new Error('нет доступа к мете'), { code: 'EACCES' });
+    const mock = t.mock.method(f.history, 'readMetaRaw', async () => {
+      if (fault === 'json') {
+        return JSON.parse('{сломано');
       }
 
-      return readFile(name, ...args);
+      throw Object.assign(new Error('нет доступа к мете'), { code: 'EACCES' });
     });
 
     await assert.rejects(f.history.withProjectPreferencesRemoved('demo', () => {
@@ -140,8 +135,7 @@ for (const fault of ['json', 'EACCES']) {
     }));
     mock.mock.restore();
     assert.equal(finalized, false);
-    assert.equal((await fs.readFile(file)).equals(bytes), true);
-    await fs.writeFile(file, '{}');
+    assert.deepEqual(await f.history.readMetaRaw(), before);
     await f.history.withProjectPreferencesRemoved('demo', () => {
       finalized = true;
     });
@@ -412,8 +406,7 @@ for (const fault of ['write', 'meta']) {
     assert.equal(typeof f.service.remove, 'function', 'remove отсутствует');
 
     const open = fs.open.bind(fs);
-    const metaPath = path.join(h.config.chatsDir, 'meta.json');
-    const readFile = fs.readFile.bind(fs);
+    const readMeta = ChatHistoryStore.prototype.readMetaRaw;
     let fail = true;
     const openMock = t.mock.method(fs, 'open', async (file, ...args) => {
       if (fail && fault === 'write' && String(file).includes('project-workspaces')) {
@@ -422,12 +415,12 @@ for (const fault of ['write', 'meta']) {
 
       return open(file, ...args);
     });
-    const readMock = t.mock.method(fs, 'readFile', async (file, ...args) => {
-      if (fail && fault === 'meta' && String(file) === metaPath) {
+    const readMock = t.mock.method(ChatHistoryStore.prototype, 'readMetaRaw', async function() {
+      if (fail && fault === 'meta') {
         throw Object.assign(new Error('сбой чтения меты'), { code: 'EACCES' });
       }
 
-      return readFile(file, ...args);
+      return readMeta.call(this);
     });
 
     await assert.rejects(f.service.remove('demo', 2), (error) => {
@@ -452,6 +445,7 @@ test('PD-H-reference-race: summary свободен, finish после удал�
   const history = new ChatHistoryStore({ chatsDir: path.join(f.root, 'chats') });
   const chat = pdChat('moving', { kind: 'path', path: f.appRoot });
 
+  t.after(() => history.closeCatalog());
   await history.saveOne(chat, false);
 
   const entered = pdDeferred();

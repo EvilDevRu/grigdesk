@@ -204,15 +204,15 @@ test('слитая рассылка должна сохранить измене
   windows.push(a, b);
   t.mock.timers.enable({ apis: ['setTimeout'] });
 
-  const read = ChatHistoryStore.prototype.readEntry;
+  const read = ChatHistoryStore.prototype.catalogHead;
   const entered = Promise.withResolvers();
   const gate = Promise.withResolvers();
   let held = false;
 
   t.after(() => gate.resolve());
-  t.mock.method(ChatHistoryStore.prototype, 'readEntry', async function (id) {
+  t.mock.method(ChatHistoryStore.prototype, 'catalogHead', async function (head) {
     const inBroadcast = new Error().stack.includes('broadcastChatStore');
-    const entry = await read.call(this, id);
+    const entry = await read.call(this, head);
 
     if (!held && inBroadcast) {
       held = true;

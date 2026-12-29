@@ -3,7 +3,8 @@ import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitl
 import { ChatCatalogPaging } from '../../lib/chat/catalogPaging.ts';
 import { ChatCommandCatalogs } from '../../lib/chat/commandCatalog.ts';
 import { reserveExecutorAccess } from '../../lib/accessProfiles/adapter.ts';
-import { historyWindow } from '../../lib/chat/historyWindow.ts';
+import type { HistoryPage } from '../../lib/chat/storage/contract.ts';
+import { sendHistory } from '../../lib/chat/clientHistory.ts';
 
 import { applyChatSpeed } from '../../lib/chat/speed.ts';
 import { isChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
@@ -11,7 +12,6 @@ import type { HelpService } from '../../lib/help/service.ts';
 import { buildRouteAgentContext, ROUTE_AGENT_INSTRUCTIONS } from '../routes/routeAgentContext.ts';
 import { routeAuthoringToken, routePermissionToken } from '../../lib/chat/routeAuthoringToken.ts';
 import { withHelpHint } from '../../lib/chat/helpHint.ts';
-import { projectWebChatHead } from '../../../../shared/chat/chatListProjection.ts';
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
 import { ChatProjectWorkspaces } from '../../lib/chat/projectWorkspaces.ts';
 import { ChatArtifactRuns } from '../../lib/chat/artifactRuns.ts';
@@ -67,7 +67,9 @@ import {
   routeChatProfile,
   ROUTE_CHAT_PURPOSE,
 } from '../../lib/chat/historyStore.ts';
-import { clearedBeforeUpgrade, recoverTurnHistory } from '../../lib/chat/legacyTurnHistory.ts';
+import {
+  clearedBeforeUpgrade, recoverTurnHistory, restoredWorkspace,
+} from '../../lib/chat/legacyTurnHistory.ts';
 import { ChatHistoryWriter } from '../../lib/chat/historyWriter.ts';
 import type { TurnFinal, UsageSnapshot } from '../../lib/chat/historyWriter.ts';
 import { ChatSessionBindingStore } from '../../lib/chat/sessionBindingStore.ts';
@@ -75,11 +77,13 @@ import { ChatTurnLocks } from '../../lib/chat/turnLocks.ts';
 import { ChatTurnLedger, TURN_ID_RE } from '../../lib/chat/turnLedger.ts';
 import { chatTurnErrorMessage } from '../../lib/chat/turnError.ts';
 import { ChatInTurnLedger } from '../../lib/chat/inTurnLedger.ts';
+import { LiveSteps } from '../../lib/chat/liveSteps.ts';
 import { ChatAssistantPublisher } from '../../lib/chat/assistantPublisher.ts';
 import type { StreamBlock } from '../../lib/chat/assistantPublisher.ts';
 import { InTurnHistory } from '../../lib/chat/inTurnHistory.ts';
 import { waitingIdentity } from '../../lib/chat/waitingIdentity.ts';
 import { writeDurableFile } from '../../lib/durableFile.ts';
+import { assertFreeReceipt, hasResult, readReceipt, receiptFiles } from '../../lib/chat/receiptFiles.ts';
 import { InTurnMessages } from '../../lib/chat/inTurnMessages.ts';
 import { ChatBackgroundRuns, visibleExtraDirs } from '../../lib/chat/backgroundRuns.ts';
 import { ChatScheduledTurns } from '../../lib/chat/scheduledTurns.ts';
@@ -105,6 +109,7 @@ import type { ContinuableKind } from '../../lib/chat/turnFailures.ts';
 import {
   chatAttachmentsBlock,
   describeChatAttachment,
+  openChatAttachment,
   resolveChatAttachment,
   resolveMessageAttachments,
   storeChatAttachment,
@@ -113,7 +118,6 @@ import { isWithinChatImageRoot, readChatImage } from '../../lib/chat/chatImages.
 import { withChatImageHint } from '../../lib/chat/imageHint.ts';
 import { withPluginDocsHint } from '../../lib/chat/pluginDocsHint.ts';
 import type { PluginDocsEntry } from '../../lib/pluginDocs.ts';
-import { stoppedTurnBrief } from '../../lib/chat/stoppedBrief.ts';
 import { autoDecision } from '../../lib/chat/autoApprove.ts';
 import { normalizeContextCache } from '../../lib/chat/contextCache.ts';
 import { normalizeContextUsage } from '../../../../shared/chat/chatContextUsage.ts';
@@ -160,8 +164,9 @@ import {
   projectRepoWorktrees, resolveChatWorkdir, resolveWorkdirCapability, resolveWorkdirSource, ChatWorkdirError,
 } from '../../lib/chat/workdir.ts';
 import type { ResolvedWorkdir } from '../../lib/chat/workdir.ts';
+import type { TurnWorkspace } from '../../lib/chat/workdirMemory.ts';
 import {
-  ChatWorkdirTransitions, displayWorkdirNotes, EMPTY_WORKDIR_MEMORY, workdirTaskId,
+  ChatWorkdirTransitions, EMPTY_WORKDIR_MEMORY, workdirTaskId,
 } from '../../lib/chat/workdirTransition.ts';
 import { PROFILE_RE, listProjects } from '../../lib/profiles.ts';
 import { normalizeSpeechSettings, speechSettingsRevision } from '../../lib/speechSettings.ts';
@@ -481,6 +486,10 @@ interface RunningTurn extends ChatContextUsage {
   tokens: number;
   tokensIsEstimate?: boolean;
   steps: ChatStep[];
+  historySteps?: LiveSteps;
+  historyFailure?: () => void;
+  protectArtifactLinks?: (text: string) => void;
+  historyClearId?: string;
   ac: AbortController;
   compact: boolean;
   workToolScopeKey: string;
@@ -588,7 +597,7 @@ interface TurnChannel {
   // Некому вернуть итог по HTTP: он доступен через серверную ленту.
   detached: () => boolean;
   // Записать итог в ленту и обновить журнал приёма.
-  park: (result: Record<string, unknown>) => Promise<void>;
+  park: (result: Record<string, unknown>, workdir?: TurnWorkspace) => Promise<void>;
   // Отказ или ошибка: у принятого хода итог сохраняется в ленте.
   refuse: (status: number, body: Record<string, unknown>) => unknown;
   // Событие нормального завершения принятого хода ждёт освобождения его резерва.
@@ -761,7 +770,13 @@ const SUMMARY_PROMPT = `Сожми наш разговор в рабочую в�
 — что уже сделано и что осталось;
 — договорённости и ограничения, о которых просил человек.`;
 
-async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
+/**
+ * Получатель owned позволяет снять блокировку даже при сбое регистрации.
+ * Восстановление журналов и запуск фоновых задач требуют владения папкой.
+ */
+async function registerChat(
+  instance: FastifyInstance, opts: ChatModuleOptions, owned: (history: ChatHistoryStore) => void,
+) {
   const fastify = instance as FastifyInstance & { sse: SseBus };
   const {
     factoryState, config, claudeAuth, internalToken, prefs, speechRuntime,
@@ -836,53 +851,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     return id && (await listProjects(config, prefs, 'all')).includes(id) ? id : null;
   }
 
-  if (artifactRuns) {
-    const stopRotation = new AbortController();
-    let rotation: Promise<void> | undefined;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let pending: ReturnType<typeof setTimeout> | undefined;
-    const rotate = () => {
-      if (stopRotation.signal.aborted) {
-        return;
-      }
-
-      rotation ??= artifactRuns.sweep(Date.now(), stopRotation.signal).then((errors) => {
-        if (errors) {
-          fastify.log.warn({ errors }, 'чат: часть просроченных артефактов осталась до следующей ротации');
-        }
-      }).catch(() => {
-        if (!stopRotation.signal.aborted) {
-          fastify.log.warn('чат: не удалось проверить срок хранения артефактов');
-        }
-      }).finally(() => {
-        rotation = undefined;
-      });
-    };
-
-    // Серия коротких ходов требует одного замера. Плановая проверка сроков
-    // нужна и машине, на которой давно не открывали чат.
-    artifactRuns.onManagedFinish = () => {
-      pending ??= setTimeout(() => {
-        pending = undefined;
-        rotate();
-      }, 5 * 60 * 1000).unref();
-    };
-    setImmediate(rotate);
-
-    fastify.addHook('onReady', async () => {
-      rotate();
-      timer = setInterval(rotate, 60 * 60 * 1000);
-      timer.unref();
-    });
-    fastify.addHook('onClose', async () => {
-      clearInterval(timer);
-      clearTimeout(pending);
-      artifactRuns.onManagedFinish = undefined;
-      stopRotation.abort();
-      await rotation;
-    });
-  }
-
   /** Один UDS живёт вместе с chat scope и переиспользуется живым CLI-процессом. */
   async function ensureWorkIpc(scopeKey: string, workToolsValue: WorkToolsPort) {
     const current = workIpcs.get(scopeKey);
@@ -941,6 +909,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     },
   });
 
+  await history.open(true);
+  owned(history);
   fastify.addHook('onClose', async () => history.closeCatalog());
 
   if (artifactRuns) {
@@ -958,7 +928,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    * Рассылка изменения чата всем окнам вместе со свежей шапкой: получателю не нужен
    * отдельный GET head, чтобы поправить строку списка или метку непрочитанного.
    * Писатель передаёт шапку опубликованной версии. Для других источников
-   * читается только изменённый файл. Более новый вызов или удаление
+   * читается только изменённая карточка. Более новый вызов или удаление
    * отменяют старую рассылку, чтобы задержанное чтение не возвращало прежнюю шапку.
    * Разные источники объединяются с пустым origin: ни одно окно не вправе
    * пропустить чужие изменения как собственное эхо последней записи.
@@ -971,7 +941,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const prior = storeBroadcasts.get(id);
     const origin = typeof extra.origin === 'string' ? extra.origin : '';
     const token = { origin: prior && prior.origin !== origin ? '' : origin };
-    let head: ReturnType<typeof projectWebChatHead> | null = null;
+    let head: WebChatHead | null = null;
 
     storeBroadcasts.set(id, token);
 
@@ -981,9 +951,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       } else {
         const entry = await history.readEntry(id);
 
-        head = entry ? await history.catalogHead(
-          projectWebChatHead(entry.chat, history.versionOf(entry.json)),
-        ) : null;
+        head = entry ? await history.catalogHead(entry.head) : null;
       }
     } catch {
       // Адресное чтение недоступно — получатель сверит шапку следующим запросом.
@@ -1039,6 +1007,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     dir: config.chatBindingsDir || path.join(config.chatsDir, '.bindings'),
   });
   const turnLocks = new ChatTurnLocks();
+  const finalWrites = new ChatTurnLocks();
+  let historyClosing = false;
   // Приём хода, очистка и удаление согласуются синхронно до первого await. Так история не исчезнет,
   // пока ход ещё только проходит strict preflight и потому не виден ни activeRuns,
   // ни turnLocks.
@@ -1051,13 +1021,28 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   const archivingChats = new Set<string>();
   // Журнал ходов, принятых по turnId: идемпотентность приёма, статус после F5 и итог
   // ходам, которые прошлый процесс не довёл до конца.
-  const turnLedger = new ChatTurnLedger({ dir: path.join(config.chatsDir, 'turns') });
-  const inTurnLedger = new ChatInTurnLedger({ dir: path.join(config.chatsDir, 'in-turn') });
+  const turnResultsDir = path.join(config.chatsDir, 'turn-results');
+  const pendingDir = path.join(config.chatsDir, 'pending');
+  const turnLedger = new ChatTurnLedger({
+    retain: (id) => hasResult([turnResultsDir, pendingDir], id),
+    dir: path.join(config.chatsDir, 'turns'),
+    checks: (entry) => history.withChatLock(entry.chatKey, () => history.request('admission', entry)),
+  });
+  const inTurnLedger = new ChatInTurnLedger({
+    dir: path.join(config.chatsDir, 'in-turn'),
+    sync: (changes) => history.request('syncReceipts', changes),
+  });
   // Единственный автор ленты: все изменения разговора (реплики, блоки, шаги, финалы,
   // метаданные) проходят через writer; нижний слой — атомарная запись historyStore.
   const historyWriter = new ChatHistoryWriter({ store: history, log: fastify.log });
   // Проекция разговора для модели читает ленту writer — один источник (контракт §2).
-  const inTurnHistory = new InTurnHistory({ writer: historyWriter });
+  const inTurnHistory = new InTurnHistory({
+    writer: historyWriter,
+    store: history,
+    ledger: inTurnLedger,
+    turns: turnLedger,
+    warn: () => fastify.log.warn('чат: отметка переноса уточнения требует повторной сверки'),
+  });
 
   // SSE `chat-store` — на каждую реальную запись ленты; no-op событий не порождает.
   historyWriter.on('changed', (event) => {
@@ -1065,11 +1050,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   });
   fastify.addHook('onClose', async () => {
     await historyWriter.drain();
+    await turnLedger.close();
+    await inTurnLedger.close();
+    await bindingStore.close();
   });
 
   // Координатор уточнений: приём и доставка живут отдельно от очереди обычных ходов.
   const inTurnMessages: InTurnMessages = new InTurnMessages({
     ledger: inTurnLedger,
+    save: (entry, duplicate) => inTurnHistory.save(entry, duplicate),
     // Источник блоков — память публикаций текущего запуска; durable-журнала больше нет.
     assistant: {
       byRun: (runId: string): StreamBlock[] => assistantPublisher.byRun(runId),
@@ -1084,14 +1073,32 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     nextSequence: (runId: string) => (
       inTurnMessages.hasRun(runId) ? inTurnMessages.nextSequence(runId) : 0
     ),
-    onMessage: (block: StreamBlock) => {
-      // Закрытый блок лёг в ленту (appendBlock внутри publisher): вместе с ним
-      // фиксируется и накопленная лента шагов этого запуска.
-      if (block.complete && block.chatKey) {
-        const run = activeRuns.get(block.chatKey);
+    capture: (chatKey, runId) => {
+      const run = activeRuns.get(chatKey);
 
-        if (run && run.runId === block.runId) {
-          void historyWriter.appendSteps(block.chatKey, block.runId, [...run.steps]).catch(() => {});
+      return run?.runId === runId ? run.historySteps?.capture() : undefined;
+    },
+    onFailure: ({ chatKey, runId, assistantMessageId }) => {
+      const current = activeRuns.get(chatKey);
+
+      if (current?.runId === runId) {
+        const block = assistantPublisher.get(runId, assistantMessageId);
+
+        if (block) {
+          current.protectArtifactLinks?.(block.text);
+        }
+
+        current.historyFailure?.();
+      }
+    },
+    onMessage: (block: StreamBlock) => {
+      // К концу длинного хода закрытый блок уже может покинуть память.
+      // Проверяем ссылки при публикации, не сканируя каждую дельту черновика.
+      if (block.complete || block.abandoned) {
+        const current = activeRuns.get(block.chatKey);
+
+        if (current?.runId === block.runId) {
+          current.protectArtifactLinks?.(block.text);
         }
       }
 
@@ -1268,7 +1275,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   }
 
   opts.dbChatAccess?.attach({
-    heads: () => history.webHeads(),
+    heads: (project) => catalogPaging.projectTargets(project),
     head: (key) => history.webHead(key),
     project: trustedWorkProject,
     active: activeDbRun,
@@ -1324,7 +1331,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     for (const key of keys) {
       try {
-        const record = key ? await history.readOne(key) : null;
+        const record = key ? await history.readMetadata(key) : null;
         const workspace = await workspaceOf(record || { workdir: { kind: 'grigdesk' } });
 
         for (const candidate of [workspace.cwd, ...workspace.extraDirs]) {
@@ -1587,7 +1594,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     let retainedProject;
     const unchanged = !selection || (selection.taskId === (record.taskId || null)
       && sameChatWorkdir(selection.workdir, record.workdir));
-    const saved = unchanged && record.id ? await history.readOne(record.id) : null;
+    const saved = unchanged && record.id ? await history.readMetadata(record.id) : null;
     const source = await resolveWorkdirSource({
       taskId: record.taskId || null,
       workdir: normalizeChatWorkdir(record.workdir) || { kind: 'grigdesk' },
@@ -1749,7 +1756,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
   /**
    * Незавершённые переходы выбираются из общей подготовки коротких шапок.
-   * Полные чаты читает только recover; остальные API доступны во время прогрева.
+   * Для каждого перехода достаточно состояния папки и признака начатого разговора.
    */
   async function recoverCatalogWorkdirs() {
     for (const id of await history.workdirRecoveryIds()) {
@@ -1774,7 +1781,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   });
 
   /**
-   * Адресный GET готового файла не ждёт соседние чаты. Если у самого разговора
+   * Адресный GET готовой карточки не ждёт соседние чаты. Если у самого разговора
    * осталась незавершённая рабочая папка, сначала действует прежний барьер восстановления.
    */
   async function readWebChat(id: string) {
@@ -1838,7 +1845,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   fastify.post<ChatRoute>('/api/chat/workdir/preview', async (request, reply) => {
     try {
       const body = request.body || {};
-      const record = body.chatKey ? await history.readOne(body.chatKey) : {
+      const record = body.chatKey ? await history.readMetadata(body.chatKey) : {
         modelRef: body.modelRef,
         taskId: null,
         workdir: { kind: 'grigdesk' },
@@ -1868,7 +1875,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
   fastify.get<{ Params: { id: string } }>('/api/chat/access/:id', async (request, reply) => {
     try {
-      const record = await history.readOne(request.params.id);
+      const record = await history.readMetadata(request.params.id);
       const ref = normalizeModelRef(record?.modelRef);
       const executor = ref ? await executorResolver(ref.provider) : null;
 
@@ -1909,20 +1916,40 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   });
 
   /**
-   * Старый префикс убираем только в ответе клиенту, после расчёта курсора по исходной истории.
-   * Реплики и другие заметки сохраняют свой текст, включая эмодзи в самих путях.
+   * Статусы из журнала имеют свои ревизии и сроки жизни. Добавляем
+   * их только в конверт страницы, не меняя ни сообщения, ни их курсор.
    */
-  function clientHistory(chat: StoredChat, windowed: boolean, before = '', limit = 40) {
-    const page = windowed ? historyWindow(chat, before, limit) : { chat };
+  async function sendClientPage(reply: FastifyReply, page: HistoryPage, fields: Record<string, unknown>) {
+    if (page.window && page.receiptIndices?.length) {
+      const receipts = await inTurnHistory.windowReceipts(page);
 
-    return { ...page, chat: displayWorkdirNotes(page.chat) };
+      if (receipts.length) {
+        const window = { ...page.window, receipts };
+
+        return sendHistory(reply, { ...page, window }, fields);
+      }
+    }
+
+    return sendHistory(reply, page, fields);
+  }
+
+  /**
+   * Старые ответы и окно используют одно согласованное чтение ленты.
+   * Версия относится к репликам до обработки служебных плашек для показа.
+   */
+  async function clientHistory(
+    reply: FastifyReply, id: string, windowed: boolean, fields: Record<string, unknown> = {},
+  ) {
+    const page = await history.clientPage(id, '', windowed ? 40 : undefined);
+
+    return page ? sendClientPage(reply, page, fields) : reply.code(404).send({ error: 'no_chat' });
   }
 
   fastify.post<ChatRoute>('/api/chat/workdir/change', async (request, reply) => {
     try {
       const chat = await workdirTransitions.change(String(request.body?.chatKey || ''), request.body);
 
-      return clientHistory(chat, request.query.window === '1');
+      return await clientHistory(reply, chat.id!, request.query.window === '1');
     } catch (error) {
       return workdirFailure(reply, error);
     }
@@ -2085,20 +2112,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       });
     }
 
-    // Контракт §11: уточнение — тоже реплика человека, durable сразу. Родительский
-    // turnId берётся у идущего хода; повтор messageId в ленте не создаёт дубль.
-    const parentTurnId = String(activeRuns.get(chatKey)?.turnId
-      || turnLedger.queued(chatKey).at(-1)?.turnId || '');
-
-    await historyWriter.appendUser(chatKey, {
-      role: 'user',
-      turnId: parentTurnId,
-      text,
-      sentAt: sentAt > 0 ? sentAt : Date.now(),
-      ...(attachments.length ? { attachments } : {}),
-      inTurn: { runId: targetRunId, messageId },
-    });
-
     return reply.code(202).send({ accepted: true, ...result.receipt });
   });
 
@@ -2133,7 +2146,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       const messages: Record<string, unknown> = {};
 
       for (const id of ids) {
-        messages[id] = IN_TURN_ID_RE.test(id) ? inTurnMessages.receipt(chatKey, id) : null;
+        messages[id] = IN_TURN_ID_RE.test(id) ? await inTurnMessages.stored(chatKey, id) : null;
       }
 
       return { messages };
@@ -2142,19 +2155,35 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     // Во время завершения память публикаций уже может быть снята. Из ленты
     // возвращаем те же завершённые блоки и исходные номера в общем курсоре запуска.
     const live = inTurnMessages.hasRun(runId) ? assistantPublisher.byRun(runId) : [];
-    const lastReceipt = inTurnLedger.byRun(runId).at(-1);
-    const blocks = live.length
-      ? live : await inTurnHistory.runBlocks(chatKey, runId, lastReceipt?.sequence ?? 0);
+    const after = Math.max(0, Math.floor(Number(query.afterSequence) || 0));
+    const refs = await history.request('receiptPage', {
+      chatKey,
+      runId,
+      after,
+    });
+    const receipts = [];
 
-    if (inTurnMessages.chatKeyOf(runId, blocks) !== chatKey) {
+    for (const { message, seq } of refs.items) {
+      const row = await inTurnMessages.stored(chatKey, message);
+
+      if (row && row.runId === runId && row.sequence === seq) {
+        receipts.push(row);
+      }
+    }
+
+    const { blocks, last } = await inTurnHistory.runBlocks(chatKey, runId, refs.last, after, live);
+    const owner = inTurnMessages.chatKeyOf(runId, blocks) || (last || refs.last ? chatKey : null);
+
+    if (owner !== chatKey) {
       return reply.code(404).send({ error: 'not_found', message: 'Запуск не найден в этом чате.' });
     }
 
     const page = inTurnMessages.page(runId, {
-      afterSequence: Number(query.afterSequence) || 0,
+      receipts,
+      afterSequence: after,
       throughSequence: Number(query.throughSequence) || 0,
       limit: Math.min(Number(query.limit) || IN_TURN_PAGE_LIMIT, IN_TURN_PAGE_LIMIT),
-    }, blocks);
+    }, blocks, Math.max(last, refs.last));
 
     return { ...page, availability: inTurnMessages.availability(runId) };
   });
@@ -2278,7 +2307,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
 
     return turnLocks.run({ chatKey }, async () => {
-      const record = await history.readOne(chatKey);
+      const record = await history.readMetadata(chatKey);
 
       if (!record) {
         return reply.code(404).send({ error: 'unknown_chat' });
@@ -2601,8 +2630,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const cached = waitingChatInfo.get(chatKey);
     if (cached && Date.now() - cached.at < WAITING_INFO_TTL_MS) return cached;
     let head: ChatHead & { at: number } = { at: Date.now(), title: '', taskId: null };
+
     try {
-      const chat = await history.peek(chatKey);
+      const chat = await history.readMetadata(chatKey);
       if (chat) {
         head = {
           at: Date.now(),
@@ -2829,10 +2859,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   });
 
   // ── Итог хода: автор ленты пишет его сам (контракт §3, §8, §10) ──────────────────
-  // Окна читают только серверную ленту. При повторном отказе записи отдельный файл
-  // сохраняет готовый результат принятого хода для импорта на следующем старте.
-  const turnResultsDir = path.join(config.chatsDir, 'turn-results');
-
   /**
    * Чем кончился ход — для журнала: стоп, ошибка или ответ. По этой отметке после F5
    * видно, что ход закончен и как, даже если окно не видело его живьём.
@@ -2849,19 +2875,32 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   }
 
   /**
+   * Закрытие дожидается начатой записи вместе с резервом и журналом.
+   * После снятия владения никакой поздний ответ уже не создаёт turn-results.
+   */
+  function settleTurnToTape(...input: Parameters<typeof commitTurn>) {
+    return finalWrites.run({ chatKey: input[0] || input[1] }, () => commitTurn(...input));
+  }
+
+  /**
    * Финал хода в ленте: барьер счётчиков, durable-запись итога и отметка журнала.
    * Ключ runId+turnId идемпотентен: автопродолжение цепочки и повтор слива
    * обновляют ту же запись. chat-store окно получит из события writer.
    */
-  async function settleTurnToTape(
+  async function commitTurn(
     chatKey: string,
     turnId: string,
     result: Record<string, unknown>,
-    updateChatMeta = true,
+    { updateChatMeta = true, importing = false, workdir, liveStepEnd }: {
+      updateChatMeta?: boolean;
+      importing?: boolean;
+      liveStepEnd?: number;
+      workdir?: TurnWorkspace;
+    } = {},
   ) {
     const active = activeRuns.get(chatKey);
     const activeRunId = active && (!turnId || active.turnId === turnId) ? active.runId : '';
-    const known = turnId ? turnLedger.get(turnId) : null;
+    const known = turnId ? await turnLedger.lookup(turnId) : null;
     const entry = known?.chatKey === chatKey ? known : null;
     const runId = String(result.runId || entry?.runId || activeRunId);
     // У восстановленного хода может остаться только журнал. Синхронный и фоновый
@@ -2876,7 +2915,23 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     });
 
     const title = updateChatMeta ? String(result.title || '').trim().slice(0, 200) : '';
+    const contextCache = normalizeContextCache(result.contextCache);
+    const sessionId = result.sessionId === undefined && workdir
+      ? active?.sessionId || null : result.sessionId;
+    const card = updateChatMeta ? {
+      ...contextUsage,
+      ...(result.role === 'error' && !result.sessionReset && runId
+        && (contextCache || Object.keys(contextUsage).length) ? { executionRunId: runId } : {}),
+      ...(contextCache || result.contextCache === null ? { contextCache } : {}),
+      ...(sessionId !== undefined ? { sessionId: String(sessionId || '') || null } : {}),
+    } : undefined;
     const final: TurnFinal = {
+      replay: importing,
+      liveStepEnd,
+      generation: entry ? entry.historyClearId || ''
+        : activeRunId === runId ? active?.historyClearId : undefined,
+      workdir: updateChatMeta ? workdir : undefined,
+      card,
       ...(title ? {
         generatedTitle: {
           text: title,
@@ -2912,13 +2967,39 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     };
 
     try {
-      await historyWriter.appendFinal(chatKey, final).catch(() => historyWriter.appendFinal(chatKey, final));
+      const live = active?.runId === runId ? active.historySteps : undefined;
+      const boundary = await live?.final(final.steps);
+
+      // Исполнитель вправе не дублировать уже показанные действия в итоге.
+      // При отказе записи сохраняем окно только своего хода, включая резерв.
+      if (!importing && activeRunId === runId && live && !boundary) {
+        Object.assign(final, live.unconfirmed(final.steps));
+      }
+
+      const append = () => historyWriter.appendFinal(chatKey, final, boundary);
+
+      await append().catch((error) => {
+        fastify.log.warn({
+          err: (error as Error)?.message,
+          chatKey,
+        }, 'чат: повтор записи финала и контекста');
+
+        return append();
+      });
     } catch (error) {
-      if (turnId && turnLedger.get(turnId)?.chatKey === chatKey) {
+      if (turnId && entry && !importing) {
         const file = path.join(turnResultsDir, turnId + '.json');
         const saved = {
           ...result,
+          ...(final.steps?.length ? { steps: final.steps } : {}),
+          historyLiveStepEnd: final.liveStepEnd,
           modelRef: final.modelRef,
+          sessionId,
+          historyCompletion: workdir && {
+            workspaceKey: workdir.workspace.workspaceKey,
+            previousRunId: workdir.previousRunId,
+            consumeSeed: workdir.consumeSeed,
+          },
           id: turnId,
           chatKey,
           turnId,
@@ -2927,38 +3008,22 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           at: final.at,
         };
 
-        await writeDurableFile(file, JSON.stringify(saved)).catch((backupError) => {
+        try {
+          await assertFreeReceipt(turnResultsDir, file);
+          await writeDurableFile(file, JSON.stringify(saved));
+        } catch (backupError) {
           fastify.log.error({
             err: backupError,
             chatKey,
             turnId,
           }, 'чат: итог не записан в резервный файл');
-        });
+        }
       }
 
       throw new ChatFinalWriteError('Итог хода не записан в ленту.', { cause: error });
     }
 
-    // Замер контекста хода — server-owned метаданные: кольцо и F5 сверяются по записи,
-    // а не по живому SSE. contextCache переезжает целиком (scope/status/числа).
-    const contextCache = normalizeContextCache(result.contextCache);
-    const context = {
-      ...contextUsage,
-      ...(contextCache || result.contextCache === null ? { contextCache } : {}),
-    };
-    const contextPatch = {
-      ...(Object.keys(context).length ? { context } : {}),
-      ...(result.sessionId !== undefined ? { sessionId: String(result.sessionId || '') || null } : {}),
-    };
-
-    if (updateChatMeta && Object.keys(contextPatch).length) {
-      await historyWriter.patchMeta(chatKey, contextPatch).catch((error) => {
-        fastify.log.warn({ err: (error as Error)?.message, chatKey },
-          'чат: контекст хода не лёг в запись');
-      });
-    }
-
-    if (turnId && turnLedger.get(turnId)?.chatKey === chatKey) {
+    if (turnId && entry) {
       await turnLedger.update(turnId, {
         state: 'done',
         finishedAt: Date.now(),
@@ -3060,7 +3125,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const registry = await modelsRegistry(config);
     const chatKey = String(opts.chatKey || '');
     const record = knownRecord === undefined
-      ? (chatKey ? await history.readOne(chatKey) : null)
+      ? (chatKey ? await history.readMetadata(chatKey) : null)
       : knownRecord;
 
     if (chatKey && !record) {
@@ -3188,7 +3253,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    */
   async function companionScopePreflight(opts: ChatTurnInput): Promise<CompanionPreflight | TargetFailure> {
     const chatKey = String(opts.chatKey || '');
-    const record = chatKey ? await history.readOne(chatKey) : null;
+    const record = chatKey ? (await history.webEntry(chatKey))?.chat ?? null : null;
 
     if (record?.purpose === ROUTE_CHAT_PURPOSE) {
       const profile = routeChatProfile(record);
@@ -3232,7 +3297,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const chatKey = String(opts.chatKey || '');
     const hasTurn = !opts.compact && (!!String(opts.message || '').trim() || !!opts.attachments?.length);
 
-    if (!chatKey || !hasTurn || await history.readOne(chatKey)) {
+    if (!chatKey || !hasTurn || await history.readMetadata(chatKey)) {
       return;
     }
 
@@ -3387,7 +3452,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     return {
       turnId,
       detached: () => request.socket.destroyed,
-      park: (result) => settleTurnToTape(chatKey || String(result.chatKey || ''), turnId, result),
+      park: (result, workdir) => settleTurnToTape(
+        chatKey || String(result.chatKey || ''), turnId, result, { workdir },
+      ),
       refuse: (status, body) => {
         // Отказ после приёма: принятый ход обязан иметь итог в ленте, даже когда
         // ответ HTTP уходит живому сокету.
@@ -3415,7 +3482,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     return {
       turnId: entry.turnId,
       detached: () => true,
-      park: (result) => settleTurnToTape(entry.chatKey, entry.turnId, { ...result, chatKey: entry.chatKey }),
+      park: (result, workdir) => settleTurnToTape(
+        entry.chatKey, entry.turnId, { ...result, chatKey: entry.chatKey }, { workdir },
+      ),
       refuse: (status, body) => settleTurnToTape(entry.chatKey, entry.turnId, {
         chatKey: entry.chatKey,
         role: 'error',
@@ -3434,16 +3503,55 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    * Известный журналу turnId: повтор отвечает прежним состоянием и ничего не запускает.
    * Тот же id от другого чата — конфликт: id отправки принадлежит одной реплике.
    */
-  function knownTurn(turnId: string, chatKey: string): TurnReply | null {
-    const known = turnLedger.get(turnId);
+  async function knownTurn(turnId: string, chatKey: string): Promise<TurnReply | { retryAt: number } | null> {
+    let known = await turnLedger.lookup(turnId);
+
+    if (known?.reservation) {
+      // Неопределённый ответ на прежний запрос не разрешает повторное
+      // исполнение. Проверенный вопрос получает честный итог без запуска.
+      if (known.chatKey === chatKey) {
+        const release = beginAcceptedTurn(chatKey);
+
+        try {
+          known = await turnLedger.reconcile(known);
+
+          if (known && known.state !== 'done') {
+            await failTurn(known, CRASH_QUEUED_REPLY);
+            known = await turnLedger.lookup(turnId);
+          }
+        } finally {
+          release();
+        }
+      }
+    }
 
     if (!known) {
-      return null;
+      const owner = await history.request('owner', turnId);
+
+      if (!owner) {
+        return null;
+      }
+
+      if (owner.pending && owner.chatKey === chatKey) {
+        return { retryAt: owner.sentAt };
+      }
+
+      // Истёк недельный журнал, но подтверждённое сообщение ещё в ленте.
+      known = {
+        turnId,
+        chatKey: owner.chatKey,
+        acceptedAt: owner.sentAt,
+        state: 'done',
+      };
     }
     if (known.chatKey !== chatKey) {
       return {
         status: 409,
-        body: { error: 'turn_conflict', message: 'Этот id хода уже принадлежит другому чату.' },
+        body: {
+          error: 'turn_conflict',
+          message: known.chatKey ? 'Этот id хода уже принадлежит другому чату.'
+            : 'У прежнего хода с этим id не удалось подтвердить владельца. Проверьте историю.',
+        },
       };
     }
 
@@ -3512,29 +3620,27 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     await turnLedger.load();
 
-    let answer = knownTurn(turnId, chatKey);
     const inflight = acceptingTurns.get(turnId);
 
-    if (!answer && inflight) {
+    if (inflight) {
       const first = await inflight;
 
-      answer = knownTurn(turnId, chatKey) || first;
+      const latest = await knownTurn(turnId, chatKey);
+
+      return latest && 'status' in latest ? latest : first;
     }
-    if (!answer) {
-      const job = inAdmissionOrder(chatKey, () => admitTurn(turnId, opts));
 
-      acceptingTurns.set(turnId, job);
+    const job = inAdmissionOrder(chatKey, () => admitTurn(turnId, opts));
 
-      try {
-        answer = await job;
-      } finally {
-        if (acceptingTurns.get(turnId) === job) {
-          acceptingTurns.delete(turnId);
-        }
+    acceptingTurns.set(turnId, job);
+
+    try {
+      return await job;
+    } finally {
+      if (acceptingTurns.get(turnId) === job) {
+        acceptingTurns.delete(turnId);
       }
     }
-
-    return answer;
   }
 
   /**
@@ -3554,9 +3660,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    */
   async function admitTurn(turnId: string, opts: ChatTurnInput): Promise<TurnReply> {
     const chatKey = String(opts.chatKey || '');
-    const known = knownTurn(turnId, chatKey);
+    const known = await knownTurn(turnId, chatKey);
 
-    if (known) {
+    if (known && 'status' in known) {
       return known;
     }
     if (clearingOrDeletingChats.has(chatKey) || archivingChats.has(chatKey)
@@ -3590,6 +3696,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       // Пока не сохранены журнал и реплика, подтверждать приём нельзя.
       const historyClearId = prepared.target.record?.historyClearId;
+      const sentAt = known?.retryAt || userSentAt || Date.now();
       const entry = await turnLedger.put({
         turnId,
         chatKey,
@@ -3600,18 +3707,20 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         workspace: prepared.target.workspace,
         permissionMode: opts.mode,
         ...(isChatModeSelection(opts.modeSelection) ? { modeSelection: { ...opts.modeSelection } } : {}),
-        ...(userSentAt ? { userSentAt } : {}),
+        userSentAt: sentAt,
+        ...(prepared.attachments.length ? { attachments: prepared.attachments } : {}),
         ...(historyClearId ? { historyClearId } : {}),
       }, async () => {
         const receipt = await historyWriter.appendUser(chatKey, {
           role: 'user',
           turnId,
           text: opts.message || '',
-          sentAt: userSentAt || Date.now(),
+          sentAt,
+          ...(known ? { confirmPending: true } : {}),
           nameChat: !opts.slashCommand && !routeChatProfile(prepared.target.record),
           provisionalTitle: opts.requestTitle ? opts.provisionalTitle : undefined,
           ...(prepared.attachments.length ? { attachments: prepared.attachments } : {}),
-        });
+        }, historyClearId || '');
 
         opts.requestTitle = receipt.provisionalTitle !== undefined;
         opts.provisionalTitle = receipt.provisionalTitle;
@@ -3642,6 +3751,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           state: queued ? 'queued' : 'started',
         },
       };
+    } catch (error) {
+      if (error instanceof ChatHistoryError && error.code === 'turn_conflict') {
+        return { status: 409, body: { error: error.code, message: error.message } };
+      }
+
+      throw error;
     } finally {
       if (!launched) {
         releaseAcceptedTurn();
@@ -3670,7 +3785,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       await backgroundRuns.waitUntilIdle(entry.chatKey);
 
       // Итог уже выдан сливом остановки — запускать нечего.
-      if (turnLedger.get(entry.turnId)?.state === 'done' || stoppedQueuedTurns.has(entry.turnId)) {
+      if (historyClosing || turnLedger.get(entry.turnId)?.state !== 'queued'
+        || stoppedQueuedTurns.has(entry.turnId)) {
         return;
       }
       if (draining) {
@@ -3694,7 +3810,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         queued,
       });
 
-      if (turnLedger.get(entry.turnId)?.state !== 'done') {
+      if (!historyClosing && (await turnLedger.lookup(entry.turnId))?.state !== 'done') {
         fastify.log.warn({ turnId: entry.turnId }, 'чат: ход завершился без итога');
         await failTurn(entry, 'Исполнитель завершил ход без результата.');
       }
@@ -3702,6 +3818,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     void job
       .catch(async (error) => {
+        if (historyClosing) {
+          return;
+        }
+
         const reason = (error as Error)?.message || 'внутренняя ошибка сервера';
 
         fastify.log.error(
@@ -3713,7 +3833,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           'чат: принятый ход упал вне обработчика',
         );
 
-        if (!(error instanceof ChatFinalWriteError) && turnLedger.get(entry.turnId)?.state !== 'done') {
+        if (!(error instanceof ChatFinalWriteError)
+          && (await turnLedger.lookup(entry.turnId))?.state !== 'done') {
           await failTurn(entry, chatTurnErrorMessage(error));
         }
       })
@@ -3834,7 +3955,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
 
       const binding = await bindingStore.read(chatKey);
-      const record = await history.readOne(chatKey);
+      const record = await history.readMetadata(chatKey);
 
       if (!record || binding?.provider !== owner.provider || binding.sessionId !== owner.sessionId) {
         await scheduledTurns.save(chatKey, owner.provider, owner.sessionId, null);
@@ -3866,7 +3987,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       const channel: TurnChannel = {
         turnId: '',
         detached: () => true,
-        async park(result) {
+        async park(result, workdir) {
           const runId = String(result.runId || channel.runId || '');
 
           await settleTurnToTape(chatKey, '', {
@@ -3875,7 +3996,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
             chatKey,
             runId,
             source: 'background',
-          });
+          }, { workdir });
         },
         refuse: () => undefined,
         done: announceDone,
@@ -4160,7 +4281,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     // server-owned binding (Kimi, DeepSeek) и только обычному ходу: сжатию и
     // слэш-команде ни досье, ни тикет не нужны.
     const stoppedBrief = (!plan && !slash && Boolean(executor?.sessionBinding) && !target.binding?.sessionId)
-      ? stoppedTurnBrief(target.record?.messages)
+      ? await history.request('stopped', chatKey || '')
       : '';
     // Документацию плагинов читаем на каждом ходе, а подсказку получает только обычный:
     // сжатию и слэш-команде карта не нужна. Каталоги для права чтения при этом одни и те
@@ -4466,13 +4587,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         if (rotationNote && chatKey) {
           // Плашка перехода — запись ленты: её пишет автор, событие chat-store
           // придёт из истории изменений writer.
-          await historyWriter.mutateChat(chatKey, (record) => ({
-            messages: [...(record.messages || []), {
+          await historyWriter.mutateChat(chatKey, () => ({}), {
+            note: {
               role: 'note',
               text: rotationNote,
               serverCanonical: true,
-            }],
-          }));
+            },
+          });
         }
 
         providerBinding = await bindingStore.rotate(providerIdentity, current?.generation ?? null);
@@ -4519,7 +4640,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     let scheduleDispatchAttempted = false;
     const ac = new AbortController();
-    const storageStop: { problem?: StorageBudgetError } = {};
+    const storageStop: { problem?: Error } = {};
+    const previousRunId = String(target.record?.executionRunId || '');
+    const historyFailure = () => {
+      storageStop.problem ??= new ChatHistoryError(
+        'history_io', 'Не удалось записать часть истории. Ход остановлен. Проверьте место на диске.',
+        { statusCode: 503 },
+      );
+      ac.abort();
+    };
     // compact — служебный ход сжатия: окна показывают его не «думает…», а вертящимся
     // кольцом контекста. Флаг обязан быть здесь, а не только в затеявшем окне: у родного
     // компакта нет ни шагов, ни прогресса (см. ниже), так что второму устройству
@@ -4527,6 +4656,18 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     // Конец хода как обещание: слив остановки ждёт его, а не опрашивает activeRuns.
     let finishRun!: () => void;
     const finished = new Promise<void>((resolve) => { finishRun = () => resolve(); });
+    const historySteps = chatKey && !summaryWorkspace ? new LiveSteps({
+      runId,
+      save: (batch) => historyWriter.appendEvents(chatKey, target.record?.historyClearId || '', batch),
+      onFailure: (error) => {
+        fastify.log.warn({
+          chatKey,
+          runId,
+          code: (error as ChatFailure)?.code,
+        }, 'чат: не удалось подтвердить порцию шагов, ход остановлен');
+        historyFailure();
+      },
+    }) : undefined;
     const runRec: RunningTurn = {
       runId,
       snapshot: {
@@ -4541,7 +4682,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       },
       startedAt: Date.now(),
       tokens: 0,
-      steps: [],
+      steps: historySteps?.visible ?? [],
+      historySteps,
+      historyFailure,
+      protectArtifactLinks: artifactRun?.protectLinks,
+      historyClearId: target.record?.historyClearId || '',
       ac,
       compact: !!plan,
       workToolScopeKey,
@@ -4613,7 +4758,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     try {
       if (channel.turnId) {
-        await turnLedger.update(channel.turnId, { runId });
+        await turnLedger.update(channel.turnId, { runId, workspace });
+      }
+      if (historyClosing) {
+        return channel.settled();
       }
       if (chatKey) {
         activeRuns.set(chatKey, runRec);
@@ -4625,6 +4773,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
         inTurnMessages.beginRun({
           chatKey,
+          historyClearId: target.record?.historyClearId || '',
           runId,
           ...(channel.turnId ? { parentTurnId: channel.turnId } : {}),
           images: parseInTurnCapability(executor.inTurnInput)?.images === true,
@@ -4701,7 +4850,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         const visibleStep = visibleChatTitleStep(step, wantsTitle);
         if (!visibleStep) return;
         const a = activeRuns.get(chatKey);
-        if (a) pushChatStep(a.steps, visibleStep, MAX_CHAT_STEPS);
+
+        if (a?.historySteps) {
+          a.historySteps.push(visibleStep);
+        } else if (a) {
+          pushChatStep(a.steps, visibleStep, MAX_CHAT_STEPS);
+        }
 
         fastify.sse.broadcast('chat-step', {
           chatKey,
@@ -4759,8 +4913,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
         schedule = scheduledOwner ? {
           dispatchSessionId: scheduledOwner.sessionId,
+          /**
+           * Между выбором расписания и отправкой мог смениться исполнитель.
+           * Повторно сверяем поколение сессии, рабочую папку и разрешения.
+           */
           async validate() {
-            const fresh = await history.readOne(chatKey);
+            const fresh = await history.readMetadata(chatKey);
             const binding = await bindingStore.read(chatKey);
             const workspaceNow = fresh && await workspaceOf(fresh);
             const branchBusy = (await Promise.all([cwd, ...extraDirs].map((dir) =>
@@ -4890,6 +5048,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         // иначе перезапуск сервера посреди первого хода оставлял чат без сессии, и
         // следующее сообщение начинало разговор с нуля.
         onSessionCreated: async (newSessionId) => {
+          if (historyClosing) {
+            throw new ChatHistoryError('history_closed', 'Хранилище истории закрыто.');
+          }
+
           let known = String(newSessionId || '');
           if (!known) return;
           if (executor.sessionBinding) {
@@ -4979,6 +5141,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           publishInTurnAvailability(runId, status);
         },
         onInTurnReceipt: async (event: InTurnReceiptEvent) => {
+          if (historyClosing) {
+            return;
+          }
+
           await inTurnMessages.noteReceipt({
             ...event,
             runId,
@@ -4988,7 +5154,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         onAssistantMessage: async (event: InTurnAssistantEvent) => {
           // После выбора итога ленту закрывает сам чат. Запоздалое событие
           // исполнителя не может создать новую реплику после итоговой записи.
-          if (assistantOutputSealed) {
+          if (assistantOutputSealed || historyClosing) {
             return;
           }
 
@@ -4998,6 +5164,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
             ...event,
             text,
             modelRef,
+            generation: runRec.historyClearId,
           });
         },
         onPermission: (presentation) => {
@@ -5070,6 +5237,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // модель, права и вложения уже зафиксированы исходным ходом. Оба пути —
       // живой и разовый — получают одинаковые значения, иначе они разошлись бы.
       const runTurn = (attempt?: { message: string; sessionId: string }): Promise<ExecutorRunResult> => {
+        if (historyClosing) {
+          return Promise.reject(new ChatHistoryError('history_closed', 'Хранилище истории закрыто.'));
+        }
         if (storageStop.problem) {
           return Promise.reject(storageStop.problem);
         }
@@ -5124,7 +5294,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       let out: ExecutorRunResult & Partial<AutoContinueResult> = await runTurn();
 
-      if (scheduledOwner && out.scheduleSkipped) {
+      if (historyClosing || (scheduledOwner && out.scheduleSkipped)) {
         outcome = 'skipped';
 
         return channel.settled();
@@ -5333,41 +5503,20 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       phase = 'finalization';
 
-      if (chatKey && !summaryWorkspace) {
-        // Выжимку прежнего сжатия старое окно и пульт вклеивают в сообщение сами: успешный
-        // обычный ход её потребил. Чистим той же записью, а не второй на каждый ход.
-        const seedConsumed = !plan && !slash && !out.deliveryFailure;
+      // При отказе доставки внешний исполнитель требует самостоятельного
+      // сброса. При успехе выжимка и сессия обновятся одним COMMIT с ответом.
+      if (chatKey && !summaryWorkspace && !plan && !slash && out.deliveryFailure) {
+        const reset = await workdirTransitions.settleSeed(chatKey, false);
 
-        await historyWriter.mutateChat(chatKey, (record) => ({
-          executionRunId: runId,
-          sessionId: out.sessionId || runRec.sessionId || null,
-          ...(plan?.kind === 'summary' ? {
+        if (reset) {
+          out = {
+            ...out,
             ...EMPTY_WORKDIR_MEMORY,
-            pendingSeed: (out.compact as { seed?: string; })?.seed || '',
-          } : normalizeContextUsage(out)),
-          ...(seedConsumed ? { pendingSeed: '' } : {}),
-          workdirState: {
-            ...record.workdirState,
-            committed: workspace,
-            sessionWorkspace: workspace,
-          },
-        }));
-
-        if (!plan && !slash) {
-          const reset = await workdirTransitions.settleSeed(chatKey, !out.deliveryFailure);
-
-          if (reset) {
-            out = {
-              ...out,
-              ...EMPTY_WORKDIR_MEMORY,
-              sessionReset: true
-            };
-          }
+            sessionReset: true,
+          };
         }
       }
-      if (rotationNote) {
-        out = { ...out, reply: `${rotationNote}\n\n${out.reply || ''}` };
-      }
+
       // Итоговый текст уже может быть видимым блоком этого же хода: финал ленты
       // сливается в запись блока по assistantMessageId, дубля не возникает.
       assistantOutputSealed = true;
@@ -5375,9 +5524,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       artifactRun?.protectLinks(String(out.reply ?? ''));
 
       const explicitFinalId = String((out as Record<string, unknown>).assistantMessageId || '');
-      const finalBlock = explicitFinalId
-        ? assistantPublisher.get(runId, explicitFinalId)
-        : assistantPublisher.byRun(runId).findLast((block) => block.complete && block.text === out.reply);
+      const finalBlock = await assistantPublisher.finalBlock(
+        String(chatKey || ''), runId, explicitFinalId, typeof out.reply === 'string' ? out.reply : undefined,
+      );
 
       const finalAssistantMessageId = explicitFinalId || finalBlock?.assistantMessageId || '';
 
@@ -5430,6 +5579,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           effort: runEffort || null,
           runId,
           at: Date.now(),
+        }, {
+          workspace,
+          previousRunId,
+          consumeSeed: !plan && !slash && !out.deliveryFailure,
+          ...(plan?.kind === 'summary'
+            ? { summarySeed: (out.compact as { seed?: string })?.seed || '' } : {}),
         });
       }
 
@@ -5439,10 +5594,20 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // model — что просили, actualModel — чем CLI отработал (алиас он резолвит сам),
       // effort — что реально ушло в запуск. По этой тройке в UI видно любой рассинхрон.
 
+      if (rotationNote) {
+        // У синхронного потребителя нет отдельной служебной плашки истории.
+        out = { ...out, reply: `${rotationNote}\n\n${out.reply || ''}` };
+      }
+
       return { ...out, model: model || null, effort: runEffort || null };
     } catch (errValue) {
       assistantOutputSealed = true;
 
+      if (historyClosing) {
+        outcome = 'skipped';
+
+        return channel.settled();
+      }
       if (errValue instanceof ChatFinalWriteError) {
         throw errValue;
       }
@@ -5531,18 +5696,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           sessionReset: seedReset,
         }, wantsTitle)!;
 
-        if (chatKey && !summaryWorkspace && !seedReset) {
-          await historyWriter.mutateChat(chatKey, (record) => ({
-            executionRunId: runId,
-            sessionId: stoppedOut.sessionId,
-            ...normalizeContextUsage(stoppedOut),
-            workdirState: {
-              ...record.workdirState,
-              committed: workspace,
-              sessionWorkspace: workspace
-            },
-          }));
-        }
         // Следующему ходу из очереди нужен фактический id оборванного разговора:
         // именно с ним он сделает resume, а не заведёт пустую session.
         if (chatKey && stoppedOut.sessionId) lastSession.set(chatKey, stoppedOut.sessionId);
@@ -5555,7 +5708,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
             ...stoppedOut,
             modelRef,
             at: Date.now(),
-          });
+          }, seedReset ? undefined : { workspace, previousRunId });
         }
 
         if (channel.detached()) {
@@ -5578,20 +5731,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         ...normalizeContextUsage(err),
         ...(errorCache ? { contextCache: errorCache } : {}),
       };
-
-      if (chatKey && !summaryWorkspace && !err.sessionReset && Object.keys(errorContext).length > 0) {
-        try {
-          await historyWriter.mutateChat(chatKey, () => ({
-            executionRunId: runId,
-            ...errorContext,
-          }));
-        } catch (historyError) {
-          fastify.log.warn({
-            err: (historyError as Error)?.message,
-            chatKey,
-          }, 'чат: не удалось сохранить контекст после ошибки хода');
-        }
-      }
 
       // Лента упавшего хода едет в ленту вместе с ошибкой: по ней видно, докуда агент
       // дошёл, а окно, не видевшее хода живьём (F5, второе устройство), иначе её не получит.
@@ -5652,13 +5791,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // для всех исполнителей сразу, иначе окно держало бы «Пишет…» до перезагрузки.
       // До finish(): слив остановки сразу после него сверяет activeRuns, лишнее ожидание
       // между ними выдало бы законченный ход за зависший.
-      if (artifactRun) {
-        for (const block of assistantPublisher.byRun(runId)) {
-          artifactRun.protectLinks(block.text);
-        }
-      }
-
       await assistantPublisher.settleRun(runId).catch(() => {});
+      await historySteps?.flush();
       await artifactRun?.finish().catch(() => {
         fastify.log.warn('чат: срок хранения артефактов запуска не начался после ошибки записи');
       });
@@ -5763,13 +5897,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const p = await attachFile(request.params.file);
     if (!p) return reply.code(400).send({ error: 'bad_file' });
 
-    try {
-      const buf = await fs.readFile(p);
+    const opened = await openChatAttachment(p).catch(() => null);
 
-      return reply.type(describeChatAttachment(path.basename(p), null).mime).send(buf);
-    } catch {
+    if (!opened) {
       return reply.code(404).send({ error: 'not_found' });
     }
+
+    return reply.type(describeChatAttachment(path.basename(p), null).mime)
+      .header('Content-Length', opened.size)
+      .send(opened.stream);
   });
 
   // В Qt 0.3.14 был только маршрут звука. Для него сохраняем прежние
@@ -5786,7 +5922,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       },
     }, async (request, reply) => {
       const id = request.params.id;
-      const record = await history.readOne(id);
+      const record = await history.readMetadata(id);
       const media = record && await openChatMedia({
         chatId: id,
         runs: artifactRuns,
@@ -5817,7 +5953,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     },
   }, async (request, reply) => {
     const id = request.params.id;
-    const record = await history.readOne(id);
+    const record = await history.readMetadata(id);
 
     if (!record || !artifactRuns) {
       return reply.code(404).send({ error: 'result_unavailable' });
@@ -5841,7 +5977,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     },
   }, async (request, reply) => {
     const id = request.params.id;
-    const record = await history.readOne(id);
+    const record = await history.readMetadata(id);
     const opened = record && artifactRuns
       ? await openResultFile(artifactRuns, id, request.body?.path) : null;
 
@@ -5868,7 +6004,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     },
   }, async (request, reply) => {
     const id = request.params.id;
-    const content = artifactRuns && await history.readOne(id)
+    const content = artifactRuns && await history.readMetadata(id)
       ? await readVisualization(artifactRuns, id, request.body?.path) : null;
 
     if (!content) {
@@ -5896,7 +6032,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       reply.header('Cache-Control', 'private, no-store');
     },
   }, async (request, reply) => {
-    const record = await history.readOne(String(request.params.id));
+    const record = await history.readMetadata(String(request.params.id));
 
     if (!record) {
       return reply.code(404).send({ error: 'no_chat' });
@@ -5951,7 +6087,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    * не попадают.
    */
   opts.documentReader?.addScopeProvider('chat', async (chatId) => {
-    const record = await history.readOne(chatId);
+    const record = await history.readMetadata(chatId);
 
     if (!record) {
       return [];
@@ -6422,12 +6558,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     await turnLedger.load();
 
-    const turns: Record<string, unknown> = {};
+    const turns: Record<string, unknown> = Object.create(null);
 
     for (const id of ids) {
-      const entry = turnLedger.get(id);
+      const visible = turnLedger.get(id);
+      const entry = visible || (!acceptingTurns.has(id) && await turnLedger.lookup(id));
 
-      if (entry) {
+      if (entry && !entry.reservation) {
         turns[id] = {
           turnId: entry.turnId,
           chatKey: entry.chatKey,
@@ -6438,7 +6575,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           ...(entry.outcome ? { outcome: entry.outcome } : {}),
         };
       } else {
-        turns[id] = acceptingTurns.has(id) ? { turnId: id, state: 'accepting' } : null;
+        turns[id] = entry || acceptingTurns.has(id) ? { turnId: id, state: 'accepting' } : null;
       }
     }
 
@@ -6532,13 +6669,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   async function listStore(
     known?: Record<string, unknown>,
     onlyKnown = false,
-    snapshot?: WebChatHead[],
+    top?: Record<string, string | undefined>,
   ) {
-    const heads = snapshot ?? await history.webCatalog();
-    const changed = known ? heads.filter((head) => (!onlyKnown || Object.hasOwn(known, head.id))
-      && known[head.id] !== head.version) : heads;
-    const selected = await history.catalogHeads(changed);
-    const ids = known ? new Set(heads.map((head) => head.id)) : null;
+    const { selected, summary, gone, topHeads } = await catalogPaging.changes(known || {}, onlyKnown, top);
     const meta = await history.readMetaRaw();
 
     return {
@@ -6549,10 +6682,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       filtersProtocol: 1,
       projectFiltersProtocol: 1,
       historyWindowProtocol: 1,
-      summary: catalogPaging.summary(heads),
+      summary,
+      ...(topHeads ? { topHeads } : {}),
       sessions: selected.filter((head) => !head.archived),
       archived: selected.filter((head) => head.archived),
-      ...(known ? { gone: Object.keys(known).filter((id) => !ids?.has(id)) } : {}),
+      ...(known ? { gone } : {}),
     };
   }
 
@@ -6600,11 +6734,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return reply.code(400).send({ error: 'bad_chat_page' });
     }
 
-    const snapshot = await history.webCatalog();
-    const result = await listStore(known, request.body.onlyKnown === true, snapshot);
-
-    if (top && request.body.onlyKnown) {
-      const page = await catalogPaging.page({
+    try {
+      return await listStore(known, request.body.onlyKnown === true, top ? {
         archived: top.archived ? '1' : '0',
         q: top.q || '',
         unread: typeof top.unread === 'string' ? top.unread : undefined,
@@ -6614,16 +6745,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         provider: typeof top.provider === 'string' ? top.provider : undefined,
         fresh: typeof top.fresh === 'string' ? top.fresh : undefined,
         project: typeof top.project === 'string' ? top.project : undefined,
-      }, true, snapshot);
-
-      return {
-        ...result,
-        topHeads: [...page.sessions, ...page.archived],
-        summary: page.summary
-      };
+      } : undefined);
+    } catch (error) {
+      return workdirFailure(reply, error);
     }
-
-    return result;
   });
   fastify.get<ChatRoute>('/api/chat/store/head/:id', async (request, reply) => {
     const id = String(request.params.id);
@@ -6632,7 +6757,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       const entry = await readWebChat(id);
 
       return entry
-        ? { head: await history.catalogHead(projectWebChatHead(entry.chat, history.versionOf(entry.json))) }
+        ? { head: await history.catalogHead(entry.head) }
         : reply.code(404).send({ error: 'no_chat' });
     }
 
@@ -6708,7 +6833,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
        * Сравниваем начальную привязку с актуальной записью под блокировкой чата.
        * Параллельный POST или переход могли поменять её после первого чтения.
        */
-      const saveView = () => historyWriter.mutateChat(id, (current, exists) => {
+      const saveView = () => historyWriter.mutateChat(id, (current, exists, head) => {
         const next: Record<string, unknown> = {};
 
         // Писатель уже проверил удаление под блокировкой. Обычная отметка
@@ -6759,7 +6884,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         // Старое прочтение не гасит ответ, появившийся между показом и записью.
         // Проверяем под очередью writer, остальные поля PATCH сохраняются независимо.
         if (next.unread === false && request.body.readReplyKey !== undefined
-          && request.body.readReplyKey !== (projectWebChatHead(current, '').lastReply?.key || '')) {
+          && request.body.readReplyKey !== (head?.lastReply?.key || '')) {
           delete next.unread;
         }
 
@@ -6887,11 +7012,17 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         });
       }
 
-      return {
-        ...(result.chat ? clientHistory(result.chat, request.query.window === '1') : { chat: result.chat }),
-        created: result.created,
-        restored: result.restored,
-      };
+      const fields = { created: result.created, restored: result.restored };
+
+      if (request.query.metadata === '1' && result.chat) {
+        const { messages: _messages, ...chat } = result.chat;
+
+        return { ...fields, chat };
+      }
+
+      return result.chat?.id
+        ? await clientHistory(reply, result.chat.id, request.query.window === '1', fields)
+        : { ...fields, chat: result.chat };
     } catch (error) {
       if (!(error instanceof ChatHistoryError)) {
         throw error;
@@ -6920,52 +7051,43 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     const id = String(request.params.id);
 
-    if (request.query.window === '1') {
-      try {
-        const limit = Number(request.query.limit || 40);
-        const before = request.query.before || '';
+    const windowed = request.query.window === '1';
+    const limit = windowed ? Number(request.query.limit || 40) : undefined;
 
-        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
-          return reply.code(400).send({ error: 'bad_chat_window' });
-        }
-
-        // Пока идёт восстановление, оставляем адресную проверку готовности
-        // конкретного чата. После неё индекс может читать только нужную порцию.
-        if (catalogWorkdirsRecovered) {
-          await history.prepareWeb();
-
-          const page = await history.readWindow(id, before, limit);
-
-          return page ? {
-            serverHistoryProtocol: 1,
-            commandCatalog: commandCatalogs.get(page.chat),
-            ...page,
-            chat: displayWorkdirNotes(page.chat),
-          } : reply.code(404).send({ error: 'no_chat' });
-        }
-
-        const entry = await readWebChat(id);
-
-        if (!entry) {
-          return reply.code(404).send({ error: 'no_chat' });
-        }
-
-        return {
-          serverHistoryProtocol: 1,
-          commandCatalog: commandCatalogs.get(entry.chat),
-          ...clientHistory(entry.chat, true, before, limit),
-          version: history.versionOf(entry.json),
-        };
-      } catch (error) {
-        return workdirFailure(reply, error);
-      }
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)) {
+      return reply.code(400).send({ error: 'bad_chat_window' });
     }
 
-    const entry = await readWebChat(id);
+    try {
+      if (request.query.metadata === '1') {
+        const entry = await readWebChat(id);
 
-    return entry
-      ? { chat: displayWorkdirNotes(entry.chat), version: history.versionOf(entry.json) }
-      : reply.code(404).send({ error: 'no_chat' });
+        return entry ? { chat: entry.chat, version: entry.version }
+          : reply.code(404).send({ error: 'no_chat' });
+      }
+
+      if (!catalogWorkdirsRecovered) {
+        await readWebChat(id);
+      } else {
+        await history.prepareWeb();
+      }
+
+      const page = await history.clientPage(id, request.query.before || '', limit);
+
+      if (!page) {
+        return reply.code(404).send({ error: 'no_chat' });
+      }
+
+      return await sendClientPage(reply, page, {
+        version: page.version,
+        ...(windowed ? {
+          serverHistoryProtocol: 1,
+          commandCatalog: commandCatalogs.get(page.chat),
+        } : {}),
+      });
+    } catch (error) {
+      return workdirFailure(reply, error);
+    }
   });
 
   fastify.delete<ChatRoute>('/api/chat/store/chat/:id', async (request, reply) => {
@@ -7000,15 +7122,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         });
       }
 
-      // Sidecar сохраняется до retention deadline: удаление истории не должно неожиданно
-      // удалять vendor session, а случайно удалённый чат остаётся recoverable.
+      // До истечения срока хранения сессия принадлежит прежнему владельцу.
+      // Доказательство удаления — постоянная памятка именно этого чата.
       if (removed) {
         try {
-          const activeChatKeys = await history.storedChatIds();
-
-          await bindingStore.cleanup({ activeChatKeys });
-        } catch (error) {
-          fastify.log.warn({ err: (error as Error).message }, 'cleanup session bindings не выполнен');
+          await bindingStore.cleanupOne(id, (key) => history.isDeletedChat(key));
+        } catch {
+          fastify.log.warn('чат: проверка срока привязки отложена');
         }
       }
 
@@ -7036,7 +7156,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     clearingOrDeletingChats.add(id);
 
     try {
-      const record = await history.readOne(id);
+      const record = await history.readMetadata(id);
 
       if (!record) {
         return reply.code(404).send({ error: 'no_chat' });
@@ -7048,7 +7168,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       lastSession.delete(id);
 
       const receipt = await historyWriter.mutateChat(id, (current) => ({
-        messages: [],
         unread: false,
         historyClearId: randomUUID(),
         mobileHistoryEpoch: Number(current.mobileHistoryEpoch || 0) + 1,
@@ -7058,7 +7177,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           seed: '',
           seedClaim: null,
         },
-      }));
+      }), { clear: true });
 
       return { ok: true, revision: receipt.revision };
     } catch (error) {
@@ -7123,7 +7242,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    * после уже видимого ответа и не пытаемся воспроизвести сам запрос.
    */
   async function restoreQuestion(entry: TurnEntry, result?: Record<string, unknown>) {
-    const text = entry.userText ?? result?.userText;
+    const source = await turnLedger.read(entry.turnId);
+    const text = source?.chatKey === entry.chatKey ? source.userText ?? result?.userText : null;
 
     if (typeof text === 'string' && text.trim()) {
       await historyWriter.appendUser(entry.chatKey, {
@@ -7131,7 +7251,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         turnId: entry.turnId,
         text,
         sentAt: entry.userSentAt || Number(result?.userSentAt) || entry.acceptedAt,
-      });
+        ...(source?.attachments?.length ? { attachments: source.attachments } : {}),
+      }, entry.historyClearId || '');
     }
   }
 
@@ -7139,14 +7260,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    * Файлы итогов принадлежат одному принятому ходу. Перед импортом сверяем владельца
    * и запуск с журналом и лентой: устаревший результат не меняет другой разговор.
    */
-  async function importTurnResults(dir: string, files: string[], recovered: Set<string>) {
+  async function importTurnResults(dir: string, recovered: Set<string>) {
     const legacy = dir !== turnResultsDir;
 
-    for (const file of files) {
+    for await (const file of receiptFiles(dir)) {
       const turnId = file.slice(0, -5);
-      const entry = file.endsWith('.json') && TURN_ID_RE.test(turnId) ? turnLedger.get(turnId) : null;
+      const entry = TURN_ID_RE.test(turnId) ? await turnLedger.lookup(turnId) : null;
 
-      if (!entry && file.endsWith('.json')) {
+      if (!entry) {
         skipped.missingTurn += 1;
       }
       if (!entry || recovered.has(turnId)) {
@@ -7154,7 +7275,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
 
       const source = path.join(dir, file);
-      const result: unknown = await fs.readFile(source, 'utf8').then(JSON.parse).catch(() => null);
+      const result = await readReceipt(source);
 
       if (!isRecord(result) || result.id !== turnId || (result.turnId ?? result.id) !== turnId
         || result.chatKey !== entry.chatKey || typeof result.reply !== 'string'
@@ -7165,7 +7286,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
 
       try {
-        const chat = await historyWriter.read(entry.chatKey);
+        const chat = await history.request('evidence', { id: entry.chatKey, turnId: entry.turnId });
 
         if (!chat) {
           skipped.missingChat += 1;
@@ -7205,15 +7326,25 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           await restoreQuestion(entry, result);
           await restoreRows();
 
+          const workdir = await restoredWorkspace(turnLedger, entry, result);
+
           await settleTurnToTape(entry.chatKey, turnId, {
             ...result,
             runId,
             assistantMessageId: result.finalAssistantMessageId || result.assistantMessageId,
-          }, !chat.executionRunId || chat.executionRunId === runId);
+          }, {
+            workdir,
+            updateChatMeta: !chat.executionRunId || chat.executionRunId === runId
+              || chat.executionRunId === workdir?.previousRunId,
+            importing: true,
+            liveStepEnd: !legacy && entry.runId && entry.runId === result.runId
+              && typeof result.historyLiveStepEnd === 'number' ? result.historyLiveStepEnd : undefined,
+          });
         }
 
         await fs.rm(source, { force: true });
       } catch (error) {
+        recovered.add(turnId);
         fastify.log.error({ err: error, turnId }, 'чат: сохранённый результат требует повторного импорта');
       }
     }
@@ -7247,16 +7378,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   await inTurnLedger.load();
   await inTurnLedger.sweepDeadRuns(new Set([...activeRuns.keys()].filter((key): key is string => !!key)));
 
-  const pendingDir = path.join(config.chatsDir, 'pending');
-  const results = await fs.readdir(turnResultsDir).catch(() => []);
-  const pending = await fs.readdir(pendingDir).catch(() => []);
-  const reserved = new Set([...results, ...pending]
-    .filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)));
-  const unfinished = await turnLedger.load(reserved);
+  const unfinished = await turnLedger.load();
   const recovered = new Set<string>();
 
-  await importTurnResults(turnResultsDir, results, recovered);
-  await importTurnResults(pendingDir, pending, recovered);
+  await importTurnResults(turnResultsDir, recovered);
+  await importTurnResults(pendingDir, recovered);
 
   for (const entry of unfinished) {
     if (recovered.has(entry.turnId)) {
@@ -7266,7 +7392,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const wasRunning = entry.state === 'running';
 
     try {
-      const record = await historyWriter.read(entry.chatKey);
+      const record = await history.request('evidence', { id: entry.chatKey, turnId: entry.turnId });
 
       if (await skipClearedTurn(record, entry)) {
         continue;
@@ -7312,11 +7438,82 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
   }
 
+  await inTurnHistory.repair();
+
   if (Object.values(skipped).some(Boolean)) {
     fastify.log.warn(skipped, 'чат: при восстановлении пропущены несопоставленные записи');
   }
 
-  // Первая сверка запускает разовую миграцию чатов и сборку реестра моделей с пробами всех
+  if (artifactRuns) {
+    const stopRotation = new AbortController();
+    let rotation: Promise<void> | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const rotate = () => {
+      if (stopRotation.signal.aborted) {
+        return;
+      }
+
+      rotation ??= artifactRuns.sweep(Date.now(), stopRotation.signal).then((errors) => {
+        if (errors) {
+          fastify.log.warn({ errors }, 'чат: часть просроченных артефактов осталась до следующей ротации');
+        }
+      }).catch(() => {
+        if (!stopRotation.signal.aborted) {
+          fastify.log.warn('чат: не удалось проверить срок хранения артефактов');
+        }
+      }).finally(() => {
+        rotation = undefined;
+      });
+    };
+
+    // Серия коротких ходов требует одного замера. Плановая проверка сроков
+    // нужна и машине, на которой давно не открывали чат.
+    artifactRuns.onManagedFinish = () => {
+      pending ??= setTimeout(() => {
+        pending = undefined;
+        rotate();
+      }, 5 * 60 * 1000).unref();
+    };
+    setImmediate(rotate);
+
+    fastify.addHook('onReady', async () => {
+      rotate();
+      timer = setInterval(rotate, 60 * 60 * 1000);
+      timer.unref();
+    });
+    fastify.addHook('onClose', async () => {
+      clearInterval(timer);
+      clearTimeout(pending);
+      artifactRuns.onManagedFinish = undefined;
+      stopRotation.abort();
+      await rotation;
+    });
+  }
+
+  const stopSweep = new AbortController();
+  let bindingsTimer: NodeJS.Timeout | undefined;
+  let sweeping: Promise<void> | undefined;
+  const sweepBindings = () => {
+    sweeping ??= bindingStore.sweep((key) => history.isDeletedChat(key), stopSweep.signal)
+      .catch(() => fastify.log.warn('чат: уборка старых привязок отложена'))
+      .finally(() => {
+        sweeping = undefined;
+      });
+  };
+
+  fastify.addHook('onReady', async () => {
+    sweepBindings();
+    bindingsTimer = setInterval(sweepBindings, 24 * 60 * 60 * 1000);
+    bindingsTimer.unref();
+  });
+  fastify.addHook('onClose', async () => {
+    clearInterval(bindingsTimer);
+    stopSweep.abort();
+    await sweeping;
+  });
+
+  // Первая сверка нормализует карточки и собирает реестр моделей с пробами всех
   // исполнителей — это дольше лимита старта модуля, и сервер падал по кругу. Поэтому старт
   // её не ждёт: сверки сериализованы, а сбой повторяется при первом обращении.
   const catalogPreparation = history.prepareWeb().then(recoverCatalogWorkdirs).catch((error) => {
@@ -7326,8 +7523,42 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   });
 
   fastify.addHook('onClose', async () => {
+    // Хуки выполняются в обратной последовательности. При остановке без
+    // drainTurns незавершённый ход восстановит следующий владелец архива.
+    historyClosing = true;
+    draining = true;
+
+    const settling = finalWrites.close();
+    const unfinishedRuns = [...activeRuns.values()];
+
+    activeRuns.clear();
+
+    for (const run of unfinishedRuns) {
+      run.ac.abort();
+    }
+
+    await Promise.all(unfinishedRuns.map((run) => run.historySteps?.flush()));
+    await settling;
     await catalogPreparation;
   });
+}
+
+/**
+ * Если регистрация оборвалась до запуска Fastify, штатный onClose может
+ * не сработать. Снимаем владение только у успешно открытого нами каталога.
+ */
+async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
+  let owner: ChatHistoryStore | undefined;
+
+  try {
+    await registerChat(instance, opts, (history) => {
+      owner = history;
+    });
+  } catch (error) {
+    await owner?.closeCatalog();
+
+    throw error;
+  }
 }
 
 export default fp(chatModule, { name: 'module-chat' });

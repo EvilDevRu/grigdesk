@@ -11,6 +11,15 @@
       "detail": "После раннего старта проверяет приватную привязку установленного Go maintenance."
     },
     {
+      "file": "server/scripts/chatStorage.mts",
+      "construct": "import-meta",
+      "target": "url",
+      "count": 1,
+      "owner": "task-8",
+      "fate": "helper",
+      "detail": "Офлайн-команды истории запускаются через chat-storage и isDirectRun."
+    },
+    {
       "file": "server/scripts/factoryRuntimePin.mts",
       "construct": "exec-path",
       "target": "",
@@ -623,6 +632,15 @@
       "detail": "dirfd-helper.py копируется в комплект как ресурс."
     },
     {
+      "file": "server/src/lib/browser/serverChromium.ts",
+      "construct": "dynamic-import",
+      "target": "playwright-core",
+      "count": 2,
+      "owner": "task-9",
+      "fate": "package",
+      "detail": "Оба режима серверного Chromium используют внешний npm-пакет."
+    },
+    {
       "file": "server/src/lib/chat/permission-mcp.js",
       "construct": "import-meta",
       "target": "url",
@@ -630,6 +648,15 @@
       "owner": "task-8",
       "fate": "helper",
       "detail": "MCP разрешений собирается как helper; guard использует isDirectRun."
+    },
+    {
+      "file": "server/src/lib/chat/storage/worker.ts",
+      "construct": "dynamic-import",
+      "target": "./maintenance.ts",
+      "count": 1,
+      "owner": "task-8",
+      "fate": "helper",
+      "detail": "Обслуживание копии входит в helper chat-history-worker."
     },
     {
       "file": "server/src/lib/codeBranchWorker.mts",
