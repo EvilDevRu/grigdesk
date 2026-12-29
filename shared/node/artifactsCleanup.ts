@@ -1000,6 +1000,7 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
           await anchored!.remove(proof && (async (source) => {
             candidate.bytes = await eraseStorageFolder(
               source, candidate.stat, anchored!.mount!, proof, changed,
+              { allowOwnerWrite: !!options.storage?.approved },
             );
           }));
           deleting = false;

@@ -23,7 +23,7 @@ func Wizard(ctx context.Context, settings service.Settings, term service.Termina
 		index, err := choose(ctlterm.Choice{
 			Title: lang.Text("artifactsCleanup"), Current: current, Navigation: lang.Text("navigation"),
 			Options: []string{lang.Text("storage.runs"), lang.Text("storage.topics"),
-				lang.Text("storage.inventory"), lang.Text("storage.back")},
+				lang.Text("storage.inventory"), lang.Text("storage.interruptedRuns"), lang.Text("storage.back")},
 		})
 		if err != nil {
 			return 0, err
@@ -31,14 +31,14 @@ func Wizard(ctx context.Context, settings service.Settings, term service.Termina
 		switch index {
 		case 2:
 			return Run(ctx, settings, []string{"--inventory"}, term), nil
-		case 3:
+		case 4:
 			return 0, back
 		}
 		current = index
 		client, err := connect(ctx, settings, term)
 		if err == nil {
-			if index == 0 {
-				err = client.projects(ctx, choose)
+			if index == 0 || index == 3 {
+				err = client.projects(ctx, choose, index == 3)
 			} else {
 				err = client.review(ctx, options{scope: "topics", action: "remove"}, choose)
 			}
@@ -55,8 +55,12 @@ func Wizard(ctx context.Context, settings service.Settings, term service.Termina
 
 // projects предлагает паспорта машины до обхода диска. Пункт без проекта
 // отправляет явный null, а общий обзор не передаёт поле projectId.
-func (client *folderClient) projects(ctx context.Context, choose ctlterm.ChooseFunc) error {
+func (client *folderClient) projects(ctx context.Context, choose ctlterm.ChooseFunc, interrupted bool) error {
 	lang := client.lang
+	details := []string{client.rootLabel()}
+	if interrupted {
+		details = append(details, interruptedPolicy(lang, interruptedMinMS))
+	}
 	labels := []string{lang.Text("storage.allProjects"), lang.Text("storage.unassigned")}
 	for _, project := range client.source.Projects {
 		labels = append(labels, service.Printable(project.Title)+"  · "+project.ID)
@@ -65,7 +69,7 @@ func (client *folderClient) projects(ctx context.Context, choose ctlterm.ChooseF
 	current := 0
 	for {
 		index, err := choose(ctlterm.Choice{
-			Title: lang.Text("storage.project"), Details: []string{client.rootLabel()},
+			Title: lang.Text("storage.project"), Details: details,
 			Options: labels, Current: current, Navigation: lang.Text("navigation"),
 		})
 		if err != nil {
@@ -75,7 +79,10 @@ func (client *folderClient) projects(ctx context.Context, choose ctlterm.ChooseF
 			return back
 		}
 		current = index
-		rules := options{scope: "runs", unassigned: index == 1}
+		rules := options{scope: "runs", unassigned: index == 1, interrupted: interrupted}
+		if interrupted {
+			rules.action = "remove"
+		}
 		if index >= 2 {
 			rules.project = client.source.Projects[index-2].ID
 		}
@@ -89,7 +96,7 @@ func (client *folderClient) projects(ctx context.Context, choose ctlterm.ChooseF
 // временных файлов, удаление всего запуска требует отдельного выбора.
 func (client *folderClient) pick(ctx context.Context, view page, rules options,
 	choose ctlterm.ChooseFunc) error {
-	if rules.scope == "topics" {
+	if rules.scope == "topics" || rules.interrupted {
 		return client.groups(ctx, view, rules, choose)
 	}
 	lang := client.lang
@@ -153,17 +160,24 @@ func (client *folderClient) groups(ctx context.Context, view page, rules options
 		if rules.scope == "topics" {
 			details = append(details, topicPolicy(lang, view.Operation.Age, view.Operation.Keep))
 		}
+		if rules.interrupted {
+			details = append(details, interruptedPolicy(lang, view.Operation.Age))
+		}
 		return client.inspect(lang.Text("storage.empty"), append(details, skipped...), choose)
 	}
 	if rules.scope == "topics" {
 		return client.mark(ctx, view, rules, groups[0], skipped, choose)
 	}
 	labels = append(labels, lang.Text("storage.back"))
+	details := []string{lang.Text("storage.chatSize")}
+	if rules.interrupted {
+		details = []string{interruptedPolicy(lang, view.Operation.Age)}
+	}
 	current := 0
 	for {
 		index, err := choose(ctlterm.Choice{
 			Title: lang.Text("storage.chat"), Options: labels, Current: current,
-			Details: []string{lang.Text("storage.chatSize")}, Navigation: lang.Text("navigation"),
+			Details: details, Navigation: lang.Text("navigation"),
 		})
 		if err != nil {
 			return err
@@ -229,7 +243,7 @@ func (client *folderClient) mark(ctx context.Context, view page, rules options, 
 		captions[index] = item.volume(rules.action, lang) + "  " + service.Printable(item.Path)
 		if item.Run != nil {
 			chat := "  #" + strconv.Itoa(item.Run.Chat)
-			captions[index] = item.volume(rules.action, lang) + chat + "  " + item.Run.date() +
+			captions[index] = item.volume(rules.action, lang) + chat + "  " + item.Run.date(lang) +
 				"  " + service.Printable(path.Base(item.Path))
 		}
 	}
@@ -314,6 +328,9 @@ func (client *folderClient) confirm(op operation, rules options, selected []row,
 		warning = lang.Text("storage.marker")
 	}
 	details := []string{client.rootLabel(), warning}
+	if rules.interrupted {
+		details = append(details, interruptedPolicy(lang, op.Age))
+	}
 	if op.Scope == "topics" {
 		details = append(details, topicPolicy(lang, op.Age, op.Keep))
 	}

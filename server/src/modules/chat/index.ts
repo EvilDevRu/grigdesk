@@ -7445,6 +7445,26 @@ async function registerChat(
   }
 
   if (artifactRuns) {
+    // Только после восстановления ходов можно отличить прерванный запуск от живого.
+    // Журнал со временем сокращается, вопрос и итог остаются в текущей ленте.
+    artifactRuns.runOutcome = async (chatKey, runId) => {
+      const outcome = await history.request('artifactOutcome', { id: chatKey, runId });
+
+      if (!outcome || !TURN_ID_RE.test(outcome.turnId)) {
+        return null;
+      }
+
+      const turn = await turnLedger.lookup(outcome.turnId);
+
+      if (historyClosing || activeRuns.get(chatKey)?.runId === runId
+        || backgroundRuns.runningIdentity(chatKey)?.runId === runId
+        || turn && (turn.state !== 'done' || turn.chatKey !== chatKey || turn.runId !== runId)) {
+        return null;
+      }
+
+      return { at: outcome.at, stamp: outcome.stamp };
+    };
+
     const stopRotation = new AbortController();
     let rotation: Promise<void> | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -7485,6 +7505,7 @@ async function registerChat(
     fastify.addHook('onClose', async () => {
       clearInterval(timer);
       clearTimeout(pending);
+      artifactRuns.runOutcome = undefined;
       artifactRuns.onManagedFinish = undefined;
       stopRotation.abort();
       await rotation;

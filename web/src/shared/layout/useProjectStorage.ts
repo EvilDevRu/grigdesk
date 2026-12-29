@@ -93,6 +93,7 @@ export function useProjectStorage(projectId: string, changed: () => void) {
   const canDelete = computed(() => !pending.value && !failure.value && confirming.value
     && selected.value.count > 0 && (!risky.value || acceptLoss.value));
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let interrupted = false;
 
   /**
    * Отдельный экран подтверждения показывает итог всех страниц. Вернувшись
@@ -214,7 +215,8 @@ export function useProjectStorage(projectId: string, changed: () => void) {
 
     const { operation: current } = data;
 
-    if (current.id !== id || current.project && current.project.id !== projectId
+    if (current.id !== id || !!current.interrupted !== interrupted
+      || current.project && current.project.id !== projectId
       || current.status !== 'working' && !current.project && current.status !== 'error') {
       throw new ApiError(t('core.storeUnknownProject'), 404, null);
     }
@@ -316,6 +318,7 @@ export function useProjectStorage(projectId: string, changed: () => void) {
         .find((item) => item?.project?.id === projectId);
 
       if (current) {
+        interrupted = !!current.interrupted;
         await track(current.id);
       }
     });
@@ -331,6 +334,8 @@ export function useProjectStorage(projectId: string, changed: () => void) {
 
       const result = await api.post(root + '/' + action, body, options) as { operationId: string };
 
+      interrupted = action === 'previews' ? 'interrupted' in body && body.interrupted === true
+        : !!preview.value?.interrupted;
       operation.value = null;
       rows.value = [];
       next.value = null;
@@ -401,6 +406,7 @@ export function useProjectStorage(projectId: string, changed: () => void) {
     scan: () => start('previews', {}),
     quickScan: () => start('previews', { compare: false }),
     runScan: () => start('previews', { grouped: true }),
+    interruptedScan: () => start('previews', { grouped: true, interrupted: true }),
     confirm,
     save,
   };

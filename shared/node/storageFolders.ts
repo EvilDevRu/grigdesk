@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, rmdirSync,
+  closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, readFileSync, rmdirSync,
   unlinkSync, type Stats,
 } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -472,11 +472,32 @@ function eraseFile(file: string, saved: number[], mount: string, changed: LinkCh
 }
 
 /**
+ * Go оставляет каталоги распакованных модулей с правами 0555. После проверки
+ * первой порции даём запись только владельцу и только на удержанном каталоге.
+ */
+function enableOwnerWrite(fd: number, saved: Stats) {
+  if ((saved.mode & 0o7777) !== 0o555 || saved.uid !== process.geteuid?.()) {
+    return false;
+  }
+
+  const current = fstatSync(fd);
+
+  if (current.uid !== saved.uid || current.mode !== saved.mode) {
+    throw new StorageTreeError('changed');
+  }
+
+  fchmodSync(fd, 0o755);
+
+  return true;
+}
+
+/**
  * Вызывается после атомарного переноса в карантин. Каждая порция сравнивается
  * с проверкой под блокировкой до первого unlink. Остатки при ошибке вернёт владелец карантина.
  */
 export async function eraseStorageFolder(
   source: string, root: Stats, mount: string, proof: FolderProof, changed: LinkChanges,
+  options: { allowOwnerWrite?: boolean } = {},
 ) {
   let bytes = 0;
   let nextYield = performance.now() + 10;
@@ -487,6 +508,7 @@ export async function eraseStorageFolder(
    */
   async function erase(file: string, stat: Stats) {
     const fd = openSync(file, STORAGE_DIRECTORY_FLAGS);
+    let restoreMode = false;
 
     try {
       checkDirectory(fd, stat, mount);
@@ -506,6 +528,10 @@ export async function eraseStorageFolder(
           throw new StorageTreeError('changed');
         }
 
+        if (offset === 0 && options.allowOwnerWrite) {
+          restoreMode = enableOwnerWrite(fd, stat);
+        }
+
         for (const { file: child, stat: info, saved } of chunk.rows) {
           if (info.isDirectory()) {
             await erase(child, info);
@@ -523,7 +549,13 @@ export async function eraseStorageFolder(
 
       bytes += stat.blocks * 512;
     } finally {
-      closeSync(fd);
+      try {
+        if (restoreMode) {
+          fchmodSync(fd, 0o555);
+        }
+      } finally {
+        closeSync(fd);
+      }
     }
   }
 

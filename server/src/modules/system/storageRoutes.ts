@@ -84,6 +84,7 @@ function exactFields(...fields: string[]) {
 
     if (!isRecord(data) || Object.keys(data).some((key) => !fields.includes(key))
       || numeric.some((key) => key in data && !Number.isSafeInteger(data[key]))
+      || data.interrupted !== undefined && data.interrupted !== true
       || data.scope !== undefined && typeof data.scope !== 'string'
       || data.projectId != null && typeof data.projectId !== 'string'
       || data.runNames !== undefined && (!Array.isArray(data.runNames)
@@ -174,13 +175,15 @@ function registerFolderRoutes(app: FastifyInstance, service: StorageCleanupServi
 
   app.post<{ Body: StorageFolderRequest }>(`${base}/previews`, {
     onRequest: gate,
-    preValidation: exactFields('scope', 'projectId', 'runNames', 'olderThanMs', 'keepGenerations'),
+    preValidation: exactFields('scope', 'projectId', 'runNames', 'olderThanMs', 'keepGenerations',
+      'interrupted'),
     schema: { body: {
       type: 'object',
       required: ['scope'],
       additionalProperties: false,
       properties: {
         scope: { type: 'string', enum: ['runs', 'topics'] },
+        interrupted: { const: true },
         projectId: { type: ['string', 'null'], pattern: projectParams.properties.projectId.pattern },
         runNames: {
           type: 'array',
@@ -308,23 +311,33 @@ export function registerStorageRoutes(app: FastifyInstance, service: StorageClea
 
   // Отдельный адрес гарантирует, что старая версия сервера не отбросит
   // незнакомый фильтр и не подменит его глобальной уборкой всех проектов.
-  type Review = ProjectRequest & { Body: { compare?: boolean; grouped?: boolean } };
+  type Review = ProjectRequest & {
+    Body: {
+      compare?: boolean;
+      grouped?: boolean;
+      interrupted?: true;
+    };
+  };
 
   app.post<Review>(`${projectRoute}/previews`, {
     onRequest: gate,
-    preValidation: exactFields('compare', 'grouped'),
+    preValidation: exactFields('compare', 'grouped', 'interrupted'),
     schema: {
       params: projectParams,
       body: {
         type: 'object',
         additionalProperties: false,
-        properties: { compare: { type: 'boolean' }, grouped: { type: 'boolean' } },
+        properties: {
+          compare: { type: 'boolean' },
+          grouped: { type: 'boolean' },
+          interrupted: { const: true },
+        },
       },
     },
   }, (request, reply) => respond(reply, async () => ({
     operationId: await service.previewJob(
       { runDays: null }, owner(request), request.params.projectId,
-      request.body.compare ?? !request.body.grouped, request.body.grouped,
+      request.body.compare ?? !request.body.grouped, request.body.grouped, request.body.interrupted,
     ),
   }), 202));
 

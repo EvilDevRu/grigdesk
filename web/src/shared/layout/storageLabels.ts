@@ -1,7 +1,7 @@
 import { computed } from 'vue';
 
 import { formatNumber } from '../../../../shared/i18n/formats.ts';
-import type { StorageOperation, StorageRow } from '../../../../shared/runtime/storageCleanup.ts';
+import type { StorageOperation, StorageRow, StorageRun } from '../../../../shared/runtime/storageCleanup.ts';
 import { t, uiLocale } from '../../ui.ts';
 
 const reasons = computed<Record<string, string>>(() => ({
@@ -39,6 +39,19 @@ const reasons = computed<Record<string, string>>(() => ({
 
 export const number = (value: number) => formatNumber(value, uiLocale);
 export const time = (value: number) => new Date(value).toLocaleString(uiLocale.value);
+
+/**
+ * У прерванного запуска нет времени закрытия папки. В списке и при
+ * подтверждении показываем дату итога хода с явной подписью.
+ */
+export function runTime(run: StorageRun) {
+  if (run.outcomeAt) {
+    return t('core.storeTurnOutcome', { time: time(run.outcomeAt) });
+  }
+
+  return run.finishedAt === null ? '' : time(run.finishedAt);
+}
+
 const sizeLabels = [
   (size: string) => t('core.storageSize_B', { size }),
   (size: string) => t('core.storageSize_KiB', { size }),

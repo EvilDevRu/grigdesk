@@ -11,7 +11,8 @@ import { CHAT_ARTIFACT_CACHE_ID, CHAT_ARTIFACT_RUN_ID, CHAT_ARTIFACT_RUNS }
   from '../../../shared/node/chatArtifactLayout.ts';
 import { sha256 } from '../../../shared/node/hash.ts';
 import { measureStorageTree, StorageTreeError } from '../../../shared/node/storageTree.ts';
-import { MAX_STORAGE_SELECTION, STORAGE_RUN_ACTIONS } from '../../../shared/runtime/storageCleanup.ts';
+import { MAX_STORAGE_SELECTION, MIN_INTERRUPTED_AGE_MS, STORAGE_RUN_ACTIONS }
+  from '../../../shared/runtime/storageCleanup.ts';
 import type {
   StorageInventory, StorageLimits, StorageOperation, StoragePageView, StorageProjectChoice, StorageRow,
   StorageSelection, StorageFolderRequest, StorageFolderChoice,
@@ -324,7 +325,8 @@ function selectFolders(preview: Preview, choice: StorageFolderChoice) {
 function selectionCode(approved: Preview, action: StorageFolderChoice['action']) {
   const { roots, folders, project, runs, caches } = approved;
   const items = [
-    ...Array.from(runs, ([name, plan]) => [name, plan.stamp, plan.entry.record]),
+    ...Array.from(runs, ([name, plan]) => plan.entry.outcome
+      ? [name, plan.stamp, plan.entry.record, plan.entry.outcome] : [name, plan.stamp, plan.entry.record]),
     ...Array.from(caches, ([name, topic]) => [name, topic.stamp]),
   ];
 
@@ -474,9 +476,11 @@ export class StorageCleanupService {
    */
   async projectSettings(id: string, limits?: StorageLimits) {
     const source = await this.project(id);
-    const { budget } = this.options.runs;
+    const { budget, chatCatalog, runOutcome } = this.options.runs;
+    const settings = limits ? await budget.save(id, source.title, limits)
+      : await budget.settings(id, source.title);
 
-    return limits ? budget.save(id, source.title, limits) : budget.settings(id, source.title);
+    return chatCatalog && runOutcome ? { ...settings, interruptedRuns: true as const } : settings;
   }
 
   /**
@@ -506,19 +510,26 @@ export class StorageCleanupService {
       }
     }
 
+    if (input.interrupted !== undefined && (input.interrupted !== true || input.scope !== 'runs'
+      || input.olderThanMs !== undefined && input.olderThanMs < MIN_INTERRUPTED_AGE_MS)) {
+      throw new StorageRequestError('invalid-selection', 400);
+    }
+
     if (input.scope === 'runs') {
       const { runNames } = input;
 
       if (input.keepGenerations !== undefined || runNames !== undefined && (!Array.isArray(runNames)
         || !runNames.length || runNames.length > MAX_STORAGE_SELECTION
         || new Set(runNames).size !== runNames.length
-        || runNames.some((name) => !CHAT_ARTIFACT_RUN_ID.test(name) && !CHAT_ARTIFACT_CACHE_ID.test(name)))) {
+        || runNames.some((name) => typeof name !== 'string' || !CHAT_ARTIFACT_RUN_ID.test(name)
+          && (input.interrupted || !CHAT_ARTIFACT_CACHE_ID.test(name))))) {
         throw new StorageRequestError('invalid-selection', 400);
       }
 
       return this.startPreview({ runDays: null }, owner, {
         projectId: input.projectId ?? undefined,
         grouped: true,
+        interrupted: input.interrupted,
         compare: false,
         folders: { ...input, runNames: runNames?.slice() },
       });
@@ -565,11 +576,13 @@ export class StorageCleanupService {
    */
   async previewJob(
     selection: StorageSelection, owner: string, projectId?: string, compare = true, grouped = false,
+    interrupted = false,
   ) {
     return this.startPreview(selection, owner, {
       projectId,
       compare,
       grouped,
+      interrupted,
     });
   }
 
@@ -581,15 +594,16 @@ export class StorageCleanupService {
     projectId?: string;
     compare?: boolean;
     grouped?: boolean;
+    interrupted?: boolean;
     folders?: StorageFolderRequest;
   }) {
-    const { projectId, compare = false, grouped = false, folders } = options;
+    const { projectId, compare = false, grouped = false, interrupted, folders } = options;
 
     await this.recovery;
 
     const source = projectId === undefined ? null : await this.project(projectId);
 
-    if (grouped && (!source && folders?.scope !== 'runs' || compare)
+    if (interrupted && !grouped || grouped && (!source && folders?.scope !== 'runs' || compare)
       || source && (selection.cacheDays !== undefined || selection.runDays !== null)) {
       throw new StorageRequestError('invalid-selection', 400);
     }
@@ -601,6 +615,10 @@ export class StorageCleanupService {
       job.state.olderThanMs = folders.olderThanMs;
       job.state.keepGenerations = folders.keepGenerations;
       job.cancel = new AbortController();
+    }
+    if (interrupted) {
+      job.state.interrupted = true;
+      job.state.olderThanMs ??= MIN_INTERRUPTED_AGE_MS;
     }
 
     const signal = job.cancel ? AbortSignal.any([this.stop.signal, job.cancel.signal]) : this.stop.signal;
@@ -822,9 +840,11 @@ export class StorageCleanupService {
 
     const job = this.start('cleanup', owner);
 
+    job.state.interrupted = preview.job.state.interrupted;
+    job.state.olderThanMs = preview.job.state.olderThanMs;
+
     if (choice) {
       job.state.scope = preview.folders!.scope;
-      job.state.olderThanMs = preview.folders!.olderThanMs;
       job.state.keepGenerations = preview.folders!.keepGenerations;
       job.state.action = choice.action;
       job.state.project = preview.project?.summary;
@@ -1140,6 +1160,7 @@ export class StorageCleanupService {
 
     return {
       grouped: preview.project?.summary.grouped || preview.folders?.scope === 'runs',
+      interrupted: preview.job.state.interrupted,
       unassigned: preview.folders?.projectId === null,
       onlyRuns: job === preview.job && preview.folders?.runNames
         ? new Set(preview.folders.runNames) : undefined,
@@ -1152,7 +1173,7 @@ export class StorageCleanupService {
       root: preview.roots.directory,
       rootStat: preview.roots.stat,
       now: preview.now,
-      cutoff: preview.now - (preview.folders?.olderThanMs ?? (preview.selection.runDays ?? 0) * DAY),
+      cutoff: preview.now - (preview.job.state.olderThanMs ?? (preview.selection.runDays ?? 0) * DAY),
       signal: preview.signal,
       protected: (dir: string) => !!preview.project?.protects(dir)
         || protectedRuns.some((root) => within(root, dir) || within(dir, root)),

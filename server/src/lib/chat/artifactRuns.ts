@@ -15,8 +15,8 @@ import {
 import { writeDurableFile } from '../durableFile.ts';
 import { PROFILE_RE } from '../profiles.ts';
 import { StorageBudget } from '../storageBudget.ts';
-import type {
-  StorageMaintenance, StorageRow, StorageRun, StorageRunAction,
+import {
+  MIN_INTERRUPTED_AGE_MS, type StorageMaintenance, type StorageRow, type StorageRun, type StorageRunAction,
 } from '../../../../shared/runtime/storageCleanup.ts';
 import type { ProjectStorageReview } from '../projectStorage.ts';
 import { inspectFolder } from './artifactFolders.ts';
@@ -58,8 +58,15 @@ interface RunRoot {
   fixed: true;
 }
 
+interface RunOutcome {
+  at: number;
+  stamp: string;
+}
+
 interface RunEntry {
   id: string;
+  chatKey?: string;
+  outcome?: RunOutcome;
   file: string;
   title?: string;
   group?: Pick<StorageRun, 'id' | 'chat' | 'projectId'>;
@@ -93,6 +100,7 @@ export interface ArtifactRunStorageEntry {
 
 export interface ArtifactRunStorageInput {
   unassigned?: boolean;
+  interrupted?: true;
   onlyRuns?: ReadonlySet<string>;
   resultsBefore?: number;
   disposableOnly?: boolean;
@@ -202,6 +210,7 @@ export class ChatArtifactRuns {
   onMaintenance?: () => void;
   onManagedFinish?: () => void;
   chatCatalog?: () => Promise<Array<{ id: string; title?: unknown }>>;
+  runOutcome?: (chatKey: string, runId: string) => Promise<RunOutcome | null>;
   private readonly index: string;
   private readonly sharedRoot: string;
   private readonly live = new Set<string>();
@@ -475,13 +484,13 @@ export class ChatArtifactRuns {
         throw error;
       });
     const found = new Map<string, RunEntry | null>();
-    const titles = new Map<string, string>();
+    const chats = new Map<string, { id: string; title?: string }>();
 
     if (input.grouped && !input.automatic && this.chatCatalog) {
       for (const chat of await this.chatCatalog().catch(() => [])) {
-        if (typeof chat.title === 'string' && chat.title.trim()) {
-          titles.set(sha256(chat.id), chat.title.trim().slice(0, 160));
-        }
+        const title = typeof chat.title === 'string' ? chat.title.trim().slice(0, 160) : '';
+
+        chats.set(sha256(chat.id), { id: chat.id, title: title || undefined });
       }
     }
 
@@ -492,7 +501,9 @@ export class ChatArtifactRuns {
     for (const owner of owners) {
       input.signal.throwIfAborted();
 
-      if (!owner.isDirectory() || !(OWNER_ID.test(owner.name) || input.grouped && owner.name === 'caches')) {
+      const cache = input.grouped && !input.interrupted && owner.name === 'caches';
+
+      if (!owner.isDirectory() || !(OWNER_ID.test(owner.name) || cache)) {
         continue;
       }
 
@@ -502,7 +513,13 @@ export class ChatArtifactRuns {
         if (this.storageRunPath(input.root, entry)
           && (!input.unassigned || entry.record.base === runs)
           && (!input.project || entry.record.base === input.project.directory)) {
-          entry.title = titles.get(owner.name);
+          const chat = chats.get(owner.name);
+
+          entry.title = chat?.title;
+
+          if (input.interrupted) {
+            entry.chatKey = chat?.id;
+          }
 
           if (input.grouped && !input.automatic) {
             // Один чат может сменить проект. Номера относятся только к этому
@@ -524,12 +541,17 @@ export class ChatArtifactRuns {
       }
     }
 
-    if (!input.automatic) {
+    if (!input.automatic && !input.interrupted) {
       await this.findUnregisteredRuns(input, runs, found);
     }
 
     for (const [directory, entry] of found) {
       input.signal.throwIfAborted();
+
+      // Сначала исключаем дубликаты владельцев, даже если у одной из записей уже есть finish().
+      if (input.interrupted && entry && entry.record.finishedAt !== null) {
+        continue;
+      }
 
       if (entry) {
         publish(await this.checkStorage(input, entry));
@@ -603,6 +625,37 @@ export class ChatArtifactRuns {
   }
 
   /**
+   * Старый реестр не исправляем. Только отдельный ручной запрос вправе
+   * сопоставить незакрытую запись с итогом именно этого чата и запуска.
+   */
+  private async interruptedOutcome(entry: RunEntry) {
+    if (!entry.chatKey || entry.record.finishedAt !== null || entry.record.layout === 'cache'
+      || this.live.has(entry.id) || !this.runOutcome) {
+      return null;
+    }
+
+    const result = await this.runOutcome(entry.chatKey, entry.id);
+
+    return result && Number.isSafeInteger(result.at) && result.at > 0 && result.stamp
+      ? { at: result.at, stamp: result.stamp } : null;
+  }
+
+  /**
+   * Длинный обход мог пережить удаление чата или позднюю запись finish().
+   * Проверка идёт под блокировкой запуска перед первым изменением на диске.
+   */
+  private async verifyInterrupted(entry: RunEntry) {
+    const outcome = await this.interruptedOutcome(entry);
+    const current = await this.readEntry(entry.file, entry.id);
+
+    if (!outcome || !entry.outcome || outcome.at !== entry.outcome.at || outcome.stamp !== entry.outcome.stamp
+      || this.live.has(entry.id) || !current
+      || JSON.stringify(current.record) !== JSON.stringify(entry.record)) {
+      throw new StorageTreeError('changed');
+    }
+  }
+
+  /**
    * В режиме чтения проверяет тот же кандидат без создания блокировок.
    * При применении допуск проверяется заново с обоими удерживаемыми lock.
    */
@@ -621,8 +674,29 @@ export class ChatArtifactRuns {
     const skipped = (reason: string) => ({ ...row, reason });
     const finishedAt = entry.record.finishedAt;
     const project = input.project;
-    const status = () => this.live.has(entry.id) ? 'active' : finishedAt === null
-      ? 'unfinished' : finishedAt > Math.min(input.cutoff, input.now) ? 'young' : null;
+
+    /**
+     * Действующий запуск исключён даже при наличии итогового сообщения.
+     * Переиспользуем проверку под блокировкой после повторного чтения реестра.
+     */
+    const status = () => {
+      if (this.live.has(entry.id)) {
+        return 'active';
+      }
+      if (input.interrupted) {
+        if (!input.grouped || input.automatic || finishedAt !== null) {
+          return 'unfinished';
+        }
+
+        return input.cutoff <= input.now - MIN_INTERRUPTED_AGE_MS ? null : 'young';
+      }
+
+      if (finishedAt === null) {
+        return 'unfinished';
+      }
+
+      return finishedAt > Math.min(input.cutoff, input.now) ? 'young' : null;
+    };
     let effectStarted = false;
 
     try {
@@ -635,6 +709,19 @@ export class ChatArtifactRuns {
 
       if (reason || input.protected(directory) || !this.storageRunPath(input.root, entry)) {
         return skipped(reason ?? 'current');
+      }
+
+      if (input.interrupted && !approved) {
+        const outcome = await this.interruptedOutcome(entry);
+
+        if (!outcome || entry.record.retained) {
+          return skipped(entry.record.retained ? 'preserved' : 'unfinished');
+        }
+        if (outcome.at > input.cutoff) {
+          return skipped('young');
+        }
+
+        entry.outcome = outcome;
       }
 
       if (input.automatic && !entry.record.layout
@@ -696,6 +783,11 @@ export class ChatArtifactRuns {
             && (!entry.record.layout || input.resultsBefore === undefined
               || finishedAt! > input.resultsBefore);
 
+          const beforeEffect = input.interrupted ? async () => {
+            await this.verifyInterrupted(entry);
+            await recordEffect?.();
+          } : recordEffect;
+
           return await inspectFolder({
             input: { ...input, disposableOnly },
             entry,
@@ -703,7 +795,7 @@ export class ChatArtifactRuns {
             anchor,
             stat,
             approved,
-            recordEffect,
+            recordEffect: beforeEffect,
             onEffect: () => {
               effectStarted = true;
             },

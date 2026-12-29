@@ -14,6 +14,8 @@ import { StorageCleanupService } from '../../server/src/lib/storageCleanup.ts';
 import { registerStorageRoutes, STORAGE_API } from '../../server/src/modules/system/storageRoutes.ts';
 import { acquireDirectoryLock } from '../../shared/node/directoryLock.ts';
 import { sha256 } from '../../shared/node/hash.ts';
+import { eraseStorageFolder, scanStorageFolder } from '../../shared/node/storageFolders.ts';
+import { storageMount } from '../../shared/node/storageTree.ts';
 import { CHAT_IMAGE_FIXTURES } from '../fixtures/chatImages.mjs';
 
 const linux = { skip: process.platform !== 'linux' };
@@ -772,6 +774,8 @@ test('HTTP проекта требует сессию и точный выбор
   assert.equal(generic.statusCode, 400);
   assert.equal((await post(root + '/previews', { path: '/' })).statusCode, 400);
   assert.equal((await post(root + '/previews', { compare: 'true' })).statusCode, 400);
+  assert.equal((await post(root + '/previews', { interrupted: true })).statusCode, 400);
+  assert.equal((await post(root + '/previews', { grouped: true, interrupted: 'true' })).statusCode, 400);
 
   const preview = await post(root + '/previews', { compare: false });
 
@@ -1626,11 +1630,11 @@ test('защита рабочей копии другого проекта и о
  * Новый потребитель того же сервиса входит с обычной локальной сессией.
  * Фикстура проверяет HTTP без реального каталога, окна и запущенной службы.
  */
-async function folderApi(t) {
-  const box = await fixture(t);
+async function folderApi(t, create = fixture, route = '/folders') {
+  const box = await create(t);
   const { service } = box;
   const app = fastify();
-  const base = STORAGE_API + '/folders';
+  const base = STORAGE_API + route;
   const owner = sha256('session:terminal');
 
   app.addHook('onRequest', async (request) => {
@@ -1790,6 +1794,8 @@ test('CTL ограничивает запуск паспортом, сроком
       {}, { scope: 'all' }, { scope: 'topics', projectId: 'alpha' },
       { scope: 'runs', projectId: '../../alpha' }, { scope: 'runs', keepGenerations: 2 },
       { scope: 'runs', olderThanMs: '1' }, { scope: 'runs', olderThanMs: null },
+      { scope: 'runs', interrupted: false }, { scope: 'runs', interrupted: 'true' },
+      { scope: 'topics', interrupted: true },
       { scope: 'runs', runNames: [] }, { scope: 'runs', runNames: [1] },
       { scope: 'runs', runNames: ['../victim'] }, { scope: 'runs', runNames: runId() },
       { scope: 'runs', runNames: Array(2).fill(runId()) }, { scope: 'topics', runNames: [runId()] },
@@ -1997,3 +2003,297 @@ test('CTL считает общие блоки старых сборок оди�
     await assert.rejects(fs.access(a), { code: 'ENOENT' });
     await assert.rejects(fs.access(b), { code: 'ENOENT' });
   });
+
+/**
+ * Новый экземпляр читает запись с finishedAt=null, оставшуюся от прошлого
+ * процесса. Только связанный итог хода даёт право на отдельный ручной расчёт.
+ */
+async function interruptedFixture(t) {
+  const box = await fixture(t);
+  const previous = new ChatArtifactRuns(path.join(box.options.dataStateDir, 'chat-artifact-runs'),
+    box.artifacts);
+  const key = 'interrupted-chat';
+  const outcomes = new Map();
+
+  box.runs.chatCatalog = async () => [{ id: key, title: 'Разговор' }];
+  box.runs.runOutcome = async (chat, id) => chat === key ? outcomes.get(id) : null;
+
+  /**
+   * Прежний экземпляр сервиса не вызвал finish(). Новый знает только
+   * исходный реестр и переданный через порт итог, как после перезапуска.
+   */
+  const stale = async (chat = key) => {
+    const id = runId();
+    const run = await previous.begin(chat, id, 'alpha');
+    const data = path.join(run.directory, 'item');
+
+    await fs.writeFile(data, 'незавершённый ход');
+    await fs.utimes(data, old, old);
+    await fs.utimes(run.directory, old, old);
+    outcomes.set(id, { at: old.getTime(), stamp: 'terminal' });
+
+    return {
+      ...run,
+      id,
+      data,
+    };
+  };
+
+  const preview = async (overrides = {}) => finished(box.service, await box.service.previewFolders({
+    scope: 'runs',
+    interrupted: true,
+    ...overrides,
+  }, 'owner'));
+
+  return {
+    ...box,
+    stale,
+    outcomes,
+    key,
+    preview,
+  };
+}
+
+test('оборванные запуски требуют явного режима, итога своего чата и остывшего дерева', linux, async (t) => {
+  const { stale, outcomes, runs, service, key, preview } = await interruptedFixture(t);
+  const wanted = await stale();
+  const unknown = await stale();
+  const fresh = await stale();
+  const recent = await stale();
+  const pinned = await stale();
+  const wrongOwner = await stale('different');
+  const current = await runs.begin(key, runId(), 'alpha');
+  const completed = await runs.begin(key, runId(), 'alpha');
+
+  outcomes.delete(unknown.id);
+  outcomes.set(recent.id, { at: Date.now(), stamp: 'recent' });
+  outcomes.set(path.basename(current.directory), { at: old.getTime(), stamp: 'premature' });
+  await fs.utimes(current.directory, old, old);
+  await fs.writeFile(fresh.data, 'свежее изменение');
+  await fs.writeFile(path.join(pinned.directory, '.keep'), '');
+  await completed.finish(old.getTime());
+
+  const ordinary = await grouped(service);
+
+  assert.equal(ordinary.rows.find((row) => row.path.endsWith(wanted.id)).reason, 'unfinished');
+  assert.equal(ordinary.rows.filter((row) => row.run).length, 1);
+
+  const page = await preview();
+  const find = (item) => page.rows.find((row) => row.path.endsWith(path.basename(item.directory)));
+
+  assert.equal(page.operation.status, 'done');
+  assert.equal(page.operation.interrupted, true);
+  assert.equal(page.rows.filter((row) => row.run).length, 1);
+  assert.equal(find(completed), undefined);
+  assert.equal(find(current).reason, 'active');
+  assert.equal(find(unknown).reason, 'unfinished');
+  assert.equal(find(wrongOwner).reason, 'unfinished');
+  assert.equal(find(fresh).reason, 'young');
+  assert.equal(find(recent).reason, 'young');
+  assert.equal(find(pinned).reason, 'pinned');
+  assert.equal(find(wanted).run.finishedAt, null);
+  assert.equal(find(wanted).run.outcomeAt, old.getTime());
+  assert.deepEqual(find(wanted).run.actions, ['remove']);
+  await fs.access(wanted.data);
+
+  const choice = {
+    previewId: page.operation.id,
+    ids: [find(wanted).run.id],
+    action: 'remove',
+  };
+
+
+  await assert.rejects(service.estimateSelection({ ...choice, action: 'pin' }, 'owner'));
+
+  const { confirmation } = await service.estimateSelection(choice, 'owner');
+  const submit = (acceptLoss) => service.confirm(choice.previewId, 'owner', undefined, {
+    ...choice,
+    acceptLoss,
+    confirmation,
+  });
+
+  await assert.rejects(submit(false), { code: 'confirm-loss' });
+
+  const result = await finished(service, await submit(true));
+
+  assert.equal(result.operation.interrupted, true);
+  assert.equal(result.rows[0].status, 'deleted');
+  await assert.rejects(fs.access(wanted.directory), { code: 'ENOENT' });
+
+  for (const item of [current, completed, fresh, recent, unknown, pinned, wrongOwner]) {
+    await fs.access(item.directory);
+  }
+
+  await current.finish();
+});
+
+test('прерванный запуск повторно сверяется с историей и реестром при подтверждении', linux, async (t) => {
+  const { stale, outcomes, service, runs } = await interruptedFixture(t);
+  const replaced = await stale();
+  const forgotten = await stale();
+  const completed = await stale();
+  const changed = await stale();
+
+  const page = await finished(service, await service.previewJob(
+    { runDays: null }, 'owner', 'alpha', false, true, true,
+  ));
+
+  assert.equal(page.operation.interrupted, true);
+  assert.equal(page.rows.filter((row) => row.run).length, 4);
+  outcomes.set(replaced.id, { at: old.getTime(), stamp: 'replaced' });
+  outcomes.delete(forgotten.id);
+  await completed.finish(old.getTime());
+  await fs.writeFile(changed.data, 'новый результат');
+
+  const result = await finished(service, await approve(service, page, folderChoice(page, 'remove')));
+
+  assert.equal(result.operation.skipped, 4);
+
+  for (const item of [replaced, forgotten, completed, changed]) {
+    await fs.access(item.data);
+  }
+
+  runs.runOutcome = undefined;
+
+  const again = await finished(service, await service.previewFolders({
+    scope: 'runs', interrupted: true,
+  }, 'owner'));
+
+  assert.equal(again.operation.candidates, 0);
+});
+
+test('режим прерванных ходов не допускает обычные темы, общий кэш и пофайловое удаление', linux,
+  async (t) => {
+    const { service } = await fixture(t);
+
+    for (const rules of [
+      { scope: 'topics' }, { scope: 'runs', olderThanMs: 1000 },
+      { scope: 'runs', runNames: ['cache-' + 'b'.repeat(64)] },
+      { scope: 'runs', runNames: 'bad' },
+    ]) {
+      await assert.rejects(service.previewFolders({ ...rules, interrupted: true }, 'owner'),
+        { code: 'invalid-selection' });
+    }
+
+    await assert.rejects(service.previewJob({ runDays: null }, 'owner', 'alpha', false, false, true),
+      { code: 'invalid-selection' });
+  });
+
+test('ручное удаление снимает 0555 в карантине только с каталогов владельца', linux, async (t) => {
+  const { stale, request, job, repo } = await folderApi(t, interruptedFixture, '/projects/alpha');
+  const run = await stale();
+  const mod = path.join(run.directory, 'pkg', 'mod');
+  const dep = path.join(mod, 'dependency@v1.0.0');
+  const outside = path.join(repo, 'outside');
+
+  await fs.mkdir(dep, { recursive: true });
+  await fs.writeFile(outside, 'вне артефактов');
+  await fs.chmod(outside, 0o444);
+  await fs.link(outside, path.join(dep, 'file'));
+  await fs.symlink(repo, path.join(dep, 'link'));
+  await fs.utimes(outside, old, old);
+  await fs.lutimes(path.join(dep, 'link'), old, old);
+
+  for (const dir of [dep, mod, path.dirname(mod), run.directory]) {
+    await fs.utimes(dir, old, old);
+  }
+
+  await fs.chmod(dep, 0o555);
+  await fs.chmod(mod, 0o555);
+
+  try {
+    const settings = (await request('')).json();
+    const page = await job('/previews', { grouped: true, interrupted: true });
+
+    assert.equal(settings.interruptedRuns, true);
+    assert.equal(page.operation.interrupted, true);
+    assert.equal(page.operation.candidates, 1);
+    assert.equal((await fs.stat(mod)).mode & 0o777, 0o555);
+    assert.equal((await fs.stat(dep)).mode & 0o777, 0o555);
+
+    const choice = { previewId: page.operation.id, ...folderChoice(page, 'remove') };
+    const estimate = await request('/estimate', choice);
+
+    assert.equal(estimate.statusCode, 200);
+    assert.equal((await request('/cleanups', { ...choice, acceptLoss: false })).statusCode, 409);
+
+    const result = await job('/cleanups', choice);
+
+    assert.equal(result.operation.interrupted, true);
+    assert.equal(result.rows[0].status, 'deleted');
+    await assert.rejects(fs.access(run.directory), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(outside, 'utf8'), 'вне артефактов');
+    assert.equal((await fs.stat(outside)).mode & 0o777, 0o444);
+  } finally {
+    await fs.chmod(mod, 0o755).catch(() => {});
+    await fs.chmod(dep, 0o755).catch(() => {});
+  }
+});
+
+test('при отказе на вложенном каталоге права 0555 у родителя восстанавливаются', linux, async (t) => {
+  const { artifacts } = await fixture(t);
+  const root = path.join(artifacts, 'quarantine');
+  const dep = path.join(root, 'pkg');
+
+  await fs.mkdir(dep, { recursive: true });
+  await fs.writeFile(path.join(dep, 'file'), 'data');
+  await fs.chmod(root, 0o555);
+
+  const fd = await fs.open(root, 'r');
+
+  try {
+    const mount = await storageMount(fd);
+    const proof = new Map();
+    const snapshot = await scanStorageFolder(root, {
+      mount,
+      proof,
+      signal: new AbortController().signal,
+      managed: false,
+      sharedCache: false,
+    });
+
+    proof.delete((await fs.stat(dep)).ino);
+    await assert.rejects(eraseStorageFolder(root, snapshot.root, mount, proof, new Map(), {
+      allowOwnerWrite: true,
+    }), { reason: 'changed' });
+    assert.equal((await fd.stat()).mode & 0o777, 0o555);
+    await fs.access(path.join(dep, 'file'));
+  } finally {
+    await fd.chmod(0o755);
+    await fd.close();
+  }
+});
+
+test('конфликт владельцев и позднее завершение сохраняют прерванные папки', linux, async (t) => {
+  const { stale, outcomes, runs, service, key, options } = await interruptedFixture(t);
+  const duplicate = await stale();
+  const late = await stale();
+  const index = path.join(options.dataStateDir, 'chat-artifact-runs');
+  const name = duplicate.id + '.json';
+  const record = JSON.parse(await fs.readFile(path.join(index, sha256(key), name), 'utf8'));
+  const other = path.join(index, sha256('other'));
+
+  await fs.mkdir(other);
+  await fs.writeFile(path.join(other, name), JSON.stringify({ ...record, finishedAt: old.getTime() }));
+
+  const settings = await service.projectSettings('alpha');
+  const page = await finished(service, await service.previewJob(
+    { runDays: null }, 'owner', 'alpha', false, true, true,
+  ));
+
+  assert.ok(settings.interruptedRuns);
+  assert.equal(page.operation.candidates, 1);
+  assert.equal(page.rows.find((row) => row.path.endsWith(duplicate.id)).reason, 'unregistered');
+  runs.runOutcome = async (_chat, id) => {
+    await late.finish();
+
+    return outcomes.get(id);
+  };
+
+  const result = await finished(service, await approve(service, page, folderChoice(page, 'remove')));
+
+  assert.equal(result.rows[0].reason, 'changed');
+  assert.equal(result.operation.bytes, 0);
+  await fs.access(duplicate.data);
+  await fs.access(late.data);
+});

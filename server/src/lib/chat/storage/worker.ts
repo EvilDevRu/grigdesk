@@ -4,7 +4,7 @@ import type { MessagePort } from 'node:worker_threads';
 import { ChatHistoryError } from '../historyError.ts';
 import { allHeads, findScope, readHead, recipients, webHeads, worktreeCounts } from './heads.ts';
 import { search } from './search.ts';
-import { blockSlice, publishedBlock, stoppedBrief, turnEvidence } from './lookups.ts';
+import { artifactOutcome, blockSlice, publishedBlock, stoppedBrief, turnEvidence } from './lookups.ts';
 import { catalog, forgetCatalog } from './catalog.ts';
 import { receiptPage, storedReceipt, syncReceipts } from './receipts.ts';
 import { admissionState, questionOwner } from './admissions.ts';
@@ -98,6 +98,8 @@ function dispatch(db: HistoryDatabase, request: Exclude<Request, MutationRequest
       return admissionState(db, request.input);
     case 'owner':
       return questionOwner(db, request.input);
+    case 'artifactOutcome':
+      return artifactOutcome(db, request.input.id, request.input.runId);
     case 'evidence':
       return turnEvidence(db, request.input.id, request.input.turnId);
     case 'stopped':

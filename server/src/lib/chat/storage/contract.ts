@@ -10,7 +10,7 @@ import type { TurnEntry } from '../turnLedger.ts';
 import type { AdmissionState, QuestionOwner } from './admissions.ts';
 import type { Normalization } from './settings.ts';
 import type { Match } from './search.ts';
-import type { BlockLookup, BlockQuery, BlockSlice, publishedBlock } from './lookups.ts';
+import type { BlockLookup, BlockQuery, BlockSlice, artifactOutcome, publishedBlock } from './lookups.ts';
 import type { CatalogProgress, CatalogRequest } from './catalog.ts';
 import type { Scope, RecipientCursor, Recipient } from './heads.ts';
 import type { ChatStep } from '../streamSteps.ts';
@@ -132,6 +132,7 @@ export interface HistoryCommands {
   owner: [string, QuestionOwner | null];
   blocks: [BlockQuery, BlockSlice];
   block: [BlockLookup, ReturnType<typeof publishedBlock>];
+  artifactOutcome: [{ id: string; runId: string }, ReturnType<typeof artifactOutcome>];
   evidence: [{ id: string; turnId: string }, StoredChat | null];
   stopped: [string, string];
   snapshot: [string, RecordSnapshot | null];

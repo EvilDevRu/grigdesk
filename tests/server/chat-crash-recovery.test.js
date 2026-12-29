@@ -4,6 +4,7 @@
 // перезапускает их, а повтор приёма тем же turnId остаётся duplicate. Настоящий финал,
 // уже легший в ленту, ошибка-заглушка не понижает.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import {
   chatAppFixture, controlledExecutor, TEST_MODEL_REF, turnBody, waitFor,
 } from './helpers/chat-turns.js';
 
+import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
 import { inspectHistory, storedChat } from './helpers/history.mts';
@@ -800,4 +802,168 @@ test('старт с каноническим блоком и turnId сохран
   assert.deepEqual(response.json().chat.messages, first.messages);
   assert.equal(runs.length, 0);
   await restored.app.close();
+});
+
+test('для сбора артефактов нужен единственный итог запуска и вопрос в той же ленте', async (t) => {
+  const keys = Array.from({ length: 6 }, () => `run-${randomUUID()}`);
+  const [crashed, done, block, ambiguous, missing, foreign] = keys;
+  const at = Date.now() - 3 * 86400000;
+  const syntheticPorts = {};
+  const { app } = await chatAppFixture(t, {
+    executor: controlledExecutor().executor,
+    syntheticPorts,
+    beforeChat: async (_app, { root, config }) => {
+      syntheticPorts.artifactRuns = new ChatArtifactRuns(path.join(root, 'registry'), config.artifactsDir);
+      await seedTape(config, CHAT_ID, [
+        {
+          role: 'user',
+          text: 'a',
+          turnId: 'turn-done',
+        },
+        {
+          role: 'assistant',
+          text: 'b',
+          turnId: 'turn-done',
+          runId: done,
+          at,
+        },
+        {
+          role: 'user',
+          text: 'c',
+          turnId: 'turn-block',
+        },
+        {
+          role: 'assistant',
+          kind: 'assistant-block',
+          turnId: 'turn-block',
+          runId: block,
+          at,
+        },
+        {
+          role: 'user',
+          text: 'd',
+          turnId: 'turn-ambiguous',
+        },
+        {
+          role: 'assistant',
+          turnId: 'turn-ambiguous',
+          runId: ambiguous,
+          at,
+        },
+        {
+          role: 'error',
+          turnId: 'turn-ambiguous',
+          runId: ambiguous,
+          at,
+        },
+        {
+          role: 'error',
+          turnId: 'turn-missing',
+          runId: missing,
+          at,
+        },
+        {
+          role: 'user',
+          text: 'e',
+          turnId: 'turn-recovery',
+        },
+      ]);
+      await seedTape(config, 'foreign-chat', [
+        {
+          role: 'user',
+          text: 'f',
+          turnId: 'turn-foreign',
+        },
+        {
+          role: 'assistant',
+          text: 'g',
+          turnId: 'turn-foreign',
+          runId: foreign,
+          at,
+        },
+      ]);
+      await seedLedger(config, {
+        turnId: 'turn-recovery',
+        chatKey: CHAT_ID,
+        runId: crashed,
+        state: 'running',
+        acceptedAt: at,
+        startedAt: at,
+        userText: 'e',
+      });
+    },
+  });
+
+  await app.ready();
+
+  const { runOutcome } = syntheticPorts.artifactRuns;
+  const recovered = await runOutcome(CHAT_ID, crashed);
+  const completed = await runOutcome(CHAT_ID, done);
+
+  assert.ok(recovered.at > at);
+  assert.equal(completed.at, at);
+  assert.ok(completed.stamp && recovered.stamp !== completed.stamp);
+  assert.deepEqual(Object.keys(completed).sort(), ['at', 'stamp']);
+  assert.deepEqual(await runOutcome(CHAT_ID, done), completed);
+
+  for (const id of [block, ambiguous, missing, foreign]) {
+    assert.equal(await runOutcome(CHAT_ID, id), null);
+  }
+
+  assert.equal(await runOutcome('foreign-chat', done), null);
+  assert.equal(await runOutcome('deleted-chat', done), null);
+
+  await t.test('инвентаризация реестра видит только ручной выбор после часа покоя',
+    { skip: process.platform !== 'linux' }, async () => {
+      const current = syntheticPorts.artifactRuns;
+      const root = app.chatConfig.artifactsDir;
+      const index = path.join(app.chatConfig.rootDir, 'registry');
+      const previous = new ChatArtifactRuns(index, root);
+      const legacy = await previous.begin(CHAT_ID, done, null);
+      const split = await previous.begin(CHAT_ID, crashed, 'demo', { environment: '' });
+      const now = Date.now();
+      const quiet = new Date(at);
+
+      for (const dir of [legacy.directory, split.directory]) {
+        for (const name of await fs.readdir(dir)) {
+          await fs.utimes(path.join(dir, name), quiet, quiet);
+        }
+
+        await fs.utimes(dir, quiet, quiet);
+      }
+
+      const input = {
+        root,
+        rootStat: await fs.lstat(root),
+        now,
+        cutoff: now - 3600000,
+        interrupted: true,
+        grouped: true,
+        protected: () => false,
+        signal: new AbortController().signal,
+      };
+      const rows = [];
+
+      await current.previewStorage({ ...input, cutoff: now }, (row) => rows.push(row));
+      assert.ok(rows.every((row) => !row.plan));
+      rows.length = 0;
+      await current.previewStorage(input, (row) => rows.push(row));
+      assert.equal(rows.find((row) => row.path.endsWith(done)).run.outcomeAt, at);
+      assert.equal(rows.find((row) => row.path.endsWith(crashed)).reason, 'young');
+
+      const later = now + 200 * 86400000;
+
+      await current.sweep(later);
+      await fs.access(legacy.directory);
+      await fs.access(path.join(split.directory, 'results'));
+      rows.length = 0;
+      await current.previewStorage({
+        ...input,
+        now: later,
+        cutoff: later - 3600000,
+      }, (row) => rows.push(row));
+      assert.equal(rows.length, 2);
+      assert.ok(rows.every((row) => row.run?.finishedAt === null && row.run?.outcomeAt));
+      assert.deepEqual(rows.find((row) => row.path.endsWith(crashed)).run.actions, ['remove']);
+    });
 });

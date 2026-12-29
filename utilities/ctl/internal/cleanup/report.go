@@ -28,7 +28,8 @@ type run struct {
 	ChatRuns    int             `json:"chatRuns"`
 	Actions     []string        `json:"actions"`
 	Title       string          `json:"title,omitempty"`
-	FinishedAt  int64           `json:"finishedAt"`
+	FinishedAt  *int64          `json:"finishedAt"`
+	OutcomeAt   int64           `json:"outcomeAt,omitempty"`
 	Managed     bool            `json:"managed"`
 	SharedCache bool            `json:"sharedCache"`
 	Pinned      bool            `json:"pinned"`
@@ -53,6 +54,7 @@ type report struct {
 	OperationID      string `json:"operationId"`
 	Scope            string `json:"scope"`
 	OlderThanMS      int64  `json:"olderThanMs,omitempty"`
+	Interrupted      bool   `json:"interrupted,omitempty"`
 	KeepGenerations  int64  `json:"keepGenerations,omitempty"`
 	Action           string `json:"action"`
 	Status           string `json:"status"`
@@ -73,7 +75,7 @@ func (client *folderClient) print(view page, rules options, selected []row, tota
 		Format: 2, Machine: client.source.Machine, Root: client.source.Artifacts,
 		DryRun: op.Kind == "preview", OperationID: op.ID, Scope: op.Scope, Action: rules.action,
 		Status: op.Status, Entries: view.Rows, Selected: len(selected), ErrorCount: op.Errors,
-		OlderThanMS: op.Age, KeepGenerations: op.Keep,
+		OlderThanMS: op.Age, KeepGenerations: op.Keep, Interrupted: op.Interrupted,
 	}
 	if total.Reclaimable != nil {
 		out.WouldDeleteBytes = *total.Reclaimable
@@ -117,6 +119,9 @@ func (client *folderClient) show(out report) {
 	lang := client.lang
 	say(client.rootLabel())
 	say(lang.Text("storage.actions." + out.Action))
+	if out.Interrupted {
+		say(interruptedPolicy(lang, out.OlderThanMS))
+	}
 	if out.Scope == "topics" {
 		say(topicPolicy(lang, out.OlderThanMS, out.KeepGenerations))
 	}
@@ -156,16 +161,24 @@ func summary(lang i18n.CLI, count int, bytes int64) string {
 	return format.Replace(lang.Text("storage.total"))
 }
 
-// topicPolicy показывает именно правила принятого сервером снимка.
+// ageLabel показывает именно порог принятого сервером снимка.
 // Возраст встречается и в минутах, поэтому нельзя округлять его до суток.
-func topicPolicy(lang i18n.CLI, age, keep int64) string {
+func ageLabel(age int64) string {
 	limit := strconv.FormatInt(age/60_000, 10) + "m"
 	if age%86_400_000 == 0 {
 		limit = strconv.FormatInt(age/86_400_000, 10) + "d"
 	} else if age%3_600_000 == 0 {
 		limit = strconv.FormatInt(age/3_600_000, 10) + "h"
 	}
-	format := strings.NewReplacer("{age}", limit, "{keep}", strconv.FormatInt(keep, 10))
+	return limit
+}
+
+func interruptedPolicy(lang i18n.CLI, age int64) string {
+	return strings.ReplaceAll(lang.Text("storage.interruptedHint"), "{age}", ageLabel(age))
+}
+
+func topicPolicy(lang i18n.CLI, age, keep int64) string {
+	format := strings.NewReplacer("{age}", ageLabel(age), "{keep}", strconv.FormatInt(keep, 10))
 	return format.Replace(lang.Text("storage.policy"))
 }
 
@@ -189,7 +202,7 @@ func (item row) volume(action string, lang i18n.CLI) string {
 func (item row) label(lang i18n.CLI, action string) string {
 	text := item.volume(action, lang) + "  " + service.Printable(item.Path)
 	if item.Run != nil {
-		text += "  " + item.Run.date()
+		text += "  " + item.Run.date(lang)
 		if item.Run.Title != "" {
 			text += "  " + service.Printable(item.Run.Title)
 		}
@@ -209,6 +222,15 @@ func (item row) label(lang i18n.CLI, action string) string {
 	return text
 }
 
-func (entry *run) date() string {
-	return time.UnixMilli(entry.FinishedAt).Local().Format("2006-01-02 15:04")
+// Время итога из истории не подменяет отсутствующую запись о закрытии.
+// Для такого запуска подписываем источник даты в обоих режимах терминала.
+func (entry *run) date(lang i18n.CLI) string {
+	const format = "2006-01-02 15:04"
+	if entry.OutcomeAt > 0 {
+		return lang.Text("storage.outcome") + " " + time.UnixMilli(entry.OutcomeAt).Local().Format(format)
+	}
+	if entry.FinishedAt == nil {
+		return "—"
+	}
+	return time.UnixMilli(*entry.FinishedAt).Local().Format(format)
 }

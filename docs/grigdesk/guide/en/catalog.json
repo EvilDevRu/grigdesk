@@ -67,6 +67,8 @@
       "terminal cleanup",
       "grigdesk-ctl",
       "by run",
+      "interrupted runs",
+      "--interrupted",
       "project cache",
       "temporary files",
       "retention",

@@ -45,6 +45,7 @@ export interface StorageProjectChoice {
 }
 
 export const MAX_STORAGE_SELECTION = 5_000;
+export const MIN_INTERRUPTED_AGE_MS = 60 * 60 * 1000;
 export const STORAGE_RUN_ACTIONS = ['remove', 'temporary', 'cache', 'pin', 'unpin'] as const;
 
 export type StorageRunAction = typeof STORAGE_RUN_ACTIONS[number];
@@ -52,6 +53,7 @@ export type StorageRunPart = 'results' | 'temporary' | 'cache' | 'other';
 
 export interface StorageFolderRequest {
   scope: 'runs' | 'topics';
+  interrupted?: true;
   projectId?: string | null;
   runNames?: string[];
   olderThanMs?: number;
@@ -81,6 +83,7 @@ export interface StorageRun extends StorageEstimate {
   actions: StorageRunAction[];
   title?: string;
   finishedAt: number | null;
+  outcomeAt?: number;
   managed: boolean;
   sharedCache: boolean;
   pinned: boolean;
@@ -126,6 +129,7 @@ export interface StorageLimits {
 }
 
 export interface StorageProjectSettings {
+  interruptedRuns?: true;
   id: string;
   title: string;
   limits: StorageLimits;
@@ -210,6 +214,7 @@ export interface StorageInventory {
 
 export interface StorageOperation {
   scope?: StorageFolderRequest['scope'];
+  interrupted?: true;
   olderThanMs?: number;
   keepGenerations?: number;
   action?: StorageRunAction;
