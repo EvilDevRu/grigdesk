@@ -39,12 +39,16 @@ mock.module(source('server/src/lib/accessProfiles/pipeline.ts'), {
 
 // Внешние shell и inventory контролируются фикстурой, личный HOME не читается.
 // Builder сохраняет настоящий путь выбранной установки и причину недоступности.
+const missingCliEnvironment = async () => ({
+  env: {},
+  cli: { kind: 'missing', path: '' },
+});
+
 mock.module(source('server/src/lib/providerInstall/userCliEnvironment.ts'), {
   namedExports: {
     ptyStartEnvironment: (env) => ({ ...env }),
-    async resolveUserCliEnvironment() {
-      return { env: {}, cli: { kind: 'missing', path: '' } };
-    },
+    resolveUserCliEnvironment: missingCliEnvironment,
+    resolveExternalCliEnvironment: missingCliEnvironment,
   },
 });
 mock.module(source('server/src/lib/providerInstall/inventory.ts'), {
