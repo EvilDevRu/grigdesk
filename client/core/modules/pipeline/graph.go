@@ -83,10 +83,10 @@ type graph struct {
 }
 
 type Timing struct {
-	WorkSec        int64  `json:"workSec"`
-	GateWaitSec    int64  `json:"gateWaitSec"`
-	Approximate    bool   `json:"approximate"`
-	RunningSinceMs *int64 `json:"runningSinceMs"`
+	WorkSec        int64    `json:"workSec"`
+	GateWaitSec    int64    `json:"gateWaitSec"`
+	Approximate    bool     `json:"approximate"`
+	RunningSinceMs *float64 `json:"runningSinceMs"`
 }
 
 type Loop struct {
@@ -254,6 +254,12 @@ func (g graph) project(port int) *Card {
 	if !nodes[card.Current] {
 		card.Current = card.Nodes[0].ID
 		for _, node := range card.Nodes {
+			// До первого этапа progress.current пуст, хотя уже строится стенд.
+			// У остановленного процесса node() заменяет run на paused.
+			if node.Status == "run" && card.Stall == nil && !card.ReadOnly {
+				card.Current = node.ID
+				break
+			}
 			if node.Status == "done" && node.ID != "sandbox" {
 				card.Current = node.ID
 			}

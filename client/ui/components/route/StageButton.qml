@@ -16,13 +16,14 @@ AbstractButton {
     readonly property bool compact: graph.compact
     readonly property bool active: graph.card?.current === stage.id
     readonly property bool selected: graph.focusID === stage.id
+    readonly property bool working: graph.live && stage.status === "run"
     readonly property bool done: stage.status === "done"
     readonly property bool failed: fmt.failed(stage.status)
     readonly property bool diamond: stage.kind === "code"
     readonly property bool gate: stage.kind === "human"
     readonly property color tone: graph.plan ? fmt.roleTone(stage) : fmt.stepTone(stage.status)
-    readonly property color rim: done ? Qt.alpha(tone, 0.74) : stage.status === "pending"
-        ? Qt.alpha(tone, 0.46) : tone
+    readonly property color rim: working ? Qt.alpha(tone, 0.32) : done ? Qt.alpha(tone, 0.74)
+        : stage.status === "pending" ? Qt.alpha(tone, 0.46) : tone
     readonly property int center: compact ? height / 2 : graph.diameter / 2 + Skin.space.md
     readonly property real diameter: diamond ? graph.diameter * 0.81 : graph.diameter
     readonly property string runner: fmt.runner(stage)
@@ -57,6 +58,7 @@ AbstractButton {
         color: Qt.alpha(button.tone, 0.12)
     }
     Rectangle {
+        id: frame
         anchors.horizontalCenter: parent.horizontalCenter
         y: button.center - height / 2
         width: button.diameter
@@ -66,6 +68,17 @@ AbstractButton {
         color: Qt.tint(Skin.colors.base, Qt.alpha(button.tone, button.active ? 0.12 : 0.06))
         border.color: button.rim
         border.width: button.active || !button.compact ? Skin.sizes.emphasis : Skin.sizes.border
+
+        Loader {
+            anchors.fill: parent
+            active: button.working
+            sourceComponent: StageOutline {
+                ink: button.tone
+                radius: frame.radius
+                inset: frame.border.width / 2
+                stroke: button.compact ? Skin.sizes.emphasis : Skin.sizes.strongStroke
+            }
+        }
         Rectangle {
             visible: button.gate
             anchors.fill: parent

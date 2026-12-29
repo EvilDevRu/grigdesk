@@ -39,6 +39,7 @@ RowLayout {
                     text: bar.pane.fmt.tabs[modelData]
                         + (modelData === "changes" && count ? "  " + count : "")
                     flatStyle: true
+                    hoverColor: "transparent"
                     tabStyle: true
                     selected: bar.feed.tab === modelData
                     symbol: modelData === "arbiter" ? "spark" : ""

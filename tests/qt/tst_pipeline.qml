@@ -1,12 +1,37 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
+import "../../client/ui/theme"
 import "../../client/ui/components/route" as Route
 import "../../client/ui/state" as State
 import "../../client/ui/modules/pipeline" as Pipeline
 
 Item {
     id: screen
+    width: Math.ceil(480 * Screen.devicePixelRatio)
+    height: Math.ceil(200 * Screen.devicePixelRatio)
+
+    Pipeline.RunStyle {
+        id: fmt
+        labels: ({
+            pipeCommand: "Команда",
+            working: "В работе",
+            pipePending: "Впереди",
+            pipePassed: "Пройден",
+            agent: "Агент"
+        })
+    }
+
+    Component {
+        id: runDiagram
+        Pipeline.RunDiagram {
+            // Снимок экрана в Qt Test ограничен его размером в физических
+            // пикселях. На экране с масштабом больше 100% нужны оба этапа.
+            width: screen.width / Screen.devicePixelRatio
+            height: screen.height / Screen.devicePixelRatio
+            pane: null
+        }
+    }
 
     component Channel: QtObject {
         property var last: null
@@ -164,11 +189,16 @@ Item {
             compare(document.last.document, "report")
         }
 
+        // Сбрасываем настройки анимации и завершаем все записи, чтобы новый
+        // сценарий начинался с обычной темы и свободной очереди.
         function cleanup() {
+            Skin.appearance = Skin.options.defaults
             feed.stop()
+
             if (writer.running) {
                 write.received({error: "offline"})
             }
+
             compare(jobs.busy, false)
             compare(watch.last, null)
         }
@@ -420,6 +450,96 @@ Item {
             verify(feed.writable)
             verify(!feed.doc)
             compare(document.last.revision, "updated")
+        }
+
+        // Первому кадру даём время на раскладку и подсветку выбора. Дальше
+        // на схеме меняется только обводка выполняемого этапа.
+        function checkMotion(moving) {
+            wait(Skin.motion.feedback + 50)
+
+            const first = grabImage(screen)
+
+            if (moving) {
+                tryVerify(() => !grabImage(screen).equals(first))
+            } else {
+                wait(120)
+                verify(grabImage(screen).equals(first))
+            }
+        }
+
+        // Выбор соседнего шага не переносит индикатор. При смене этапа
+        // он переходит с ромба команды на круг агента и в компактной схеме.
+        function test_runningOutline() {
+            const row = Object.assign({}, feed.owner, {
+                live: true,
+                group: "running"
+            })
+            const sandbox = {
+                id: "sandbox",
+                label: "Песочница",
+                kind: "code",
+                status: "run",
+                point: [0, 0]
+            }
+            const plan = {
+                id: "plan",
+                label: "План",
+                kind: "agent",
+                status: "pending",
+                point: [1, 0]
+            }
+            const live = {
+                current: sandbox.id,
+                live: true,
+                nodes: [sandbox, plan],
+                edges: []
+            }
+
+            feed.select(row)
+            card.received({card: live})
+
+            const graph = createTemporaryObject(runDiagram, screen, {
+                panel: {
+                    feed,
+                    style: fmt
+                }
+            })
+
+            verify(graph)
+            feed.choose(plan.id)
+            verify(findChild(graph, "pipeline-step-sandbox").working)
+            verify(!findChild(graph, "pipeline-step-plan").working)
+            checkMotion(true)
+
+            const running = Object.assign({}, live, {
+                current: plan.id,
+                nodes: [
+                    Object.assign({}, sandbox, {status: "done"}),
+                    Object.assign({}, plan, {status: "run"})
+                ]
+            })
+
+            graph.compact = true
+            feed.loadCard(row)
+            card.received({card: running})
+            verify(findChild(graph, "pipeline-step-plan").working)
+            verify(!findChild(graph, "pipeline-step-sandbox").working)
+            checkMotion(true)
+
+            for (const patch of [{stall: {}}, {live: false}, {terminal: "completed"}, {readOnly: true}]) {
+                feed.loadCard(row)
+                card.received({card: Object.assign({}, running, patch)})
+                verify(!findChild(graph, "pipeline-step-plan").working)
+            }
+
+            feed.loadCard(row)
+            card.received({card: running})
+            Skin.appearance = Object.assign({}, Skin.options.defaults, {motion: 0})
+            verify(findChild(graph, "pipeline-step-plan").working)
+            checkMotion(false)
+
+            feed.desk.connected = false
+            verify(!findChild(graph, "pipeline-step-plan").working)
         }
 
         // Пересекающиеся возвраты, дуга между рядами и обход нескольких

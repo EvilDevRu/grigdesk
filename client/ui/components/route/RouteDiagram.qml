@@ -14,6 +14,7 @@ Flickable {
     readonly property var labels: style.labels
     readonly property var nodes: card?.nodes || []
     property bool plan: false
+    property bool live: false
     property bool tight: false
     property bool returns: true
     property var preview: null

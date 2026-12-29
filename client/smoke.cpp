@@ -2454,6 +2454,13 @@ private slots:
         click("pipeline-preview-0");
         QTRY_VERIFY(item("pipeline-lines"));
         QTRY_VERIFY(item("pipeline-lines")->property("count").toInt() > 0);
+        auto *resultTab = item("pipeline-tab-result");
+        QVERIFY(resultTab);
+        resultTab->setProperty("hoverEnabled", true);
+        QTest::mouseMove(window, itemBounds("pipeline-tab-result").center().toPoint());
+        QTRY_VERIFY(resultTab->property("hovered").toBool());
+        QCOMPARE(resultTab->property("hoverColor").value<QColor>().alpha(), 0);
+        QVERIFY(item("pipeline-tab-changes")->property("selected").toBool());
         snapshot("pipeline-changes");
         click("pipeline-tab-journal");
         QTRY_VERIFY(item("pipeline-journal"));

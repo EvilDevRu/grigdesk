@@ -183,6 +183,31 @@ func TestInvalidTaskActivity(t *testing.T) {
 	}
 }
 
+// Время создания каталога исполнителя может содержать доли миллисекунды.
+// Карточка работающего этапа должна передать в Qt исходное значение или null.
+func TestRunningCardTiming(t *testing.T) {
+	for _, since := range []string{"1700000000000.25", "1700000000000", "null"} {
+		var data graph
+		err := json.Unmarshal([]byte(`{
+			"daemonAlive": true, "timing": {"workSec": 5, "runningSinceMs": `+since+`},
+			"nodes": {"plan": ["agent"]}, "pos": {"plan": [0, 0]},
+			"statuses": {"plan": "run"}, "edges": []
+		}`), &data)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		card := data.project(0)
+		if card == nil || !card.Live || card.Timing == nil {
+			t.Fatalf("Нет времени на карточке работающего этапа при runningSinceMs=%s", since)
+		}
+		got, err := json.Marshal(card.Timing.RunningSinceMs)
+		if err != nil || string(got) != since {
+			t.Fatalf("Начало этапа %s, ожидалось %s, ошибка %v", got, since, err)
+		}
+	}
+}
+
 // Доступна только команда к прочитанной голове и её документу. Проверка
 // охватывает ключ, метод, Origin и отдельный результат продолжения.
 func TestGate(t *testing.T) {

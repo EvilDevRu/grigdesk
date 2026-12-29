@@ -13,6 +13,11 @@ RouteDiagram {
 
     style: panel.style
     card: orderedCard(feed.card)
+    // При потере связи на экране остаётся последний снимок. Состояние
+    // выполнения должны подтверждать и сводка, и граф той же попытки.
+    live: feed.online && !feed.queue.error && !feed.graph.error && !feed.rechecking
+        && !!feed.owner?.live && !feed.owner.terminal
+        && !!card?.live && !card.stall && !card.terminal && !card.readOnly
     focusID: feed.node?.id || ""
     prefix: fullMap ? "pipeline-map-" : "pipeline-step-"
     expanded: fullMap || folded
