@@ -44,10 +44,9 @@ without visible scrollbars.
 - Documents open from supported conversation/file links within the source's permitted area.
   Check machine, file and working folder if unavailable; a link does not grant access to unrelated files.
 
-In the main GrigDesk app, built-in tool actions sit next to the controls in the right panel header.
-Narrow SSH panels switch between Servers and Terminal. Database panels switch between profiles, console and queries.
-SSH and Databases show project names and icons. If projects share a name, their aliases
-appear before it. Catalog search accepts either the project name or its alias.
+Use the right panel header to expand a tool across the workspace.
+On a computer you can also detach the tool into a separate window and dock it again.
+SSH and Databases show project names and icons. Search by project name or ID.
 The SSH terminal header shows the current session's project, role and address.
 Select a server row to sign in or return to its single live session. If several sessions
 are open, choose a tab in the dialog. Use the plus next to a server or New session in the
@@ -66,30 +65,43 @@ the open directory for uploads and downloads.
 Catalog searches resemble chat search. An [SSH request in chat](chats.md) shows the user,
 address and port, project and tab name from the SSH panel. Repeated connections are numbered.
 
-Refresh precedes other actions. The plus in the header adds a server or profile.
-Press the minus to hide the form and keep the draft.
-Open a session from a database profile. The project, session, engine and role appear above the SQL editor.
-Each tab also shows its engine and role.
-When you open multiple sessions for a profile, the tabs are numbered. For an SSH tunnel, use the server label,
-role and address to pick the session.
-Driver in Databases opens Git installation. Updates distinguish changes in manifest and old/new entry files;
-review them before applying.
-
 ### Databases in GrigDesk Qt
 
-1. Open Databases in the right panel. Select the plus button, choose a project and driver,
-   then enter the address and choose a role. Mark production databases as PROD. Select Save profile.
-2. Enter the database password for a direct connection. For Via SSH, enter the database
-   address as seen by the SSH server and choose a live session in the same project.
-   You can also select Open SSH and sign in using a saved connection. Verify the server
-   key fingerprint before accepting it. Profiles do not store passwords.
-3. Open an object in the schema or run a command in the console. For PROD or read/write
-   profiles, confirm the console command a second time. Closing the database leaves SSH
-   open. Close SSH ends both the terminal and every database session using that tunnel.
-4. Select the current database card at the top to switch connections. Choose a session
-   under Open sessions, including those from other windows. For sessions started in this
-   window, you can also search by database name or host and select the profile with a green
-   dot. If several sessions match, choose a number. Select + in the profile row to sign in again.
+Open Databases in the right panel. Profiles and open sessions are grouped by project.
+The current chat project appears first if it has connections. Projects that share a name
+show their IDs before the name. Select a heading to collapse or expand its group.
+Search temporarily expands matching groups.
+
+1. Select a saved profile or use the plus next to the search field to create one.
+   Choose a project and driver, fill in the connection details and choose a role.
+   Mark production databases as PROD. Select Save profile.
+2. For a direct connection, enter just the password and press Enter or select Connect.
+   Use the pencil to edit the host, port, database name or username.
+   Profiles do not store passwords.
+3. For Via SSH, set the database address as seen by the SSH server in the profile.
+   At sign-in, choose a live tunnel for this project by label, role and address
+   or select Open SSH. Verify the server key fingerprint before accepting it.
+
+**Queries and tables.** A wide panel or detached window shows the table list to the left
+of the editor. In a narrow panel, select a table or choose SQL above the list.
+Use Back to return to the list. For keys, choose Command.
+
+- Select Data or Structure. Edit the preview query directly above the result.
+  If you entered your own text, selecting another table keeps it. Use the curved arrow
+  next to SQL to replace it with the preview query.
+- Select Run or press Ctrl+Enter. For PROD and read/write profiles, review the text
+  and select Run once. Enter inserts a new line.
+- Drag the divider below the editor to resize it. Find in result filters the rows
+  already loaded. In a short window, select the magnifying glass to search.
+- In a wide panel, Refresh in the header reloads the table list. It keeps the text
+  and result without running the query again.
+
+**Switching databases.** Select the current database card at the top and choose a session
+in the relevant project. Sessions from other windows are included. For sessions started
+in this window, you can also search by database name or host and select the profile with
+a green dot. If several sessions match, choose a number. Select + in the profile row
+to sign in again. Switching sessions clears the editor. Closing the database leaves SSH
+open. Close SSH ends both the terminal and every database session using that tunnel.
 
 If a driver is missing, open Database drivers → Install from Git… and enter the repository URL
 and a stable version. Check the commit, changed files and warnings before applying.

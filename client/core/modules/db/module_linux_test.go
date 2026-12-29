@@ -217,6 +217,37 @@ func TestReviewAndPolling(t *testing.T) {
 	}
 }
 
+// В редактор передаём только запрос собственного генератора. Серверный текст
+// и произвольная команда человека не должны подменить шаблон просмотра.
+func TestBrowsePreview(t *testing.T) {
+	var sent atomic.Value
+	call := remote(t, func(w http.ResponseWriter, r *http.Request) {
+		var command Query
+		if r.Method != "POST" || r.URL.Path != "/api/db/sessions/live/query" ||
+			json.NewDecoder(r.Body).Decode(&command) != nil {
+			t.Error("Неверная команда просмотра")
+		}
+		sent.Store(command.Text)
+		io.WriteString(w, `{"queryId":"q1","previewText":"PRIVATE","text":"PRIVATE"}`)
+	})
+
+	q := Query{
+		Kind:   "browse",
+		ID:     "live",
+		Browse: "tables",
+		Mode:   "data",
+		Text:   "orders",
+	}
+	if r := call(q); r.ID != "q1" || r.PreviewText != sent.Load() || r.PreviewText == "" {
+		t.Fatal("Показанный запрос отличается от отправленного")
+	}
+	q.Kind = "query"
+	q.Text = "SELECT 1"
+	if r := call(q); r.ID != "q1" || r.PreviewText != "" || sent.Load() != q.Text {
+		t.Fatal("Ручной запрос стал шаблоном")
+	}
+}
+
 // Реестр может одновременно сообщить о встроенном, внешнем и повреждённом
 // драйверах. Команда установки не даёт разрешения применять неизвестный пакет.
 func TestDriverCatalogAndReview(t *testing.T) {

@@ -170,17 +170,33 @@ func validProfile(p Profile) bool {
 // Handle привязывает команду к типу ответа и владельцу операции.
 // Демо никогда не пытается открыть сетевое соединение, включая ошибки ввода.
 func Handle(ctx context.Context, port int, q Query) Reply {
+	preview := ""
 	if q.Kind == "browse" {
+		preview = browseText(q.Browse, q.Mode, q.Text)
 		q.Kind = "query"
-		q.Text = browseText(q.Browse, q.Mode, q.Text)
+		q.Text = preview
 	}
 	if !valid(q) {
 		return Reply{Error: "invalid"}
 	}
+
+	var reply Reply
 	if port == 0 {
-		return demo.handle(q)
+		reply = demo.handle(q)
+	} else {
+		reply = client{ctx, port}.handle(q)
 	}
-	c := client{ctx, port}
+	// Редактор получает ровно отправленную команду просмотра из генератора Go.
+	// Произвольный SQL из ответа сервера в поле ввода не переносится.
+	if reply.Error == "" {
+		reply.PreviewText = preview
+	}
+	return reply
+}
+
+// Сюда попадают только проверенные команды для выбранного сервера.
+// Все операции используют общий контекст с ограничением времени.
+func (c client) handle(q Query) Reply {
 	switch q.Kind {
 	case "list":
 		return c.catalog()

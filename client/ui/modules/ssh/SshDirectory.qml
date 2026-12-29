@@ -68,21 +68,7 @@ ColumnLayout {
             return rows
         }
 
-        const groups = new Map()
-
-        groups.set(current, [])
-
-        for (const profile of ssh.profiles.filter(matches)) {
-            const id = profile.projectId
-
-            if (!groups.has(id)) {
-                groups.set(id, [])
-            }
-
-            groups.get(id).push(profile)
-        }
-
-        for (const group of groups.values()) {
+        for (const group of picker.groupByProject(ssh.profiles.filter(matches), current)) {
             group.forEach((item, index) => rows.push({
                 item,
                 live: false,
@@ -215,9 +201,12 @@ ColumnLayout {
                 visible: active
                 x: Skin.space.md
                 width: parent.width - 2 * x
-                sourceComponent: SshGroup {
-                    pane: directory.pane
+                sourceComponent: ConnectionGroup {
+                    objectName: live ? "ssh-sessions" : "ssh-group-" + projectId
                     projectId: entry.live ? "" : entry.record.projectId
+                    title: live ? directory.labels.sshSessions : directory.pane.project(projectId)
+                    projectIcon: directory.pane.catalog.project(projectId)?.icon || ""
+                    currentLabel: !live && projectId === directory.current ? directory.labels.sshCurrent : ""
                     count: entry.modelData.count
                     collapsed: entry.collapsed
                     enabled: !entry.live && !directory.filter

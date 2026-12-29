@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 ColumnLayout {
@@ -13,55 +14,51 @@ ColumnLayout {
     readonly property var session: db.session
     readonly property string browse: pane.engine?.capabilities.browse || ""
     readonly property bool keys: browse === "keys"
-    readonly property bool schema: db.mode === "schema"
-    readonly property bool editor: db.mode === "console"
+    readonly property string commandLabel: browse === "tables" ? labels.dbSql : labels.dbCommand
+    readonly property bool schema: db.mode === "schema" && !db.result
+    readonly property bool split: width >= Skin.limits.dbSplit && db.objects.length > 0
+    readonly property bool canReload: !record && !confirming && (split || db.mode === "schema")
+    readonly property bool editing: split || !schema || !!confirming
     readonly property bool running: !!db.queryId || ["query", "browse"].includes(db.action)
-    readonly property string pinKey: "profile:" + (session?.profileId || "")
-    readonly property var pinned: pane.pins[pinKey] || []
-    readonly property var objects: db.objects.filter(name =>
-        name.toLowerCase().includes(pane.filter.trim().toLowerCase()))
-    readonly property var sorted: objects.filter(name => pinned.includes(name))
-        .concat(objects.filter(name => !pinned.includes(name)))
-    readonly property int panelMinHeight: {
-        const base = Skin.sizes.row + Skin.sizes.shortRow * 2 + Skin.space.lg * 3
-        if (record) {
-            return base
-        }
-        if (schema) {
-            return base + Skin.sizes.field * 2
-        }
-        return base + Skin.sizes.field * (db.result ? 6 : 3)
-    }
+    readonly property bool showingRows: !!db.result && !confirming
+    readonly property bool shortPanel: pane.height < Skin.limits.shortSheet
+    readonly property bool canFilter: showingRows && !!db.result?.rows?.length
+    readonly property int maxEditorHeight: Math.floor(height * 0.36)
+    readonly property int resultRows: shortPanel ? (searching ? 8 : 7) : 10
+    readonly property int panelMinHeight: Skin.sizes.row + Skin.sizes.field
+        * (record ? 4 : showingRows ? resultRows : confirming ? 6 : 5) + Skin.space.section
+    property int editorHeight: 0
+    property bool searching: false
     property var record: null
     property string confirming: ""
-    spacing: Skin.space.md
 
-    onSchemaChanged: resetScroll()
-    onEditorChanged: resetScroll()
-    onRecordChanged: resetScroll()
+    spacing: shortPanel ? Skin.space.xs : Skin.space.md
 
-    function resetScroll() {
-        pane.scrollToTop()
-    }
-
-    // Закрепление хранит только имена объектов, отдельно для каждого профиля.
-    // Снимка строк или SQL в постоянных настройках нет.
-    function pin(name) {
-        const next = Object.assign({}, pane.pins)
-        next[pinKey] = pinned.includes(name) ? pinned.filter(item => item !== name)
-            : pinned.concat([name])
-        pane.pins = next
-    }
+    onSchemaChanged: pane.scrollToTop()
+    onRecordChanged: pane.scrollToTop()
+    onConfirmingChanged: pane.scrollToTop()
 
     /**
-     * Переключение редактора не запускает запрос. На проде и в профиле
-     * записи человек подтверждает точный текст до передачи на сервер.
+     * Клавиши и кнопка запрашивают один запуск. В режиме записи и на PROD
+     * повторное нажатие клавиш не заменяет подтверждение точного текста.
      */
     function run() {
-        if (session?.prod || session?.role === "write") {
+        if (!session || running || db.busy || confirming || !statement.text.trim()) {
+            return
+        }
+        if (session.prod || session.role === "write") {
             confirming = statement.text
         } else {
             db.run("console", statement.text)
+        }
+    }
+
+    // Обычный Enter и набор текста через экранную клавиатуру остаются в поле.
+    // Удержание Ctrl+Enter не должно повторно отправить команду.
+    function submitKey(event) {
+        event.accepted = Commands.submits(event.modifiers, statement.inputMethodComposing, true)
+        if (event.accepted && !event.isAutoRepeat) {
+            run()
         }
     }
 
@@ -76,6 +73,15 @@ ColumnLayout {
             confirming = ""
             return true
         }
+        if (shortPanel && searching) {
+            filter.clear()
+            searching = false
+            return true
+        }
+        if (!split && db.mode !== "schema" && pane.engine?.capabilities.schema) {
+            pane.showSchema(false)
+            return true
+        }
         return false
     }
 
@@ -87,6 +93,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             entry: view.session
+            compact: view.shortPanel && view.showingRows
             db: view.db
             onClicked: view.pane.go("list")
         }
@@ -99,7 +106,6 @@ ColumnLayout {
             onClicked: view.pane.go("disconnect")
         }
     }
-
     DbRecord {
         Layout.fillHeight: true
         Layout.fillWidth: true
@@ -109,218 +115,268 @@ ColumnLayout {
         record: view.record
         onClose: view.record = null
     }
-    ColumnLayout {
+    RowLayout {
         visible: !view.record
-        spacing: Skin.space.md
+        spacing: Skin.space.lg
         Layout.fillHeight: true
         Layout.fillWidth: true
-        RowLayout {
-            visible: !view.editor && !view.confirming
-            spacing: Skin.space.sm
-            Search {
-                objectName: "db-filter"
-                visible: view.schema && !view.db.result
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                placeholderText: view.keys ? view.labels.dbFindKey : view.labels.dbFindTable
-                text: view.pane.filter
-                clearLabel: view.labels.clear
-                onTextChanged: view.pane.filter = text
-            }
-            Caption {
-                visible: !view.schema || !!view.db.result
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                font.weight: Skin.text.strong
-                text: view.schema ? view.labels.dbSchema : view.db.table
-            }
-            DeskButton {
-                objectName: "db-console"
-                symbol: "code"
-                selected: true
-                text: view.browse === "tables" ? "SQL" : view.labels.dbCommand
-                enabled: !view.running
-                onClicked: {
-                    view.db.result = null
-                    view.db.mode = "console"
-                    view.db.cancelled = false
-                    statement.forceActiveFocus()
-                }
-            }
-        }
-        DbLabel {
-            visible: view.schema && !view.db.result
-            text: (view.keys ? view.labels.dbKeys : view.labels.dbTables) + "  ·  " + view.sorted.length
-        }
-        ListView {
-            id: tables
-            objectName: "db-tables"
-            Layout.fillWidth: true
+        Layout.minimumWidth: 0
+
+        DbSchema {
+            visible: view.split || !view.editing
+            enabled: !view.running && !view.confirming
+            Layout.fillWidth: !view.split
+            Layout.preferredWidth: Math.min(Skin.sizes.dbDirectory, Math.round(view.width / 3))
+            Layout.minimumWidth: 0
             Layout.fillHeight: true
-            visible: view.schema && !view.db.result
-            clip: true
-            model: view.sorted
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
-            delegate: RowLayout {
-                id: row
-                required property string modelData
-                required property int index
-                readonly property bool pinned: view.pinned.includes(modelData)
-                spacing: Skin.space.tiny
-                width: tables.width - Skin.space.tiny
-                height: Skin.sizes.shortRow
-                DeskButton {
-                    objectName: "db-table-" + row.index
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    alignLeft: true
-                    flatStyle: true
-                    symbol: view.keys ? "key" : "tableGrid"
-                    text: row.modelData
-                    ink: row.pinned ? Skin.colors.accent : Skin.colors.ink
-                    onClicked: {
-                        filter.clear()
-                        view.db.run("data", row.modelData)
-                    }
-                }
-                DeskButton {
-                    flatStyle: true
-                    symbol: "pin"
-                    selected: row.pinned
-                    description: row.pinned ? view.labels.unpin : view.labels.pin
-                    onClicked: view.pin(row.modelData)
-                }
-            }
-            StateMessage {
-                anchors.centerIn: parent
-                width: parent.width
-                visible: !tables.count
-                labels: view.labels
-                busy: view.db.busy
-                filtered: !!view.pane.filter
+            pane: view.pane
+            split: view.split
+            keys: view.keys
+            commandLabel: view.commandLabel
+            onEdit: {
+                view.db.mode = "console"
+                view.db.cancelled = false
+                statement.forceActiveFocus()
             }
         }
-        DbText {
-            visible: view.schema && !view.db.result && view.db.partial
-            text: view.labels.dbTruncated
+        Separator {
+            visible: view.split
+            vertical: true
+            Layout.fillHeight: true
         }
-        RowLayout {
-            visible: !view.schema && !view.editor
-            enabled: !view.running
-            Repeater {
-                model: ["data", "structure"]
-                delegate: DeskButton {
-                    required property string modelData
-                    objectName: "db-mode-" + modelData
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    text: modelData === "data" ? view.labels.dbRows : view.labels.dbStructure
-                    tabStyle: true
-                    flatStyle: true
-                    selected: view.db.mode === modelData
-                    onClicked: {
-                        filter.clear()
-                        view.db.run(modelData, view.db.table)
-                    }
-                }
-            }
-        }
-        DbText {
-            visible: !!view.confirming
-            color: Skin.colors.pending
-            text: view.labels.dbManualConfirm
-        }
-        ScrollView {
-            visible: view.editor
+        ColumnLayout {
+            id: work
+            visible: view.editing
             Layout.fillWidth: true
-            Layout.fillHeight: !view.db.result || !!view.confirming
-            Layout.preferredHeight: Skin.sizes.composer
-            Layout.minimumHeight: Skin.sizes.shortRow
-            clip: true
-            TextArea {
-                id: statement
-                objectName: "db-statement"
-                padding: Skin.space.lg
-                readOnly: view.running || !!view.confirming
-                textFormat: TextEdit.PlainText
-                wrapMode: TextEdit.Wrap
-                selectByMouse: true
-                color: Skin.colors.ink
-                font.family: Skin.text.family
-                font.pixelSize: Skin.text.body
-                placeholderTextColor: Skin.colors.muted
-                placeholderText: view.keys ? view.labels.dbCommand : view.labels.dbQuery
-                text: view.db.statement
-                onTextChanged: view.db.statement = text
+            Layout.minimumWidth: 0
+            Layout.fillHeight: true
+            spacing: view.shortPanel ? Skin.space.xs : Skin.space.md
+
+            RowLayout {
+                visible: !view.confirming
+                spacing: Skin.space.sm
+                Glyph {
+                    name: "code"
+                    ink: Skin.colors.accent
+                }
+                Caption {
+                    text: view.commandLabel
+                    font.weight: Skin.text.strong
+                    Layout.minimumWidth: 0
+                }
+                DeskButton {
+                    objectName: "db-use-preview"
+                    visible: !!view.db.table && !!view.db.preview && view.db.preview !== statement.text
+                    enabled: !view.running
+                    flatStyle: true
+                    symbol: "undo"
+                    description: view.labels.dbUsePreview
+                    onClicked: {
+                        view.db.statement = view.db.preview
+                        statement.forceActiveFocus()
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+                DeskButton {
+                    objectName: "db-toggle-filter"
+                    visible: view.shortPanel && view.canFilter
+                    symbol: "search"
+                    description: view.labels.dbFilterRows
+                    flatStyle: true
+                    selected: view.searching
+                    onClicked: {
+                        view.searching = !view.searching
+                        if (view.searching) {
+                            filter.forceActiveFocus()
+                        } else {
+                            filter.clear()
+                        }
+                    }
+                }
+                Caption {
+                    visible: !Skin.touch && !view.running && work.width >= Skin.limits.form
+                    text: Commands.send(true)
+                    font.pixelSize: Skin.text.caption
+                    color: Skin.colors.muted
+                }
+                DeskButton {
+                    objectName: "db-run"
+                    visible: !view.running
+                    text: view.labels.dbRun
+                    description: text + " · " + Commands.send(true)
+                    symbol: "play"
+                    primary: true
+                    enabled: !!statement.text.trim()
+                    onClicked: view.run()
+                }
+                DeskButton {
+                    objectName: "db-cancel-query"
+                    visible: view.running
+                    symbol: "stop"
+                    text: view.labels.dbCancelQuery
+                    enabled: !!view.db.queryId
+                    onClicked: view.db.send("cancel", {id: view.db.queryId})
+                }
+            }
+            DbText {
+                visible: !!view.confirming
+                color: Skin.colors.pending
+                text: view.labels.dbManualConfirm
+            }
+            ScrollView {
+                id: editor
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.fillHeight: !view.showingRows && !view.running
+                Layout.preferredHeight: view.shortPanel ? Skin.sizes.field * 2
+                    : Math.min(view.editorHeight || Skin.sizes.composer, view.maxEditorHeight)
+                Layout.minimumHeight: Skin.sizes.field * 2
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 background: FieldSurface {
                     focused: statement.activeFocus
                 }
+                TextArea {
+                    id: statement
+                    objectName: "db-statement"
+                    padding: view.shortPanel ? Skin.space.md : Skin.space.lg
+                    readOnly: view.running || !!view.confirming
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    selectByMouse: true
+                    color: Skin.colors.ink
+                    selectionColor: Skin.colors.accent
+                    selectedTextColor: Skin.colors.accentInk
+                    font.family: Skin.text.mono
+                    font.pixelSize: Skin.text.body
+                    placeholderTextColor: Skin.colors.muted
+                    placeholderText: view.keys ? view.labels.dbCommand : view.labels.dbQuery
+                    Accessible.name: view.commandLabel
+                    text: view.db.statement
+                    onTextChanged: {
+                        if (text !== view.db.statement) {
+                            view.db.statement = text
+                            if (view.split && view.schema) {
+                                view.db.mode = "console"
+                            }
+                        }
+                    }
+                    Keys.onReturnPressed: event => view.submitKey(event)
+                    Keys.onEnterPressed: event => view.submitKey(event)
+                    background: Item {}
+                }
             }
-        }
-        RowLayout {
-            visible: view.editor && !view.running
-            DeskButton {
-                text: view.labels.cancel
+            RowLayout {
                 visible: !!view.confirming
-                onClicked: view.confirming = ""
-            }
-            DeskButton {
-                objectName: "db-run"
-                Layout.fillWidth: true
-                text: view.confirming ? view.labels.dbExecuteOnce : view.labels.dbRun
-                symbol: "play"
-                primary: true
-                enabled: !!statement.text.trim()
-                onClicked: {
-                    if (view.confirming) {
+                DeskButton {
+                    text: view.labels.cancel
+                    onClicked: view.confirming = ""
+                }
+                DeskButton {
+                    objectName: "db-confirm-run"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: view.labels.dbExecuteOnce
+                    primary: true
+                    onClicked: {
                         view.db.run("console", view.confirming)
                         view.confirming = ""
-                    } else {
-                        view.run()
                     }
                 }
             }
+            Divider {
+                objectName: "db-editor-divider"
+                visible: view.showingRows && !view.shortPanel
+                Layout.fillWidth: true
+                horizontal: true
+                rightSide: false
+                label: view.labels.dbEditorSize
+                startHeight: editor.height
+                onResizeTo: value => view.editorHeight = Math.max(Skin.sizes.field * 2,
+                    Math.min(value, view.maxEditorHeight))
+                onRestore: view.editorHeight = 0
+            }
+            DbText {
+                visible: view.db.cancelled
+                text: view.labels.dbStopped
+            }
+            RowLayout {
+                visible: !!view.db.table && !view.confirming
+                enabled: !view.running
+                spacing: Skin.space.xs
+                Caption {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    font.weight: Skin.text.strong
+                    text: view.db.table
+                    ToolTip.visible: tableHover.hovered && truncated
+                    ToolTip.text: Format.tooltip(text)
+                    ToolTip.delay: Skin.motion.hint
+                    HoverHandler {
+                        id: tableHover
+                    }
+                }
+                Repeater {
+                    model: ["data", "structure"]
+                    delegate: DeskButton {
+                        required property string modelData
+                        objectName: "db-mode-" + modelData
+                        text: modelData === "data" ? view.labels.dbRows : view.labels.dbStructure
+                        tabStyle: true
+                        flatStyle: true
+                        selected: view.db.mode === modelData
+                        onClicked: view.db.run(modelData, view.db.table)
+                    }
+                }
+            }
+            Search {
+                id: filter
+                objectName: "db-search-data"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: view.canFilter && (!view.shortPanel || view.searching)
+                clearLabel: view.labels.clear
+                placeholderText: view.labels.dbFilterRows
+                onTextChanged: {
+                    if (text) {
+                        view.searching = true
+                    }
+                }
+            }
+            DbGrid {
+                id: dataGrid
+                visible: view.showingRows
+                Layout.fillHeight: true
+                Layout.minimumHeight: Skin.sizes.field * 3
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                result: view.db.result
+                needle: filter.text
+                labels: view.labels
+                onResultChanged: {
+                    filter.clear()
+                    view.searching = false
+                }
+                onPicked: row => view.record = row
+            }
+            Item {
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                visible: view.running
+                StateMessage {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    busy: true
+                    labels: view.labels
+                }
+            }
         }
-        DeskButton {
-            objectName: "db-cancel-query"
-            visible: view.running
-            Layout.fillWidth: true
-            symbol: "stop"
-            text: view.labels.dbCancelQuery
-            enabled: !!view.db.queryId
-            onClicked: view.db.send("cancel", {id: view.db.queryId})
-        }
-        DbText {
-            visible: view.db.cancelled
-            text: view.labels.dbStopped
-        }
-        Search {
-            id: filter
-            objectName: "db-search-data"
-            Layout.fillWidth: true
-            visible: !!view.db.result && !view.confirming
-            clearLabel: view.labels.clear
-            placeholderText: view.labels.dbFilterRows
-        }
-        DbGrid {
-            id: dataGrid
-            visible: !!view.db.result && !view.confirming
-            Layout.fillHeight: true
-            Layout.fillWidth: true
-            result: view.db.result
-            needle: filter.text
-            labels: view.labels
-            onPicked: row => view.record = row
-        }
-        Item {
-            visible: !view.schema && !view.editor && !view.db.result
-            Layout.fillHeight: true
-        }
-        DbText {
-            visible: view.db.demo
-            text: view.labels.dbDemo
-            font.pixelSize: Skin.text.caption
-        }
+    }
+    DbText {
+        visible: view.db.demo && !view.record
+        text: view.labels.dbDemo
+        font.pixelSize: Skin.text.caption
     }
 }

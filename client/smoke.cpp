@@ -4272,6 +4272,9 @@ private slots:
         click("ssh-profile-edge");
         search->setProperty("text", "stage");
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        QTRY_VERIFY(item("ssh-profile-stage"));
+        const auto stage = item("ssh-profile-stage")->property("detail");
+        QVERIFY(!stage.toString().isEmpty());
         click("ssh-profile-stage");
         QTRY_VERIFY(item("ssh-trust") && item("ssh-trust")->isVisible());
         QVERIFY(!item("ssh-old-key")->isVisible());
@@ -4332,7 +4335,10 @@ private slots:
         search = item("dock-search");
         search->setProperty("text", "stage");
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
-        click("ssh-session-demo-3");
+        // Нумерация входов в демо общая для процесса. В отфильтрованном каталоге
+        // выбираем живую сессию по адресу открытого в начале сценария профиля.
+        QTRY_VERIFY(findItemByProperty(window->contentItem(), "ssh-session-", "detail", stage));
+        click(findItemByProperty(window->contentItem(), "ssh-session-", "detail", stage)->objectName());
         QTRY_COMPARE(screen->phase(), "online");
         click("ssh-session-action");
         snapshot("ssh-end");
@@ -5006,6 +5012,8 @@ private slots:
         click("db-entry-0");
         QTRY_VERIFY(item("db-submit") && item("db-submit")->isEnabled());
         QVERIFY(item("db-tunnel")->isVisible());
+        QVERIFY(!item("db-host")->isVisible());
+        QVERIFY(!item("db-user")->isVisible());
         snapshot("db-connection", "databasePanel");
         click("db-open-ssh");
         click("db-probe");
@@ -5025,8 +5033,13 @@ private slots:
         snapshot("db-schema", "databasePanel");
         click("db-table-0");
         QTRY_VERIFY(item("db-row-0"));
+        QVERIFY(item("db-statement")->isVisible());
+        QCOMPARE(item("db-statement")->property("text").toString(),
+                 "SELECT * FROM `webhook_deliveries` LIMIT 100");
         snapshot("db-data", "databasePanel");
         click("dock-expand");
+        QTRY_VERIFY(item("db-tables")->isVisible() && item("db-row-0")->isVisible());
+        QVERIFY(itemBounds("db-tables").right() < itemBounds("db-statement").left());
         snapshot("db-wide", "databasePanel");
         click("db-row-0");
         QTRY_VERIFY(item("db-field-back")->isVisible());
@@ -5035,15 +5048,19 @@ private slots:
         click("db-field-back");
         click("db-mode-structure");
         QTRY_VERIFY(item("db-row-0"));
+        QTRY_COMPARE(item("db-statement")->property("text").toString(), "DESCRIBE `webhook_deliveries`");
         snapshot("db-structure", "databasePanel");
-        click("db-console");
-        QTRY_VERIFY(item("db-statement")->isVisible());
+        click("db-statement");
         item("db-statement")->setProperty("text", "SELECT id, status FROM orders LIMIT 10");
-        click("db-run");
+        QVERIFY(item("db-row-0")->isVisible());
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
         QTRY_VERIFY(item("db-statement")->property("readOnly").toBool());
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(item("db-confirm-run")->isVisible());
         snapshot("db-confirm-query", "databasePanel");
-        click("db-run");
-        QTRY_VERIFY(item("db-row-0"));
+        click("db-confirm-run");
+        QTRY_VERIFY(item("db-row-0") && item("db-row-0")->isVisible());
+        QTRY_COMPARE(item("db-column-1")->property("text").toString(), "status");
         snapshot("db-query", "databasePanel");
         click("dock-back");
         QTRY_VERIFY(item("db-table-0"));
@@ -5145,6 +5162,92 @@ private slots:
     }
 
     /**
+     * Группы раскрываются на время поиска. Отделение и изменение ширины
+     * не пересоздают редактор и не теряют текст, пока меняется таблица.
+     */
+    void databaseWindow() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1370, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-db");
+        QTRY_VERIFY(item("db-group-atlas") && item("db-group-north"));
+        click("db-group-north");
+        QTRY_VERIFY(!item("db-edit-events")->isVisible());
+        QVERIFY(item("db-edit-shop")->isVisible());
+        item("dock-search")->setProperty("text", "localhost");
+        QTRY_VERIFY(item("db-edit-events") && item("db-edit-events")->isVisible());
+        QVERIFY(!item("db-group-north")->isEnabled());
+        click("dock-search-clear");
+        QTRY_VERIFY(item("db-group-north") && item("db-group-north")->property("collapsed").toBool());
+        click("db-group-north");
+        item("dock-search")->setProperty("text", "localhost");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        click("db-entry-0");
+        click("db-submit");
+        click("db-table-0");
+        QTRY_VERIFY(item("db-row-0"));
+        auto *main = window;
+        auto *editor = item("db-statement");
+        QVERIFY(editor && editor->isVisible());
+        click("db-statement");
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(editor->property("text").toString().endsWith('\n'));
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        const auto draft = editor->property("text");
+        QVERIFY(draft.toString().endsWith("LIMIT 10"));
+        click("dock-detach");
+        QTRY_VERIFY(editor->window() != main);
+        auto *secondary = editor->window();
+        QVERIFY(secondary && QTest::qWaitForWindowExposed(secondary));
+        activate(secondary);
+        QTRY_VERIFY(item("db-tables")->isVisible());
+        QVERIFY(itemBounds("db-tables").right() < itemBounds("db-statement").left());
+        secondary->resize(1150, 820);
+        QTRY_VERIFY(itemBounds("db-rows").width() > 600);
+        snapshot("db-detached");
+        const auto divider = itemBounds("db-editor-divider").center().toPoint();
+        const auto dragTo = divider + QPoint(0, 40);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, divider);
+        QTest::mouseMove(window, dragTo);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, dragTo);
+        QTRY_VERIFY(itemBounds("db-editor-divider").center().y() > divider.y() + 30);
+        click("db-column-1");
+        QTRY_VERIFY(item("db-column-1")->property("selected").toBool());
+        item("db-search-data")->setProperty("text", "absent");
+        QTRY_VERIFY(item("db-empty-rows")->isVisible());
+        click("db-table-1");
+        QTRY_VERIFY(item("db-column-1") && item("db-column-1")->property("text").toString() == "status");
+        QVERIFY(!item("db-column-1")->property("selected").toBool());
+        QVERIFY(item("db-search-data")->property("text").toString().isEmpty());
+        QTRY_VERIFY(item("db-row-0") && !item("db-empty-rows")->isVisible());
+        QCOMPARE(editor->property("text"), draft);
+        click("db-use-preview");
+        QTRY_COMPARE(editor->property("text").toString(), "SELECT * FROM `orders` LIMIT 100");
+        click("db-run");
+        QTRY_VERIFY(item("db-row-0") && item("db-row-0")->isVisible());
+        QVERIFY(!item("db-mode-data")->isVisible());
+        secondary->resize(420, 660);
+        QTRY_VERIFY(!item("db-tables")->isVisible());
+        QVERIFY(editor->isVisible() && item("db-rows")->isVisible());
+        click("dock-detach");
+        activate(main);
+        QTRY_COMPARE(item("db-statement"), editor);
+        click("dock-back");
+        click("db-console");
+        QTRY_VERIFY(editor->hasActiveFocus());
+        QCOMPARE(editor->property("text").toString(), "SELECT * FROM `orders` LIMIT 100");
+        click("db-disconnect");
+        click("db-confirm");
+        QTRY_VERIFY(item("dock-list"));
+    }
+
+    /**
      * Создание и удаление профиля проходят через настоящие поля формы.
      * Прямое соединение не требует туннеля, сессия сохраняется при смене ширины.
      */
@@ -5172,6 +5275,9 @@ private slots:
         click("db-submit");
         QTRY_COMPARE(item("databasePanel")->property("screen").toString(), "connect");
         QVERIFY(!item("db-tunnel")->isVisible());
+        for (const auto *name : {"db-host", "db-user", "db-name", "db-port"}) {
+            QVERIFY(!item(name)->isVisible());
+        }
         click("db-submit");
         QTRY_VERIFY(item("db-table-0"));
         click("dock-close");
@@ -5183,24 +5289,38 @@ private slots:
         snapshot("db-phone-en", "databasePanel");
         click("db-table-0");
         QTRY_VERIFY(item("db-row-0"));
+        QVERIFY(item("db-statement")->isVisible());
+        snapshot("db-data-phone", "databasePanel");
+        click("db-toggle-filter");
+        QTRY_VERIFY(item("db-search-data")->hasActiveFocus());
+        item("db-search-data")->setProperty("text", "absent");
+        QTRY_VERIFY(item("db-empty-rows")->isVisible());
+        QVERIFY(itemBounds("databasePanel").contains(itemBounds("db-empty-rows")));
+        snapshot("db-filter-phone", "databasePanel");
+        click("db-toggle-filter");
+        QTRY_VERIFY(!item("db-search-data")->isVisible() && item("db-row-0"));
         window->resize(320, 340);
         snapshot("db-small", "databasePanel");
         QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
-        QTRY_VERIFY(item("db-table-0"));
+        QTRY_VERIFY(item("db-tables")->isVisible());
         window->resize(1250, 900);
         click("db-disconnect");
         click("db-confirm");
         QTRY_VERIFY(item("dock-list"));
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 3);
-        click("db-entry-2");
+        item("dock-search")->setProperty("text", "stock");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        click("db-entry-0");
         QTRY_VERIFY(item("db-label"));
         QCOMPARE(item("db-label")->property("text").toString(), "stock");
         item("db-password")->setProperty("text", "sample");
         click("db-profile");
         QTRY_COMPARE(item("db-password")->property("text").toString(), "");
+        QVERIFY(item("db-port")->isVisible() && !item("db-port")->property("readOnly").toBool());
         click("db-remove");
         click("db-confirm");
         QTRY_VERIFY(item("dock-list"));
+        click("dock-search-clear");
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
     }
 

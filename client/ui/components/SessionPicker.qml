@@ -26,6 +26,23 @@ DeskButton {
     }
 
     /**
+     * В обоих каталогах первым идёт проект чата. Внутри проекта сохраняем
+     * заданный разделом порядок, в том числе сессии перед профилями БД.
+     */
+    function groupByProject(entries, current) {
+        const groups = new Map([[current, []]])
+
+        for (const item of entries) {
+            if (!groups.has(item.projectId)) {
+                groups.set(item.projectId, [])
+            }
+            groups.get(item.projectId).push(item)
+        }
+
+        return groups.values()
+    }
+
+    /**
      * Только однозначное совпадение позволяет сразу вернуться к работе.
      * Несколько входов показываем в самом каталоге с исходной нумерацией.
      */

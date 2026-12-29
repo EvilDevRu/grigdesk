@@ -142,6 +142,7 @@ type Reply struct {
 	Probe       *probe     `json:"probe,omitempty"`
 	Result      *grid      `json:"result,omitempty"`
 	Objects     []string   `json:"objects,omitempty"`
+	PreviewText string     `json:"previewText,omitempty"`
 	Job         *job       `json:"job,omitempty"`
 	State       string     `json:"state,omitempty"`
 	ReviewError string     `json:"reviewError,omitempty"`

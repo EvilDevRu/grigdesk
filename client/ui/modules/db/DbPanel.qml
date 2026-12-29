@@ -43,6 +43,7 @@ Rectangle {
     property string saving: ""
     property bool entered: false
     property string search: memory.search || ""
+    property var collapsed: memory.collapsed || []
     property string filter: ""
     property var pins: memory.pins || ({})
 
@@ -80,9 +81,7 @@ Rectangle {
         if (typeof body.item?.back === "function" && body.item.back()) {
             return true
         }
-        if (screen === "work" && db.mode !== "schema" && engine?.capabilities.schema) {
-            showSchema()
-        } else if (screen === "grant" || screen === "disconnect" || screen === "review") {
+        if (screen === "grant" || screen === "disconnect" || screen === "review") {
             db.requestId = ""
             go(active ? "work" : "list")
         } else if (screen === "remove") {
@@ -116,27 +115,24 @@ Rectangle {
         }
     }
 
-    // Попытка чтения схемы допустима только для движка с такой возможностью.
-    // Если её нет, сразу показываем пустой редактор команд.
-    function showSchema() {
+    // Возврат из таблицы использует полученный список и сохраняет фильтр.
+    // При входе читаем схему заново, если движок её поддерживает.
+    function showSchema(reload = true) {
         if (!active || db.busy || db.queryId) {
             return
         }
+        db.error = ""
+        db.message = ""
         db.mode = "schema"
         db.cancelled = false
-        db.owner = db.selected
         db.table = ""
         db.result = null
+        if (!reload && db.objects.length) {
+            return
+        }
         db.objects = []
         filter = ""
-        if (engine?.capabilities.schema) {
-            db.send("schema", {
-                id: db.selected,
-                browse: engine.capabilities.browse
-            })
-        } else {
-            db.mode = "console"
-        }
+        db.loadSchema()
     }
 
     /**
@@ -232,7 +228,7 @@ Rectangle {
         if (screen === "grant") {
             grant()
         } else if (screen === "work") {
-            showSchema()
+            db.loadSchema()
         } else if (screen === "connect") {
             connectProfile(profile)
         } else if (screen === "list") {
@@ -315,6 +311,7 @@ Rectangle {
             dbPanel.detail = null
             dbPanel.db.requestId = ""
             dbPanel.memory.search = dbPanel.search
+            dbPanel.memory.collapsed = dbPanel.collapsed
             dbPanel.memory.pins = dbPanel.pins
             dbPanel.memory.session = dbPanel.inSession ? dbPanel.db.selected : ""
         }
@@ -376,7 +373,7 @@ Rectangle {
         title: dbPanel.titles[dbPanel.screen] || dbPanel.labels.db
         hasBack: dbPanel.screen !== "list"
         reloadable: ["list", "connect", "grant"].includes(dbPanel.screen)
-            || (dbPanel.screen === "work" && dbPanel.db.mode === "schema")
+            || (dbPanel.screen === "work" && (body.item as DbWorkspace)?.canReload === true)
         busy: dbPanel.db.busy || !!dbPanel.db.queryId
         onBack: dbPanel.navigateBack()
         onReloadPage: dbPanel.refresh()
@@ -431,7 +428,7 @@ Rectangle {
             Loader {
                 id: body
                 enabled: !dbPanel.db.busy
-                width: area.width
+                width: area.width - (area.interactive ? Skin.space.lg : 0)
                 height: area.contentHeight
                 onLoaded: area.contentY = 0
                 sourceComponent: {

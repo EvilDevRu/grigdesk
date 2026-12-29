@@ -11,11 +11,13 @@ AbstractButton {
     required property var db
     property bool live: !!entry?.profileId
     property bool editable: false
+    property bool grouped: false
+    property bool compact: false
     property bool connected: false
     signal edit()
     signal newSession()
-    implicitHeight: Skin.sizes.row
-    Accessible.name: projectLabel.text + " " + detail.text
+    implicitHeight: compact ? Skin.sizes.shortRow : Skin.sizes.row
+    Accessible.name: projectLabel.text + (compact ? "" : " " + detail.text)
     background: ActionSurface {
         control: card
         idle: card.live ? Skin.colors.panel : "transparent"
@@ -51,7 +53,8 @@ AbstractButton {
                 Caption {
                     id: projectLabel
                     Layout.minimumWidth: 0
-                    text: card.entry ? card.db.project(card.entry.projectId) + " / " + card.entry.label : ""
+                    text: !card.entry ? "" : card.grouped ? card.entry.label
+                        : card.db.project(card.entry.projectId) + " / " + card.entry.label
                     font.weight: Skin.text.strong
                     font.pixelSize: Skin.text.label
                 }
@@ -78,13 +81,14 @@ AbstractButton {
             }
             Caption {
                 id: detail
+                visible: !card.compact
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 font.pixelSize: Skin.text.caption
                 color: card.live && card.entry?.readOnlyActive ? Skin.colors.ok : Skin.colors.muted
                 text: !card.entry ? "" : card.db.info(card.entry) + " · "
                     + (card.entry.role !== "read" ? card.db.labels.dbWrite
-                        : card.live ? card.db.labels.dbReading : card.db.labels.read)
+                        : card.live || card.grouped ? card.db.labels.dbReading : card.db.labels.read)
             }
         }
         DeskButton {

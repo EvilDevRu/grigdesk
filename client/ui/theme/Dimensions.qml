@@ -60,6 +60,9 @@ QtObject {
     readonly property int projectChanges: 150
     readonly property int projectActions: 400
     readonly property int sshDirectory: 316
+    readonly property int dbWindowWidth: 1120
+    readonly property int dbWindowHeight: 780
+    readonly property int dbDirectory: 260
     readonly property int sandboxList: 400
     readonly property int sandboxMinList: 318
     readonly property int sandboxLog: 156

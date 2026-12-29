@@ -7,6 +7,16 @@ import "../../client/ui/modules/db" as Database
 TestCase {
     id: test
     name: "Database"
+    width: 420
+    height: 640
+    visible: true
+    when: windowShown
+
+    readonly property var runtime: db
+    readonly property var projects: [
+        {id: "local", title: "Test"},
+        {id: "other", title: "Test"}
+    ]
     readonly property var granted: ({
         id: "session",
         engine: "example",
@@ -39,8 +49,16 @@ TestCase {
         id: navigation
         readonly property string section: "chats"
         property string tool: ""
-        readonly property var desk: ({localMode: true})
-        readonly property var labels: ({db: "DB", dbDecision: "Review"})
+        readonly property var desk: ({
+            localMode: true,
+            catalog: {
+                projects: test.projects,
+                project: id => test.projects.find(p => p.id === id)
+            }
+        })
+        readonly property var labels: new Proxy({}, {
+            get: (values, key) => String(key)
+        })
         property var plugins: [{id: "db"}]
     }
     Database.DbRuntime {
@@ -52,6 +70,54 @@ TestCase {
         monitor: monitorStub
     }
 
+    Component {
+        id: catalog
+        Database.DbCatalog {
+            width: test.width
+            height: test.height
+            pane: QtObject {
+                readonly property var db: test.runtime
+                readonly property var labels: db.labels
+                readonly property var host: ({
+                    context: {
+                        project: "other",
+                        catalog: navigation.desk.catalog
+                    }
+                })
+                property string search: ""
+                property var collapsed: []
+            }
+        }
+    }
+
+    Component {
+        id: login
+        Database.DbConnect {
+            width: test.width
+            height: test.height
+            pane: QtObject {
+                readonly property var db: test.runtime
+                readonly property var labels: db.labels
+                readonly property var projects: test.projects
+                property string screen: "connect"
+                property string tunnel: ""
+                property var tunnels: []
+                property var profile: ({
+                    id: "reports",
+                    label: "Reports",
+                    projectId: "local",
+                    engine: "mysql",
+                    role: "read",
+                    via: "direct",
+                    host: "localhost",
+                    port: 3306,
+                    database: "reports",
+                    user: "reader"
+                })
+            }
+        }
+    }
+
     function init() {
         failOnWarning(/.*/)
         navigation.plugins = [{id: "db"}]
@@ -60,6 +126,148 @@ TestCase {
 
     function cleanup() {
         db.clear()
+    }
+
+    /**
+     * Перенос профиля в другой одноимённый проект не переносит его живую
+     * сессию. Сворачивание затрагивает сессии и профили только своей группы.
+     */
+    function test_projectGroups() {
+        const profile = {
+            id: "reports",
+            label: "Reports",
+            engine: "mysql",
+            role: "read",
+            projectId: "local"
+        }
+        const moved = Object.assign({}, profile, {projectId: "other"})
+        const live = Object.assign({}, profile, {id: "live", profileId: "reports"})
+
+        db.profiles = [Object.assign({}, profile, {id: "copy"}), moved]
+        db.sync({sessions: [live]})
+        const view = createTemporaryObject(catalog, test)
+        tryVerify(() => !!findChild(view, "db-group-local"))
+        const current = findChild(view, "db-group-other")
+        const local = findChild(view, "db-group-local")
+
+        verify(current.current)
+        compare(current.title, "other · Test")
+        compare(local.title, "local · Test")
+        compare(current.count, 1)
+        compare(local.count, 2)
+        compare(findChild(view, "db-entry-0").entry.projectId, "other")
+        compare(findChild(view, "db-entry-1").entry.id, "live")
+        compare(findChild(view, "db-entry-2").entry.id, "copy")
+
+        mouseClick(local)
+        tryVerify(() => local.collapsed)
+        verify(findChild(view, "db-entry-0").visible)
+        verify(!findChild(view, "db-entry-1").visible)
+        verify(!findChild(view, "db-entry-2").visible)
+    }
+
+    /**
+     * Демо пропускает пароль, поэтому проверяем обычный вход с подставным
+     * каналом. Пароль исчезает после Enter и при переходе к правке профиля.
+     */
+    function test_passwordOnly() {
+        db.engines = [{id: "mysql", label: "MySQL", capabilities: {defaultPort: 3306}}]
+        const view = createTemporaryObject(login, test)
+        const password = findChild(view, "db-password")
+        verify(waitForPolish(view.Window.window))
+        verify(password.visible)
+        compare(password.echoMode, TextInput.Password)
+        const fields = ["db-label", "db-user", "db-host", "db-port", "db-name", "db-tunnel"]
+        for (const name of fields) {
+            verify(!findChild(view, name).visible, name)
+        }
+        tryVerify(() => password.activeFocus)
+        password.text = "sample"
+        keyClick(Qt.Key_Return)
+        compare(writerStub.sent.length, 1)
+        compare(writerStub.sent[0].kind, "open")
+        compare(writerStub.sent[0].password, "sample")
+        compare(password.text, "")
+        writerStub.received({error: "dbFailed"})
+        password.text = "another"
+        view.pane.screen = "edit"
+        compare(password.text, "")
+        verify(!password.visible)
+        verify(findChild(view, "db-port").visible)
+        verify(!findChild(view, "db-port").readOnly)
+    }
+
+    /**
+     * Подсказка просмотра не подменяет набранную команду и исчезает вместе
+     * с сессией. Даже корректная поздняя квитанция не восстанавливает текст.
+     */
+    function test_previewDraft() {
+        db.sync({sessions: [granted]})
+        db.selected = granted.id
+        db.run("data", "orders")
+        writerStub.received({id: "one", previewText: "SELECT * FROM orders LIMIT 100"})
+        compare(db.statement, db.preview)
+        compare(db.preview, "SELECT * FROM orders LIMIT 100")
+        tryVerify(() => monitorStub.sent.length > 0)
+        monitorStub.received({state: "done", result: {rows: []}})
+        db.statement = "SELECT 42"
+        db.run("structure", "orders")
+        writerStub.received({id: "two", previewText: "DESCRIBE orders"})
+        compare(db.preview, "DESCRIBE orders")
+        compare(db.statement, "SELECT 42")
+        tryVerify(() => monitorStub.sent.length > 1)
+        monitorStub.received({state: "done", result: {rows: []}})
+        db.run("data", "orders")
+        db.sync({sessions: []})
+        writerStub.received({id: "three", previewText: "SELECT * FROM orders LIMIT 100"})
+        compare(db.statement, "")
+        compare(db.preview, "")
+        compare(db.queryId, "")
+    }
+
+    // После ручной команды в отдельном окне можно обновить список таблиц.
+    // Результат и черновик остаются, повторного запуска команды нет.
+    function test_reloadSchema() {
+        db.engines = [{
+            id: "example",
+            capabilities: {
+                schema: true,
+                browse: "tables"
+            }
+        }]
+        db.sync({sessions: [granted]})
+        db.selected = granted.id
+        db.mode = "console"
+        db.statement = "SELECT 42"
+        db.objects = ["orders"]
+        db.result = {rows: [["42"]]}
+
+        db.loadSchema()
+        compare(writerStub.sent.length, 1)
+        compare(writerStub.sent[0].kind, "schema")
+        compare(writerStub.sent[0].id, granted.id)
+        writerStub.received({objects: ["orders", "payments"]})
+        compare(db.objects, ["orders", "payments"])
+        compare(db.result.rows, [["42"]])
+        compare(db.statement, "SELECT 42")
+        compare(writerStub.sent.length, 1)
+    }
+
+    // Запрос предыдущей таблицы не подходит для новой, если открыть её
+    // не удалось. Ошибка также не должна уничтожать изменённую команду.
+    function test_failedBrowse() {
+        db.sync({sessions: [granted]})
+        db.selected = granted.id
+        const preview = "SELECT * FROM orders LIMIT 100"
+        for (const draft of [preview, "SELECT 42"]) {
+            db.statement = draft
+            db.preview = preview
+            db.run("data", "other")
+            writerStub.received({error: "invalid"})
+            compare(db.preview, "")
+            compare(db.statement, draft === preview ? "" : draft)
+            compare(db.queryId, "")
+        }
     }
 
     /**

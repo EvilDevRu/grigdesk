@@ -11,7 +11,8 @@ ColumnLayout {
     readonly property var db: pane.db
     readonly property var labels: pane.labels
     readonly property string filter: pane.search.trim().toLowerCase()
-    readonly property var entries: picker.profile ? picker.choices : collect()
+    readonly property var entries: collect()
+    readonly property string current: pane.host.context.project
 
     spacing: Skin.space.md
 
@@ -19,24 +20,41 @@ ColumnLayout {
         return picker.back()
     }
 
+    function toggle(projectId) {
+        const hidden = pane.collapsed
+
+        pane.collapsed = hidden.includes(projectId)
+            ? hidden.filter(id => id !== projectId) : hidden.concat(projectId)
+    }
+
     function matches(item) {
         const words = [db.project(item.projectId), item.projectId, item.label, item.engine,
             item.database, item.host, item.user, item.prod ? "prod" : ""]
+
         return words.join(" ").toLowerCase().includes(filter)
     }
 
     /**
-     * Адрес и имя базы приходят только с профилем. При поиске по этим
-     * полям оставляем видимыми и его сессии, в том числе повторные.
+     * Непустую группу проекта чата выводим первой. Сессии привязываем
+     * к их собственному проекту даже при переносе или удалении профиля.
+     * При поиске по адресу показываем сессии с проверенной целью входа.
      */
     function collect() {
-        if (!filter) {
-            return db.sessions.concat(db.profiles)
+        const profiles = picker.profile ? [] : filter ? db.profiles.filter(matches) : db.profiles
+        const sessions = picker.profile ? picker.choices : !filter ? db.sessions
+            : db.sessions.filter(s => matches(s) || profiles.some(p => db.belongsTo(s, p)))
+        const rows = []
+
+        for (const group of picker.groupByProject(sessions.concat(profiles), current)) {
+            group.forEach((item, index) => rows.push({
+                item,
+                first: index === 0,
+                count: group.length,
+                section: index === 0 ? !!item.profileId : !item.profileId && !!group[index - 1].profileId
+            }))
         }
 
-        const profiles = db.profiles.filter(matches)
-        const live = db.sessions.filter(s => matches(s) || profiles.some(p => db.belongsTo(s, p)))
-        return live.concat(profiles)
+        return rows
     }
 
     RowLayout {
@@ -85,23 +103,49 @@ ColumnLayout {
             id: row
             required property var modelData
             required property int index
-            readonly property bool session: !!modelData.profileId
+            readonly property var entry: modelData.item
+            readonly property bool session: !!entry.profileId
+            readonly property bool foldable: !picker.profile && !page.filter
+            readonly property bool folded: foldable && page.pane.collapsed.includes(entry.projectId)
             width: list.width - Skin.space.tiny
+            Item {
+                visible: row.index > 0 && row.modelData.first
+                width: parent.width
+                height: Skin.space.md
+            }
+            Loader {
+                active: row.modelData.first
+                visible: active
+                width: parent.width
+                sourceComponent: ConnectionGroup {
+                    objectName: "db-group-" + projectId
+                    projectId: row.entry.projectId
+                    projectIcon: page.pane.host.context.catalog.project(projectId)?.icon || ""
+                    title: page.db.project(projectId)
+                    currentLabel: projectId === page.current ? page.labels.sshCurrent : ""
+                    count: row.modelData.count
+                    collapsed: row.folded
+                    enabled: row.foldable
+                    onClicked: page.toggle(projectId)
+                }
+            }
             DbLabel {
                 height: Skin.sizes.group
                 width: parent.width
                 text: row.session ? page.labels.dbSessions : page.labels.dbProfiles
-                visible: !row.index || (!row.session && !!page.entries[row.index - 1]?.profileId)
+                visible: !row.folded && row.modelData.section
             }
             DbCard {
                 objectName: "db-entry-" + row.index
-                entry: row.modelData
+                visible: !row.folded
+                grouped: true
+                entry: row.entry
                 db: page.db
                 width: parent.width
                 editable: !row.session
-                connected: !row.session && picker.forProfile(row.modelData).length > 0
-                onNewSession: page.pane.connectProfile(row.modelData)
-                onEdit: page.pane.edit(row.modelData)
+                connected: !row.session && picker.forProfile(row.entry).length > 0
+                onNewSession: page.pane.connectProfile(row.entry)
+                onEdit: page.pane.edit(row.entry)
                 onClicked: {
                     if (row.session) {
                         page.pane.selectSession(entry.id)

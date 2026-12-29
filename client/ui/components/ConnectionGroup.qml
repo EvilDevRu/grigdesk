@@ -2,27 +2,27 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import "../../components"
-import "../../services"
-import "../../theme"
+import "../services"
+import "../theme"
 
 AbstractButton {
     id: group
 
-    required property var pane
     required property string projectId
+    required property string title
+    required property string projectIcon
+    required property string currentLabel
     required property int count
     required property bool collapsed
 
     readonly property bool live: !projectId
-    readonly property bool current: !live && projectId === pane.host.context.project
+    readonly property bool current: !!currentLabel
 
-    objectName: live ? "ssh-sessions" : "ssh-group-" + projectId
     implicitHeight: live ? Skin.sizes.panelGroup : Math.max(Skin.sizes.shortRow, Skin.sizes.button)
     leftPadding: Skin.space.md
     rightPadding: Skin.space.lg
     Accessible.role: enabled ? Accessible.Button : Accessible.Heading
-    Accessible.name: heading.text + " · " + count + (current ? " · " + pane.labels.sshCurrent : "")
+    Accessible.name: title + " · " + count + (currentLabel ? " · " + currentLabel : "")
     Accessible.checkable: enabled
     Accessible.checked: enabled && !collapsed
 
@@ -38,7 +38,7 @@ AbstractButton {
             visible: !group.live
             project: group.projectId
             title: heading.text
-            icon: group.pane.catalog.project(project)?.icon || ""
+            icon: group.projectIcon
             size: Skin.sizes.avatarSmall
         }
         Caption {
@@ -46,7 +46,7 @@ AbstractButton {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.maximumWidth: Math.ceil(implicitWidth) + Skin.space.hairline
-            text: group.live ? group.pane.labels.sshSessions : group.pane.project(group.projectId)
+            text: group.title
             font.weight: Skin.text.strong
             font.pixelSize: group.live ? Skin.text.label : Skin.text.brand
             color: group.live ? Skin.colors.ok : Skin.colors.ink
@@ -67,7 +67,7 @@ AbstractButton {
         }
         Caption {
             visible: group.current
-            text: group.pane.labels.sshCurrent
+            text: group.currentLabel
             font.pixelSize: Skin.text.caption
             color: Skin.colors.accent
         }

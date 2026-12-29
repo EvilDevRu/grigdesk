@@ -41,6 +41,7 @@ QtObject {
     property string queryId: ""
     property string owner: ""
     property string statement: ""
+    property string preview: ""
     property string mode: "schema"
     property string table: ""
     property var result: null
@@ -56,8 +57,15 @@ QtObject {
         return engines.find(row => row.id === id)
     }
 
+    // У одноимённых проектов показываем идентификатор и в списке, и при входе.
+    // Эта же подпись остаётся видимой перед отправкой ручного запроса.
     function project(id) {
-        return nav.desk.catalog.project(id)?.title || id
+        const catalog = nav.desk.catalog
+        const title = catalog.project(id)?.title
+        if (title && catalog.projects.some(p => p.id !== id && p.title === title)) {
+            return id + " · " + title
+        }
+        return title || id
     }
 
     function info(item) {
@@ -99,6 +107,7 @@ QtObject {
         owner = ""
         mode = "schema"
         statement = ""
+        preview = ""
         table = ""
         objects = []
         partial = false
@@ -188,6 +197,26 @@ QtObject {
         })
     }
 
+    // В широкой панели схема видна и после ручной команды. Обновление читает
+    // только список объектов и никогда не отправляет повторно текст редактора.
+    function loadSchema() {
+        if (!session || busy || queryId) {
+            return
+        }
+
+        const driver = engine(session.engine)
+        if (!driver?.capabilities.schema) {
+            mode = "console"
+            return
+        }
+
+        owner = selected
+        send("schema", {
+            id: selected,
+            browse: driver.capabilities.browse
+        })
+    }
+
     /**
      * Повторный запуск SQL доступен только явным действием. Ограничиваем
      * полёт одним запросом в окне и связываем опрос с исходной сессией.
@@ -214,6 +243,15 @@ QtObject {
         cancelled = false
     }
 
+    // При смене таблицы обновляем только нетронутый шаблон. Ошибка просмотра
+    // убирает прежний шаблон, сохраняя собственную команду пользователя.
+    function updatePreview(value) {
+        if (!statement || statement === preview) {
+            statement = value
+        }
+        preview = value
+    }
+
     /**
      * Уход со страницы не обрывает наблюдение за выполнением. Запросить
      * результат другой сессии по старому идентификатору нельзя.
@@ -231,6 +269,9 @@ QtObject {
         action = ""
         error = page.error || ""
         message = page.message || ""
+        if (kind === "browse" && owner && owner === selected) {
+            updatePreview(error ? "" : page.previewText || "")
+        }
         if (error) {
             if (kind === "job") {
                 job = null
@@ -253,7 +294,9 @@ QtObject {
         } else if (kind === "schema" && owner === selected) {
             objects = page.objects || []
             partial = !!page.result?.truncated
-            result = objects.length ? null : page.result || null
+            if (mode === "schema") {
+                result = objects.length ? null : page.result || null
+            }
         } else if (kind === "cancel") {
             queryId = ""
             cancelled = true

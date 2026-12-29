@@ -17,13 +17,18 @@ ColumnLayout {
     readonly property var names: result?.fields || []
     readonly property int cellWidth: {
         const fit = Math.floor(width / Math.max(1, names.length))
-        const base = Skin.sizes.narrowField
-        return fit >= Skin.sizes.field * 2.5 ? Math.min(fit, base * 2) : base
+        return fit >= Skin.sizes.field * 2.5 ? fit : Skin.sizes.narrowField
     }
     readonly property int rowHeight: Math.max(Skin.sizes.button, Skin.sizes.field)
     readonly property var visibleRows: rowsOf(result?.rows || [], needle, sortBy, ascending)
     signal picked(var record)
     spacing: Skin.space.xs
+
+    onResultChanged: {
+        sortBy = -1
+        ascending = true
+        viewport.contentX = 0
+    }
 
     /**
      * Поиск и сортировка относятся только к показанным строкам.
@@ -151,6 +156,16 @@ ColumnLayout {
                     }
                 }
             }
+        }
+        StateMessage {
+            objectName: "db-empty-rows"
+            parent: viewport
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: (header.height - Skin.space.lg) / 2
+            width: viewport.width
+            visible: !rows.count && !!grid.result
+            labels: grid.labels
+            filtered: !!grid.needle.trim()
         }
     }
     Flickable {

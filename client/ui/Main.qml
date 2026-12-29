@@ -1076,11 +1076,15 @@ ApplicationWindow {
 
     Window {
         id: separate
+        readonly property bool databaseTool: navigator.tool === "db"
+
         objectName: "toolWindow"
         title: (navigator.activeTool?.title || "") + " · " + Qt.application.displayName
         visible: navigator.detached && app.visible && !app.focusMode
-        width: 420
-        height: 660
+        width: databaseTool ? Math.min(Skin.sizes.dbWindowWidth * app.zoom,
+            Math.min(Screen.width, Screen.desktopAvailableWidth) - Skin.space.gutter) : 420
+        height: databaseTool ? Math.min(Skin.sizes.dbWindowHeight * app.zoom,
+            Math.min(Screen.height, Screen.desktopAvailableHeight) - Skin.space.gutter) : 660
         minimumWidth: Skin.limits.minimum
         minimumHeight: 320
         color: Skin.colors.side

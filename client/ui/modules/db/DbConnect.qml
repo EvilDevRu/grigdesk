@@ -26,6 +26,12 @@ DbForm {
         form = next
     }
 
+    function focusPassword() {
+        if (secret.visible && secret.enabled && !Skin.touch) {
+            secret.editor.forceActiveFocus()
+        }
+    }
+
     /**
      * Порт меняется вместе с движком только при исходном значении по умолчанию.
      * Ручная настройка порта не теряется при выборе другого драйвера.
@@ -80,6 +86,7 @@ DbForm {
     onProfileDataChanged: {
         if (profileData) {
             form = Object.assign({}, profileData)
+            secret?.editor?.clear()
         }
     }
 
@@ -91,6 +98,7 @@ DbForm {
             db: view.db
             Layout.fillWidth: true
             editable: true
+            compact: true
             onEdit: view.pane.edit(view.profileData)
             onClicked: view.pane.edit(view.profileData)
         }
@@ -107,7 +115,7 @@ DbForm {
             Layout.fillWidth: true
             items: view.pane.projects.map(p => ({
                 id: p.id,
-                label: p.title || p.id
+                label: view.db.project(p.id)
             }))
             value: view.form.projectId
             onPicked: id => view.setField("projectId", id)
@@ -228,6 +236,7 @@ DbForm {
         }
     }
     RowLayout {
+        visible: view.editing
         spacing: Skin.space.md
         DbField {
             id: address
@@ -235,7 +244,6 @@ DbForm {
             title: view.routed ? view.labels.dbRemoteHost : view.labels.dbHost
             text: view.profileData.host
             editor.objectName: "db-host"
-            editor.readOnly: !view.editing
             Layout.minimumWidth: 0
         }
         DbField {
@@ -244,7 +252,6 @@ DbForm {
             title: view.labels.dbPort
             text: String(view.profileData.port || "")
             editor.objectName: "db-port"
-            editor.readOnly: !view.editing
             editor.inputMethodHints: Qt.ImhDigitsOnly
             editor.validator: IntValidator {
                 bottom: 1
@@ -255,6 +262,7 @@ DbForm {
         }
     }
     RowLayout {
+        visible: view.editing
         spacing: Skin.space.md
         DbField {
             id: databaseName
@@ -263,7 +271,6 @@ DbForm {
             text: view.profileData.database
             hint: "—"
             editor.objectName: "db-name"
-            editor.readOnly: !view.editing
             Layout.preferredWidth: 1
             Layout.minimumWidth: 0
         }
@@ -273,7 +280,6 @@ DbForm {
             title: view.labels.dbUser
             text: view.profileData.user
             editor.objectName: "db-user"
-            editor.readOnly: !view.editing
             Layout.preferredWidth: 1
             Layout.minimumWidth: 0
         }
@@ -313,12 +319,14 @@ DbForm {
         hint: view.labels.dbSessionOnly
         visible: !view.editing && !view.db.demo
         secret: true
+        Component.onCompleted: Qt.callLater(view.focusPassword)
+        onVisibleChanged: Qt.callLater(view.focusPassword)
+        onEnabledChanged: Qt.callLater(view.focusPassword)
         onAccepted: view.submit()
     }
     DbText {
-        visible: !view.supported || !view.editing
-        text: !view.supported ? view.labels.dbEngineMissing
-            : view.db.demo ? view.labels.dbDemo : view.labels.dbOff
+        visible: !view.supported || (!view.editing && view.db.demo)
+        text: !view.supported ? view.labels.dbEngineMissing : view.labels.dbDemo
         color: view.supported ? Skin.colors.muted : Skin.colors.warn
     }
     DeskButton {
