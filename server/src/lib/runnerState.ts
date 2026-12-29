@@ -13,6 +13,7 @@ import type { MetaEnv, MetaUsage } from './metaUsage.ts';
 import { parsePipeline } from './pipelineParse.ts';
 import { openRunDirectory, readRunFile, readRunnerFailure } from './runnerArtifacts.ts';
 import { runnerFailureDetail } from './runnerFailure.ts';
+import { isChatSpeed, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
 import { runnerModelName } from '../../../shared/pipeline/runnerModelName.ts';
 import type { StageRunnerProjection } from './factoryStageRunnerSettings.ts';
 
@@ -35,6 +36,7 @@ export interface ModelPolicy {
   version: string | null;
   variant: string | null;
   effort: string | null;
+  speed: ChatSpeed | null;
 }
 
 // Состояние маршрутизации этапа: цепочка, факт и телеметрия последнего запуска.
@@ -42,6 +44,7 @@ export interface RunnerState extends RunnerPolicy {
   actual: string | null;
   family: string | null;
   model: string | null;
+  speed: ChatSpeed | null;
   reason: string | null;
   planLevel: string | null;
   catalogRevision: string | null;
@@ -114,6 +117,22 @@ function policy(
 }
 
 /**
+ * Настройки профиля и предварительная подпись графа принимают одни режимы.
+ * Список повторяет SupportsSpeed в Go. Доступ конкретной модели проверяется перед запуском.
+ */
+export function profileRunnerSpeed(provider: string, value: unknown): ChatSpeed | null {
+  if (!value || !isChatSpeed(value)) {
+    return null;
+  }
+
+  if (provider === 'codex') {
+    return value;
+  }
+
+  return provider === 'claude' && value !== 'ultrafast' ? value : null;
+}
+
+/**
  * Предварительная политика повторяет приоритет этапа над профилем, не меняя настройки запуска.
  * До разрешения штатной модели в каталоге граф показывает профильное семейство.
  */
@@ -129,7 +148,11 @@ function modelPolicy(
     || null;
   const exact = runnerModelName(value('EXACT'));
   const family = value('FAMILY') || (provider === 'glm' ? 'default' : null);
-  if (!exact && !family) return null;
+  const speed = profileRunnerSpeed(provider, value('SPEED'));
+
+  if (!exact && !family && !speed) {
+    return null;
+  }
 
   return {
     exact,
@@ -138,6 +161,7 @@ function modelPolicy(
     version: value('VERSION') || (family ? 'latest' : null),
     variant: value('VARIANT') || (family ? 'auto' : null),
     effort: value('EFFORT'),
+    speed,
   };
 }
 
@@ -220,6 +244,7 @@ export function resolveRunnerState(
       version: base?.version ?? null,
       variant: base?.variant ?? null,
       effort: selection.effort ?? base?.effort ?? null,
+      speed: profileRunnerSpeed(selection.parametersFor, selection.speed ?? base?.speed),
     };
   }
 
@@ -234,12 +259,15 @@ export function resolveRunnerState(
   const actualReason = attempts.findLast((attempt) => attempt.runner === actual)?.reason || reason;
   const switched = Boolean(actual && (settings && actualReason
     ? actualReason !== 'primary' : resolved.primary && actual !== resolved.primary));
+  // При отсутствии факта у старого движка не подставляем будущую настройку.
+  const speed = actual ? registry[`SPEED_ACTUAL_${key}`] : null;
 
   return {
     ...resolved,
     actual,
     family: key ? registry[`MODEL_FAMILY_${key}`] || null : null,
     model: runnerModelName(key ? registry[`MODEL_ACTUAL_${key}`] : null),
+    speed: isChatSpeed(speed) ? speed ?? null : null,
     reason,
     planLevel: key ? registry[`PLAN_LEVEL_${key}`] || null : null,
     catalogRevision: key ? registry[`CATALOG_REVISION_${key}`] || null : null,

@@ -15,6 +15,11 @@ Item {
         id: fmt
         labels: ({
             pipeCommand: "Команда",
+            pipeYou: "Вы",
+            pipeNoInfo: "Нет данных",
+            defaults: "По умолчанию",
+            fast: "Быстрая",
+            ultrafast: "Сверхбыстрая",
             working: "В работе",
             pipePending: "Впереди",
             pipePassed: "Пройден",
@@ -271,6 +276,104 @@ Item {
             verify(feed.canClose)
             feed.desk.connected = false
             verify(!feed.canClose)
+        }
+
+        // Профиль или сохранённый выбор показываем до запуска. Позднее
+        // скорость берём только у самого процесса, даже при смене исполнителя.
+        function test_stageModel() {
+            const policy = {
+                family: "Test",
+                version: "2.0",
+                speed: "fast"
+            }
+            const runner = {
+                primary: "worker",
+                models: {worker: policy}
+            }
+            const node = {
+                kind: "agent",
+                status: "pending",
+                runner
+            }
+
+            compare(fmt.stageModel(node).name, "Test 2.0")
+            compare(fmt.stageModel(node).boost, "Быстрая")
+            policy.version = "latest"
+            compare(fmt.stageModel(node).name, "Test")
+            policy.family = "default"
+            compare(fmt.stageModel(node).name, "По умолчанию")
+            policy.exact = "next"
+            compare(fmt.stageModel(node).name, "next")
+            policy.label = "Next model"
+            compare(fmt.stageModel(node).name, "Next model")
+
+            node.status = "run"
+            compare(fmt.stageModel(node).name, "Нет данных")
+            compare(fmt.stageModel(node).boost, "")
+            runner.actual = "backup"
+            compare(fmt.stageModel(node).name, "Нет данных")
+            compare(fmt.stageModel(node).boost, "")
+            runner.model = "current"
+            for (const speed of ["standard", "high", "", null]) {
+                runner.speed = speed
+                compare(fmt.stageModel(node).name, "current")
+                compare(fmt.stageModel(node).boost, "")
+            }
+            runner.speed = "ultrafast"
+            compare(fmt.stageModel(node).boost, "Сверхбыстрая")
+            node.kind = "code"
+            compare(fmt.stageModel(node), null)
+            node.kind = "human"
+            compare(fmt.stageModel(node), null)
+        }
+
+        // Даже на узкой ячейке обрезается только текст. Полная подпись
+        // доступна в подсказке и экранному диктору вместе с точной скоростью.
+        function test_longStageModel() {
+            const model = "Model-2026-long-name-for-the-running-stage"
+            const node = {
+                id: "review",
+                label: "Ревью",
+                kind: "agent",
+                status: "run",
+                point: [0, 0],
+                runner: {
+                    primary: "first",
+                    actual: "other",
+                    model,
+                    speed: "ultrafast"
+                }
+            }
+
+            feed.loadCard(feed.owner)
+            card.received({card: {
+                current: node.id,
+                live: true,
+                nodes: [node],
+                edges: []
+            }})
+            const graph = createTemporaryObject(runDiagram, screen, {
+                width: Skin.sizes.pipelineStep + 2 * Skin.space.sidebar,
+                panel: {
+                    feed,
+                    style: fmt
+                }
+            })
+            const step = findChild(graph, "pipeline-step-review")
+            const logo = findChild(step, "pipeline-step-review-provider")
+            const caption = findChild(step, "pipeline-step-review-caption")
+            const bolt = findChild(step, "pipeline-step-review-boost")
+
+            tryCompare(caption, "truncated", true)
+            compare(caption.text, model)
+            compare(logo.provider, "other")
+            verify(logo.visible && bolt.visible)
+            verify(logo.x + logo.width < caption.x)
+            verify(caption.x + caption.width < bolt.x)
+            verify(bolt.mapToItem(step, bolt.width, 0).x <= step.width)
+            verify(step.Accessible.name.includes(model))
+            verify(step.Accessible.name.includes("Other"))
+            verify(step.Accessible.name.includes("Сверхбыстрая"))
         }
 
         // У завершённого прогона во время сноса работает один ромб.

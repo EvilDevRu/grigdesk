@@ -208,6 +208,8 @@ func (s Store) beginRun(
 	fieldsToProject := []ProjectionField{
 		{"RUN_PROTOCOL", "2"}, {id.Stage, "running"}, {"ACTIVE_RUN_" + id.Stage, id.ID},
 		{"ACTIVE_EPOCH_" + id.Stage, strconv.FormatUint(id.Epoch, 10)},
+		// До публикации параметров процесса у новой эпохи нет своей скорости.
+		{"SPEED_ACTUAL_" + id.Stage, ""},
 	}
 	if err := handle.project.write(fieldsToProject); err != nil {
 		return "", 78, err

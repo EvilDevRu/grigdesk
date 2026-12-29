@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
-import { isChatSpeed, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
+import type { ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
 import { isRecord } from '../../../shared/lib/objects.ts';
 import { withPathLock } from './pathLock.ts';
-import { loadRunnerConfig } from './runnerState.ts';
+import { loadRunnerConfig, profileRunnerSpeed } from './runnerState.ts';
 
 import { constants } from 'node:fs';
 import type { Stats } from 'node:fs';
@@ -462,11 +462,8 @@ function runnerOperations(input: unknown): RunnerConfigOperation[] {
         throw new ProfileConfigError('bad_request', 400);
       }
 
-      // Режимы согласованы с SupportsSpeed в Go, PROFILE_SPEED_MODES и chatSpeed адаптеров.
       if (Object.hasOwn(value, 'speed') && value.speed !== ''
-        && (typeof value.speed !== 'string' || !isChatSpeed(value.speed)
-          || (value.provider !== 'codex' && value.provider !== 'claude')
-          || (value.provider === 'claude' && value.speed === 'ultrafast'))) {
+        && !profileRunnerSpeed(value.provider, value.speed)) {
         throw new ProfileConfigError('bad_request', 400);
       }
 

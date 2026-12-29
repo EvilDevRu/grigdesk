@@ -7,6 +7,36 @@ import (
 	"testing"
 )
 
+// Если запуск оборвётся до публикации владельца, предыдущая скорость
+// не должна остаться у новой эпохи. У соседнего узла сохраняется свой режим.
+func TestStageSpeedStartsUnknown(t *testing.T) {
+	fixture := seedHistoricalAttempt(t)
+	fields := []ProjectionField{
+		{Key: "SPEED_ACTUAL_BUILD", Value: "ultrafast"},
+		{Key: "SPEED_ACTUAL_PLAN", Value: "fast"},
+	}
+	if err := fixture.store.UpdateProjection("51", fixture.active, fields); err != nil {
+		t.Fatal(err)
+	}
+
+	id := RunIdentity{
+		Task:    "51",
+		Attempt: fixture.active,
+		Stage:   "BUILD",
+		ID:      "second",
+		Epoch:   2,
+	}
+	if _, rc, err := fixture.store.BeginRun(id); err != nil || rc != 0 {
+		t.Fatalf("не удалось начать эпоху: rc=%d %v", rc, err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(fixture.store.StateDir, "t51.pipeline"))
+	if err != nil || !strings.Contains(string(raw), "SPEED_ACTUAL_BUILD=\n") ||
+		!strings.Contains(string(raw), "SPEED_ACTUAL_PLAN=fast\n") {
+		t.Fatalf("скорости этапов после смены эпохи: %q, %v", raw, err)
+	}
+}
+
 // Активная витрина рождается в активном файле, даже когда архив уже хранит витрину
 // прежней попытки. Прежняя запись шла по правилу archive lookup в найденный путь, и
 // после sandbox/retry новая попытка всю дорогу писала в archive/t<TASK>.pipeline:

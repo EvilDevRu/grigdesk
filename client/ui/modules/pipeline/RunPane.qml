@@ -77,6 +77,7 @@ ColumnLayout {
     }
     RunDiagram {
         id: diagram
+        objectName: "pipeline-diagram"
         pane: runView
         panel: runView.panel
         compact: runView.condensed

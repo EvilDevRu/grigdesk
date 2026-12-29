@@ -27,14 +27,26 @@ type Finding struct {
 }
 
 type Runner struct {
-	Stage    string   `json:"stage"`
-	Primary  string   `json:"primary"`
-	Actual   string   `json:"actual"`
-	Model    string   `json:"model"`
-	Switched bool     `json:"switched"`
-	Chain    []string `json:"chain"`
-	Reason   string   `json:"reason"`
-	Attempts []Run    `json:"attempts"`
+	Stage    string                  `json:"stage"`
+	Primary  string                  `json:"primary"`
+	Actual   string                  `json:"actual"`
+	Model    string                  `json:"model"`
+	Speed    string                  `json:"speed,omitempty"`
+	Models   map[string]*modelPolicy `json:"models,omitempty"`
+	Switched bool                    `json:"switched"`
+	Chain    []string                `json:"chain"`
+	Reason   string                  `json:"reason"`
+	Attempts []Run                   `json:"attempts"`
+}
+
+// Граф приносит уже выбранные параметры отдельно от факта запуска.
+// Для подписи будущего узла не требуется чтение каталога исполнителя.
+type modelPolicy struct {
+	Label   string `json:"label,omitempty"`
+	Exact   string `json:"exact,omitempty"`
+	Family  string `json:"family,omitempty"`
+	Version string `json:"version,omitempty"`
+	Speed   string `json:"speed,omitempty"`
 }
 
 type Run struct {

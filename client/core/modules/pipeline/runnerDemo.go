@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -9,7 +10,7 @@ import (
 )
 
 // Выбор на будущее меняет подпись ещё не начавшегося этапа.
-// У завершившегося этапа остаётся имя прежнего исполнителя.
+// Начавшийся этап сохраняет параметры запуска до подтверждённого перезапуска.
 func (job *practice) sampleRunner(node *Node) {
 	var runner Runner
 	if node.Runner != nil {
@@ -18,26 +19,34 @@ func (job *practice) sampleRunner(node *Node) {
 	if runner.Primary == "" {
 		runner.Primary = runner.Actual
 	}
+
+	view, saved := job.Settings[node.ID]
+	if saved {
+		runner.Primary = view.Selection.ParametersFor
+	}
 	if node.Status == "pending" {
+		policy := &modelPolicy{Exact: runner.Model}
+		if saved {
+			policy.Exact = view.Effective.Model
+			policy.Speed = view.Effective.Speed
+		}
+		runner.Models = map[string]*modelPolicy{runner.Primary: policy}
 		runner.Actual = ""
 		runner.Model = ""
-	}
-
-	if view, ok := job.Settings[node.ID]; ok {
-		runner.Primary = view.Selection.ParametersFor
-		if node.Status == "run" && view.Actual != nil {
-			actual := view.Actual
-			runner.Actual = actual.Provider
-			runner.Model = actual.Model
-			if actual.Run.Epoch > 1 {
-				runner.Attempts = append(slices.Clone(runner.Attempts), Run{
-					ID:     actual.Run.ID,
-					Epoch:  &actual.Run.Epoch,
-					Runner: actual.Provider,
-					Model:  actual.Model,
-					Effort: &actual.Effort,
-				})
-			}
+		runner.Speed = ""
+		runner.Attempts = nil
+	} else if actual := view.Actual; actual != nil {
+		runner.Actual = actual.Provider
+		runner.Model = actual.Model
+		runner.Speed = actual.Speed
+		if actual.Run.Epoch > 1 {
+			runner.Attempts = append(slices.Clone(runner.Attempts), Run{
+				ID:     actual.Run.ID,
+				Epoch:  &actual.Run.Epoch,
+				Runner: actual.Provider,
+				Model:  actual.Model,
+				Effort: &actual.Effort,
+			})
 		}
 	}
 	node.Runner = &runner
@@ -74,7 +83,7 @@ func (job *practice) exampleView(q Query, node *Node) RunnerOptions {
 			Provider: node.Runner.Actual,
 			Model:    node.Runner.Model,
 			Effort:   effort,
-			Speed:    "standard",
+			Speed:    cmp.Or(node.Runner.Speed, "standard"),
 		}
 	}
 	return view

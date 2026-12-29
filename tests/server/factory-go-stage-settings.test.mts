@@ -1103,6 +1103,22 @@ async function speedStage(t: TestContext, scenario: SpeedScenario = {}) {
       return decodeStageRunnerOptions(response.json());
     }
 
+    /**
+     * Схема должна показывать тот же запуск без открытия редактора.
+     * Проверяем обычное чтение графа без заголовка согласования настроек.
+     */
+    async function graphRunner() {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/tasks/71/graph',
+        headers,
+      });
+
+      assert.equal(response.statusCode, 200, response.body);
+
+      return response.json().nodeMeta.build.runner;
+    }
+
     const post = (payload: StageRunnerApply, accept?: string, authorized = true) => app.inject({
       method: 'POST',
       url: '/api/tasks/71/runner/settings',
@@ -1151,6 +1167,7 @@ async function speedStage(t: TestContext, scenario: SpeedScenario = {}) {
       identity,
       get,
       options,
+      graphRunner,
       post,
       resume,
       approve,
@@ -1236,6 +1253,11 @@ test('скорость Codex через HTTP сохраняется и дейс�
   assert.equal(saved.actual?.speed, 'standard');
   assert.deepEqual(saved.actual?.run, before.actual?.run);
 
+  const graph = await live.graphRunner();
+
+  assert.equal(graph.speed, 'standard');
+  assert.equal(graph.models.codex.speed, 'fast');
+
   const current = await live.options();
   const { speed, ...legacy } = current.selection;
   const old = speedPayload(current, 'speed-old-client');
@@ -1307,6 +1329,7 @@ test('скорость Codex через HTTP сохраняется и дейс�
   assert.equal(active.inherited?.speed, 'standard');
   assert.equal(active.selection.speed, 'fast');
   assert.equal(active.actual?.speed, 'fast');
+  assert.equal((await live.graphRunner()).speed, 'fast');
   await fs.rename(fx.metadata, fx.metadata + '.parked');
 
   const replay = await acceptedSpeed(live, restart);
@@ -1326,6 +1349,7 @@ test('скорость Codex через HTTP сохраняется и дейс�
   assert.equal(neighbor.model, first.model);
   assert.equal(neighbor.effort, first.effort);
   assert.notEqual(neighbor.run, second.run);
+  assert.equal((await live.graphRunner()).speed, 'fast');
   await assert.rejects(fs.access(path.join(fx.root, 'BUILD-3.json')), { code: 'ENOENT' });
 });
 
@@ -1556,6 +1580,7 @@ for (const model of [modelSol, null]) {
       assert.equal(first.tier, stdTier);
       assert.equal(first.model, model ?? undefined);
       assert.equal(actual.actual?.speedWarning, 'profile_speed_unavailable');
+      assert.equal((await live.graphRunner()).speed, 'standard');
 
       const restart = speedPayload(actual, 'speed-inherited-restart');
 
@@ -1601,6 +1626,7 @@ test('Claude допускает Fast точного ID и сохраняет ali
   assert.equal(first.fastMode, false);
   assert.equal(first.effort, 'high');
   assert.equal(actual.actual?.speedWarning, 'profile_speed_unavailable');
+  assert.equal((await live.graphRunner()).speed, 'standard');
 
   const exact = speedPayload(actual, 'speed-exact-claude');
 
@@ -1614,6 +1640,7 @@ test('Claude допускает Fast точного ID и сохраняет ali
   assert.equal(second.model, 'claude-opus-fast');
   assert.equal(second.fastMode, true);
   assert.equal(second.effort, 'high');
+  assert.equal((await live.graphRunner()).speed, 'fast');
 
   await fx.release(2);
 

@@ -110,6 +110,9 @@ Open **Pipeline** in the sections menu to see existing attempts.
    the title returns to the list. **Task chat** opens a form with the task number and project.
 3. A blue segment moves along the outline of the running stage. While the sandbox is
    being set up, look for it on the **Sandbox** diamond. With animations off, it stays still.
+   Below each agent stage, the runner icon appears next to the model name. A lightning
+   bolt on the right means Fast or Ultrafast. Hover over the stage to see the runner,
+   full model name and acceleration mode.
    Select a stage to read its result. Expand the diagram to see transitions between rows.
    On a phone, **All stages** lists stages with their status and runner.
    Choose **Go to current stage** to follow progress again.
@@ -229,7 +232,10 @@ You may open another stage while saving continues. The pipeline notification the
 identifies the original task and stage.
 
 Settings apply only to that stage of this run. Resume a stopped run normally.
-An unstarted stage shows the saved runner. Profiles, other stages and new runs retain their settings.
+Before the first launch, the diagram shows the selected model or model family and speed.
+Once the stage starts, it shows the settings used for that launch. The bolt disappears if
+the engine falls back to standard speed or does not report a speed.
+Profiles, other stages and new runs retain their settings.
 During execution, new choices apply to the next launch. Restart with these settings asks to stop the current launch
 and creates a new one, including for an effort-only change.
 A speed-only restart also creates a new epoch. Requested speed shows the mode sent to the

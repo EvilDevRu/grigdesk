@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../../components"
-import "../../services"
 import "../../theme"
 
 RunScroll {
@@ -15,7 +14,7 @@ RunScroll {
     readonly property bool agent: feed.node?.kind === "agent"
     readonly property bool split: width >= Skin.limits.pipelineResult
     readonly property var dialog: confirm.visible ? confirm : null
-    readonly property RunnerLabels words: RunnerLabels { labels: runnersPage.labels }
+    readonly property var words: fmt.words
 
     verticalInset: pane.condensed ? Skin.space.md : inset
 

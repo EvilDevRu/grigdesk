@@ -7,6 +7,52 @@ import (
 	"testing"
 )
 
+// Обычный ответ графа сохраняет сведения о выполненном запуске и о будущем
+// этапе независимо. Для прежнего сервера поля скорости остаются пустыми.
+func TestStageModelProjection(t *testing.T) {
+	var data graph
+	err := json.Unmarshal([]byte(`{
+		"pos": {"plan": [0, 0], "build": [1, 0], "ship": [2, 0]},
+		"nodes": {"plan": ["agent"], "build": ["agent"], "ship": ["agent"]},
+		"edges": [["plan", "build", "", "plain"], ["build", "ship", "", "plain"]],
+		"statuses": {"plan": "done", "build": "done", "ship": "pending"},
+		"nodeMeta": {
+			"plan": {"runner": {"actual": "worker", "model": "legacy"}},
+			"build": {"runner": {
+				"actual": "backup",
+				"model": "current",
+				"speed": "fast",
+				"models": {"worker": {"exact": "next", "speed": "standard"}}
+			}},
+			"ship": {"runner": {
+				"primary": "worker",
+				"model": null,
+				"speed": null,
+				"models": {"worker": {"label": "Mini", "speed": "ultrafast"}, "backup": null}
+			}}
+		}
+	}`), &data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	card := data.project(0)
+	if card == nil || len(card.Nodes) != 3 {
+		t.Fatal("Потерян этап графа")
+	}
+	plan := card.find("plan").Runner
+	build := card.find("build").Runner
+	ship := card.find("ship").Runner
+	if plan.Speed != "" || plan.Model != "legacy" || build.Speed != "fast" || build.Model != "current" ||
+		build.Actual != "backup" || ship.Model != "" || ship.Speed != "" {
+		t.Fatal(plan, build, ship)
+	}
+	if future := ship.Models[ship.Primary]; future == nil || future.Label != "Mini" ||
+		future.Speed != "ultrafast" {
+		t.Fatal(ship.Models)
+	}
+}
+
 // Служебная песочница не входит в счётчик этапов маршрута.
 // Пока она строится, карточка должна открывать её вместо будущей проверки.
 func TestRunningSandboxWithoutCurrentStage(t *testing.T) {

@@ -2511,7 +2511,20 @@ private slots:
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 7);
         QTRY_VERIFY(item("pipeline-preview-0"));
         QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
-        snapshot("pipeline");
+        QTRY_VERIFY(!itemBounds("pipeline-step-review-boost").isEmpty());
+        QCOMPARE(item("pipeline-step-review-provider")->property("provider").toString(), "claude");
+        QCOMPARE(item("pipeline-step-review-caption")->property("text").toString(), "Sonnet 4.6");
+        QVERIFY(!item("pipeline-step-review-caption")->property("truncated").toBool());
+        const auto model = itemBounds("pipeline-step-review-caption");
+        const auto boost = itemBounds("pipeline-step-review-boost");
+        QVERIFY(itemBounds("pipeline-step-review-provider").right() < model.left());
+        QVERIFY(model.right() < boost.left());
+        QVERIFY(itemBounds("pipeline-step-review").contains(boost));
+        QCOMPARE(item("pipeline-step-implement-caption")->property("text").toString(), "GPT-5.3");
+        QVERIFY(!item("pipeline-step-implement-boost")->isVisible());
+        QCOMPARE(item("pipeline-step-tests-caption")->property("text").toString(), "Команда");
+        QCOMPARE(item("pipeline-step-gate_accept-caption")->property("text").toString(), "Вы");
+        snapshot("pipeline", "pipeline-diagram");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Снести стенд");
@@ -2552,6 +2565,8 @@ private slots:
         click("pipeline-action-current");
         click("pipeline-expand");
         QTRY_VERIFY(item("pipeline-map-plan"));
+        QTRY_VERIFY(!itemBounds("pipeline-map-review-boost").isEmpty());
+        QCOMPARE(item("pipeline-map-review-caption")->property("text").toString(), "Sonnet 4.6");
         snapshot("pipeline-route");
         click("pipeline-map-close");
         click("section-row-2");
@@ -2694,6 +2709,9 @@ private slots:
         choose("pipeline-runner-speed", Qt::Key_End);
         QTRY_COMPARE(item("pipeline-runner-speed")->property("value").toString(), "=fast");
         QTRY_VERIFY(item("pipeline-runner-effort")->isEnabled());
+        QTRY_VERIFY(!itemBounds("pipeline-step-ship-boost").isEmpty());
+        QCOMPARE(item("pipeline-step-ship-caption")->property("text").toString(), "Sonnet 4.6");
+        QCOMPARE(item("pipeline-step-ship-provider")->property("provider").toString(), "claude");
         choose("pipeline-runner-effort", Qt::Key_End);
         QTRY_COMPARE(item("pipeline-runner-effort")->property("value").toString(), "=high");
         QTRY_VERIFY(item("pipeline-runner-effort")->isEnabled());
@@ -2719,6 +2737,11 @@ private slots:
         choose("pipeline-runner-model", Qt::Key_End);
         QTRY_COMPARE(item("pipeline-runner-model")->property("value").toString(), "=Mini");
         QTRY_VERIFY(item("pipeline-runner-restart")->isEnabled());
+        choose("pipeline-runner-speed", Qt::Key_End);
+        QTRY_COMPARE(item("pipeline-runner-speed")->property("value").toString(), "=fast");
+        QTRY_VERIFY(item("pipeline-runner-restart")->isEnabled());
+        QCOMPARE(item("pipeline-step-implement-caption")->property("text").toString(), "GPT-5.3");
+        QVERIFY(!item("pipeline-step-implement-boost")->isVisible());
         QCOMPARE(item("pipeline-runner-actual-model")->property("value").toString(), "GPT-5.3");
         snapshot("pipeline-runner-active");
         window->resize(1366, 768);
@@ -2736,6 +2759,8 @@ private slots:
         click("confirm-accept");
         QTRY_COMPARE(item("pipeline-runner-actual-model")->property("value").toString(), "Mini");
         QTRY_VERIFY(item("pipeline-runner-restart")->isEnabled());
+        QTRY_VERIFY(!itemBounds("pipeline-step-implement-boost").isEmpty());
+        QCOMPARE(item("pipeline-step-implement-caption")->property("text").toString(), "GPT Mini");
         snapshot("pipeline-runner-restarted");
         item("pipeline-search")->setProperty("text", "#29");
         QTRY_VERIFY(item("pipeline-action-close") && !item("pipeline-action-stop"));
@@ -3343,8 +3368,14 @@ private slots:
             "keys": {"ship": "SHIP"},
             "nodeOrigins": {"ship": {"scope":"route", "executable":true, "originId":"ship"}},
             "nodeMeta": {
-                "plan": {"runner":{"actual":"claude"}},
-                "review": {"runner":{"actual":"codex"}},
+                "plan": {"runner":{"actual":"claude","model":"Sonnet 4.6"}},
+                "review": {"runner":{
+                    "primary":"claude",
+                    "actual":"codex",
+                    "model":"GPT-5.3",
+                    "speed":"ultrafast",
+                    "models":{"claude":{"exact":"Sonnet 4.6","speed":"standard"}}
+                }},
                 "ship": {"runner":{"actual":"codex","primary":"codex","model":"Mini",
                     "attempts":[{"runner":"codex","model":"Mini","effort":"high","epoch":2}]}}
             },
@@ -3445,6 +3476,10 @@ private slots:
         click("rail-pipeline");
         QTRY_VERIFY(item("pipeline-action-resume") && item("pipeline-action-resume")->isEnabled());
         QTRY_COMPARE(item("pipeline-report")->property("source").toString(), report);
+        QTRY_VERIFY(!itemBounds("pipeline-step-review-boost").isEmpty());
+        QCOMPARE(item("pipeline-step-review-provider")->property("provider").toString(), "codex");
+        QCOMPARE(item("pipeline-step-review-caption")->property("text").toString(), "GPT-5.3");
+        QVERIFY(!item("pipeline-step-plan-boost")->isVisible());
         const auto html = item("pipeline-report")->property("text").toString();
         QVERIFY(html.contains("line-height:124%"));
         QVERIFY(html.contains("font-size:19px"));

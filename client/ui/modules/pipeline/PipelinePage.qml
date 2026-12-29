@@ -35,6 +35,7 @@ Rectangle {
     RunStyle {
         id: presentation
         labels: root.labels
+        catalog: root.host.context.catalog
     }
     PipelineModel {
         id: projection

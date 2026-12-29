@@ -1,10 +1,12 @@
 import QtQuick
 import "../../components/route"
-import "../../theme"
+import "../../services"
 
 RouteStyle {
     id: style
 
+    property var catalog: null
+    readonly property RunnerLabels words: RunnerLabels { labels: style.labels }
     property double now: Date.now()
     readonly property var names: ({
         all: labels.pipeAll,
@@ -33,6 +35,32 @@ RouteStyle {
     function icon(group) {
         return group === "running" ? "underway" : group === "waiting" ? "person"
             : group === "stopped" ? "stop" : "finished"
+    }
+
+    // У начавшегося этапа показываем модель и скорость одной попытки.
+    // Сохранённый выбор для следующего запуска не меняет подпись текущего.
+    function stageModel(node) {
+        const id = runner(node)
+        if (node.kind !== "agent" || !id) {
+            return null
+        }
+
+        const run = node.runner
+        const planned = node.status === "pending" && !run.actual && !run.model
+        const policy = planned ? run.models?.[id] : null
+        const model = run.model || policy?.label || policy?.exact
+        const family = policy?.family && policy.family !== "default" ? policy.family : ""
+        const version = family && policy.version !== "latest" ? policy.version : ""
+        const fallback = planned ? [family, version].filter(Boolean).join(" ") || labels.defaults
+            : labels.pipeNoInfo
+        const speed = planned ? policy?.speed : run.speed
+        // В демокаталоге идентификатор исполнителя совпадает с его подписью.
+        const entry = model && (catalog?.chatModel(id, model) || catalog?.chatModel(provider(id), model))
+
+        return {
+            name: entry?.name || model || fallback,
+            boost: speed === "fast" || speed === "ultrafast" ? words.speed(speed) : ""
+        }
     }
 
     // У демо номер хранится десятичным суффиксом. У серверной

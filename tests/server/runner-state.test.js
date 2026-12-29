@@ -277,6 +277,69 @@ test('локальная модель и effort не меняют фактиче
   assert.equal(resolveRunnerState(profile, registry, 'BUILD', [], settings).models.codex.effort, 'high');
 });
 
+test('граф различает ускорение будущего этапа и последнего запуска', () => {
+  const profile = {
+    PROJECT_RUNNER_PRIMARY: 'codex',
+    MODEL_DEFAULT_CODEX_EXACT: 'base',
+    MODEL_DEFAULT_CODEX_SPEED: 'fast',
+    MODEL_BUILD_CODEX_SPEED: 'standard',
+  };
+  const settings = {
+    selection: {
+      primary: null,
+      parametersFor: 'codex',
+      model: 'next',
+      effort: null,
+      speed: 'ultrafast',
+    },
+    failover: [],
+  };
+  const registry = {
+    RUNNER_ACTUAL_BUILD: 'claude',
+    MODEL_ACTUAL_BUILD: 'current',
+    SPEED_ACTUAL_BUILD: 'fast',
+  };
+  const running = resolveRunnerState(profile, registry, 'BUILD', [], settings);
+
+  assert.equal(running.actual, 'claude');
+  assert.equal(running.model, 'current');
+  assert.equal(running.speed, 'fast');
+  assert.equal(running.models.codex.exact, 'next');
+  assert.equal(running.models.codex.speed, 'ultrafast');
+  assert.equal(resolveRunnerState(profile, {}, 'PLAN').models.codex.speed, 'fast');
+
+  settings.selection.speed = null;
+  assert.equal(resolveRunnerState(profile, {}, 'BUILD', [], settings).models.codex.speed, 'standard');
+  settings.selection.parametersFor = 'claude';
+  settings.selection.speed = 'fast';
+  assert.equal(resolveRunnerState(profile, {}, 'BUILD', [], settings).models.codex.speed, 'standard');
+});
+
+test('граф не приписывает ускорение старому запуску или неподходящему исполнителю', () => {
+  const profile = {
+    PROJECT_RUNNER_PRIMARY: 'codex',
+    MODEL_DEFAULT_CODEX_SPEED: 'ultrafast',
+    MODEL_DEFAULT_CLAUDE_SPEED: 'ultrafast',
+    MODEL_DEFAULT_KIMI_SPEED: 'fast',
+  };
+  const registry = {
+    RUNNER_ACTUAL_BUILD: 'codex',
+    MODEL_ACTUAL_BUILD: 'current',
+  };
+
+  assert.equal(resolveRunnerState(profile, {}, 'BUILD').models.codex.speed, 'ultrafast');
+  assert.equal(resolveRunnerState(profile, registry, 'BUILD').speed, null);
+  registry.SPEED_ACTUAL_BUILD = 'standard';
+  assert.equal(resolveRunnerState(profile, registry, 'BUILD').speed, 'standard');
+  registry.SPEED_ACTUAL_BUILD = 'high';
+  assert.equal(resolveRunnerState(profile, registry, 'BUILD').speed, null);
+
+  for (const id of ['claude', 'kimi']) {
+    profile.PROJECT_RUNNER_PRIMARY = id;
+    assert.ok(!resolveRunnerState(profile, {}, 'BUILD').models[id]?.speed);
+  }
+});
+
 test('active failover reason comes from completed primary attempt, not stale registry data', () => {
   const runner = {
     primary: 'claude',
