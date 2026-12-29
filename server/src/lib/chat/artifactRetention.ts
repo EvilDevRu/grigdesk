@@ -30,6 +30,17 @@ function candidate(plan: Plan, input: ArtifactRunStorageInput, policy: StoragePo
     return null;
   }
 
+  if (row.outcomeAt !== undefined) {
+    // Только подтверждённый итог, отобранный по отдельному сроку. Давление
+    // на диск не может превратить более свежий ход в расходные данные.
+    return policy.interruptedEnabled ? {
+      plan,
+      action: 'remove',
+      alsoCache: false,
+      due: true,
+    } : null;
+  }
+
   if (!row.sharedCache && !snapshot.hasOther
     && (!row.managed || input.resultsBefore !== undefined && finished <= input.resultsBefore)) {
     return {
@@ -91,6 +102,10 @@ async function apply(
   } else {
     report.cleaned++;
     report.removedBytes += result.bytes ?? 0;
+
+    if (item.plan.entry.outcome) {
+      report.interruptedCleaned++;
+    }
   }
 
   return !result.reason;
@@ -117,6 +132,7 @@ export async function maintainArtifacts(
     cutoff: now,
     automatic: true,
     grouped: true,
+    interruptedBefore: policy.interruptedEnabled ? now - policy.interruptedDays * 24 * HOUR : undefined,
     resultsBefore: policy.resultDays ? now - policy.resultDays * 24 * HOUR : undefined,
     signal,
   };
@@ -128,6 +144,7 @@ export async function maintainArtifacts(
     shortfall: false,
     removedBytes: 0,
     cleaned: 0,
+    interruptedCleaned: 0,
     skipped: 0,
     errors: 0,
   };

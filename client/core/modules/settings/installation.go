@@ -149,6 +149,8 @@ func action(ctx context.Context, port int, q Query) Reply {
 	}
 
 	switch q.Resource {
+	case "storage":
+		return storageAction(ctx, port, q)
 	case "tracker":
 		return trackerSetup(ctx, port, q)
 	case "github", "telegram":

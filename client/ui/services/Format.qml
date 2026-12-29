@@ -63,6 +63,21 @@ QtObject {
         return form.replace("{count}", count)
     }
 
+    // Если один из замеров недоступен, показываем прочерк. Выбор разряда
+    // двоичный, подписи и десятичный разделитель берём из языка клиента.
+    function binarySize(value, units, language) {
+        if (!Number.isFinite(value) || value < 0) {
+            return "—"
+        }
+        let i = 0
+        while (value >= 1024 && i < units.length - 1) {
+            i++
+            value /= 1024
+        }
+        const text = value.toFixed(i > 0 && value < 100 ? 1 : 0).replace(/\.0+$/, "")
+        return (language === "ru" ? text.replace(".", ",") : text) + " " + units[i]
+    }
+
     function percent(value) {
         return Number.isFinite(value) ? Math.round(value) + "%" : "—"
     }

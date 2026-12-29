@@ -39,6 +39,15 @@ bash tests/run-node-tests-safe.sh --test --test-concurrency=1 \
 Некорректный каталог, ограничение размера и отсутствие перевода отдельно
 проверяет `go test ./client/core/modules/workspace -run Guide`.
 
+Для раздела [«Хранилище»](../overview/qt-client.md#хранилище-в-настройках) служат
+`go test ./client/core/modules/settings`, `tests/qt/tst_settings.qml` и сценарии
+`qt_smoke settingsStorage settingsSections settingsPhone guideReader` в окружении
+CTest. Первый сценарий с `StorageFixture` использует одноразовый HTTP-сервер
+и синтетические цифры. Он проверяет отсутствие обхода при входе, отдельный замер,
+отмену и подтверждение расчёта, возврат к неверной квоте и одну запись настроек.
+С реальными каталогами приложения он не работает. Операции над временными деревьями
+проверены [серверными сценариями](../server/project-storage.md#проверки).
+
 Для Android сначала выполни `tools/mobile check`, затем `grigdesk-ctl build apk`.
 Проверяй [APK для каждой ABI](../mobile/android-build.md) и отдельно
 [работу на телефоне](../mobile/checks.md). Сборка APK не подтверждает

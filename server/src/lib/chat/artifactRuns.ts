@@ -8,7 +8,8 @@ import { CHAT_ARTIFACT_CACHE_ID as CACHE_ID, CHAT_ARTIFACT_RUN_ID as RUN_ID, CHA
   from '../../../../shared/node/chatArtifactLayout.ts';
 import { acquireDirectoryLock } from '../../../../shared/node/directoryLock.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
-import type { FolderSnapshot, LinkChanges } from '../../../../shared/node/storageFolders.ts';
+import { storageFolderPart, type FolderSnapshot, type LinkChanges }
+  from '../../../../shared/node/storageFolders.ts';
 import {
   removeStorageEntries, snapshotStorageTree, storageMount, StorageTreeError, StorageTreeLimitError,
 } from '../../../../shared/node/storageTree.ts';
@@ -17,6 +18,7 @@ import { PROFILE_RE } from '../profiles.ts';
 import { StorageBudget } from '../storageBudget.ts';
 import {
   MIN_INTERRUPTED_AGE_MS, type StorageMaintenance, type StorageRow, type StorageRun, type StorageRunAction,
+  type StorageRunPart,
 } from '../../../../shared/runtime/storageCleanup.ts';
 import type { ProjectStorageReview } from '../projectStorage.ts';
 import { inspectFolder } from './artifactFolders.ts';
@@ -103,6 +105,7 @@ export interface ArtifactRunStorageInput {
   interrupted?: true;
   onlyRuns?: ReadonlySet<string>;
   resultsBefore?: number;
+  interruptedBefore?: number;
   disposableOnly?: boolean;
   automatic?: boolean;
   progress?: (amount: number) => void;
@@ -453,8 +456,8 @@ export class ChatArtifactRuns {
   }
 
   /**
-   * Только завершённые записи индекса допускаются к ротации. Без отметки
-   * о завершении исход неизвестен, поэтому даже после рестарта каталог остаётся.
+   * Для незакрытых запусков нужен отдельный срок и подтверждённый итог.
+   * В исходных настройках ротация рассматривает только завершённые записи.
    */
   async sweep(now = Date.now(), signal = new AbortController().signal) {
     const policy = await this.budget.policy();
@@ -471,10 +474,10 @@ export class ChatArtifactRuns {
   }
 
   /**
-   * Предпросмотр читает реестр, сверяет физическое размещение и собирает план
-   * по каждой записи. Сироты доступны в отчёте без допуска к удалению.
+   * В реестре имена чатов заменены хешами. Общий кэш учитывается
+   * отдельно от запусков и никогда не имеет итога в ленте чата.
    */
-  async previewStorage(input: ArtifactRunStorageInput, publish: (entry: ArtifactRunStorageEntry) => void) {
+  private async owners(caches: boolean) {
     const owners = await fs.readdir(this.index, { withFileTypes: true })
       .catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
@@ -483,10 +486,85 @@ export class ChatArtifactRuns {
 
         throw error;
       });
+
+    return owners.filter((item) => item.isDirectory()
+      && (OWNER_ID.test(item.name) || caches && item.name === 'caches'));
+  }
+
+  /**
+   * Общая опись уже обходит дерево в глубину и устраняет повторные ссылки.
+   * Забираем категорию при входе в каталог, без второго обхода его файлов.
+   */
+  async inventoryParts(root: string, signal: AbortSignal) {
+    const records = new Map<string, RunRecord | null>();
+
+    for (const owner of await this.owners(true)) {
+      signal.throwIfAborted();
+
+      for (const entry of await this.entries(owner.name)) {
+        if (this.storageRunPath(root, entry)) {
+          const key = path.relative(root, path.join(entry.record.base, entry.id));
+
+          records.set(key, records.has(key) ? null : entry.record);
+        }
+      }
+    }
+
+    let current: { name: string; record: RunRecord } | undefined;
+    let prefix = '';
+    let part: StorageRunPart = 'other';
+
+    /**
+     * Без совпадения реестра и inode имя tmp не говорит о назначении файлов.
+     * Переход к соседнему поддереву завершает учёт предыдущей категории.
+     */
+    return (name: string, stat: Stats): StorageRunPart => {
+      if (prefix && name.startsWith(prefix)) {
+        return part;
+      }
+
+      prefix = '';
+
+      if (!stat.isDirectory()) {
+        return 'other';
+      }
+
+      const record = records.get(name);
+
+      if (record && hasIdentity(stat, record.identity)) {
+        current = { name, record };
+        part = record.layout === 'cache' ? 'cache' : 'other';
+
+        if (record.layout !== 'split') {
+          prefix = name + '/';
+        }
+      } else if (current && path.dirname(name) === current.name) {
+        part = storageFolderPart(path.basename(name), stat, {
+          managed: current.record.layout === 'split',
+          sharedCache: false,
+          parts: current.record.parts,
+        });
+        prefix = name + '/';
+      } else {
+        return 'other';
+      }
+
+      return part;
+    };
+  }
+
+  /**
+   * Предпросмотр читает реестр, сверяет физическое размещение и собирает план
+   * по каждой записи. Сироты доступны в отчёте без допуска к удалению.
+   */
+  async previewStorage(input: ArtifactRunStorageInput, publish: (entry: ArtifactRunStorageEntry) => void) {
+    const owners = await this.owners(!!input.grouped && !input.interrupted);
     const found = new Map<string, RunEntry | null>();
     const chats = new Map<string, { id: string; title?: string }>();
 
-    if (input.grouped && !input.automatic && this.chatCatalog) {
+    const includeInterrupted = input.interrupted || input.interruptedBefore !== undefined;
+
+    if (input.grouped && (!input.automatic || includeInterrupted) && this.chatCatalog) {
       for (const chat of await this.chatCatalog().catch(() => [])) {
         const title = typeof chat.title === 'string' ? chat.title.trim().slice(0, 160) : '';
 
@@ -501,12 +579,6 @@ export class ChatArtifactRuns {
     for (const owner of owners) {
       input.signal.throwIfAborted();
 
-      const cache = input.grouped && !input.interrupted && owner.name === 'caches';
-
-      if (!owner.isDirectory() || !(OWNER_ID.test(owner.name) || cache)) {
-        continue;
-      }
-
       for (const entry of await this.entries(owner.name, input.onlyRuns)) {
         const directory = path.join(entry.record.base, entry.id);
 
@@ -517,7 +589,7 @@ export class ChatArtifactRuns {
 
           entry.title = chat?.title;
 
-          if (input.interrupted) {
+          if (includeInterrupted && entry.record.finishedAt === null) {
             entry.chatKey = chat?.id;
           }
 
@@ -625,8 +697,8 @@ export class ChatArtifactRuns {
   }
 
   /**
-   * Старый реестр не исправляем. Только отдельный ручной запрос вправе
-   * сопоставить незакрытую запись с итогом именно этого чата и запуска.
+   * Реестр сохраняем без изменений. Ручной и фоновый разбор требуют
+   * один и тот же подтверждённый итог именно этого чата и запуска.
    */
   private async interruptedOutcome(entry: RunEntry) {
     if (!entry.chatKey || entry.record.finishedAt !== null || entry.record.layout === 'cache'
@@ -660,9 +732,16 @@ export class ChatArtifactRuns {
    * При применении допуск проверяется заново с обоими удерживаемыми lock.
    */
   private async checkStorage(
-    input: ArtifactRunStorageInput, entry: RunEntry, approved?: ArtifactRunStoragePlan,
+    request: ArtifactRunStorageInput, entry: RunEntry, approved?: ArtifactRunStoragePlan,
     recordEffect?: () => Promise<void>,
   ): Promise<ArtifactRunStorageEntry> {
+    const input = request.automatic && entry.record.finishedAt === null
+      && request.interruptedBefore !== undefined
+      ? {
+        ...request,
+        interrupted: true as const,
+        cutoff: request.interruptedBefore,
+      } : request;
     const directory = path.join(entry.record.base, entry.id);
     const row: ArtifactRunStorageEntry = {
       path: path.relative(input.root, directory),
@@ -684,11 +763,14 @@ export class ChatArtifactRuns {
         return 'active';
       }
       if (input.interrupted) {
-        if (!input.grouped || input.automatic || finishedAt !== null) {
+        if (!input.grouped || finishedAt !== null
+          || input.automatic && input.interruptedBefore === undefined) {
           return 'unfinished';
         }
 
-        return input.cutoff <= input.now - MIN_INTERRUPTED_AGE_MS ? null : 'young';
+        const minimum = input.automatic ? 24 * MIN_INTERRUPTED_AGE_MS : MIN_INTERRUPTED_AGE_MS;
+
+        return input.cutoff <= input.now - minimum ? null : 'young';
       }
 
       if (finishedAt === null) {
@@ -724,7 +806,7 @@ export class ChatArtifactRuns {
         entry.outcome = outcome;
       }
 
-      if (input.automatic && !entry.record.layout
+      if (input.automatic && !input.interrupted && !entry.record.layout
         && finishedAt! > input.now - CHAT_ARTIFACT_RETENTION_MS) {
         return skipped('young');
       }
@@ -779,7 +861,7 @@ export class ChatArtifactRuns {
             return skipped(busy);
           }
 
-          const disposableOnly = input.automatic && entry.record.layout !== 'cache'
+          const disposableOnly = input.automatic && !input.interrupted && entry.record.layout !== 'cache'
             && (!entry.record.layout || input.resultsBefore === undefined
               || finishedAt! > input.resultsBefore);
 

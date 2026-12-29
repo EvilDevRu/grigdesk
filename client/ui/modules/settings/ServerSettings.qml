@@ -51,7 +51,14 @@ ColumnLayout {
 
     SettingsRows {
         pane: view.pane
-        fields: view.section === "agents" ? [] : pane.fields
+        fields: ["agents", "storage"].includes(view.section) ? [] : pane.fields
+    }
+    Loader {
+        active: view.section === "storage"
+        visible: active
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        sourceComponent: StorageSettings { pane: view.pane }
     }
     Caption {
         visible: view.section === "automation" && view.tab === 0

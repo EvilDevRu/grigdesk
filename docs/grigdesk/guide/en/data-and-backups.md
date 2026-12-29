@@ -132,13 +132,44 @@ older runs remain available for manual review. To keep an entire run, create an 
 Click CPU or RAM in the Qt header. The [resource panel](settings.md) shows the selected
 machine's partitions and their free space. Look for “· GrigDesk” beside the partition with
 the data folder. The artifacts directory can be on a different partition.
-Open a terminal on the server machine to inspect or clean up artifacts.
+The [storage settings](settings.md#storage) show the volume holding your artifacts.
 
 ## Automatic cleanup
 
-The server checks temporary files on startup, every hour and after turns finish.
-It skips active and pinned runs. For interrupted runs, review the list first
-using `--interrupted --dry-run` in the terminal.
+Open **Settings → Server → Storage → Auto cleanup**. Checks are on by default.
+The server checks at startup, hourly, and five minutes after the first run in a batch
+finishes. Active, pinned and protected folders are skipped.
+
+- Retention for temporary files and local caches (24 hours) and results (90 days)
+  starts when a run ends. Set either to 0 to disable that expiry. When results expire,
+  the server can delete the entire managed folder.
+- When temporary files and caches exceed 80 GiB, the server tries to reduce them to
+  60 GiB. The lower threshold must be below the upper one. Set both to 0 to disable.
+- If free space falls below 50 GiB, temporary files and caches may also be removed
+  early. Set this threshold to 0 to disable. Low space does not shorten retention for
+  results. Overview shows a warning if the server could not free enough space.
+- Cleanup of interrupted runs is **off by default**. If you enable and confirm it,
+  the server can delete the entire unclosed folder, including its results. The chat
+  must have a verified outcome for that run. Both the outcome and the last file change
+  must be older than the retention period. The default is 7 days and the minimum is
+  one day. Folders without a clear outcome stay on disk.
+
+## Clean up in Settings
+
+1. Save important files elsewhere. Under **Storage → Overview**, select **Measure usage**.
+   Opening the window does not scan the disk. Other includes older unclassified files.
+2. Under **Manual cleanup**, choose temporary files, cache or interrupted runs.
+   The selection includes all projects and runs outside projects. Manual cleanup can
+   remove temporary files and caches before their expiry. For interrupted runs, it
+   requires a verified outcome and at least an hour since both the outcome and the
+   last file change.
+3. Select **Preview cleanup**. Review the folder count and estimated space to be freed.
+   Select **Cancel** to keep the files. To limit cleanup to one project or specific
+   folders, use the server terminal.
+4. Select **Clean up now** and confirm irreversible deletion. The chat stays available.
+   Links to deleted files will stop working. The server checks again and skips changed
+   folders. If the connection drops, refresh and check the last manual cleanup before
+   trying again. Measure again for a new breakdown.
 
 ## Find what takes up space
 

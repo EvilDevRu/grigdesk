@@ -122,12 +122,26 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 		options.ErrorCodes["unsupported"] = "prefQuotaUnavailable"
 	}
 
+	if strings.HasPrefix(path, storagePath) {
+		options.ErrorCodes["invalid-limits"] = "prefStorageInvalid"
+		options.ErrorCodes["stale-limits"] = "settingsConflict"
+		options.ErrorCodes["budget-unavailable"] = "prefStorageUnreadable"
+		options.ErrorCodes["stale-preview"] = "prefStorageChanged"
+		options.ErrorCodes["changed"] = "prefStorageChanged"
+		options.ErrorCodes["too-many-folders"] = "prefStorageTooMany"
+		options.ErrorCodes["not-found"] = "prefStorageChanged"
+	}
+
 	raw, reason := transport.Exchange(ctx, port, method, path, data, options)
 	// У старого сервера маршрут может отсутствовать и не иметь машинного кода.
 	// Только явный expired_token означает истечение ссылки на вход.
 	if path == quotaLoginPath && reason == "expired" {
 		reason = "prefQuotaUnavailable"
 	}
+	if path == storagePath+"/settings" && reason == "expired" {
+		reason = "prefStorageUnavailable"
+	}
+
 	return raw, reason
 }
 
@@ -165,6 +179,12 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 	}
 
 	switch q.Resource {
+	case "storage":
+		return storageSettings(ctx, port, q)
+	case "storageSummary":
+		if q.Kind == "read" {
+			return readStorageSummary(ctx, port)
+		}
 	case "github", "telegram":
 		if q.Kind == "read" {
 			return readChannel(ctx, port, q.Resource)

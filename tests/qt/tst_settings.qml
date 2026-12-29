@@ -21,6 +21,29 @@ TestCase {
 
     Channel { id: reads }
     Channel { id: writes }
+    Channel { id: storageChannel }
+
+    Component {
+        id: storageReview
+        SettingsUI.StorageReview {
+            property int tab: 0
+            property var accepted
+            pane: ({
+                tab,
+                visible: true,
+                editing: true,
+                section: "storage",
+                labels: book.labels,
+                session: form,
+                actions: {ask: (title, detail, action, callback) => accepted = callback},
+                desk: {
+                    port: 1,
+                    language: "ru",
+                    readers: {storageAction: storageChannel}
+                }
+            })
+        }
+    }
     QtObject {
         id: profile
         property var prefs
@@ -89,6 +112,7 @@ TestCase {
         failOnWarning(/.*/)
         saved.clear()
         updated.clear()
+        storageChannel.reset()
         profile.prefs = {theme: 0}
         form.start()
     }
@@ -101,6 +125,90 @@ TestCase {
         form.load(name)
         compare(form.reading.name, name)
         reads.received({values})
+    }
+
+    // Снимок привязан к активной странице. Позднее нажатие в старом
+    // диалоге и опоздавший ответ просчёта не должны отправить удаление.
+    function test_storageRelease() {
+        const job = createTemporaryObject(storageReview, suite)
+        job.start("preview")
+        job.tab = 1
+        storageChannel.received({operation: "first"})
+        compare(storageChannel.calls[0].action, "release")
+        compare(storageChannel.calls[0].id, "first")
+        storageChannel.received({})
+        verify(!job.active)
+
+        job.tab = 0
+        job.start("preview")
+        storageChannel.received({operation: "second"})
+        tryCompare(job, "request", "poll")
+        storageChannel.received({info: {status: "done"}, values: {count: 1, bytes: 42, files: 1}})
+        job.confirm()
+        job.tab = 2
+        storageChannel.received({})
+        job.tab = 0
+        job.accepted()
+        verify(!job.active)
+        compare(storageChannel.calls.length, 1)
+        compare(storageChannel.calls[0].action, "release")
+        compare(storageChannel.calls[0].id, "second")
+    }
+
+    // Неизвестный итог принятой уборки требует ручной сверки. Допустимо
+    // перечитать сводку, автоматического повтора команды быть не должно.
+    function test_storageLostResult() {
+        const job = createTemporaryObject(storageReview, suite)
+        job.step = "cleanup"
+        job.operation = "in-progress"
+        job.send("poll")
+        storageChannel.received({error: "offline"})
+        verify(!job.active)
+        compare(job.error, "prefStorageUnknown")
+        compare(storageChannel.calls.length, 0)
+        compare(form.reading.name, "storage")
+        reads.received({values: {}})
+        compare(form.reading.name, "storageSummary")
+    }
+
+    // Недопустимая пара блокирует применение всего черновика независимо
+    // от текущей вкладки. Исправление через другое поле снимает ошибку.
+    function test_storageDraft() {
+        form.load("storage")
+        reads.received({
+            info: {revision: 9},
+            items: [{id: "a"}, {id: "b"}],
+            values: {highGiB: 80, lowGiB: 60, "projectGiB/a": 5, "runGiB/a": 2, "runGiB/b": 0}
+        })
+        const high = book.field("highGiB", "storage")
+        const low = book.field("lowGiB", "storage")
+        form.put(high, 60)
+        verify(!form.valid)
+        compare(form.storageProblem("storage", low.key), "prefStorageBand")
+        form.put(low, 0)
+        verify(form.valid)
+        form.put(high, 0)
+        verify(form.valid)
+        const quota = {resource: "storage", key: "projectGiB/a"}
+        form.put(quota, 1)
+        verify(!form.valid)
+        compare(form.blocked[0].key, quota.key)
+        form.put({resource: "storage", key: "runGiB/a"}, 1)
+        verify(form.valid)
+        form.apply()
+        compare(writes.calls.length, 1)
+        compare(writes.calls[0].revision, 9)
+        compare(writes.calls[0].patch, {highGiB: 0, lowGiB: 0, "projectGiB/a": 1, "runGiB/a": 1})
+        writes.received({
+            error: "settingsConflict",
+            info: {revision: 10},
+            items: [{id: "a"}],
+            values: {highGiB: 70, lowGiB: 60, "projectGiB/a": 5, "runGiB/a": 2}
+        })
+        compare(form.page("storage").items.length, 1)
+        compare(form.value("storage", "runGiB/b"), undefined)
+        verify(form.edit("storage", high.key).conflict)
+        verify(!form.valid)
     }
 
     function board(id) {

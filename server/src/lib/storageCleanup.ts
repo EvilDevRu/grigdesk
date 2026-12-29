@@ -15,7 +15,7 @@ import { MAX_STORAGE_SELECTION, MIN_INTERRUPTED_AGE_MS, STORAGE_RUN_ACTIONS }
   from '../../../shared/runtime/storageCleanup.ts';
 import type {
   StorageInventory, StorageLimits, StorageOperation, StoragePageView, StorageProjectChoice, StorageRow,
-  StorageSelection, StorageFolderRequest, StorageFolderChoice,
+  StorageSelection, StorageFolderRequest, StorageFolderChoice, StorageMachineEdit, StorageCategory,
 } from '../../../shared/runtime/storageCleanup.ts';
 import type {
   ArtifactRunStorageEntry, ArtifactRunStoragePlan, ChatArtifactRuns,
@@ -471,6 +471,16 @@ export class StorageCleanupService {
   }
 
   /**
+   * Политика принадлежит машине даже при пустом каталоге. Бюджет
+   * принимает только квоты существующих проектов, без путей репозиториев.
+   */
+  async machineSettings(edit?: StorageMachineEdit) {
+    const projects = await this.options.projects?.() ?? [];
+
+    return this.options.runs.budget.machine(projects, edit);
+  }
+
+  /**
    * Настройки доступны только для существующего проекта. Простое открытие
    * карточки не обходит файлы и не создаёт пустого файла ограничений.
    */
@@ -750,17 +760,67 @@ export class StorageCleanupService {
   }
 
   /**
+   * Окно получает номера непустых папок без передачи всего списка путей и чатов.
+   * Удаление целой папки возможно только при отдельном просмотре прерванных.
+   */
+  async categoryPlan(id: string, owner: string, category: StorageCategory) {
+    const preview = this.selectionPreview(id, owner);
+    const interrupted = category === 'interrupted';
+
+    if (preview.folders?.scope !== 'runs' || !!preview.folders.interrupted !== interrupted
+      || !['temporary', 'cache', 'interrupted'].includes(category)) {
+      throw new StorageRequestError('invalid-selection', 400);
+    }
+
+    const action = category === 'interrupted' ? 'remove' : category;
+    const ids: number[] = [];
+
+    for (const { folder, entry } of preview.runs.values()) {
+      if (!folder || entry.record.retained || !canChooseFolder(folder, action)) {
+        continue;
+      }
+
+      const { row } = folder;
+
+      if (action === 'remove' ? row.outcomeAt !== undefined : row.parts[action].files > 0) {
+        ids.push(row.id);
+      }
+    }
+
+    if (ids.length > MAX_STORAGE_SELECTION) {
+      throw new StorageRequestError('too-many-folders', 409);
+    }
+
+    const choice: StorageFolderChoice = {
+      previewId: id,
+      ids,
+      action,
+    };
+
+    return ids.length ? { ...choice, ...await this.estimateSelection(choice, owner) } : choice;
+  }
+
+  /**
    * Проверка выбора не блокирует папки и не записывает журнал. Чужой снимок,
    * истёкший срок и другой режим требуют нового просмотра.
    */
-  async estimateSelection(choice: StorageFolderChoice, owner: string) {
+  private selectionPreview(id: string, owner: string) {
     const preview = this.preview;
 
-    if (!preview?.folders || preview.job.state.id !== choice.previewId || preview.job.owner !== owner
+    if (!preview?.folders || preview.job.state.id !== id || preview.job.owner !== owner
       || (preview.job.state.expiresAt ?? 0) <= Date.now()) {
       throw new StorageRequestError('stale-preview', 409);
     }
 
+    return preview;
+  }
+
+  /**
+   * Обе формы выбора получают один и тот же код подтверждения.
+   * Состав папок и занятые блоки определяет сервер по собственному снимку.
+   */
+  async estimateSelection(choice: StorageFolderChoice, owner: string) {
+    const preview = this.selectionPreview(choice.previewId, owner);
     const { approved, estimate } = selectFolders(preview, choice);
 
     return { ...estimate, confirmation: selectionCode(approved, choice.action) };
@@ -1076,6 +1136,12 @@ export class StorageCleanupService {
     const areas: StorageInventory['areas'] = [];
     const seen = new Set<string>();
     const projects = projectInventory();
+    const parts = {
+      results: 0,
+      temporary: 0,
+      cache: 0,
+      other: 0,
+    };
 
     for (const [kind, configured] of Object.entries(this.options.areas) as Array<[
       StorageInventory['areas'][number]['kind'], readonly string[],
@@ -1108,7 +1174,22 @@ export class StorageCleanupService {
         .filter((dir) => directory !== dir && within(directory, dir)));
 
       try {
-        const measure = kind === 'artifacts' && this.options.project ? projects.measure : undefined;
+        // Недоступный реестр мешает определить назначение папок, но сам диск
+        // ещё можно измерить. Неизвестные данные попадут в «Прочее».
+        const category = kind === 'artifacts'
+          ? await this.options.runs.inventoryParts(directory, this.stop.signal).catch(() => {
+            this.stop.signal.throwIfAborted();
+            area.partial = true;
+
+            return () => 'other' as const;
+          }) : null;
+        const measure = category ? (name: string, stat: Stats, bytes: number) => {
+          parts[category(name, stat)] += bytes;
+
+          if (this.options.project) {
+            projects.measure(name, stat, bytes);
+          }
+        } : undefined;
         const result = await measureStorageTree(directory, seen, excluded, this.stop.signal, measure);
 
         area.bytes = (area.bytes ?? 0) + result.bytes;
@@ -1144,6 +1225,7 @@ export class StorageCleanupService {
     return {
       measuredAt: Date.now(),
       areas,
+      parts,
       projects: groups,
       separateArtifactsDisk: dataStat?.dev !== artifactsStat?.dev,
       dataDisk: await capacity(this.options.dataHome),

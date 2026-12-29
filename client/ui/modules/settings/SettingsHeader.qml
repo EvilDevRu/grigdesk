@@ -73,7 +73,7 @@ ColumnLayout {
             flatStyle: true
             symbol: "help"
             description: bar.labels.guideTitle
-            onClicked: bar.pane.desk.help("settings")
+            onClicked: bar.pane.desk.help()
         }
         DeskButton {
             objectName: "settingsFindButton"

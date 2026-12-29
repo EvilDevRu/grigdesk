@@ -26,14 +26,16 @@ Item {
     readonly property bool group: kind === "providers" || kind === "model"
     readonly property bool stacked: !toggle && (width < Skin.limits.boardCompact || group)
     readonly property bool wideDensity: kind === "density" && width >= Skin.limits.context
-    readonly property bool invalid: !!change?.invalid || !!change?.conflict
+    readonly property string storageIssue: resource === "storage" ? session.storageProblem(resource, key) : ""
+    readonly property bool invalid: !!change?.invalid || !!change?.conflict || !!storageIssue
     readonly property bool omitted: value === undefined
     readonly property bool allowed: !omitted && !field.disabled && applicable()
     readonly property string hint: omitted ? labels.prefMissing : invalid ? problem() : field.hint || ""
     readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
         ? Skin.sizes.editorMin : Math.min(width * 0.49, inputWidth)
     readonly property real captionWidth: stacked ? width : Math.max(0, width - controlWidth - Skin.space.xl)
-    readonly property bool fullHint: plugin && toggle && width < Skin.limits.boardCompact
+    readonly property bool fullHint: (plugin || resource === "storage") && toggle
+        && width < Skin.limits.boardCompact
     readonly property real captionHeight: title.height + (note.visible ? note.height + Skin.space.xs : 0)
     readonly property int textInset: plugin ? Skin.space.pluginInset : Skin.space.xs
 
@@ -78,6 +80,9 @@ Item {
                 return pane.book.choices(field).length > 1
             }
         }
+        if (resource === "storage" && key === "interruptedDays") {
+            return invalid || !!session.value(resource, "interruptedEnabled")
+        }
         if (resource === "direct") {
             return pane.desk.port > 0 && (key === "enabled" || !!session.value(resource, "enabled"))
         }
@@ -95,6 +100,9 @@ Item {
     function problem() {
         if (change?.conflict) {
             return labels.settingsConflict
+        }
+        if (storageIssue && !change?.invalid) {
+            return labels[storageIssue]
         }
         if (number && field.min !== undefined && field.max !== undefined) {
             return labels.prefRange.replace("{min}", field.min).replace("{max}", field.max)
@@ -180,7 +188,9 @@ Item {
         width: row.stacked ? row.width : row.controlWidth
         x: row.width - width
         y: row.stacked ? title.y + title.height + Skin.space.md
-            : row.plugin && row.toggle ? Math.max(0, title.y + Math.round((title.height - height) / 2))
+            : (row.plugin || row.fullHint) && row.toggle
+                ? Math.max(0, title.y + Math.round((title.height - height) / 2))
+            : row.resource === "storage" ? Math.round((row.height - height) / 2)
             : Math.round((Skin.sizes.settingsLine - height) / 2)
         sourceComponent: {
             if (row.toggle) {

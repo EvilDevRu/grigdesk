@@ -5,7 +5,8 @@ import { isRecord } from '../../../shared/lib/objects.ts';
 import { measureStorageTree } from '../../../shared/node/storageTree.ts';
 import {
   DEFAULT_STORAGE_POLICY, MAX_STORAGE_GIB, STORAGE_GIB, storageHeadroom, validStoragePolicy,
-  type StorageCapacity, type StorageLimits, type StoragePolicy, type StorageProjectSettings,
+  type StorageCapacity, type StorageLimits, type StorageMachineEdit, type StoragePolicy,
+  type StorageProjectSettings, type StorageQuota,
 } from '../../../shared/runtime/storageCleanup.ts';
 import { writeDurableFile } from './durableFile.ts';
 import { PROFILE_RE } from './profiles.ts';
@@ -14,6 +15,7 @@ type Quota = Pick<StorageLimits, 'projectGiB' | 'runGiB'>;
 type Limits = {
   revision: number;
   reserveGiB: number;
+  maxRunGiB: number;
   policy: StoragePolicy;
   projects: Map<string, Quota>;
 };
@@ -26,8 +28,8 @@ interface Lease {
 
 const messages = {
   'disk-reserve': 'Достигнут резерв диска артефактов. Освободи место в хранилище GrigDesk.',
-  'project-limit': 'Не хватает места в квоте проекта. Проверь хранилище в карточке проекта.',
-  'run-limit': 'Достигнут лимит артефактов запуска. Проверь хранилище в карточке проекта.',
+  'project-limit': 'Исчерпана квота проекта. Проверь «Настройки → Хранилище → Лимиты».',
+  'run-limit': 'Достигнут лимит артефактов запуска. Проверь «Настройки → Хранилище → Лимиты».',
   'budget-unavailable': 'Не удалось проверить ограничения хранилища. Проверь диск артефактов.',
   'stale-limits': 'Настройки хранилища изменились в другом окне.',
   'invalid-limits': 'Некорректные ограничения хранилища.',
@@ -61,6 +63,16 @@ function amount(value: unknown): value is number {
 }
 
 /**
+ * Проверяем пару как одно значение. Вложенные данные ручного запроса
+ * не проходят через преобразование типов схемы HTTP.
+ */
+function validQuota(value: unknown): value is StorageQuota {
+  return isRecord(value) && Object.keys(value).length === 3 && typeof value.id === 'string'
+    && PROFILE_RE.test(value.id) && amount(value.projectGiB) && amount(value.runGiB)
+    && (!value.projectGiB || value.runGiB <= value.projectGiB);
+}
+
+/**
  * Повреждённый файл не означает отключение защиты. Только отсутствие файла
  * возвращает исходные нулевые лимиты совместимых установок.
  */
@@ -78,6 +90,7 @@ async function readLimits(file: string): Promise<Limits> {
     return {
       revision: 0,
       reserveGiB: 0,
+      maxRunGiB: 0,
       policy: { ...DEFAULT_STORAGE_POLICY },
       projects,
     };
@@ -87,12 +100,14 @@ async function readLimits(file: string): Promise<Limits> {
 
   if (!isRecord(data) || typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision)
     || data.revision < 0 || !amount(data.reserveGiB) || !isRecord(data.projects)
+    || data.maxRunGiB !== undefined && !amount(data.maxRunGiB)
     || data.policy !== undefined && !validStoragePolicy(data.policy)) {
     throw new StorageBudgetError('budget-unavailable');
   }
 
   for (const [id, quota] of Object.entries(data.projects)) {
-    if (!PROFILE_RE.test(id) || !isRecord(quota) || !amount(quota.runGiB) || !amount(quota.projectGiB)) {
+    if (!PROFILE_RE.test(id) || !isRecord(quota) || !amount(quota.runGiB) || !amount(quota.projectGiB)
+      || quota.projectGiB && quota.runGiB > quota.projectGiB) {
       throw new StorageBudgetError('budget-unavailable');
     }
 
@@ -102,7 +117,8 @@ async function readLimits(file: string): Promise<Limits> {
   return {
     revision: data.revision,
     reserveGiB: data.reserveGiB,
-    policy: data.policy ?? { ...DEFAULT_STORAGE_POLICY },
+    maxRunGiB: data.maxRunGiB ?? 0,
+    policy: { ...DEFAULT_STORAGE_POLICY, ...data.policy },
     projects,
   };
 }
@@ -170,8 +186,8 @@ export class StorageBudget {
   }
 
   /**
-   * Общий резерв принадлежит диску, остальные две границы относятся только
-   * к выбранному проекту. Уже записанные байты учтены самим разделом.
+   * Резерв диска и верхний предел одного хода действуют для всей машины.
+   * Из резерва активных запусков вычитаем уже записанные на диск байты.
    */
   private async describe(state: Limits, id: string, title: string): Promise<StorageProjectSettings> {
     let reservedBytes = 0;
@@ -190,6 +206,7 @@ export class StorageBudget {
     return {
       id,
       title,
+      maxRunGiB: state.maxRunGiB,
       limits: {
         revision: state.revision,
         reserveGiB: state.reserveGiB,
@@ -212,43 +229,107 @@ export class StorageBudget {
   }
 
   /**
-   * Записывает новую версию до публикации. Прежняя вкладка не может тихо
-   * перезаписать общий резерв, который изменил владелец другого проекта.
+   * Карточка проекта и общие настройки делят ревизию и запись на диск.
+   * Частичный список квот не сбрасывает лимиты архивных и скрытых проектов.
    */
-  save(id: string, title: string, input: StorageLimits) {
-    return this.serialize(async (state) => {
-      const { revision, reserveGiB, projectGiB, runGiB } = input;
+  private async commit(state: Limits, edit: StorageMachineEdit) {
+    const { revision, reserveGiB, maxRunGiB, policy } = edit;
 
-      if (!PROFILE_RE.test(id) || !amount(reserveGiB) || !amount(projectGiB) || !amount(runGiB)
-        || projectGiB > 0 && runGiB > projectGiB
-        || input.policy !== undefined && !validStoragePolicy(input.policy)) {
+    if (!amount(reserveGiB) || !amount(maxRunGiB) || !validStoragePolicy(policy)
+      || !('interruptedEnabled' in policy) || !Array.isArray(edit.projects)) {
+      throw new StorageBudgetError('invalid-limits');
+    }
+    if (revision !== state.revision || !Number.isSafeInteger(revision + 1)) {
+      throw new StorageBudgetError('stale-limits');
+    }
+
+    const projects = new Map(state.projects);
+    const seen = new Set<string>();
+
+    for (const quota of edit.projects) {
+      if (!validQuota(quota) || seen.has(quota.id)) {
         throw new StorageBudgetError('invalid-limits');
       }
 
-      if (revision !== state.revision) {
-        throw new StorageBudgetError('stale-limits');
-      }
+      const { id, projectGiB, runGiB } = quota;
 
-      const projects = new Map(state.projects);
+      seen.add(id);
 
       if (projectGiB || runGiB) {
         projects.set(id, { projectGiB, runGiB });
       } else {
         projects.delete(id);
       }
+    }
 
-      const next = {
-        revision: revision + 1,
-        reserveGiB,
-        policy: { ...input.policy ?? state.policy },
-        projects,
+    const next = {
+      revision: revision + 1,
+      reserveGiB,
+      maxRunGiB,
+      policy: { ...policy },
+      projects,
+    };
+
+    await writeDurableFile(this.file, JSON.stringify({
+      ...next,
+      projects: Object.fromEntries(projects),
+    }));
+    this.state = next;
+
+    return next;
+  }
+
+  /**
+   * Открытие формы не запускает инвентаризацию. Сохранять квоты разрешаем
+   * только для паспортов, которые передал серверный каталог проектов.
+   */
+  machine(catalog: { id: string; title: string }[], edit?: StorageMachineEdit) {
+    return this.serialize(async (state) => {
+      const known = new Set(catalog.map((p) => p.id));
+
+      if (edit && (!Array.isArray(edit.projects) || edit.projects.some((item) => !known.has(item?.id)))) {
+        throw new StorageBudgetError('invalid-limits');
+      }
+
+      const next = edit ? await this.commit(state, edit) : state;
+
+      return {
+        revision: next.revision,
+        reserveGiB: next.reserveGiB,
+        maxRunGiB: next.maxRunGiB,
+        policy: { ...next.policy },
+        projects: catalog.map(({ id, title }) => ({
+          id,
+          title,
+          projectGiB: next.projects.get(id)?.projectGiB ?? 0,
+          runGiB: next.projects.get(id)?.runGiB ?? 0,
+        })),
+        disk: await capacity(this.root),
       };
+    });
+  }
 
-      await writeDurableFile(this.file, JSON.stringify({
-        ...next,
-        projects: Object.fromEntries(projects),
-      }));
-      this.state = next;
+  /**
+   * Клиент предыдущего формата передаёт семь настроек или только квоты.
+   * Новые правила для прерванных ходов при такой записи остаются в силе.
+   */
+  save(id: string, title: string, input: StorageLimits) {
+    return this.serialize(async (state) => {
+      if (input.policy !== undefined && !validStoragePolicy(input.policy)) {
+        throw new StorageBudgetError('invalid-limits');
+      }
+
+      const next = await this.commit(state, {
+        revision: input.revision,
+        reserveGiB: input.reserveGiB,
+        maxRunGiB: state.maxRunGiB,
+        policy: { ...state.policy, ...input.policy },
+        projects: [{
+          id,
+          projectGiB: input.projectGiB,
+          runGiB: input.runGiB,
+        }],
+      });
 
       return this.describe(next, id, title);
     });
@@ -256,13 +337,14 @@ export class StorageBudget {
 
   /**
    * Проект проверяется перед стартом, даже когда его запуски моложе суток.
-   * При заданном лимите хода выдаётся весь его объём или отказ без запуска.
+   * Наследуемый от машины предел может быть сокращён до остатка квоты проекта.
    */
   acquire(projectId: string | null, directory: string) {
     const id = projectId ?? '';
 
     return this.serialize(async (state) => {
-      if (!state.reserveGiB && !state.projects.has(id) && ![...this.leases].some((item) => item.granted)) {
+      if (!state.reserveGiB && !state.maxRunGiB && !state.projects.has(id)
+        && ![...this.leases].some((item) => item.granted)) {
         return state.policy.warnGiB ? this.hold(id, directory, {
           revision: state.revision,
           runGiB: 0,
@@ -274,7 +356,8 @@ export class StorageBudget {
 
       const bytes = state.projects.get(id)?.projectGiB ? await used(path.dirname(directory), true) : 0;
       const snapshot = await this.describe(state, id, '');
-      const { required, diskRoom, projectRoom } = storageHeadroom(snapshot, bytes);
+
+      const { required, granted, diskRoom, projectRoom } = storageHeadroom(snapshot, bytes);
 
       if (diskRoom === null) {
         throw new StorageBudgetError('budget-unavailable');
@@ -288,7 +371,7 @@ export class StorageBudget {
         throw new StorageBudgetError('project-limit');
       }
 
-      return this.hold(id, directory, snapshot.limits);
+      return this.hold(id, directory, snapshot.limits, granted);
     });
   }
 
@@ -314,10 +397,10 @@ export class StorageBudget {
    * Контроль свободного места работает независимо от длительности обхода
    * файлов. При нарушении вызывается штатное прерывание только своего хода.
    */
-  private hold(projectId: string, directory: string, limits: StorageLimits) {
+  private hold(projectId: string, directory: string, limits: StorageLimits, granted = 0) {
     const lease = {
       projectId,
-      granted: limits.runGiB * STORAGE_GIB,
+      granted,
       written: 0,
     };
     const projectLimit = limits.projectGiB * STORAGE_GIB;

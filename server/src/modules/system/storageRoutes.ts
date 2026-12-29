@@ -4,7 +4,8 @@ import { isRecord } from '../../../../shared/lib/objects.ts';
 import {
   MAX_STORAGE_GIB, MAX_STORAGE_SELECTION, STORAGE_RUN_ACTIONS, validStoragePolicy,
   type StorageLimits, type StoragePageView, type StorageProjectChoice,
-  type StorageSelection, type StorageFolderRequest, type StorageFolderChoice,
+  type StorageSelection, type StorageFolderRequest, type StorageFolderChoice, type StorageMachineEdit,
+  type StorageCategory,
 } from '../../../../shared/runtime/storageCleanup.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
 import { StorageCleanupService, StorageRequestError } from '../../lib/storageCleanup.ts';
@@ -76,7 +77,7 @@ interface ProjectConfirm extends ProjectRequest {
  * строка или число не должны превращаться в согласие на удаление оригиналов.
  */
 function exactFields(...fields: string[]) {
-  const numeric = ['revision', 'reserveGiB', 'projectGiB', 'runGiB', 'cacheDays',
+  const numeric = ['revision', 'reserveGiB', 'maxRunGiB', 'projectGiB', 'runGiB', 'cacheDays',
     'olderThanMs', 'keepGenerations'];
 
   return async (request: FastifyRequest, reply: FastifyReply) => {
@@ -86,6 +87,7 @@ function exactFields(...fields: string[]) {
       || numeric.some((key) => key in data && !Number.isSafeInteger(data[key]))
       || data.interrupted !== undefined && data.interrupted !== true
       || data.scope !== undefined && typeof data.scope !== 'string'
+      || data.category !== undefined && typeof data.category !== 'string'
       || data.projectId != null && typeof data.projectId !== 'string'
       || data.runNames !== undefined && (!Array.isArray(data.runNames)
         || data.runNames.some((name) => typeof name !== 'string'))
@@ -94,6 +96,7 @@ function exactFields(...fields: string[]) {
       || data.runDays != null && !Number.isInteger(data.runDays)
       || data.compare !== undefined && typeof data.compare !== 'boolean'
       || data.policy !== undefined && !validStoragePolicy(data.policy)
+      || data.projects !== undefined && !Array.isArray(data.projects)
       || data.grouped !== undefined && typeof data.grouped !== 'boolean'
       || data.mode !== undefined && typeof data.mode !== 'string'
       || data.action !== undefined && typeof data.action !== 'string'
@@ -199,6 +202,21 @@ function registerFolderRoutes(app: FastifyInstance, service: StorageCleanupServi
     operationId: await service.previewFolders(request.body, owner(request)),
   }), 202));
 
+  app.post<{ Body: { previewId: string; category: StorageCategory } }>(`${base}/plan`, {
+    onRequest: gate,
+    preValidation: exactFields('previewId', 'category'),
+    schema: { body: {
+      type: 'object',
+      required: ['previewId', 'category'],
+      additionalProperties: false,
+      properties: {
+        previewId: id,
+        category: { type: 'string', enum: ['temporary', 'cache', 'interrupted'] },
+      },
+    } },
+  }, (request, reply) => respond(reply, () =>
+    service.categoryPlan(request.body.previewId, owner(request), request.body.category)));
+
   const fields = ['previewId', 'action', 'ids'];
   const properties = {
     previewId: id,
@@ -257,6 +275,33 @@ export function registerStorageRoutes(app: FastifyInstance, service: StorageClea
 
   app.get(STORAGE_API, { onRequest: gate }, (request, reply) =>
     respond(reply, () => service.summary(owner(request))));
+
+  const settings = STORAGE_API + '/settings';
+  const fields = ['revision', 'reserveGiB', 'maxRunGiB', 'policy', 'projects'];
+
+  app.get(settings, { onRequest: gate }, (_request, reply) =>
+    respond(reply, () => service.machineSettings()));
+
+  app.post<{ Body: StorageMachineEdit }>(settings, {
+    onRequest: gate,
+    preValidation: exactFields(...fields),
+    schema: { body: {
+      type: 'object',
+      required: fields,
+      additionalProperties: false,
+      properties: {
+        revision: {
+          type: 'integer',
+          minimum: 0,
+          maximum: Number.MAX_SAFE_INTEGER,
+        },
+        reserveGiB: limit,
+        maxRunGiB: limit,
+        policy: { type: 'object' },
+        projects: { type: 'array', maxItems: MAX_STORAGE_SELECTION },
+      },
+    } },
+  }, (request, reply) => respond(reply, () => service.machineSettings(request.body)));
 
   app.post(`${STORAGE_API}/inventory`, { onRequest: gate }, (request, reply) => respond(reply, async () => ({
     operationId: await service.inventoryJob(owner(request)),

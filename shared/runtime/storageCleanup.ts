@@ -60,6 +60,8 @@ export interface StorageFolderRequest {
   keepGenerations?: number;
 }
 
+export type StorageCategory = 'temporary' | 'cache' | 'interrupted';
+
 export interface StorageFolderChoice {
   previewId: string;
   action: StorageRunAction;
@@ -102,6 +104,8 @@ export interface StorageFolderPage {
 
 export interface StoragePolicy {
   enabled: boolean;
+  interruptedEnabled: boolean;
+  interruptedDays: number;
   temporaryHours: number;
   resultDays: number;
   highGiB: number;
@@ -112,6 +116,8 @@ export interface StoragePolicy {
 
 export const DEFAULT_STORAGE_POLICY: Readonly<StoragePolicy> = Object.freeze({
   enabled: true,
+  interruptedEnabled: false,
+  interruptedDays: 7,
   temporaryHours: 24,
   resultDays: 90,
   highGiB: 80,
@@ -120,8 +126,24 @@ export const DEFAULT_STORAGE_POLICY: Readonly<StoragePolicy> = Object.freeze({
   warnGiB: 10,
 });
 
+type PreviousPolicy = Omit<StoragePolicy, 'interruptedEnabled' | 'interruptedDays'>;
+
+export interface StorageQuota {
+  id: string;
+  projectGiB: number;
+  runGiB: number;
+}
+
+export interface StorageMachineEdit {
+  revision: number;
+  reserveGiB: number;
+  maxRunGiB: number;
+  policy: StoragePolicy;
+  projects: StorageQuota[];
+}
+
 export interface StorageLimits {
-  policy?: StoragePolicy;
+  policy?: StoragePolicy | PreviousPolicy;
   revision: number;
   reserveGiB: number;
   projectGiB: number;
@@ -130,6 +152,7 @@ export interface StorageLimits {
 
 export interface StorageProjectSettings {
   interruptedRuns?: true;
+  maxRunGiB?: number;
   id: string;
   title: string;
   limits: StorageLimits;
@@ -145,17 +168,22 @@ export const MAX_STORAGE_GIB = 1_000_000;
  * Нулевые пороги отключают соответствующую проверку. Для уборки по объёму
  * нужен запас между включением и остановкой, иначе каждое добавление запустит её снова.
  */
-export function validStoragePolicy(value: unknown): value is StoragePolicy {
+export function validStoragePolicy(value: unknown): value is StoragePolicy | PreviousPolicy {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
 
   const policy = value as StoragePolicy;
+  const legacy = !('interruptedEnabled' in policy) && !('interruptedDays' in policy);
   const keys = Object.keys(DEFAULT_STORAGE_POLICY) as Array<keyof StoragePolicy>;
 
-  return Object.keys(value).length === keys.length && typeof policy.enabled === 'boolean'
-    && keys.every((key) => key === 'enabled' || Number.isInteger(policy[key])
-      && policy[key] >= 0 && policy[key] <= MAX_STORAGE_GIB)
+  return Object.keys(value).length === keys.length - (legacy ? 2 : 0)
+    && typeof policy.enabled === 'boolean'
+    && (legacy || typeof policy.interruptedEnabled === 'boolean'
+      && Number.isInteger(policy.interruptedDays) && policy.interruptedDays >= 1
+      && policy.interruptedDays <= 3650)
+    && keys.every((key) => key === 'enabled' || key === 'interruptedEnabled' || key === 'interruptedDays'
+      || Number.isInteger(policy[key]) && policy[key] >= 0 && policy[key] <= MAX_STORAGE_GIB)
     && (policy.highGiB ? policy.lowGiB < policy.highGiB : policy.lowGiB === 0)
     && policy.resultDays <= 3650 && policy.temporaryHours <= 3650 * 24;
 }
@@ -170,12 +198,19 @@ export function storageHeadroom(settings: StorageProjectSettings, projectBytes?:
   const projectRoom = limits.projectGiB && projectBytes !== undefined
     ? limits.projectGiB * STORAGE_GIB - projectBytes - projectReservedBytes : null;
   const available = projectRoom === null || diskRoom === null ? diskRoom : Math.min(diskRoom, projectRoom);
+  const ceiling = (settings.maxRunGiB ?? 0) * STORAGE_GIB;
+
+  // Явная квота хода требует полного резерва. Когда проект наследует
+  // потолок машины, его собственный остаток может быть сколь угодно меньше.
+  const granted = limits.runGiB ? Math.min(limits.runGiB * STORAGE_GIB, ceiling || Infinity)
+    : Math.min(ceiling, Math.max(0, projectRoom ?? Infinity));
 
   return {
     diskRoom,
     projectRoom,
     available,
-    required: Math.max(1, limits.runGiB * STORAGE_GIB),
+    granted,
+    required: Math.max(1, granted),
   };
 }
 
@@ -200,6 +235,7 @@ export interface StorageCapacity {
 
 export interface StorageInventory {
   measuredAt: number;
+  parts: Record<StorageRunPart, number>;
   projects?: StorageProjectUsage[];
   stale?: boolean;
   separateArtifactsDisk: boolean;
@@ -257,6 +293,7 @@ export interface StorageMaintenance {
   shortfall: boolean;
   removedBytes: number;
   cleaned: number;
+  interruptedCleaned: number;
   skipped: number;
   errors: number;
 }

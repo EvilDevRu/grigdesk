@@ -172,7 +172,9 @@ export function folderEstimate(parts: Iterable<FolderSize>): StorageEstimate {
  * У старой папки имя tmp само по себе ничего не разрешает. Для новых запусков
  * отдельной единицей уборки может быть только настоящий каталог верхнего уровня.
  */
-function category(name: string, stat: Stats, options: ScanOptions): StorageRunPart {
+export function storageFolderPart(
+  name: string, stat: Stats, options: Pick<ScanOptions, 'managed' | 'sharedCache' | 'parts'>,
+): StorageRunPart {
   if (options.sharedCache) {
     return 'cache';
   }
@@ -355,7 +357,7 @@ export async function scanStorageFolder(source: string, options: ScanOptions): P
 
         for (const row of chunk.rows) {
           const { name, file: child, stat } = row;
-          const kind = part ?? category(name, stat, options);
+          const kind = part ?? storageFolderPart(name, stat, options);
           const lock = !result.blocked && storageEntryLock(base, parent, name, stat);
 
           if (stat.dev !== root.dev) {

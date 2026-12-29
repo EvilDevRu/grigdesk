@@ -14,7 +14,7 @@ import (
 func TestSampleRead(t *testing.T) {
 	for _, resource := range []string{
 		"prefs", "plugins", "providers", "access", "speech", "vpn", "autostart",
-		"logging", "devices", "processes", "trackers",
+		"logging", "devices", "processes", "trackers", "storage", "storageSummary",
 	} {
 		t.Run(resource, func(t *testing.T) {
 			reply := Handle(t.Context(), 0, Query{Kind: "read", Resource: resource})

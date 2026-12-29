@@ -24,7 +24,8 @@ QtObject {
 
     readonly property bool dirty: edits.length > 0
     readonly property bool verifying: !!reading?.check
-    readonly property var blocked: edits.filter(edit => edit.invalid || edit.conflict)
+    readonly property var blocked: edits.filter(edit => edit.invalid || edit.conflict
+        || storageProblem(edit.resource, edit.key))
     readonly property bool valid: blocked.length === 0
 
     signal saved()
@@ -181,6 +182,26 @@ QtObject {
             return boards.some(row => row.id === current) ? current : boards[0]?.id || ""
         }
         return current
+    }
+
+    // Ошибка может зависеть от другого поля или проекта на скрытой вкладке.
+    // Сверяем пару с черновиком, чтобы исправление любого поля сразу снимало запрет.
+    function storageProblem(resource, key) {
+        if (resource !== "storage") {
+            return ""
+        }
+        if (key === "highGiB" || key === "lowGiB") {
+            const high = value(resource, "highGiB")
+            const low = value(resource, "lowGiB")
+            return (high ? low >= high : low !== 0) ? "prefStorageBand" : ""
+        }
+        if (key.startsWith("projectGiB/") || key.startsWith("runGiB/")) {
+            const project = key.split("/")[1]
+            const total = value(resource, "projectGiB/" + project)
+            const limit = value(resource, "runGiB/" + project)
+            return total && limit > total ? "prefStorageQuotaProblem" : ""
+        }
+        return ""
     }
 
     // При отмене включения или явном выключении доски убираем только
@@ -400,6 +421,9 @@ QtObject {
             before,
             patch
         }
+        if (first.resource === "storage") {
+            sending.revision = page("storage").info.revision
+        }
         writer.fetch(sending)
     }
 
@@ -415,7 +439,9 @@ QtObject {
         sending = null
         const name = sent.resource
         const previous = page(name)
-        const values = Object.assign({}, previous.values, reply.values || {})
+        // Настройки диска передают полный каталог, из которого мог исчезнуть проект.
+        const replace = name === "storage" && reply.items
+        const values = Object.assign({}, replace ? {} : previous.values, reply.values || {})
         // Успех может содержать только принятые ключи. При конфликте сервер
         // возвращает актуальные значения всего изменяемого объекта.
         if (reply.error === "settingsConflict" && reply.values) {
@@ -426,7 +452,8 @@ QtObject {
             }
         }
         pages = Object.assign({}, pages, {
-            [name]: Object.assign({}, previous, reply.info ? {info: reply.info} : {}, {values})
+            [name]: Object.assign({}, previous, replace ? {items: reply.items} : {},
+                reply.info ? {info: reply.info} : {}, {values})
         })
         reconcile(name, values)
 

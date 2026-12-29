@@ -578,6 +578,9 @@ ApplicationWindow {
             db: "plugins", ssh: "plugins", terminal: "plugins", telegram: "incoming",
             inbox: "incoming", video: "speech", tools: "plugins"
         }
+        if (!id && preferences.visible && preferences.editing && preferences.section === "storage") {
+            fragment = labels.prefStorage.toLowerCase()
+        }
         guide.show(id || contexts[topic] || topic, fragment)
     }
 
@@ -803,8 +806,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: Commands.help
-        enabled: app.connected && !app.guideOpen && (!app.dialogOpen
-            || (preferences.visible && !preferences.actions.opened && !preferences.busy))
+        enabled: app.connected && !app.dialogOpen
         onActivated: app.help()
     }
     Shortcut {

@@ -13,7 +13,9 @@
 
 Для [хранилища запусков](../server/project-storage.md#проверки) используйте изолированные
 фикстуры `tests/server/storage-cleanup.test.js` и `tests/server/chat-artifact-runs.test.js`.
-Вместе с `tests/cli/storage-go.test.mts` они проверяют выбор папок,
+Сценарий [`qt_smoke settingsStorage`](unified-client-checks.md) проверяет обзор,
+отказ и подтверждение, сроки, лимиты и выбор проекта в Qt.
+Серверные тесты вместе с `tests/cli/storage-go.test.mts` проверяют выбор папок,
 повторную сверку, закрепление и сроки. Тест длинного хода проверяет сохранность
 файла по ссылке из вытесненного блока и очистку соседнего запуска без ссылок.
 В `tests/server/chat-crash-recovery.test.js` после аварии проверяется итог

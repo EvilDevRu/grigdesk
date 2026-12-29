@@ -2022,13 +2022,20 @@ async function interruptedFixture(t) {
    * Прежний экземпляр сервиса не вызвал finish(). Новый знает только
    * исходный реестр и переданный через порт итог, как после перезапуска.
    */
-  const stale = async (chat = key) => {
+  const stale = async (chat = key, layout) => {
     const id = runId();
-    const run = await previous.begin(chat, id, 'alpha');
-    const data = path.join(run.directory, 'item');
+    const run = await previous.begin(chat, id, 'alpha', layout);
+    const data = layout ? path.join(run.directory, 'results', 'item') : path.join(run.directory, 'item');
 
     await fs.writeFile(data, 'незавершённый ход');
     await fs.utimes(data, old, old);
+
+    if (layout) {
+      for (const name of ['tmp', 'cache', 'results']) {
+        await fs.utimes(path.join(run.directory, name), old, old);
+      }
+    }
+
     await fs.utimes(run.directory, old, old);
     outcomes.set(id, { at: old.getTime(), stamp: 'terminal' });
 
@@ -2296,4 +2303,371 @@ test('конфликт владельцев и позднее завершени
   assert.equal(result.operation.bytes, 0);
   await fs.access(duplicate.data);
   await fs.access(late.data);
+});
+
+test('настройки машины сохраняют политику, резерв и выбранные квоты одной ревизией', linux, async (t) => {
+  const { request, runs, options, service, artifacts } = await folderApi(t, fixture, '/settings');
+  const get = await request('');
+
+  assert.equal(get.statusCode, 200);
+  assert.equal((await request('', null, '')).statusCode, 403);
+
+  const first = get.json();
+
+  assert.equal(first.policy.interruptedEnabled, false);
+  assert.equal(first.policy.interruptedDays, 7);
+  assert.equal(first.maxRunGiB, 0);
+  assert.equal(first.projects[0].title, 'Первый проект');
+  assert.equal(first.projects[0].runGiB, 0);
+
+  const update = {
+    revision: first.revision,
+    reserveGiB: 0,
+    maxRunGiB: 2,
+    policy: {
+      ...first.policy,
+      freeGiB: 0,
+      interruptedEnabled: true,
+    },
+    projects: [{
+      id: 'alpha',
+      projectGiB: 8,
+      runGiB: 1,
+    }],
+  };
+
+  for (const patch of [
+    { maxRunGiB: '2' }, { danger: true }, { revision: -1 }, { reserveGiB: 1.2 },
+    { policy: { ...update.policy, interruptedDays: 0 } },
+    { policy: { ...update.policy, interruptedEnabled: 'true' } },
+    { policy: { ...update.policy, lowGiB: 81 } },
+    { projects: [{ ...update.projects[0], id: 'unknown' }] },
+    { projects: [{ ...update.projects[0], title: 'подмена' }] },
+    { projects: [{ ...update.projects[0], runGiB: 9 }] },
+    { projects: [{ ...update.projects[0], projectGiB: '10' }] },
+    { projects: [...update.projects, ...update.projects] },
+  ]) {
+    const bad = await request('', { ...update, ...patch });
+
+    assert.equal(bad.statusCode, 400, bad.body);
+  }
+
+  assert.equal((await request('', update, '')).statusCode, 403);
+
+  const saved = await request('', update);
+
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.equal(saved.json().revision, first.revision + 1);
+  assert.equal((await request('', update)).statusCode, 409);
+
+  const reloaded = new ChatArtifactRuns(path.join(options.dataStateDir, 'chat-artifact-runs'), artifacts);
+
+  assert.deepEqual(await reloaded.budget.policy(), update.policy);
+  assert.equal((await reloaded.budget.settings('alpha', '')).limits.projectGiB, 8);
+
+  const current = await service.projectSettings('alpha');
+  const { interruptedEnabled, interruptedDays, ...legacy } = current.limits.policy;
+
+  await service.projectSettings('alpha', { ...current.limits, policy: { ...legacy, resultDays: 60 } });
+  assert.equal((await runs.budget.policy()).interruptedEnabled, true);
+  assert.equal((await request('')).json().maxRunGiB, 2);
+  assert.equal((await request('', { ...update, revision: saved.json().revision })).statusCode, 409);
+});
+
+test('выбор прерванных по сроку отключён до подтверждения и проверяет итог второй раз',
+  linux, async (t) => {
+    const { runs, stale, service, outcomes } = await interruptedFixture(t);
+    const wanted = await stale();
+    const unknown = await stale();
+    const young = await stale();
+    const freshFile = await stale();
+    const pinned = await stale();
+    const changed = await stale();
+
+    outcomes.delete(unknown.id);
+    outcomes.get(young.id).at = Date.now() - 3 * 86400000;
+    await fs.writeFile(freshFile.data, 'добавлено недавно');
+    await fs.writeFile(path.join(pinned.directory, '.keep'), '');
+
+    await runs.sweep(Date.now() + 200 * 86400000);
+    await fs.access(wanted.data);
+    await setPolicy(service, {
+      interruptedEnabled: true,
+      interruptedDays: 7,
+      enabled: false,
+    });
+    await runs.sweep();
+    await fs.access(wanted.data);
+    await setPolicy(service, { enabled: true, freeGiB: 1000000 });
+
+    const verify = runs.runOutcome;
+    let checks = 0;
+
+    runs.runOutcome = async (chat, id) => {
+      if (id === changed.id && ++checks > 1) {
+        return null;
+      }
+
+      return verify(chat, id);
+    };
+    await runs.sweep();
+
+    assert.equal(checks, 2);
+    assert.equal(runs.maintenance.interruptedCleaned, 1);
+    await assert.rejects(fs.access(wanted.data), { code: 'ENOENT' });
+
+    for (const run of [unknown, young, freshFile, pinned, changed]) {
+      await fs.access(run.data);
+    }
+  });
+
+test('отключение уборки прерванных во время обхода оставляет результат на месте',
+  linux, async (t) => {
+    const { runs, stale, service, key } = await interruptedFixture(t);
+    const run = await stale(key, managed);
+    const verify = runs.runOutcome;
+    let checks = 0;
+
+    await setPolicy(service, { interruptedEnabled: true });
+    runs.runOutcome = async (chat, id) => {
+      if (id === run.id && ++checks === 2) {
+        await setPolicy(service, { interruptedEnabled: false });
+      }
+
+      return verify(chat, id);
+    };
+
+    await runs.sweep();
+    assert.equal(checks, 2);
+    assert.equal(runs.maintenance.interruptedCleaned, 0);
+    await fs.access(run.data);
+
+    await setPolicy(service, { interruptedEnabled: true, interruptedDays: 30 });
+    await runs.sweep();
+    await fs.access(run.data);
+
+    await setPolicy(service, { interruptedDays: 7 });
+    await runs.sweep();
+    assert.equal(runs.maintenance.interruptedCleaned, 1);
+    await assert.rejects(fs.access(run.data), { code: 'ENOENT' });
+  });
+
+test('замер категорий учитывает общий кэш, папки без проекта и неизвестные имена один раз',
+  linux, async (t) => {
+    const { runs, service } = await fixture(t);
+    const first = await runs.begin('first', runId(), null, managed);
+    const second = await runs.begin('second', runId(), 'alpha', managed);
+    const third = await runs.begin('legacy', runId(), 'alpha');
+    const local = path.join(first.directory, 'tmp', 'value');
+    const result = path.join(second.directory, 'results', 'value');
+
+    await fs.mkdir(path.join(third.directory, 'tmp'));
+    await fs.writeFile(path.join(third.directory, 'tmp', 'old'), Buffer.alloc(65536));
+    await fs.writeFile(local, Buffer.alloc(8192));
+    await fs.writeFile(result, Buffer.alloc(16384));
+    await fs.link(result, path.join(second.directory, 'results', 'copy'));
+    await fs.writeFile(path.join(second.cache, 'file'), Buffer.alloc(32768));
+    await Promise.all([first.finish(), second.finish(), third.finish()]);
+
+    await finished(service, await service.inventoryJob('owner'));
+
+    const { inventory } = await service.summary('owner');
+    const { parts } = inventory;
+    const total = inventory.areas.find(area => area.kind === 'artifacts').bytes;
+
+    assert.equal(Object.values(parts).reduce((a, b) => a + b), total);
+    assert.ok(parts.results >= 16384 && parts.results < 32768);
+    assert.ok(parts.temporary >= 8192 && parts.temporary < 65536);
+    assert.ok(parts.cache >= 32768);
+    assert.ok(parts.other >= 65536);
+  });
+
+test('план окна учитывает только выбранную категорию, проверяет владельца и код как ctl',
+  linux, async (t) => {
+    const { runs, job, request, stale } = await folderApi(t, interruptedFixture);
+    const run = await runs.begin('work', runId(), null, managed);
+    const pinned = await runs.begin('work', runId(), 'alpha', managed);
+    const linked = await runs.begin('shared', runId(), 'alpha', managed);
+    const oldRun = await stale();
+
+    for (const entry of [run, pinned, linked]) {
+      await fs.writeFile(path.join(entry.directory, 'tmp', 'value'), 'временный файл');
+      await fs.writeFile(path.join(entry.directory, 'results', 'value'), 'готовый файл');
+    }
+
+    await fs.writeFile(path.join(pinned.directory, '.keep'), '');
+    await run.finish();
+    await pinned.finish();
+    linked.protectLinks(path.join(linked.directory, 'tmp', 'value'));
+    await linked.finish();
+
+    const preview = await job('/previews', { scope: 'runs' });
+    const previewId = preview.operation.id;
+    const selection = { previewId, category: 'temporary' };
+    const plan = (await request('/plan', selection)).json();
+
+    assert.equal((await request('/plan', selection, 'foreign')).statusCode, 409);
+    assert.equal((await request('/plan', { ...selection, category: 'interrupted' })).statusCode, 400);
+    assert.equal((await request('/plan', { ...selection, category: 'remove' })).statusCode, 400);
+    assert.equal((await request('/plan', { ...selection, category: ['temporary'] })).statusCode, 400);
+    assert.deepEqual((await request('/plan', { ...selection, category: 'cache' })).json().ids, []);
+    assert.equal(plan.ids.length, 1);
+    assert.equal(plan.files, 1);
+
+    const choice = {
+      previewId,
+      action: plan.action,
+      ids: plan.ids,
+    };
+    const estimate = (await request('/estimate', choice)).json();
+
+    assert.equal(plan.confirmation, estimate.confirmation);
+    assert.equal(plan.reclaimable, estimate.reclaimable);
+
+    const confirmed = { ...choice, confirmation: plan.confirmation };
+
+    assert.equal((await request('/cleanups', confirmed)).statusCode, 409);
+
+    await job('/cleanups', { ...confirmed, acceptLoss: true });
+    await assert.rejects(fs.access(path.join(run.directory, 'tmp')), { code: 'ENOENT' });
+    await fs.access(path.join(run.directory, 'results', 'value'));
+    await fs.access(path.join(pinned.directory, 'tmp', 'value'));
+    await fs.access(path.join(linked.directory, 'tmp', 'value'));
+    await fs.access(oldRun.data);
+
+    const next = await job('/previews', { scope: 'runs', interrupted: true });
+    const interrupted = { previewId: next.operation.id, category: 'interrupted' };
+    const second = (await request('/plan', interrupted)).json();
+
+    assert.equal(second.ids.length, 1);
+    assert.equal(second.action, 'remove');
+    assert.equal((await request('/plan', { ...interrupted, category: 'cache' })).statusCode, 400);
+    await request('/release', { previewId: interrupted.previewId });
+    assert.equal((await request('/plan', interrupted)).statusCode, 409);
+    await fs.access(oldRun.data);
+  });
+
+test('общий лимит резервирует место для хода без проекта и учитывает более строгую квоту',
+  linux, async (t) => {
+    const { runs, service } = await fixture(t);
+    const gib = 1024 ** 3;
+
+    t.mock.method(fs, 'statfs', async () => ({
+      blocks: 40,
+      bavail: 12,
+      bsize: gib,
+    }));
+
+    const current = await service.machineSettings();
+
+    await service.machineSettings({
+      revision: current.revision,
+      reserveGiB: 5,
+      maxRunGiB: 4,
+      policy: current.policy,
+      projects: [{
+        id: 'alpha',
+        projectGiB: 3,
+        runGiB: 2,
+      }],
+    });
+
+    const free = await runs.begin('no-project', runId(), null, managed);
+
+    assert.equal((await service.projectSettings('alpha')).reservedBytes, 4 * gib);
+    await assert.rejects(runs.begin('other', runId(), null, managed), { code: 'disk-reserve' });
+
+    const limited = await runs.begin('lower-limit', runId(), 'alpha', managed);
+
+    assert.equal(limited.cache, path.join(limited.directory, 'cache'));
+    assert.equal((await service.projectSettings('alpha')).reservedBytes, 6 * gib);
+    await free.finish();
+    await limited.finish();
+
+    const project = await service.projectSettings('alpha');
+
+    await service.projectSettings('alpha', { ...project.limits, runGiB: 0 });
+
+    const full = await runs.begin('lower-quota', runId(), 'alpha', managed);
+
+    const remaining = (await service.projectSettings('alpha')).reservedBytes;
+
+    assert.ok(remaining > 2 * gib && remaining <= 3 * gib);
+    await assert.rejects(runs.begin('concurrent', runId(), 'alpha'), { code: 'project-limit' });
+    await full.finish();
+
+    await service.projectSettings('alpha', {
+      ...project.limits,
+      revision: project.limits.revision + 1,
+      projectGiB: 12,
+      runGiB: 6,
+    });
+
+    const upper = await runs.begin('machine-limit', runId(), 'alpha', managed);
+
+    assert.equal((await service.projectSettings('alpha')).reservedBytes, 4 * gib);
+    await upper.finish();
+    assert.equal((await service.projectSettings('alpha')).reservedBytes, 0);
+  });
+
+test('старый файл квот читается без перезаписи, сохранение машины оставляет архивные проекты',
+  linux, async (t) => {
+    const { options, service, runs } = await fixture(t);
+    const directory = path.join(options.dataStateDir, 'storage-cleanup');
+    const file = path.join(directory, 'limits.json');
+    const previous = {
+      revision: 12,
+      reserveGiB: 1,
+      policy: {
+        enabled: true,
+        temporaryHours: 9,
+        resultDays: 33,
+        highGiB: 40,
+        lowGiB: 23,
+        freeGiB: 0,
+        warnGiB: 8,
+      },
+      projects: { archived: { projectGiB: 6, runGiB: 2 } },
+    };
+
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(file, JSON.stringify(previous));
+
+    const before = await service.machineSettings();
+
+    assert.equal(before.maxRunGiB, 0);
+    assert.equal(before.policy.interruptedEnabled, false);
+    assert.equal(before.policy.interruptedDays, 7);
+    assert.equal(before.policy.temporaryHours, 9);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), previous);
+
+    await service.machineSettings({
+      revision: before.revision,
+      reserveGiB: 2,
+      maxRunGiB: 1,
+      policy: before.policy,
+      projects: [],
+    });
+    assert.equal((await runs.budget.settings('archived', '')).limits.projectGiB, 6);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).projects, previous.projects);
+  });
+
+test('замер без доступа к реестру сохраняет общий объём и отмечает неполную разбивку', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const a = await runs.begin('work', runId(), 'alpha', managed);
+
+  await fs.writeFile(path.join(a.directory, 'tmp', 'data'), Buffer.alloc(8192, 1));
+  await a.finish();
+  t.mock.method(runs, 'inventoryParts', async () => {
+    throw new Error('закрыт реестр');
+  });
+  await finished(service, await service.inventoryJob('owner'));
+
+  const { inventory } = await service.summary('owner');
+  const area = inventory.areas.find((entry) => entry.kind === 'artifacts');
+
+  assert.ok(area.partial);
+  assert.ok(area.bytes >= 8192);
+  assert.equal(area.bytes, inventory.parts.other);
+  assert.ok(inventory.projects.some((project) => project.id === 'alpha' && project.bytes >= 8192));
 });

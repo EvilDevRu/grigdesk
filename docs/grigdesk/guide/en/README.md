@@ -42,7 +42,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Installation on Linux and Android](installation.md)
 - [First launch, agent setup and navigation](getting-started.md)
 - [Updates and rollback](updates.md)
-- [Data, SQLite, backups and terminal cleanup](data-and-backups.md)
+- [Data, SQLite, backups, automatic cleanup and manual cleanup in Qt and the terminal](data-and-backups.md)
 - [Conversations with agents: updating, clearing a chat and recovering replies](chats.md)
 - [Conversation memory and context](chat-context.md)
 - [Conversation working folder and worktree selection in Qt](chat-workdir.md)

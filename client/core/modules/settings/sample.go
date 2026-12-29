@@ -74,6 +74,17 @@ func examplePlugins() Reply {
 // что и в снимке сервера, без записей в настройки установленного приложения.
 func examplePage(resource string) Reply {
 	switch resource {
+	case "storage":
+		return decodeStorage([]byte(`{
+			"revision":1,"reserveGiB":0,"maxRunGiB":0,
+			"disk":{"freeBytes":206158430208,"totalBytes":549755813888},
+			"policy":{"enabled":true,"temporaryHours":24,"resultDays":90,"interruptedEnabled":false,
+				"interruptedDays":7,"highGiB":80,"lowGiB":60,"freeGiB":50,"warnGiB":10},
+			"projects":[{"id":"atlas","title":"Atlas","projectGiB":0,"runGiB":0},
+				{"id":"north","title":"North","projectGiB":96,"runGiB":8}]
+		}`))
+	case "storageSummary":
+		return Reply{Info: storageSummary{}}
 	case "prefs":
 		return Reply{Values: fields{
 			"gitRefreshBeforeRun":      true,
@@ -151,6 +162,10 @@ func example(q Query) Reply {
 		return failure("settingsConflict")
 	}
 	switch q.Resource {
+	case "storage":
+		if storageBody(result, q.Patch) == nil {
+			return failure("prefStorageInvalid")
+		}
 	case "plugins":
 		enabled, ok := q.Patch[q.ID+"/enabled"].(bool)
 		if !ok || len(q.Patch) != 1 {

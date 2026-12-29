@@ -1,4 +1,5 @@
 import QtQuick
+import "../../services"
 
 // Подписи зависят от активного языка. Имена, команды и прочие данные
 // сервера никогда не служат ключами общего каталога переводов.
@@ -60,17 +61,9 @@ QtObject {
     // Неизвестный объём отличается от нулевого. Используем те же
     // двоичные единицы, что и у индикаторов памяти в шапке окна.
     function bytes(value) {
-        if (!Number.isFinite(value) || value < 0) {
-            return "—"
-        }
         const units = [labels.dockerBytes, labels.dockerKiB, labels.dockerMiB,
                        labels.dockerGiB, labels.dockerTiB]
-        let i = 0
-        while (value >= 1024 && i < units.length - 1) {
-            i++
-            value /= 1024
-        }
-        return number(value, i > 0 && value < 100 ? 1 : 0) + " " + units[i]
+        return Format.binarySize(value, units, language)
     }
 
     function group(rows, brief = false) {

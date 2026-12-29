@@ -18,6 +18,7 @@ Sheet {
     readonly property alias session: edits
     readonly property alias draft: edits.draft
     readonly property alias actions: operations
+    readonly property alias storage: storageReview
     readonly property var labels: desk.labels
     readonly property bool phone: width < Skin.limits.split
     readonly property bool shortForm: height < Skin.limits.shortSheet
@@ -25,7 +26,7 @@ Sheet {
     readonly property bool searching: !!query.trim()
     readonly property bool reviewing: review && !searching
     readonly property bool editing: !listing && !searching && !reviewing
-    readonly property bool busy: edits.saving || actions.busy
+    readonly property bool busy: edits.saving || actions.busy || storageReview.sending
     readonly property var current: index.section(section)
     readonly property bool server: index.server(section)
     readonly property string machine: !desk.port ? labels.prefDemo : desk.port > 0
@@ -94,6 +95,9 @@ Sheet {
         }
         if (key === "agents" && entity) {
             provider = entity
+        }
+        if (key === "storage" && entity) {
+            storageReview.project = entity
         }
         if (key === "plugins" && entity) {
             plugin = entity
@@ -274,6 +278,7 @@ Sheet {
 
     onClosed: {
         actions.clear()
+        storageReview.clear()
         edits.clear()
         query = ""
         target = ""
@@ -286,6 +291,15 @@ Sheet {
         }
     }
 
+    // Модальное окно получает клавиши вместо основного окна.
+    // Справка должна знать текущую страницу, даже когда фокус в поле.
+    Shortcut {
+        sequence: Commands.help
+        enabled: preferencesPane.visible && preferencesPane.desk.connected && !preferencesPane.desk.guideOpen
+            && !preferencesPane.actions.opened && !preferencesPane.busy
+            && !preferencesPane.desk.agentInstaller.dialogOpen
+        onActivated: preferencesPane.desk.help()
+    }
     Shortcut {
         sequences: Commands.find
         enabled: preferencesPane.visible && !preferencesPane.desk.guideOpen
@@ -329,6 +343,10 @@ Sheet {
                 preferencesPane.close()
             }
         }
+    }
+    StorageReview {
+        id: storageReview
+        pane: preferencesPane
     }
     SettingsActions {
         id: operations

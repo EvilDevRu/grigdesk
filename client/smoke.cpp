@@ -3,6 +3,7 @@
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
 #include "settingsFixture.h"
+#include "storageFixture.h"
 #include "agentInstallFixture.h"
 
 #include <QBuffer>
@@ -533,6 +534,17 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!window->property("guideOpen").toBool());
         QVERIFY(item("settingsHelp")->isVisible());
+
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("section-storage") && item("section-storage")->isVisible());
+        click("section-storage");
+        QTRY_VERIFY(item("storageFree"));
+        QTest::keyClick(window, Qt::Key_F1);
+        QTRY_VERIFY(item("guideArticle") && item("guideArticle")->isVisible());
+        QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Измерить объём"));
+        QTRY_VERIFY(item("guideViewport")->property("contentY").toDouble() > 0);
+        click("guideClose");
+        QTRY_VERIFY(!window->property("guideOpen").toBool());
     }
 
     /**
@@ -5400,6 +5412,106 @@ private slots:
     }
 
     /**
+     * Сквозной путь от кнопки до локального HTTP-стенда. Открытие окна
+     * ничего не измеряет, отмена не удаляет, а подтверждение использует снимок.
+     */
+    void settingsStorage() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        StorageFixture fixture;
+        fixture.server.install();
+        fixture.server.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *root = engine.rootObjects().first();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("card-0"));
+        click("settings");
+        click("section-storage");
+        QTRY_VERIFY(item("storageMeasure") && item("storageMeasure")->isEnabled());
+        QCOMPARE(fixture.measures, 0);
+        QCOMPARE(fixture.previews, 0);
+        QVERIFY(item("storageFree")->property("text").toString().contains("150"));
+        click("storageMeasure");
+        QTRY_VERIFY(item("storageSize-results")->isVisible());
+        QCOMPARE(item("storageSize-results")->property("text").toString(), QStringLiteral("32 ГиБ"));
+        snapshot("storage-overview", "settingsSurface");
+
+        window->resize(390, 844);
+        QTRY_VERIFY(item("settingsSection")->isVisible());
+        QTRY_VERIFY(item("storageDiskUsage")->width() < window->width());
+        QVERIFY(item("storageDiskUsage")->clip());
+        QTest::qWait(300);
+        snapshot("storage-compact", "settingsSurface");
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("section-storage")->isVisible());
+        click("storagePreview");
+        QTRY_VERIFY(item("storageClean")->isVisible());
+        QCOMPARE(fixture.cleanups, 0);
+        snapshot("storage-estimate", "settingsSurface");
+        click("storageCancel");
+        QTRY_COMPARE(fixture.releases, 1);
+        QCOMPARE(fixture.cleanups, 0);
+        click("storagePreview");
+        QTRY_VERIFY(item("storageClean")->isVisible());
+        click("storageClean");
+        click("settings-cancel");
+        QCOMPARE(fixture.cleanups, 0);
+        click("storageClean");
+        click("settings-confirm");
+        QTRY_COMPARE(fixture.cleanups, 1);
+        QCOMPARE(fixture.cleanup["action"].toString(), "temporary");
+        QCOMPARE(fixture.cleanup["confirmation"].toString(), QString(64, 'b'));
+        QCOMPARE(fixture.cleanup["ids"].toArray(), (QJsonArray{2, 4}));
+        QVERIFY(fixture.cleanup["acceptLoss"].toBool());
+        QTRY_VERIFY(item("storagePreview")->isVisible());
+        QTRY_VERIFY(item("storageJobReport")->property("text").toString().contains("10"));
+
+        settingsTab(1);
+        QTRY_VERIFY(item("pref-interruptedEnabled") && item("pref-interruptedEnabled")->isVisible());
+        QVERIFY(!item("pref-interruptedEnabled")->property("checked").toBool());
+        QVERIFY(!item("pref-interruptedDays")->isEnabled());
+        click("pref-interruptedEnabled");
+        click("settings-cancel");
+        QVERIFY(!item("pref-interruptedDays")->isEnabled());
+        click("pref-interruptedEnabled");
+        click("settings-confirm");
+        QTRY_VERIFY(item("pref-interruptedDays")->isEnabled());
+        snapshot("storage-auto", "settingsSurface");
+        settingsTab(2);
+        choose("storageProject", Qt::Key_End);
+        QTRY_VERIFY(item("pref-runGiB/north"));
+        scrollToSetting("pref-runGiB/north");
+        click("pref-runGiB/north");
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_5);
+        QTest::keyClick(window, Qt::Key_0);
+        QTRY_VERIFY(!item("applySettings")->isEnabled());
+        choose("storageProject", Qt::Key_Home);
+        QTRY_VERIFY(item("pref-runGiB/atlas"));
+        click("fixAccent");
+        QTRY_VERIFY(item("pref-runGiB/north") && item("pref-runGiB/north")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_5);
+        QTRY_VERIFY(item("applySettings")->isEnabled());
+        snapshot("storage-limits", "settingsSurface");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(fixture.edit["revision"].toInt(), 4);
+        QVERIFY(fixture.edit["policy"].toObject()["interruptedEnabled"].toBool());
+        const auto updates = fixture.edit["projects"].toArray();
+        QCOMPARE(updates.size(), 1);
+        QCOMPARE(updates[0].toObject()["id"].toString(), "north");
+        QCOMPARE(updates[0].toObject()["runGiB"].toInt(), 5);
+    }
+
+    /**
      * Тестовый HTTP-сервер проверяет сквозной путь от доступного элемента
      * на экране до подтверждения сервера. Реальные установки не участвуют.
      */
@@ -5821,7 +5933,7 @@ private slots:
             {"appearance", 3}, {"sidebars", 2}, {"messages", 3}, {"editor", 2},
             {"alerts", 2}, {"shortcuts", 2},
             {"automation", 6}, {"integrations", 5}, {"tools", 3}, {"speech", 3}, {"plugins", 2},
-            {"system", 5}, {"connection", 3}, {"agents", 7}, {"about", 3}
+            {"storage", 3}, {"system", 5}, {"connection", 3}, {"agents", 7}, {"about", 3}
         };
         for (const auto &[name, count] : sections) {
             click("section-" + name);

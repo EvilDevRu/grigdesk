@@ -31,6 +31,7 @@ QtObject {
         ["tools", "tools", "terminal", ["docker", "prefGit", "showcase"]],
         ["speech", "prefSpeech", "mic", ["prefVoice", "prefMeetings", "prefVoiceModels"]],
         ["plugins", "prefPlugins", "puzzle", ["prefInstalled", "prefCatalog"]],
+        ["storage", "prefStorage", "db", ["prefOverview", "prefStorageAuto", "prefLimits"]],
         ["system", "system", "options", ["prefStart", "prefNetwork", "prefUpdates",
             "prefProcesses", "prefDiagnostic"]]
     ]
@@ -167,6 +168,22 @@ QtObject {
             ["resident", "prefResident"],
             ["keepAliveMin", "prefKeepMinutes", "number", "", 0, 60]
         ]),
+        group("storage", 1, "storage", [
+            ["enabled", "prefStorageEnabled", "toggle", "prefStorageEnabledHint"],
+            ["temporaryHours", "prefStorageHours", "number", "prefStorageHoursHint", 0, 87600],
+            ["resultDays", "prefStorageDays", "number", "prefStorageDaysHint", 0, 3650],
+            ["interruptedEnabled", "prefStorageInterrupted", "toggle", "prefStorageInterruptedHint",
+                0, 1, "prefStorageInterruptedConfirm"],
+            ["interruptedDays", "prefStorageInterruptedDays", "number", "prefStorageAgeHint", 1, 3650],
+            ["highGiB", "prefStorageHigh", "number", "prefStorageHighHint", 0, 1000000],
+            ["lowGiB", "prefStorageLow", "number", "prefStorageLowHint", 0, 1000000],
+            ["freeGiB", "prefStorageFree", "number", "prefStorageFreeHint", 0, 1000000]
+        ]),
+        group("storage", 2, "storage", [
+            ["warnGiB", "prefStorageWarn", "number", "prefStorageWarnHint", 0, 1000000],
+            ["reserveGiB", "prefStorageReserve", "number", "prefStorageReserveHint", 0, 1000000],
+            ["maxRunGiB", "prefStorageMax", "number", "prefStorageMaxHint", 0, 1000000]
+        ]),
         group("system", 0, "autostart", [["enabled", "prefAutostart", "toggle", "prefAutostartHint"]]),
         group("system", 0, "vpn", [
             ["requireVpn", "prefVpn", "toggle", "prefVpnHint"],
@@ -195,7 +212,8 @@ QtObject {
             type: row[2] || "toggle",
             hint: labels[row[3]] || "",
             min: row[4] ?? 0,
-            max: row[5] ?? 2147483647
+            max: row[5] ?? 2147483647,
+            confirmOn: row[6] ? labels[row[6]] : ""
         }))
     }
 
@@ -319,6 +337,8 @@ QtObject {
             "agents/6": labels.prefSearchMcp,
             "connection/1": labels.prefSearchDevices,
             "plugins/0": labels.prefSearchPlugins,
+            "storage/0": labels.prefSearchStorage,
+            "storage/2": labels.prefSearchQuotas,
             "system/3": labels.prefSearchProcesses
         }
         const entries = []

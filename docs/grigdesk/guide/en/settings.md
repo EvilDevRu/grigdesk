@@ -182,7 +182,33 @@ means a hidden partition is nearly full. Free space turns red below 10 GB and ye
 below 30 GB. Hover a row to see the full path, used and total space and the percentage
 used. In a short window the content scrolls while the title stays in place.
 
-To check artifact folder sizes, use the [server terminal](data-and-backups.md#find-what-takes-up-space).
+## Storage
+
+Open **Settings → Server → Storage** and check the machine name. This section requires
+a GrigDesk server on Linux with storage settings support. A connected phone shows the
+same server's storage.
+
+- **Overview** shows free space on the artifact volume, the last automatic check and
+  the last manual cleanup. Refresh reads existing figures. Select **Measure usage**
+  to count results, temporary files, cache and other data. See
+  [Clean up in Settings](data-and-backups.md#clean-up-in-settings) for manual cleanup.
+- **Auto cleanup** applies to all projects and to chats outside projects. Set expiry
+  times for temporary files and results. Interrupted runs have a separate switch
+  with confirmation and a separate retention period. Check the
+  [cleanup rules](data-and-backups.md#automatic-cleanup) before shortening a period.
+  Existing files can expire at the next check.
+- **Limits** lets you set a size warning, a free space reserve and a limit per run.
+  Under **Project quotas**, select a project and set the total for its runs and the
+  limit for one run. Each limit is in GiB. Set a limit to 0 to disable it.
+  The lower of the server and project run limits applies. A project's limit per run
+  cannot exceed its total quota.
+
+Edit several projects and select **Apply** once. If settings changed on another device,
+review the current values before saving again. No restart is required after saving.
+
+By default, the chat shows a warning at 10 GiB. Hard limits are off by default. They
+apply to new runs even when automatic cleanup is off. GrigDesk may refuse to start a
+run or stop it if space is insufficient. Files already written stay on disk.
 
 ## Limits and recovery
 

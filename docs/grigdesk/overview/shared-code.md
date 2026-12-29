@@ -108,6 +108,8 @@ TypeScript должны согласовываться с API. Их совмес
 Примеры в `modules/settings/UiKit.qml` используют эти же компоненты.
 В `ui/services/Commands.qml` собраны клавиши и их подписи, в `Format.qml` — местные
 даты, время, экранирование подсказок и выделение ссылок и команд из сообщений.
+`Format.binarySize` переводит байты в двоичные единицы для Docker и хранилища.
+Подписи единиц и язык разделителя передаёт вызывающая панель.
 `ui/services/DeviceProfile.qml` хранит один экземпляр `Profile` для окна подключения
 и рабочего окна. Его настройки содержат в том числе акцент и язык устройства.
 Карточка, доска и верхняя панель используют `Format.elapsed` для длительности сессии.
@@ -174,10 +176,11 @@ TypeScript должны согласовываться с API. Их совмес
 | `server/src/lib/chat/visionModel.ts` | Выбор vision-модели из живого каталога провайдера по `inputModalities`: первая чат-пригодная запись, без модели в UI |
 | `server/src/lib/runnerState.ts` | `profileRunnerSpeed` проверяет скорость в настройках профиля и графе |
 | `server/src/lib/chat/visionRoots.ts:chatVisionRoots` | Корни vision-инструмента: рабочая область разговора, вложения и только собственные артефакты запусков; общая папка артефактов прав чтения не даёт |
-| `shared/runtime/storageCleanup.ts` | Контракты [хранилища проекта](../server/project-storage.md), действия, предел выбора, пороги и расчёт свободного места для хода |
+| `shared/runtime/storageCleanup.ts` | Контракты [хранилища проекта](../server/project-storage.md), действия, выбор категорий, настройки машины и расчёт резерва для хода |
 | `shared/node/storageFolders.ts` | Проверка и удаление тем и запусков по дескрипторам, учёт общих inode в серверном API, ctl и при автоматической очистке |
 | `shared/node/artifactLocks.ts` | Блокировки сборок, проверка владельцев, исключения для файлов зависимостей и защита связанных ворктри |
-| `server/src/lib/storageCleanup.ts` | [Общий сервис окна и ctl](../server/storage-cleanup.md), снимки, расчёт, проверка подтверждения, исполнение и журнал |
+| `server/src/lib/storageCleanup.ts` | [Общий сервис окна и ctl](../server/storage-cleanup.md), снимки, выбор категории, расчёт, проверка подтверждения, исполнение и журнал |
+| `server/src/lib/storageBudget.ts` | Общая ревизия настроек машины и отдельных проектов, выдача резерва и контроль квот |
 | `server/src/lib/qwen/workspace.ts:resolveQwenWorkspace` | Общая для адаптера и runtime проверка физических рабочих корней Qwen, сортировка и удаление повторов, отказ корня внутри скрываемых `.env`/`.qwen` |
 | `server/src/lib/qwen/steps.ts:createQwenSteps`, `createQwenTextSteps` | Раздельные буферы участников, parent инструментов, id смыслового блока и однократный flush при границе/выходе; общий `foldChatSteps` отображает legacy-дельты по capability адаптера |
 | `browser/serverBrowserContracts.ts` | Список серверных вкладок, снимки и закрытый набор действий человека из панели Qt |
