@@ -1383,11 +1383,16 @@ export async function spawnRouteEngine(config: RouteConfig, {
   } catch (error) {
     await rollback();
 
+    // Отказ сервиса доступа получен до подготовки движка. Неизвестную ошибку
+    // или обрыв отката нельзя выдавать за подтверждённый отказ до передачи.
+    const code = (error as { code?: string } | null)?.code;
+
     return {
       ok: false,
       unit: null,
       logFile,
       logOffset,
+      ...(code === 'access_busy' || code === 'access_auth_required' ? { failedBeforeSpawn: true } : {}),
       message: (error as Error).message,
     };
   }

@@ -8,7 +8,7 @@ import {
   describeDarwinCleanup, inspectDarwinTaskRuntime, readDarwinTaskOwnership, type FactoryAdmissionSnapshot,
 } from '../lib/factoryDarwinInventory.ts';
 import type { OwnershipPaths } from '../lib/factoryDarwinOwnershipRoots.ts';
-import type { FactoryCleanupAction } from '../../../shared/runtime/factoryOwnership.ts';
+import { FACTORY_TASK_ID, type FactoryCleanupAction } from '../../../shared/runtime/factoryOwnership.ts';
 import { runtimeKind } from '../lib/runtimePaths.ts';
 // FactoryStateAdapter — единственная точка чтения состояния фабрики.
 // Изолирует хрупкий файловый источник (`factory/state` в папке данных) от остального
@@ -270,6 +270,55 @@ export class FactoryStateAdapter {
       task: String(task),
       registry: projection,
     });
+  }
+
+  /**
+   * После удаления стенда архив даёт только проекцию для сверки с журналом.
+   * Освободить доступ можно по итогу точной попытки. Курсора остановки в архиве недостаточно.
+   */
+  async readArchivedTerminal(task: string, attempt?: string, launchId?: string) {
+    if (!this.controlDir || !FACTORY_TASK_ID.test(task)) {
+      return null;
+    }
+
+    const directory = await this.taskStateDir(task);
+    const limit = 1048576;
+    const text = await readContainedText(directory, `archive/t${task}.pipeline`, limit);
+
+    if (!text || text.length > limit) {
+      return null;
+    }
+
+    const registry = parsePipeline(text);
+
+    if (attempt !== undefined && registry.ATTEMPT_ID !== attempt) {
+      return null;
+    }
+
+    const ledger = await this.readTrustedAttempt(task, registry);
+
+    if (!ledger.terminal || launchId && ledger.queueDispatchId && ledger.queueDispatchId !== launchId) {
+      return null;
+    }
+
+    // Указатель живой попытки, даже той же самой, означает незаконченный переход.
+    // Проверяем и саму запись реестра, чтобы не принять битую ссылку за отсутствие файла.
+    for (const file of [
+      path.join(directory, `t${task}.pipeline`),
+      path.join(this.controlDir, 'protocol-v2', 'tasks', `t${task}`, 'active-attempt.json'),
+    ]) {
+      try {
+        await fsp.lstat(file);
+
+        return null;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw error;
+        }
+      }
+    }
+
+    return ledger;
   }
 
   /**

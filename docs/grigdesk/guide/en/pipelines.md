@@ -27,6 +27,8 @@ reservation is released, and an open attempt in the engine ledger is closed by t
 abandon. A task that never launched answers “not found”. The
 outcome is written to the server log with the unit exit code; no server restart is needed.
 GrigDesk holds a repeat launch while it cannot verify the unit state.
+If [executor access](access-profiles.md) was unavailable before the engine started,
+resolve the access issue and try again. GrigDesk checks that no other run has started.
 The task card shows warnings alongside the launch confirmation. A tracker warning about
 missing comments means the agent received the ticket without them.
 

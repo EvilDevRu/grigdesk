@@ -15,6 +15,7 @@ import { codexModelFixture } from '../helpers/factoryStageModelMetadata.mjs';
 import { cliJson, sourceRoot, writeStageMetadataScope } from '../helpers/stageRunnerSettingsFixture.mjs';
 import codex from '../../server/src/lib/executors/codex.ts';
 import { executableIdentity } from '../../server/src/lib/providerInstall/executableIdentity.ts';
+import { archiveTaskFiles } from '../../server/src/lib/taskArtifacts.ts';
 import {
   expectAttempt, prepareCommandServer, prepareIsolatedCommandWorkspace,
 } from './helpers/factoryGoRuntime.mts';
@@ -138,6 +139,28 @@ test('AP20_pipeline_pin: systemd и detached сохраняют выбранны
     });
   }
 });
+
+/**
+ * Воспроизводим закрытие и снос стенда без запуска движка. Доверенный итог
+ * хранится в control отдельно от доступной исполнителю проекции.
+ */
+async function abandonAttempt(controlDir, attempt) {
+  const taskRoot = path.join(controlDir, 'protocol-v2/tasks/t7');
+  const terminal = JSON.stringify({
+    schema: 1,
+    protocolVersion: 2,
+    taskId: '7',
+    attemptId: attempt,
+    state: 'abandoned',
+    closedAt: '2026-08-02T13:00:00Z',
+    reason: 'Стенд удалён',
+  });
+  const hash = createHash('sha256').update(terminal).digest('hex');
+  const record = path.join(taskRoot, 'attempts', attempt, `terminal.${hash}.json`);
+
+  await fs.writeFile(record, terminal, { mode: 0o400 });
+  await fs.rm(path.join(taskRoot, 'active-attempt.json'));
+}
 
 /**
  * Движок вышел до реестра (код 73 от занятого стенда): сервер обязан снять
@@ -264,7 +287,93 @@ test('AP21_orphan_pin: ранний выход движка освобождае
     assert.equal(resumed.capture.env.DEEPSEEK_API_KEY, OLD_KEY);
     assert.equal((await readPin()).attempt, attempt);
     await worker('factory-pause');
+
+    // Отказ в доступе до передачи движку не должен оставлять ложную отметку запуска.
+    await abandonAttempt(ledger.adapter.controlDir, attempt);
+    await archiveTaskFiles('7', ledger.adapter.stateDir);
+    await fs.writeFile(pinFile, JSON.stringify({ ...sealed, attempt: `a_${'b'.repeat(32)}` }));
+
+    const denied = await worker('factory-http-launch');
+
+    assert.equal(denied.result.status, 500);
+    assert.match(denied.result.body.message, /Другая попытка/);
+    await fs.writeFile(pinFile, JSON.stringify(sealed));
+    await fs.writeFile(path.join(root, 'factory-early-exit'), '');
+
+    const retry = await worker('factory-http-launch');
+
+    assert.equal(retry.result.status, 500, JSON.stringify(retry.result));
+    assert.match(retry.result.body.message, /прогон не стартовал/);
+    await assert.rejects(fs.stat(pinFile), { code: 'ENOENT' });
   });
+
+/**
+ * После сноса стенда проекция уезжает в архив. До записи итога движком даже
+ * остановленный курсор из архива не должен освобождать подтверждённое закрепление.
+ */
+test('AP22_archived_pin: после архивации только итог точной попытки освобождает доступ', async (t) => {
+  const { adapter } = await factoryDecisionFixture(t, { before: { state: 'stopped' } });
+  const { stateDir, controlDir, profilesDir } = adapter;
+  const fixture = await profileFixture(t, {
+    config: {
+      stateDir,
+      factoryControlDir: controlDir,
+      profilesDir,
+    },
+  });
+  const service = fixture.app.accessProfiles;
+  const provider = 'synthetic-access';
+  const { attempt } = await adapter.readTrustedAttempt('7');
+  const file = path.join(service.store.directory(provider), 'pipelines/7.json');
+  const launch = () => service.pinPipeline(provider, '7', null, 'next-dispatch');
+  const busy = { code: 'access_busy', statusCode: 409 };
+
+  // Исполнитель, добавленный при продолжении, закреплён за попыткой без launchId.
+  await service.pinPipeline(provider, '7', attempt);
+  await archiveTaskFiles('7', stateDir);
+  assert.equal((await profiles(fixture)).switchAllowed, false);
+  await assert.rejects(launch(), busy);
+
+  const activeFile = path.join(controlDir, 'protocol-v2/tasks/t7/active-attempt.json');
+  const active = await fs.readFile(activeFile);
+
+  await abandonAttempt(controlDir, attempt);
+  await fs.writeFile(activeFile, active, { mode: 0o400 });
+  await assert.rejects(launch(), busy);
+  await fs.rm(activeFile);
+
+  const pin = JSON.parse(await fs.readFile(file, 'utf8'));
+  const another = `a_${'b'.repeat(32)}`;
+
+  const mismatched = await service.store.locked(provider,
+    () => service.releaseClosedPipelinePin(provider, '7', another));
+
+  assert.equal(mismatched, false);
+  await fs.writeFile(file, JSON.stringify({ ...pin, attempt: another }));
+  await assert.rejects(launch(), busy);
+  assert.equal((await profiles(fixture)).switchAllowed, false);
+  await fs.writeFile(file, JSON.stringify(pin));
+
+  // Повреждение текущего реестра запрещает использовать даже подлинный архив.
+  const current = path.join(stateDir, 't7.pipeline');
+  const archived = path.join(stateDir, 'archive/t7.pipeline');
+  const projection = await fs.readFile(archived);
+
+  await fs.writeFile(current, 'broken');
+  await assert.rejects(launch(), busy);
+  await fs.rm(current);
+  await fs.writeFile(archived, 'broken');
+  await assert.rejects(launch(), busy);
+  await fs.writeFile(archived, projection);
+  await launch();
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).launchId, 'next-dispatch');
+  assert.equal((await profiles(fixture)).switchAllowed, false);
+
+  // Переключение профиля независимо сверяет то же старое закрепление.
+  await fs.writeFile(file, JSON.stringify(pin));
+  assert.equal((await profiles(fixture)).switchAllowed, true);
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+});
 
 test('закреплённый доступ выбирает свою копию CLI для каталога скорости', { timeout: 120_000 }, async (t) => {
   const fx = await codexModelFixture(t);

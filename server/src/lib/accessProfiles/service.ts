@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { processOwnerState } from '../../../../shared/node/directoryLock.ts';
 import { readDarwinProcessIdentity } from '../../../../shared/node/processIdentity.ts';
 import { readWindowsProcessStart } from '../../../../shared/node/windowsProcessIdentity.ts';
+import { FACTORY_TASK_ID } from '../../../../shared/runtime/factoryOwnership.ts';
 import type { DirectoryLockOwner } from '../../../../shared/node/directoryLock.ts';
 import type {
   AccessAttempt, AccessProfileList, AccessSnapshot,
@@ -341,16 +342,11 @@ export class AccessProfileService {
     await fs.mkdir(pipelines, { recursive: true, mode: 0o700 });
 
     for (const name of await fs.readdir(pipelines)) {
-      const file = path.join(pipelines, name);
-      const pin = await readPrivate<PipelineAccess>(file);
-      const ledger = pin && await this.pipelineLedger(pin.task);
+      const task = path.basename(name, '.json');
 
-      if (!pin || !ledger || pin.attempt && pin.attempt !== ledger.attempt
-        || !ledger.terminal && ledger.cursor?.state !== 'stopped') {
+      if (name !== `${task}.json` || !await this.releaseClosedPipelinePin(provider, task)) {
         throw accessError(409, 'access_busy', 'Доступ закреплён за незавершённым конвейером.');
       }
-
-      await fs.rm(file);
     }
 
     const directory = path.join(this.store.directory(provider), 'reservations');
@@ -373,6 +369,34 @@ export class AccessProfileService {
         throw accessError(409, 'access_busy', 'Исполнитель занят ходом, фоном или ожидающим заданием.');
       }
     }
+  }
+
+  /**
+   * Под блокировкой исполнителя обе операции сверяют закрепление с итогом одной попытки.
+   * При замене проверяем также, что сохранилась именно та попытка, которую собирались снять.
+   */
+  async releaseClosedPipelinePin(provider: string, task: string, expectedAttempt?: string) {
+    if (!FACTORY_TASK_ID.test(task)) {
+      return false;
+    }
+
+    const file = path.join(this.store.directory(provider), 'pipelines', `${task}.json`);
+    const pin = await readPrivate<PipelineAccess>(file);
+
+    if (!pin || pin.task !== task || expectedAttempt !== undefined && pin.attempt !== expectedAttempt) {
+      return false;
+    }
+
+    const { ledger } = await this.pipelineLedgerState(task, pin);
+
+    if (!ledger || pin.attempt && pin.attempt !== ledger.attempt
+      || !ledger.terminal && ledger.cursor?.state !== 'stopped') {
+      return false;
+    }
+
+    await fs.rm(file);
+
+    return true;
   }
 
   /**
@@ -416,7 +440,7 @@ export class AccessProfileService {
    */
   async pinPipeline(provider: string, task: string, attempt: string | null,
     launchId?: string): Promise<NodeJS.ProcessEnv> {
-    if (!/^[1-9][0-9]{0,18}$/u.test(task)) {
+    if (!FACTORY_TASK_ID.test(task)) {
       throw accessError(400, 'invalid_task', 'Неверная задача конвейера.');
     }
 
@@ -427,12 +451,15 @@ export class AccessProfileService {
       const existing = await readPrivate<PipelineAccess>(file);
 
       if (existing) {
-        const { ledger, absent } = await this.pipelineLedgerState(task);
         const sameAttempt = !attempt || !existing.attempt || existing.attempt === attempt;
-        const sameLaunch = !launchId || !existing.launchId || existing.launchId === launchId;
+        // Участник, добавленный на паузе, может не иметь launchId. Новый запуск
+        // обязан сверить его попытку, даже если продолжение шло без номера запуска.
+        const sameLaunch = !launchId || existing.launchId === launchId;
 
         if (sameAttempt && sameLaunch) {
           if (attempt && !existing.attempt) {
+            const ledger = await this.pipelineLedger(task);
+
             if (!ledger || ledger.attempt !== attempt) {
               throw accessError(409, 'access_busy', 'Не подтверждена попытка закреплённого конвейера.');
             }
@@ -445,6 +472,7 @@ export class AccessProfileService {
         }
 
         if (!existing.attempt) {
+          const { ledger, absent } = await this.pipelineLedgerState(task);
           const resolution = unsealedPinResolution(existing, attempt, ledger, absent);
 
           if (resolution.kind === 'seal') {
@@ -457,12 +485,11 @@ export class AccessProfileService {
           if (resolution.kind === 'busy') {
             throw accessError(409, 'access_busy', 'Другая попытка уже использует этот доступ.');
           }
-        } else if (!ledger || ledger.attempt !== existing.attempt
-          || !ledger.terminal && ledger.cursor?.state !== 'stopped') {
+
+          await fs.rm(file);
+        } else if (!await this.releaseClosedPipelinePin(provider, task, existing.attempt)) {
           throw accessError(409, 'access_busy', 'Другая попытка уже использует этот доступ.');
         }
-
-        await fs.rm(file);
       }
 
       await this.assertNoLogin(provider, manifest);
@@ -495,11 +522,11 @@ export class AccessProfileService {
   }
 
   /**
-   * Отсутствующий реестр (ENOENT) означает «попытки не было»; любой другой отказ чтения —
-   * неизвестность, которая не разрешает заменить закрепление. Различение нужно только
-   * неподтверждённому закреплению: у него нет попытки, которую можно сверить с журналом.
+   * Только отсутствие текущего реестра позволяет проверить архив для снятия закрепления.
+   * Подтверждение запуска и продолжение никогда не используют архив. Ошибки чтения самого
+   * журнала не означают, что реестр отсутствует.
    */
-  async pipelineLedgerState(task: string): Promise<{
+  async pipelineLedgerState(task: string, releasing?: PipelineAccess): Promise<{
     ledger: Awaited<ReturnType<FactoryStateAdapter['readTrustedAttempt']>> | null;
     absent: boolean;
   }> {
@@ -509,11 +536,26 @@ export class AccessProfileService {
       profilesDir: String(this.config.profilesDir),
     });
 
+    let projection;
+
     try {
-      return { ledger: await factory.readTrustedAttempt(task), absent: false };
+      projection = await factory.readRegistry(task);
     } catch (error) {
-      return { ledger: null, absent: (error as { code?: unknown } | null)?.code === 'ENOENT' };
+      const absent = (error as NodeJS.ErrnoException)?.code === 'ENOENT';
+
+      if (!absent || !releasing?.attempt) {
+        return { ledger: null, absent };
+      }
+
+      const ledger = await factory.readArchivedTerminal(task, releasing.attempt, releasing.launchId)
+        .catch(() => null);
+
+      return { ledger, absent: false };
     }
+
+    const ledger = await factory.readTrustedAttempt(task, projection.registry).catch(() => null);
+
+    return { ledger, absent: false };
   }
 
   /**

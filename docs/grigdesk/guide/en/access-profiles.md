@@ -32,6 +32,10 @@ a paused pipeline also holds access. Disabled buttons explain why and update aut
 A launch that never happened (the engine exited before creating an attempt, for example because the stand
 was busy) does not hold the pin: the task can be launched again right away with the currently selected profile.
 
+After you tear down an environment, GrigDesk checks the archived record against the engine ledger.
+Once the ledger confirms that the previous attempt ended, you can switch profiles or launch the task
+again. Access stays pinned if GrigDesk cannot confirm that the attempt ended.
+
 "Sign-in required" appears when an executor call was rejected for authorization.
 A later successful quota check with the same connection clears the mark automatically:
 access is proven by the profile's current credentials, which are never substituted.

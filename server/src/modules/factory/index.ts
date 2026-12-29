@@ -1643,10 +1643,10 @@ async function factoryModule(
   }
 
   /**
-   * Повтор после отказа подготовки требует отсутствия всех артефактов запуска.
-   * Только ENOENT доказывает отсутствие: ошибки чтения и любые остатки сохраняют pending.
+   * Для повтора после отказа до передачи движку нужен свободный слот и отсутствие прогона.
+   * Остаток control допустим только для доказанно закрытой архивной попытки другого запуска.
    */
-  async function launchArtifactsAbsent(id: string): Promise<boolean> {
+  async function launchArtifactsAbsent(id: string, dispatchId?: string): Promise<boolean> {
     try {
       await factoryState.readRegistry(id);
 
@@ -1657,18 +1657,27 @@ async function factoryModule(
       }
     }
 
-    for (const artifact of [
-      path.join(config.factoryControlDir, 'protocol-v2', 'tasks', `t${id}`),
-      path.join(config.stateDir, 'slots', `t${id}.json`),
-    ]) {
+    const taskRoot = path.join(config.factoryControlDir, 'protocol-v2', 'tasks', `t${id}`);
+
+    for (const artifact of [path.join(config.stateDir, 'slots', `t${id}.json`), taskRoot]) {
       try {
         await fs.lstat(artifact);
+      } catch (error) {
+        if (registryIsMissing(error)) {
+          continue;
+        }
 
         return false;
-      } catch (error) {
-        if (!registryIsMissing(error)) {
-          return false;
-        }
+      }
+
+      if (artifact !== taskRoot || !dispatchId || !factoryState.readArchivedTerminal) {
+        return false;
+      }
+
+      const previous = await factoryState.readArchivedTerminal(id).catch(() => null);
+
+      if (!previous || previous.queueDispatchId === dispatchId) {
+        return false;
       }
     }
 
@@ -1808,7 +1817,7 @@ async function factoryModule(
 
       const launchNotStarted = launch.failedBeforeSpawn === true
         && (slot.source === 'none' || slot.source === 'new')
-        && await launchArtifactsAbsent(id);
+        && await launchArtifactsAbsent(id, dispatchId);
 
       if (launch.failure?.error === 'catalog_changed') {
         return {
@@ -2499,7 +2508,7 @@ async function factoryModule(
     // маркер висел до перезапуска сервера, и задача запиралась ответом `run_exists`
     // из-за чужого CLI: `inspectLaunchState` видит `absent` и marker снять не может.
     // Отказ подготовки допускает повтор по отдельному proof: launcher не дошёл до
-    // spawn, rollback завершён, реестр/control/резервация отсутствуют. Сам по себе
+    // spawn, rollback завершён, следов нового прогона и резервации нет. Сам по себе
     // invalid или runner_preflight_failed этого не доказывает: после передачи движку
     // и при ошибке чтения артефактов pending сохраняется.
     const provenPreSideEffect = (result.status === 409 && result.body?.outcome === 'no_slot')
