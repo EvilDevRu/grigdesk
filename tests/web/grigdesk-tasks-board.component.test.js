@@ -345,7 +345,8 @@ test('PHONE-HEADER: реальная форма создания наследу�
 
   const title = fx.wrapper.get('.new-task-title').element;
 
-  assert.equal(fx.browser.getComputedStyle(title).fontSize, '12px');
+  // happy-dom может оставить разность в --font-md в виде выражения calc().
+  assert.match(fx.browser.getComputedStyle(title).fontSize, /^(?:12px|calc\(13px - 1px\))$/u);
   assert.equal(fx.browser.getComputedStyle(title).fontWeight, '500');
   fx.browser.happyDOM.setWindowSize({ width: 1280, height: 900 });
   style.textContent = cssText;
