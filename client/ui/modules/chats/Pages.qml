@@ -1,4 +1,5 @@
 import QtQuick
+import "../../services"
 
 ListModel {
     id: pages
@@ -12,6 +13,7 @@ ListModel {
     property bool turnReady: false
     property bool inTurnReady: false
     property var summary: ({})
+    property date today: new Date()
     // Вставки поверх снимка не должны увеличивать число страниц при следующей сверке.
     property int localCards: 0
     property string cursor: ""
@@ -200,6 +202,21 @@ ListModel {
         request("")
     }
 
+    // В полночь группы меняются и без ответа сервера. В переписке
+    // даты по-прежнему вычисляют сами строки сообщений.
+    onTodayChanged: {
+        if (query.kind !== "list") {
+            return
+        }
+
+        for (let i = 0; i < count; ++i) {
+            const row = get(i)
+            if (!row.pinned) {
+                setProperty(i, "groupName", Format.day(row.updated, today))
+            }
+        }
+    }
+
     function card(head) {
         return {
             id: head.id,
@@ -211,6 +228,7 @@ ListModel {
             preview: head.previewSource,
             interrupted: !!head.interrupted,
             updated: head.updatedAt,
+            groupName: head.pinned ? "pinned" : Format.day(head.updatedAt, today),
             revision: head.revision || 0,
             pinned: head.pinned,
             unread: head.unread

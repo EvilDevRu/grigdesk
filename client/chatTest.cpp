@@ -4730,6 +4730,89 @@ NODE
     }
 
     /**
+     * После открепления первой карточки третья остаётся на месте, но её сосед
+     * сверху меняется. Заголовок дня должен перейти к откреплённому чату.
+     */
+    void chatListUnpin() {
+        QVERIFY(ConnectionFixture::isolated());
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+
+        const QDateTime noon(QDate::currentDate(), QTime(12, 0));
+        const auto today = noon.toMSecsSinceEpoch();
+        const auto yesterday = noon.addDays(-1).toMSecsSinceEpoch();
+        const auto card = [](const QString &id, const QString &title, qint64 updated, bool pinned = false) {
+            return QJsonObject{
+                {"id", id},
+                {"title", title},
+                {"updatedAt", updated},
+                {"pinned", pinned}
+            };
+        };
+        auto release = card("release", "Подготовка релиза", today, true);
+
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) {
+            if (path == ConnectionFixture::history && request.startsWith("PATCH ")) {
+                release["pinned"] = false;
+                return QJsonDocument(QJsonObject{{"head", release}}).toJson();
+            }
+            if (path != "/api/chat/store/list" || request.contains("working=1")) {
+                return QByteArray();
+            }
+
+            QJsonArray rows{
+                card("notes", "Заметки", 0, true),
+                card("plan", "План", today),
+                card("report", "Отчёт", yesterday)
+            };
+            rows.insert(release["pinned"].toBool() ? 0 : 1, release);
+
+            return QJsonDocument(QJsonObject{
+                {"listProtocol", 2},
+                {"historyWindowProtocol", 1},
+                {"serverHistoryProtocol", 1},
+                {"sessions", rows},
+                {"archived", QJsonArray{}},
+                {"page", QJsonObject{}}
+            }).toJson();
+        };
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QVERIFY(window);
+        const auto heading = [this](int index) {
+            auto *caption = item("group-" + QString::number(index));
+            return caption && caption->isVisible() ? caption->property("text").toString() : QString();
+        };
+
+        QTRY_COMPARE(cardId(2), "plan");
+        QTRY_COMPARE(heading(2), label("today").toUpper());
+
+        const auto point = itemBounds("card-0").center().toPoint();
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, point);
+        click("chat-menu-unpin");
+
+        QTRY_COMPARE(cardId(0), "notes");
+        QCOMPARE(cardId(1), "release");
+        QCOMPARE(cardId(2), "plan");
+        QTRY_COMPARE(heading(1), label("today").toUpper());
+        QTRY_VERIFY(heading(2).isEmpty());
+        QCOMPARE(heading(3), label("yesterday").toUpper());
+        snapshot("chat-list-unpin", "sidebar");
+
+        // Новый день наступает без повторного чтения карточек.
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk && desk->setProperty("today", noon.addDays(1)));
+        QVERIFY(QMetaObject::invokeMethod(item("list"), "forceLayout"));
+        QCOMPARE(heading(0), label("pinned").toUpper());
+        QCOMPARE(heading(1), label("yesterday").toUpper());
+        QVERIFY(heading(2).isEmpty());
+        QCOMPARE(heading(3), label("earlier").toUpper());
+    }
+
+    /**
      * Меню одного чата занимает меньше места. Для группы оставляем ширину
      * под счётчик без переноса команды и сохраняем привязку к правому краю кнопки.
      */

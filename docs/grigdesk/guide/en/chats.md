@@ -458,6 +458,8 @@ Choose **Select** to [act on several chats at once](chat-list-filters.md).
 Pinned chats appear first among matching results in the active list and archive.
 Pins survive archiving and appear in other windows connected to the same server.
 A new answer can move a chat up within its group. The list keeps its position as rows move.
+When you unpin a chat, it returns to **Today**, **Yesterday**, or **Earlier** based on
+its last update. Adjacent chats in the same group share a single heading.
 
 **Multiple chats in one Qt window.** While the agent is working, open or create another
 chat and send a question. You can do this before the first reply arrives. In the chat list,

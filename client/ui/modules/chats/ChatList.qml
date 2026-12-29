@@ -94,10 +94,6 @@ Rectangle {
         reload()
     }
 
-    function group(row) {
-        return row?.pinned ? "pinned" : desk.day(row?.updated || 0)
-    }
-
     component SelectionMark: Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: Skin.sizes.mark
@@ -389,6 +385,9 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 model: sidebar.pages
+                // После move сосед сверху может смениться при прежнем индексе карточки.
+                // ListView обновляет previousSection и для таких строк.
+                section.property: "groupName"
                 spacing: Skin.space.micro
                 Layout.topMargin: Skin.space.sm
                 Layout.leftMargin: -Skin.space.md
@@ -410,6 +409,7 @@ Rectangle {
                     required property bool pinned
                     required property bool unread
                     required property double updated
+                    required property string groupName
 
                     readonly property string key: sidebar.pages.get(index)?.id || ""
                     readonly property var draft: sidebar.desk.drafts.get(key)
@@ -430,13 +430,10 @@ Rectangle {
                     readonly property color rowTone: Qt.tint(Skin.colors.side, surface.color)
 
                     readonly property var prefs: sidebar.desk.appearance
-                    readonly property string groupName: sidebar.group(card)
-                    readonly property bool first: index === 0
-                        || groupName !== sidebar.group(sidebar.pages.get(index - 1))
                     width: list.width - 2
                     Caption {
                         objectName: "group-" + card.index
-                        visible: card.first
+                        visible: card.ListView.section !== card.ListView.previousSection
                         text: sidebar.labels[card.groupName].toUpperCase()
                         leftPadding: Skin.space.md
                         font.pixelSize: Skin.text.overline

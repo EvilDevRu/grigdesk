@@ -198,6 +198,7 @@ FocusScope {
         id: chats
         objectName: "chats"
         reader: area.readers.list
+        today: area.today
         initialList: area.localMode && area.firstLoad
         onLoaded: function(continuation) {
             if (area.firstLoad && !area.localMode && !area.compact && count && !continuation) {
