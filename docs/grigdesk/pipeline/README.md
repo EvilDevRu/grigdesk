@@ -1,5 +1,6 @@
 # Конвейер
 
+- [MiniMax Code в этапах, вход, модели, изоляция команд и условия резерва](../../engine/minimax.md)
 - [Qwen на DeepSeek Harness: каталог усилий, запуск, песочница, status IPC и причины отказов](../../engine/qwen.md)
 
 Читай при изменении запуска, маршрутов, графа, остановок, триажа и арбитра.
@@ -42,7 +43,7 @@
 - [Таймауты агентских узлов](agent-timeouts.md) — порог простоя и необязательный потолок по классу маршрута.
 - [Codex: права общего стенда, Linux-песочница Go и допуск к сдаче](codex-delivery-permissions.md)
 - [Offline-граница DeepSeek: metadata как provider, код 126 и denylist](deepseek-offline-guard.md)
-- [Браузер этапа в Chromium и Electron, CLI/MCP Qwen, Linux-приёмка и граница Windows](browser-transport.md)
+- [Браузер этапа в Chromium и Electron, MCP MiniMax и Qwen, Linux-приёмка и граница Windows](browser-transport.md)
 - [Как усиливать узлы конвейера](node-hardening.md) — входы и результаты, PLAN/SKEPTIC,
   доказательства проверок, повторы, границы GLM и безопасная публикация.
 
@@ -162,11 +163,12 @@
   файловый отказ до запроса reviewer, подтверждённая PR-публикация и возврат закреплённой попытки.
 - [«Продолжить» после failed: остановка ждёт goto без побочных эффектов](failed-resume.md)
 - [Подключение раннера: неявный effort, живой статус Go, fanout и host-диагностика](runner-extension-boundaries.md)
-- [Не все исполнители видны в узле: допуск редактора, прежняя цепочка аварийного переключения и граница GLM](runner-selection-boundaries.md)
+- [Почему в узле видны не все исполнители](runner-selection-boundaries.md) — каталог Go-фабрики,
+  доступность MiniMax Code, выбор в редакторе и аварийное переключение.
 - [«Агент пишет» над намертво вставшим агентом = свежесть журнала считали по mtime](agent-activity-freshness.md)
 - [«Блокирующее замечание» проверяющего узла бывает просто отказом прав](reviewer-permission-denials.md)
 - [«Завис — агент молчит», «узел вернул решение человеку» и «исчерпан бюджет повторов» в одной модалке = три захода убиты по лимиту, а туннель терял половину рукопожатий](retry-timeouts-and-tunnel-failures.md)
-- [Ошибки исполнителей: удержанный журнал Codex, события Qwen и запасной stderr](runner-failure-diagnostics.md)
+- [Ошибки исполнителей: удержанный журнал Codex, события MiniMax и Qwen, запасной stderr](runner-failure-diagnostics.md)
 - [Выбор внешнего CLI: дескриптор, identity и lease](runner-external-cli-launch.md)
 - [«Конвейер оборвался» сразу после «Принять» = окно передачи хода](gate-handoff-window.md)
 - [«Конвейер встал» при живом этапе: правило линейности гасило сам фронт](active-stage-linearity.md)

@@ -134,6 +134,55 @@ test('metadata-revision-changes-with-model-capabilities', async (t) => {
   assert.deepEqual(next.models.find((model) => model.id === native[0].id).efforts, ['low']);
 });
 
+test('MiniMax в узле получает тот же каталог, выбор модели и усилия проверяется до записи', {
+  skip: process.platform !== 'linux',
+}, async (t) => {
+  const fx = await settingsFixture(t);
+  const binary = path.join(fx.root, 'mcode');
+
+  await writeFile(binary, '#!/bin/sh\nexit 97\n', { mode: 0o700 });
+  await writeFile(fx.config, [
+    'RUNNERS_SCHEMA=1', 'CONFIG_REVISION=1', 'RUNNERS_COVERAGE=required',
+    'PROJECT_RUNNER_PRIMARY=codex', 'PROJECT_RUNNER_FAILOVER=', '',
+  ].join('\n'));
+  fx.env.GRIGDESK_MINIMAX_BIN = binary;
+
+  const view = cliJson(fx.cli('options', ['--provider', 'minimax']));
+  const levels = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+  assert.equal(view.inherited.model, 'MiniMax-M4');
+  assert.deepEqual(view.models.map(({ id, efforts }) => [id, efforts]), [
+    ['MiniMax-M4', levels],
+    ['MiniMax-M3.1-Flash', levels],
+    ['MiniMax-M3', ['']],
+  ]);
+
+  const apply = (model, effort) => fx.cli('apply', ['--payload', JSON.stringify({
+    identity: view.identity,
+    expectedRevision: view.revision,
+    expectedRun: null,
+    catalogRevision: view.catalogRevision,
+    requestId: 'minimax-choice',
+    mode: 'next',
+    selection: {
+      primary: 'minimax',
+      parametersFor: 'minimax',
+      model,
+      effort,
+    },
+  })]);
+
+  assert.notEqual(apply('MiniMax-M3', 'high').status, 0);
+  assert.notEqual(apply('foreign', '').status, 0);
+
+  const saved = cliJson(apply('MiniMax-M3.1-Flash', 'xhigh'));
+
+  assert.equal(saved.effective.primary, 'minimax');
+  assert.equal(saved.effective.model, 'MiniMax-M3.1-Flash');
+  assert.equal(saved.effective.effort, 'xhigh');
+  assert.deepEqual(cliJson(fx.cli('show')).selection, saved.selection);
+});
+
 test('kimi-options-use-only-runner-models-and-accepted-efforts', async (t) => {
   const fx = await settingsFixture(t);
 

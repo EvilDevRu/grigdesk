@@ -19,6 +19,8 @@ import {
 test('runner labels remain readable for built-in and future providers', () => {
   assert.equal(providerLabel('claude'), 'Claude');
   assert.equal(providerLabel('codex'), 'Codex');
+  assert.equal(providerLabel('minimax'), 'MiniMax Code');
+  assert.equal(runnerChainLabel({ chain: ['minimax', 'qwen'] }), 'MiniMax Code → Qwen');
   assert.equal(providerLabel('new-ai'), 'New ai');
 });
 

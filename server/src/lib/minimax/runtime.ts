@@ -36,6 +36,7 @@ import {
   MINIMAX_CONFIG_MODEL,
   MINIMAX_CONFIG_PERMISSION,
   MINIMAX_CONTEXT_METRIC,
+  MINIMAX_FACTORY_VERSIONS,
   MINIMAX_PERMISSION_ASK,
   MINIMAX_PERMISSION_FULL,
   MINIMAX_PROVIDER_ID,
@@ -83,6 +84,8 @@ export interface MinimaxMcpServer {
 export interface MinimaxRuntimeDeps {
   spawn?: typeof spawn;
   buildLaunch?: typeof buildMinimaxLaunch;
+  // Этапу обязательны проверенная версия CLI и точное применение всех параметров.
+  factory?: boolean;
 }
 
 interface MinimaxRuntimeLog {
@@ -122,7 +125,7 @@ interface MinimaxSessionInfo {
 
 interface MinimaxInitialized {
   protocolVersion?: number;
-  agentInfo?: { name?: string };
+  agentInfo?: { name?: string; version?: string };
   agentCapabilities?: { sessionCapabilities?: { resume?: object } };
   _meta?: { 'minimax-code/extensions'?: { methods?: unknown } };
 }
@@ -142,6 +145,7 @@ interface MinimaxTurnInput {
   workTools?: { descriptors?: unknown } | null;
   signal?: AbortSignal;
   onStep?: (step: ChatStep) => void;
+  onActivity?: () => void;
   onProgress?: (tokens: number, info?: Record<string, unknown>) => void;
   onPermission?: (ask: Record<string, unknown>) =>
     Promise<MinimaxPermissionAnswer | null | undefined>;
@@ -305,12 +309,10 @@ function extensionMethodsOf(initialized: MinimaxInitialized | null): string[] {
 }
 
 /**
- * Фактическая модель из ответа session/set_config_option. Форма ответа не входит в
- * проверенные факты, поэтому принимаются оба известных имени списка опций. Нет списка
- * или значения — пустая строка, и вызывающий решает сам. Вариант (`#thinking`) — не
- * часть идентификатора модели каталога.
+ * Значение параметра из ответа session/set_config_option в обеих известных формах.
+ * Отсутствующее значение нельзя считать подтверждением выбора этапа.
  */
-function appliedModelOf(result: unknown): unknown {
+function appliedOption(result: unknown, id: string): unknown {
   const reported = result as { configOptions?: unknown; options?: unknown } | null;
   const listed = reported?.configOptions;
   const options = Array.isArray(listed) ? listed : reported?.options;
@@ -320,9 +322,27 @@ function appliedModelOf(result: unknown): unknown {
   }
 
   const option = options.find((entry) => (entry as { id?: unknown } | null)?.id
-    === MINIMAX_CONFIG_MODEL) as { currentValue?: unknown } | undefined;
+    === id) as { currentValue?: unknown } | undefined;
 
   return option?.currentValue;
+}
+
+/**
+ * В изолированном режиме принимаем только версии с проверенным профилем инструментов.
+ * Тот же контракт проверяется без сессии на preflight и в самом запуске перед входом.
+ */
+export function assertMinimaxAgent(value: unknown, factory = false) {
+  const initialized = value as MinimaxInitialized | null;
+
+  if (initialized?.protocolVersion !== 1 || initialized.agentInfo?.name !== MINIMAX_AGENT_NAME
+    || (factory && !MINIMAX_FACTORY_VERSIONS.includes(initialized.agentInfo.version ?? ''))) {
+    throw Object.assign(
+      new Error('MiniMax ACP protocol/version не совпал с проверенным контрактом.'),
+      { code: 'minimax_acp_protocol_mismatch' },
+    );
+  }
+
+  return initialized;
 }
 
 /**
@@ -341,6 +361,28 @@ function confirmedModel(value: unknown): string {
   }
 
   return id;
+}
+
+/**
+ * mcode возвращает снимок настроек после каждого изменения. Проверяем и предыдущие
+ * параметры, чтобы сброс модели при выборе усилия остановил этап до передачи задачи.
+ */
+function assertFactoryConfig(result: unknown, model?: string, effort?: string) {
+  if (appliedOption(result, MINIMAX_CONFIG_PERMISSION) !== MINIMAX_PERMISSION_ASK) {
+    throw Object.assign(new Error('MiniMax Code не подтвердил режим прав этапа.'), {
+      code: 'minimax_permission_unconfirmed',
+    });
+  }
+  if (model && confirmedModel(appliedOption(result, MINIMAX_CONFIG_MODEL)) !== model) {
+    throw Object.assign(new Error('MiniMax Code не подтвердил модель этапа.'), {
+      code: 'minimax_model_unconfirmed',
+    });
+  }
+  if (effort && appliedOption(result, MINIMAX_CONFIG_EFFORT) !== effort) {
+    throw Object.assign(new Error('MiniMax Code не подтвердил усилие этапа.'), {
+      code: 'minimax_effort_unconfirmed',
+    });
+  }
 }
 
 function modelIdOf(value: unknown): string {
@@ -385,6 +427,7 @@ export async function runMinimaxTurn({
   workTools,
   signal,
   onStep,
+  onActivity,
   onProgress,
   onPermission,
   onSessionCreated,
@@ -675,6 +718,10 @@ export async function runMinimaxTurn({
         }
         if (TURN_STARTED_UPDATES.has(String(update.sessionUpdate))) {
           openTurnChannel();
+
+          if (promptState === 'prompt_sent' && !stopped) {
+            onActivity?.();
+          }
         }
 
         stepSink.emitAll(normalizeStep(notification));
@@ -791,16 +838,9 @@ export async function runMinimaxTurn({
 
     signal?.addEventListener('abort', abort, { once: true });
 
-    const initialized = await initializeAcp(acp).catch((error: unknown) => {
+    const initialized = assertMinimaxAgent(await initializeAcp(acp).catch((error: unknown) => {
       throw asTurnError(error);
-    }) as MinimaxInitialized | null;
-
-    if (initialized?.protocolVersion !== 1 || initialized.agentInfo?.name !== MINIMAX_AGENT_NAME) {
-      throw Object.assign(
-        new Error('MiniMax ACP protocol/version не совпал с проверенным контрактом.'),
-        { code: 'minimax_acp_protocol_mismatch' },
-      );
-    }
+    }), deps.factory);
 
     steerSupported = extensionMethodsOf(initialized).includes(MINIMAX_STEER_METHOD);
 
@@ -868,7 +908,11 @@ export async function runMinimaxTurn({
 
     // Режим прав обязателен: без него ход не начинается, ведь иначе агент действовал бы
     // с чужой политикой подтверждений. «План» требует режима самой сессии.
-    await setConfig(MINIMAX_CONFIG_PERMISSION, permissionValueOf(permissionMode));
+    const permissions = await setConfig(MINIMAX_CONFIG_PERMISSION, permissionValueOf(permissionMode));
+
+    if (deps.factory) {
+      assertFactoryConfig(permissions);
+    }
 
     if (opened.modes.includes(modeId)) {
       await acp.request(
@@ -884,9 +928,13 @@ export async function runMinimaxTurn({
     const previousModel = opened.models?.currentModelId;
 
     try {
-      const applied = appliedModelOf(await setConfig(MINIMAX_CONFIG_MODEL, modelValue));
+      const configured = await setConfig(MINIMAX_CONFIG_MODEL, modelValue);
+      const applied = appliedOption(configured, MINIMAX_CONFIG_MODEL);
 
-      if (applied === undefined) {
+      if (deps.factory) {
+        assertFactoryConfig(configured, model);
+        actualModel = model || '';
+      } else if (applied === undefined) {
         // Пустой ответ сохраняет пометку «запрошено». И прежний, и запрошенный
         // варианты должны относиться к подписке, даже если CLI не применил смену.
         confirmedModel(previousModel);
@@ -894,7 +942,7 @@ export async function runMinimaxTurn({
         actualModel = confirmedModel(applied);
       }
     } catch (error) {
-      if (!(error instanceof AcpRpcError)) {
+      if (deps.factory || !(error instanceof AcpRpcError)) {
         throw error;
       }
 
@@ -906,9 +954,17 @@ export async function runMinimaxTurn({
     }
 
     if (effort) {
-      await setConfig(MINIMAX_CONFIG_EFFORT, String(effort)).catch((error: unknown) => {
+      const configured = await setConfig(MINIMAX_CONFIG_EFFORT, String(effort)).catch((error: unknown) => {
+        if (deps.factory) {
+          throw error;
+        }
+
         log?.warn?.({ effort, reason: (error as Error)?.message }, 'MiniMax: усилие не принято сессией');
       });
+
+      if (deps.factory) {
+        assertFactoryConfig(configured, model, effort);
+      }
     }
     if (actualModel) {
       onRunMetadata?.({ actualModelId: actualModel, modelSource: 'session' });
@@ -994,6 +1050,12 @@ export async function runMinimaxTurn({
 
     if (stopped) {
       throw stoppedError();
+    }
+    if (deps.factory && (promptResult?.stopReason !== 'end_turn' || ended?.code !== 0
+      || (served && (served.providerId !== MINIMAX_PROVIDER_ID || responseModel !== model)))) {
+      throw Object.assign(new Error('MiniMax Code не подтвердил завершение хода на выбранной модели.'), {
+        code: 'minimax_turn_incomplete',
+      });
     }
     if (emptyRun && ended?.code && ended.code !== 0) {
       throw Object.assign(

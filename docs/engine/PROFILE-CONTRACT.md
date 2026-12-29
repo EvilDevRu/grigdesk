@@ -56,6 +56,11 @@ bin/factory profile <name> model set DEFAULT codex \
 Primary и failover по умолчанию задаёт проект. Настройки отдельного этапа
 оператор меняет в карточке попытки.
 
+Для [MiniMax Code](minimax.md) идентификатор исполнителя — `minimax`. Например,
+`PROJECT_RUNNER_PRIMARY=minimax` выбирает его основным. Пара
+`MODEL_DEFAULT_MINIMAX_EXACT=MiniMax-M4` и `MODEL_BUILD_MINIMAX_EFFORT=xhigh`
+задаёт модель по умолчанию и усилие роли BUILD. Для M3 усилие оставляют пустым.
+
 Task-level override можно закрепить уже на старте прогона:
 
 ```bash

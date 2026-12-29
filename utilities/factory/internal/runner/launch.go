@@ -85,11 +85,12 @@ type invocation struct {
 	wireHome         string
 	configureBrowser func(context.Context, *host.ProcessLaunch, *browserScope) error
 	captureLogs      func(*runtimeLogs) error
+	finishLogs       func(*runtimeLogs, host.ProcessResult, *AdapterError)
 }
 
 // invoke создаёт verified meta и направляет stderr CLI в run.Dir/stderr.log.
 // Обе операции принадлежат хосту и предшествуют запуску внешней команды.
-func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *AdapterError) {
+func (run Run) invoke(provider string, call invocation) (result host.ProcessResult, failure *AdapterError) {
 	if err := run.checkPhysical(call); err != nil {
 		return host.ProcessResult{}, adapterError(4, err.Error())
 	}
@@ -195,7 +196,7 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 	if call.deferred {
 		stopProgress = run.watchStatusProgress(processCtx)
 	}
-	result := host.RunProcess(processCtx, host.Process{
+	result = host.RunProcess(processCtx, host.Process{
 		Path: call.path, Args: call.args, Dir: call.cwd, Env: env, Files: files,
 		Stdin: stdin, StdoutSink: destination, StderrSink: logs.stderr,
 		Timeout: run.Timeout, IdleTimeout: run.IdleTimeout, Ceiling: run.Ceiling,
@@ -203,6 +204,9 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		RecordOwner: recordOwner, BeforePermit: beforePermit,
 	})
 	stopProgress()
+	if call.finishLogs != nil && result.OwnedTreeClosed {
+		defer func() { call.finishLogs(logs, result, failure) }()
+	}
 	// На Darwin запись нужна серверу для владения сессией после сбоя оркестратора.
 	if unregister != nil && (runtime.GOOS != "darwin" || result.OwnedTreeClosed) {
 		defer func() { _ = unregister() }()
@@ -486,7 +490,7 @@ func (run Run) terminal(result host.ProcessResult, class string) (Outcome, *Adap
 	return outcome, nil
 }
 
-var providerIDs = []string{"claude", "codex", "deepseek", "glm", "kimi", "qwen"}
+var providerIDs = []string{"claude", "codex", "deepseek", "glm", "kimi", "minimax", "qwen"}
 
 func knownProvider(name string) bool {
 	for _, id := range providerIDs {

@@ -8,6 +8,8 @@ import { RETRY_CONTRACT } from '../chat/retryContract.ts';
 export const MINIMAX_PACKAGE_ID = '@minimax-ai/code';
 export const MINIMAX_AGENT_NAME = 'minimax-code';
 export const MINIMAX_TESTED_VERSION = '0.8.8';
+// В этих сборках проверены ещё и изолированный профиль инструментов, вызовы рабочего MCP и выход ACP.
+export const MINIMAX_FACTORY_VERSIONS = Object.freeze([MINIMAX_TESTED_VERSION, '0.9.2', '0.9.3']);
 // Управляемый вход (подписка M Plan / Token Plan) — источник моделей по умолчанию.
 export const MINIMAX_PROVIDER_ID = 'minimax_oauth';
 export const MINIMAX_AUTH_PROFILE_ID = 'minimax-code-oauth';

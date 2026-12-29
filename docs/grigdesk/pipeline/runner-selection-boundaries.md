@@ -6,14 +6,18 @@
 ## Каталог конвейера
 
 `GET /api/factory/runners` вызывает `listInstalledRunners` из
-`server/src/lib/runnersCatalog.ts`. Функция читает имена `*.sh` из
-`config.factoryRunnersDir` либо `<factoryHome>/lib/runners`, исключает служебные
-`index`, `policy`, `catalog` и проверяет формат id. Проверки ключа, CLI и допуска
-runtime здесь нет: «установлен» означает наличие модуля раннера.
+`server/src/lib/runnersCatalog.ts`. Сервер запускает выбранный бинарник фабрики
+с аргументом `runners`, проверяет формат идентификаторов, удаляет повторы и сортирует
+список. В рабочей копии каталог можно посмотреть командой `bin/factory runners`.
+Наличие адаптера в списке ещё не подтверждает готовность CLI и доступ к модели.
 
-В дереве движка есть `claude.sh`, `codex.sh`, `deepseek.sh`, `kimi.sh`, `glm.sh`, `qwen.sh`.
-Endpoint назначения проверяет каталог раннеров; отдельная регистрация карточки
-исполнителя в чате сама по себе не создаёт поддержку конвейера.
+Список задаёт `providerIDs` в `utilities/factory/internal/runner/launch.go`.
+[MiniMax Code](../../engine/minimax.md) зарегистрирован как `minimax` и доступен
+для основного, резервного и локального выбора в узле. Установленный движок должен
+содержать этот адаптер, а при запуске требуются Linux с bubblewrap, рабочая копия
+`mcode` и активный вход. При явном выборе неизвестного исполнителя сервер возвращает
+`bad_runner`. Если неизвестный идентификатор попал в цепочку через профиль,
+`Preflight` в `utilities/factory/internal/runner/preflight.go` отклоняет её до запуска.
 
 ## Состояние узла меняет список
 
@@ -34,11 +38,19 @@ SSE/graph loader. Сохранённый недоступный id остаёт�
 не выдаётся за успешный выбор. История продолжает читать собственную telemetry запусков.
 Полный контракт — [модель и effort](node-model-and-effort.md).
 
+## Граница MiniMax Code
+
+Редактор использует закреплённый каталог без запуска CLI. Доступность проверяется
+отдельно при старте. В каждой эпохе создаётся новая изолированная сессия. Автоматический
+переход после запуска возможен при подтверждённом отказе входа до передачи задачи.
+В журнале проверки различаются причины `login`, `version` и `sandbox`.
+[Исполнитель чата](../chat/minimax-executor.md) сохраняет собственную политику прав.
+
 ## Граница GLM
 
-`engine/lib/runners/glm.sh` вызывает host-wrapper `glmRunner.mts` поверх того же
-отдельного DeepSeek ELF. Этап поддерживает только Обычный API; каталог моделей
-статичен. Node, ELF и кэш приходят из `GRIGDESK_DEEPSEEK_*`.
+Например, для GLM в `utilities/factory/internal/runner/glm.go` есть отдельный
+адаптер этапа. Он запускает `glm-runner` (в исходниках `server/scripts/glmRunner.mts`)
+поверх DeepSeek Harness и принимает режимы `api` и `coding-plan`.
 
 `server/src/lib/glm/runtime.ts` принимает `factory: true` только с проверенным
 контекстом task/stage/run/epoch. Узел `state-only` получает `read-only`, узел
@@ -48,10 +60,8 @@ SSE/graph loader. Сохранённый недоступный id остаёт�
 завершает этап. Fanout и native resume не объявлены. Сигнатуры GLM не переключают
 исполнителя автоматически.
 
-`routeLaunchEnv` передаёт режим GLM и пути хоста в обе ветки отвязанного запуска.
-Transient-юнит получает `DEEPSEEK_API_KEY` и `ZAI_API_KEY` только через
-`route-secrets.env` с режимом 0600. Ключ Coding Plan не передаётся, ключи в argv
-не попадают. Проверка systemd-run исполняет команду с окружением, собранным с нуля.
+Как выбранный режим получает доступ при запуске и продолжении, описано в
+[доставке ключей участников маршрута](legacy-credential-delivery.md).
 
 ## Проверки
 
@@ -59,17 +69,18 @@ Qwen использует общий бинарник DeepSeek Harness и helper
 Параметры моделей берутся из каталога выбранного сервиса.
 [Контракт Qwen в конвейере](../../engine/qwen.md).
 
-- `tests/server/runners-catalog.test.js` — обнаружение модулей, включая DeepSeek.
+- `tests/server/runners-catalog.test.js` — чтение ответа `factory runners` и проверка имён.
 - `tests/server/factory-runner-override.test.js` — назначение DeepSeek, границы
   активного и остановленного этапов, вызов canonical CLI.
 - `tests/web/pipeline-runner-override.component.test.js` — разные действия в
   состояниях узла, сохранение модалки и отображение выбора.
-- `tests/engine/integration/runtime-switch.sh` — CAS, однократное потребление
-  switch, DeepSeek как цель и завершение собственного дерева процессов.
+- `utilities/factory/internal/runner/dispatch_test.go` — проверки адаптеров в `TestAdapterContracts`.
+- `tests/server/factory-go-stage-settings.test.mts` — этап MiniMax в закреплённом
+  комплекте с имитацией CLI, настоящими status MCP и журналом попытки.
 - `tests/server/binary/factory.test.mts` — настоящие упакованные этапы и status MCP,
   оба режима GLM, nvm-only Codex через dispatcher, EnvironmentFile и продолжение
   попытки через authenticated API нового ELF и возврат к обновлённому source.
 
 Эти границы описывают код, а не состояние конкретного открытого пользователем
 прогона. Отсутствие DeepSeek в остановленном узле требует проверки ответа каталога,
-источника `factoryHome` и версии загруженного интерфейса.
+выбранного бинарника фабрики и версии загруженного интерфейса.

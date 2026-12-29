@@ -226,7 +226,7 @@ export function inspectClaudeFailure(raw: string): RunnerFailure | null {
 }
 
 /**
- * Host-wrapper DSH публикует окончательный wrapper_error без private payload модели.
+ * Обёртка исполнителя публикует окончательный wrapper_error без приватных данных модели.
  * Старт нового хода и успешный result снимают старый отказ; неизвестный код сохраняет текст.
  */
 function inspectFactoryWrapperFailure(raw: string): RunnerFailure | null {
@@ -245,7 +245,7 @@ function inspectFactoryWrapperFailure(raw: string): RunnerFailure | null {
       continue;
     }
 
-    if (['deepseek_start', 'glm_start'].includes(String(event?.event))
+    if (['deepseek_start', 'glm_start', 'minimax_start'].includes(String(event?.event))
       || (event?.event === 'result' && event.stopReason !== 'error')) {
       failure = null;
     }
@@ -343,6 +343,7 @@ export const RUNNER_FAILURE_READERS: Readonly<Record<string, {
   deepseek: { file: 'events.jsonl', inspect: inspectDeepSeekFactoryFailure },
   glm: { file: 'events.jsonl', inspect: inspectGlmFactoryFailure },
   kimi: { file: 'stderr.log', inspect: inspectKimiFailure },
+  minimax: { file: 'events.jsonl', inspect: inspectFactoryWrapperFailure },
   qwen: { file: 'events.jsonl', inspect: inspectFactoryWrapperFailure },
 };
 

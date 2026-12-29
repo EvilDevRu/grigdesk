@@ -80,6 +80,12 @@ const ROUTE_HOST_NAMES = [
   'GRIGDESK_HOME',
   'GRIGDESK_FACTORY_AGENT_TIMEOUTS',
   'GRIGDESK_QWEN_HOME',
+  'GRIGDESK_MINIMAX_HOME',
+  'GRIGDESK_MINIMAX_BIN',
+  'GRIGDESK_MINIMAX_NODE_BIN',
+  'GRIGDESK_MINIMAX_CLI_NODE',
+  'GRIGDESK_MINIMAX_WORKTREE',
+  'MINIMAX_DATA_DIR',
   'GRIGDESK_QWEN_CONFIG_ROOT',
   'QWEN_CODE_SYSTEM_SETTINGS_PATH',
   'QWEN_CODE_SYSTEM_DEFAULTS_PATH',
@@ -138,6 +144,8 @@ export interface RouteConfig {
   profilesDir: string;
   factoryConfigRoot: string;
   qwenHome?: string;
+  minimaxHome?: string;
+  minimaxBin?: string;
   deepseekBin?: string;
   deepseekBinOverride?: string;
   deepseekNpmBinding?: import('./deepseek/distribution.ts').DeepSeekNpmBinding | null;
@@ -508,6 +516,7 @@ export function routeLaunchEnv(
 ): Record<string, string> {
   const root = config.rootDir && path.isAbsolute(config.rootDir) ? config.rootDir : '';
   const prefsPath = config.prefsPath;
+  const minimaxBin = config.minimaxBin ?? runtimeConfig.minimaxBin;
   const blocked = new Set<string>([...ROUTE_HOST_NAMES, ...ROUTE_SECRET_NAMES, ...ROUTE_WITHHELD_NAMES]);
   const windows = process.platform === 'win32';
   const safeExtra = Object.fromEntries(Object.entries(extra)
@@ -542,6 +551,9 @@ export function routeLaunchEnv(
     ...(config.deepseekRuntimeHome
       ? { GRIGDESK_DEEPSEEK_RUNTIME_HOME: config.deepseekRuntimeHome }
       : {}),
+    GRIGDESK_MINIMAX_HOME: config.minimaxHome ?? runtimeConfig.minimaxHome,
+    GRIGDESK_MINIMAX_BIN: path.isAbsolute(minimaxBin) ? minimaxBin : '',
+    GRIGDESK_MINIMAX_NODE_BIN: config.runtimeNode ?? nodeExecutable(),
     GRIGDESK_QWEN_HOME: config.qwenHome || process.env.GRIGDESK_QWEN_HOME || process.env.QWEN_HOME || '',
     GRIGDESK_QWEN_CONFIG_ROOT: root,
     GRIGDESK_QWEN_SERVICE: process.env.GRIGDESK_QWEN_SERVICE || '',

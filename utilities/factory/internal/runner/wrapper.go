@@ -25,28 +25,40 @@ func checkWrapperPolicy(policy routePolicy, effort string) *AdapterError {
 func runACPWrapper(
 	run Run, node, provider, mode, prompt string, environment []string,
 ) (host.ProcessResult, *AdapterError) {
+	call, err := prepareACPWrapper(run, node, provider, mode, prompt, environment)
+	if err != nil {
+		return host.ProcessResult{}, err
+	}
+	return run.invoke(provider, call)
+}
+
+// prepareACPWrapper отделяет подготовку от старта. Адаптер может подписаться
+// на удержанный журнал, не переоткрывая его по имени после выхода runner.
+func prepareACPWrapper(
+	run Run, node, provider, mode, prompt string, environment []string,
+) (invocation, *AdapterError) {
 	if !filepath.IsAbs(run.Binary) || filepath.Clean(run.Binary) != run.Binary {
-		return host.ProcessResult{}, adapterError(4, "нет физического бинарника из descriptor")
+		return invocation{}, adapterError(4, "нет физического бинарника из descriptor")
 	}
 	info, err := os.Stat(run.Binary)
 	physical, pathErr := filepath.EvalSymlinks(run.Binary)
 	if err != nil || pathErr != nil || physical != run.Binary ||
 		!host.Executable(run.Binary, info) {
-		return host.ProcessResult{}, adapterError(4, "бинарник descriptor недоступен")
+		return invocation{}, adapterError(4, "бинарник descriptor недоступен")
 	}
 	if run.Wrapper != "" {
 		actual, err := filepath.EvalSymlinks(run.Wrapper)
 		if err != nil || actual != run.Wrapper || !filepath.IsAbs(run.Wrapper) {
-			return host.ProcessResult{}, adapterError(4, "wrapper не прошёл проверку path")
+			return invocation{}, adapterError(4, "wrapper не прошёл проверку path")
 		}
 	}
 	root := filepath.Join(run.Dir, provider)
 	if err := os.Mkdir(root, 0700); err != nil {
-		return host.ProcessResult{}, adapterError(78, err.Error())
+		return invocation{}, adapterError(78, err.Error())
 	}
 	file := filepath.Join(root, "prompt.md")
 	if err := os.WriteFile(file, []byte(prompt), 0600); err != nil {
-		return host.ProcessResult{}, adapterError(78, err.Error())
+		return invocation{}, adapterError(78, err.Error())
 	}
 	cwd := run.Worktree
 	if mode == "state-only" || mode == "read-only" {
@@ -65,14 +77,17 @@ func runACPWrapper(
 	if run.RuntimeHome != "" && provider == "deepseek" {
 		args = append(args, "--artifact-dir", run.RuntimeHome)
 	}
-	if run.RuntimeIdentity != "" && provider != "qwen" {
+	if provider == "minimax" && run.External != nil {
+		args = append(args, "--cli-descriptor", run.External.helperDescriptor())
+	}
+	dsh := provider == "deepseek" || provider == "glm"
+	if run.RuntimeIdentity != "" && dsh {
 		args = append(args, "--runtime-identity", run.RuntimeIdentity, "--runtime-version", run.Version)
 	}
-	if run.CacheDirectory != "" && provider != "qwen" {
+	if run.CacheDirectory != "" && dsh {
 		args = append(args, "--cache-dir", run.CacheDirectory)
 	}
-	return run.invoke(provider, invocation{path: node, cwd: cwd, args: args,
-		env: environment, deferred: true})
+	return invocation{path: node, cwd: cwd, args: args, env: environment, deferred: true}, nil
 }
 
 func noACPActivity(raw []byte) bool {

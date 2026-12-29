@@ -11,14 +11,15 @@ import { buildHelper } from '../../server/scripts/sea/helpers.mts';
 import { createAcpClient } from '../../server/src/lib/acp/client.ts';
 import { browserMailboxOnce, writeBrowserReady } from '../../server/src/lib/browser/browserMailbox.ts';
 import type { MailboxContext } from '../../server/src/lib/browser/browserMailbox.ts';
-import { createQwenFactoryStatus } from '../../server/src/lib/qwen/factoryStatus.ts';
+import { createFactoryStatusIpc } from '../../server/src/lib/factory/statusIpc.ts';
+import { createMinimaxFactoryTools } from '../../server/src/lib/minimax/factoryTools.ts';
 
 const SOURCE = path.resolve(import.meta.dirname, '../..');
 const NONCE = 'ac'.repeat(32);
 
 /**
  * Тестовый mailbox привязан к одной вымышленной попытке и приватной папке.
- * Готовность и окружение одинаковы для собранного helper и хостового канала Qwen.
+ * Готовность и окружение одинаковы для собранного helper и хостовых каналов Qwen и MiniMax.
  */
 async function mailboxFixture(t: TestContext, policy: 'allow' | 'forbid') {
   const root = await mkdtemp(path.join(os.tmpdir(), 'factory-browser-stdio-'));
@@ -269,10 +270,18 @@ test('BR-S02: forbid не публикует descriptor и отвергает ra
     assert.equal(f.logs().includes(NONCE), false);
   });
 
-for (const policy of ['allow', 'forbid'] as const) {
-  test(`Браузерный MCP Qwen соблюдает политику ${policy}`, { timeout: 20000 }, async (t) => {
+for (const [provider, policy] of [
+  ['Qwen', 'allow'], ['Qwen', 'forbid'], ['MiniMax', 'allow'], ['MiniMax', 'forbid'],
+] as const) {
+  test(`Браузерный MCP ${provider} соблюдает политику ${policy}`, { timeout: 20000 }, async (t) => {
     const f = await mailboxFixture(t, policy);
-    const status = await createQwenFactoryStatus(f.env);
+    const minimax = provider === 'MiniMax' ? await createMinimaxFactoryTools(f.env, {
+      worktree: path.join(f.root, 'checkout'),
+      state: f.env.STATE_DIR,
+      home: f.env.HOME,
+      mode: 'state-only',
+    }, new AbortController().signal) : null;
+    const status = minimax?.ipc ?? await createFactoryStatusIpc(f.env);
     const child = spawn(status.mcpServer.command, status.mcpServer.args, {
       cwd: f.root,
       env: {},
@@ -285,7 +294,7 @@ for (const policy of ['allow', 'forbid'] as const) {
       client.close();
       child.stdin.end();
       await exited;
-      await status.close();
+      await (minimax ?? status).close();
     });
 
     const listed = await client.request('tools/list', {}) as { tools: { name: string }[] };
@@ -297,8 +306,30 @@ for (const policy of ['allow', 'forbid'] as const) {
 
     assert.equal(JSON.stringify(status.mcpServer).includes(NONCE), false);
     assert.equal(status.browser, policy === 'allow');
-    assert.deepEqual(names, policy === 'allow'
-      ? ['stage_progress', 'stage_result', 'grigdesk_browser'] : ['stage_progress', 'stage_result']);
+    assert.deepEqual(names, [
+      'stage_progress',
+      'stage_result',
+      ...policy === 'allow' ? ['grigdesk_browser'] : [],
+      ...minimax ? ['run_command'] : [],
+    ]);
+
+    if (minimax) {
+      const permission = (name: string) => minimax.permission({ raw: { toolCall: { name } } });
+
+      await assert.rejects(call({ action: 'list' }), /недоступен/u);
+      minimax.activate();
+      assert.equal((await permission('bash')).allow, false);
+      assert.equal((await permission('mcp__factory-status__run_command')).allow, true);
+      assert.equal((await permission('mcp__other__stage_result')).allow, false);
+      assert.equal((await permission('mcp__factory-status__grigdesk_browser')).allow, policy === 'allow');
+
+      if (policy === 'forbid') {
+        await assert.rejects(call({ action: 'list' }), /недоступен/u);
+        assert.deepEqual(await readdir(f.directory), []);
+
+        return;
+      }
+    }
 
     if (policy === 'forbid') {
       const result = await call({ action: 'list' }) as { content: { text: string }[] };

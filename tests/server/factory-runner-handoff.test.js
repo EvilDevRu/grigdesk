@@ -9,6 +9,15 @@ import { readRunnerHandoff } from '../../server/src/lib/factoryRunnerHandoff.ts'
 import { detectStall } from '../../server/src/lib/stall.ts';
 import { factoryDecisionFixture } from './helpers/factoryDecisionFixture.js';
 
+test('отказ MiniMax в конвейере подсказывает вход, версию или проверку изоляции', () => {
+  const marker = '[FACTORY_ERROR=runner_preflight_unavailable RUNNERS=minimax] REASONS=minimax:';
+
+  assert.match(routeFailure(marker + 'login')?.message, /minimax — .*mcode login --region global/u);
+  assert.match(routeFailure(marker + 'version')?.message, /версия MiniMax Code/u);
+  assert.match(routeFailure(marker + 'sandbox')?.message, /Linux .*bubblewrap/u);
+  assert.doesNotMatch(routeFailure(marker + 'internal')?.message, /internal/u);
+});
+
 test('смена исполнителя сохраняет причину GLM в карточке и ответе продолжения', () => {
   const reason = '[FACTORY_ERROR=runner_preflight_unavailable RUNNERS=glm] REASONS=glm:access_mode';
   const route = routeFailure(reason);

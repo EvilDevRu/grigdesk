@@ -12,6 +12,7 @@ import (
 
 	"grigdesk.local/tools/utilities/factory/internal/hooks"
 	"grigdesk.local/tools/utilities/factory/internal/host"
+	"grigdesk.local/tools/utilities/factory/internal/runner"
 )
 
 type profileCheck struct {
@@ -179,6 +180,16 @@ func probeProfileProviders(ctx context.Context, config map[string]string, dir st
 	slices.Sort(names)
 	for _, name := range names {
 		switch name {
+		case "minimax":
+			binary, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			req := runner.DispatchRequest{Environment: os.Environ(), Primary: name,
+				FactoryHome: runner.FactoryHome(os.Environ(), binary)}
+			if _, err := runner.Preflight(ctx, req, []runner.StageAdmission{{}}); err != nil {
+				return fmt.Errorf("host preflight: MiniMax Code недоступен: %w", err)
+			}
 		case "codex", "claude", "kimi", "qwen":
 			result := host.RunProcess(ctx, host.Process{
 				Path: name, Args: []string{"--version"}, Dir: dir, Env: os.Environ(),

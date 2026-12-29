@@ -7,6 +7,7 @@ import { resolveDeepSeekRuntimeAsync } from './deepseek/runtimeProcess.ts';
 import { readDeepSeekCatalog } from './deepseek/catalog.ts';
 import { DEEPSEEK_FLASH, DEEPSEEK_FLASH_ALIASES, deepSeekFlashOption } from './deepseek/contract.ts';
 import { qwenCatalog, qwenFactoryOptions } from './qwen/catalog.ts';
+import { minimaxSeedModels } from './minimax/profile.ts';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,6 +68,13 @@ export async function collectFactoryRunnerModels(
         speedModes: chatSpeedModes(claude.chatSpeed, entry),
       }];
     });
+  } else if (provider === 'minimax') {
+    models = minimaxSeedModels().filter(({ id }) => includes(id)).map(({ id, efforts }) => ({
+      id,
+      label: id,
+      efforts: ['', ...efforts],
+      aliases: [],
+    }));
   } else if (provider === 'qwen') {
     const entries = await qwenCatalog({
       ...config,

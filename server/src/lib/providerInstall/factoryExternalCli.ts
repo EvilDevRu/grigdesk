@@ -121,6 +121,12 @@ export async function buildFactoryExternalCliDescriptor(input: {
         }
       }
 
+      // Нативный sqlite npm-пакета mcode собран под Node пользовательского терминала.
+      // Упакованный Node продолжает исполнять только обёртку и рабочий MCP.
+      if (adapter.id === 'minimax' && shell.node.kind === 'file') {
+        env.GRIGDESK_MINIMAX_CLI_NODE = await fs.realpath(shell.node.path);
+      }
+
       const access = input.profileEnvironments?.[adapter.id];
 
       if (access) {

@@ -1,5 +1,5 @@
 import { createWorkIpc } from '../executors/workIpc.ts';
-import { createKimiCommandTool } from './commandTool.ts';
+import { createGuardedCommandTool } from '../executors/guardedCommandTool.ts';
 import { COMMAND_MCP } from './commandProfile.ts';
 
 /**
@@ -7,9 +7,9 @@ import { COMMAND_MCP } from './commandProfile.ts';
  * Сначала отменяются команды, затем закрывается приватный IPC без активных ответов.
  */
 export async function createKimiCommandChannel(
-  options: Parameters<typeof createKimiCommandTool>[0],
+  options: Parameters<typeof createGuardedCommandTool>[0],
 ) {
-  const workTools = createKimiCommandTool(options);
+  const workTools = createGuardedCommandTool(options);
 
   try {
     const ipc = await createWorkIpc({ workTools });

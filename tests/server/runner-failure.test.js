@@ -26,6 +26,21 @@ const capacity = 'Selected model is at capacity. Please try a different model.';
 const failed = (message) => JSON.stringify({ type: 'turn.failed', error: { message } });
 const stream = (...events) => events.map((event) => JSON.stringify(event)).join('\n');
 
+test('MiniMax показывает отказ обёртки и снимает прежнюю причину при новом старте', () => {
+  const reader = RUNNER_FAILURE_READERS.minimax;
+  const failure = {
+    event: 'wrapper_error',
+    code: 'minimax_no_result',
+    message: 'MiniMax Code не сдал результат через stage_result.',
+  };
+
+  assert.equal(reader.file, 'events.jsonl');
+  assert.equal(reader.inspect(stream(failure)).code, failure.code);
+  assert.equal(reader.inspect(stream(failure, { event: 'minimax_start' })), null);
+  assert.equal(reader.inspect(stream(failure, { event: 'result', stopReason: 'end_turn' })), null);
+  assert.equal(reader.inspect(stream({ event: 'tool_result', message: 'Authentication required' })), null);
+});
+
 test('Qwen читает отказ wrapper-а, скрывает секрет и снимает причину после успеха', () => {
   const reader = RUNNER_FAILURE_READERS.qwen;
   const raw = stream({

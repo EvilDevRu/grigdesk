@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { autoDecision } from '../../server/src/lib/chat/autoApprove.ts';
-import { createKimiCommandTool } from '../../server/src/lib/kimi/commandTool.ts';
+import { createGuardedCommandTool } from '../../server/src/lib/executors/guardedCommandTool.ts';
 
 /**
  * Подменяет только запуск процесса, оставляя настоящую проверку команд.
@@ -10,7 +10,7 @@ import { createKimiCommandTool } from '../../server/src/lib/kimi/commandTool.ts'
  */
 function fixture(overrides = {}) {
   const calls = [];
-  const tool = createKimiCommandTool({
+  const tool = createGuardedCommandTool({
     cwd: '/fixture',
     env: { FIXTURE: '1' },
     settings: { blockDirectSsh: true, blockDirectDb: true },

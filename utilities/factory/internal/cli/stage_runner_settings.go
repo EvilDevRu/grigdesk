@@ -285,7 +285,7 @@ func (s stageSettingsCLI) view(
 	request.Selection = saved.Selection
 	chain := request.ProviderChain()
 	model, effort := request.InheritedParameters(provider)
-	if (provider == "glm" || provider == "qwen") && model == "" {
+	if (provider == "glm" || provider == "minimax" || provider == "qwen") && model == "" {
 		model = runner.DefaultCatalogModel(models)
 	}
 	// Редактор показывает тот же точный id, что уйдёт в запуск: FAMILY профиля

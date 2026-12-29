@@ -66,7 +66,7 @@
 - [Независимая установка сервера и внешних исполнителей](server-executor-install-guard.md)
 - [PATH одиночного ELF: пользовательские CLI и nvm без ссылок](server-binary-path.md)
 - [Go-фабрика, сборка, сохранение привязки попыток и владение процессами](server-binary-factory.md)
-- [Factory helpers: metadata, нормализация расхода Go-раннера, статус закреплённого запуска и редактор](server-binary-factory-helpers.md)
+- [Factory helpers: MiniMax Code, metadata, учёт расхода, статус закреплённого запуска и редактор](server-binary-factory-helpers.md)
 - [Host hooks DeepSeek и GLM в payload](server-binary-hooks.md)
 - [Guard данных, внешние команды payload и выбор ELF Harness](server-binary-placement.md)
 - [CJS payload и ленивый запуск приложения](server-binary-entry.md)

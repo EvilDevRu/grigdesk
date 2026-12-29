@@ -73,6 +73,9 @@ func DefaultCatalogModel(models []StageModel) string {
 // Недоступный каталог или отсутствующее семейство — ошибка префлайта: кандидат не
 // запускается с именем семейства вместо модели, а дальше решает политика резерва.
 func resolveCandidateModel(ctx context.Context, req DispatchRequest, candidate *Candidate) error {
+	if candidate.Provider == "minimax" {
+		return resolveMinimaxModel(ctx, req, candidate)
+	}
 	if candidate.Provider == "glm" && candidate.Model == "" {
 		models, err := stageModels(ctx, req, *candidate, false)
 		if err != nil {
@@ -104,6 +107,10 @@ func resolveCandidateModel(ctx context.Context, req DispatchRequest, candidate *
 // StageModels читает каталог редактора из того же runtime, что и адаптер.
 // До подготовки checkout Codex читает флаги машины, запуск перепроверяет флаги узла.
 func StageModels(ctx context.Context, req DispatchRequest, provider string) ([]StageModel, error) {
+	// Каталог MiniMax закреплён в поставке. Редактор не требует входа и запуска mcode.
+	if provider == "minimax" {
+		return stageModels(ctx, req, Candidate{Provider: provider, Run: Run{Environment: req.Environment}}, true)
+	}
 	candidate, err := prepareCandidate(req, provider)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrStageModelsUnavailable, err)
@@ -172,11 +179,7 @@ func stageModels(
 	}
 	args := []string{helper, provider, catalog, candidate.Binary}
 	if external := candidate.Run.External; external != nil && (provider == "codex" || provider == "claude") {
-		wire, _ := json.Marshal(map[string]string{
-			"executable": candidate.Binary, "executableIdentity": external.Identity,
-			"resourceKey": external.ResourceKey, "providerId": provider, "leaseDirectory": external.LeaseDirectory,
-		})
-		args = append(args, string(wire))
+		args = append(args, external.helperDescriptor())
 	}
 	result := host.RunProcess(ctx, host.Process{Path: node,
 		Args: args, Dir: cwd, Env: env, Timeout: timeout, Limit: 2 * 1024 * 1024, Owned: true})

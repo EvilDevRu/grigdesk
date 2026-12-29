@@ -28,7 +28,7 @@ var externalEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // readExternalCLI принимает только частный descriptor хоста и закрепляет одну
 // физическую копию. Без записи своего провайдера работает локальный выбор CLI.
 func readExternalCLI(file, provider string) (*externalCLI, error) {
-	if file == "" || !slices.Contains([]string{"claude", "codex", "kimi"}, provider) {
+	if file == "" || !slices.Contains([]string{"claude", "codex", "kimi", "minimax"}, provider) {
 		return nil, nil
 	}
 	physical, err := filepath.EvalSymlinks(file)
@@ -56,6 +56,9 @@ func readExternalCLI(file, provider string) (*externalCLI, error) {
 		return nil, fmt.Errorf("неверный descriptor внешнего CLI")
 	}
 	entry := document.Providers[provider]
+	if provider == "minimax" && entry == nil {
+		return nil, fmt.Errorf("внешний CLI MiniMax не выбран")
+	}
 	if entry != nil && !entry.valid(provider) {
 		return nil, fmt.Errorf("неверная identity выбранного CLI %s", provider)
 	}
@@ -67,6 +70,16 @@ func (entry *externalCLI) valid(provider string) bool {
 		externalDigest.MatchString(entry.ResourceKey) && filepath.IsAbs(entry.LeaseDirectory) &&
 		filepath.Clean(entry.LeaseDirectory) == entry.LeaseDirectory &&
 		filepath.IsAbs(entry.Bin) && len(entry.LeaseCommand) > 0 && filepath.IsAbs(entry.LeaseCommand[0])
+}
+
+// helperDescriptor передаёт Node-обёртке минимум для reader lease выбранного CLI.
+// Пользовательская среда и команда запуска lease в эти аргументы не попадают.
+func (entry *externalCLI) helperDescriptor() string {
+	wire, _ := json.Marshal(map[string]string{
+		"executable": entry.Bin, "executableIdentity": entry.Identity, "resourceKey": entry.ResourceKey,
+		"providerId": entry.ProviderID, "leaseDirectory": entry.LeaseDirectory,
+	})
+	return string(wire)
 }
 
 // withEnvironment добавляет переданную хостом среду выбранной копии и профиля.

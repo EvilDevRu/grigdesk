@@ -23,5 +23,6 @@ Go рассчитан на сохранённые попытки route-v2. По�
 
 - [Устройство движка](../docs/engine/ENGINE.md)
 - [Контракт профиля](../docs/engine/PROFILE-CONTRACT.md)
+- [MiniMax Code в этапах](../docs/engine/minimax.md)
 - [Подключение проекта](../docs/engine/NEW-PROJECT.md)
 - [Запуск и работа конвейера](../docs/grigdesk/guide/ru/pipelines.md)

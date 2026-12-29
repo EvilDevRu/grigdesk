@@ -24,7 +24,7 @@ func TestProfileRunnerSettings(t *testing.T) {
 			t.Fatalf("%v: rc=%d, stdout=%q, stderr=%q", args, got, out.String(), stderr.String())
 		}
 	}
-	check(0, "claude\ncodex\ndeepseek\nglm\nkimi\nqwen\n", "runners")
+	check(0, "claude\ncodex\ndeepseek\nglm\nkimi\nminimax\nqwen\n", "runners")
 	check(78, "", "profile", "fixture", "runner", "set", "BUILD", "claude")
 	check(0, "", "profile", "fixture", "runner", "set", "codex", "--failover", "claude,kimi")
 	file := filepath.Join(dir, "runners.env")

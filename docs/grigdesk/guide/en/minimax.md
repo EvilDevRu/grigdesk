@@ -26,9 +26,28 @@ profiles, the card will prompt you to sign in.
 If you set a different agent data folder (the `GRIGDESK_MINIMAX_HOME` variable), run the
 sign-in command with the same folder: prefix it with `MINIMAX_DATA_DIR=<folder>`.
 
-## Turns, permissions, and clarifications
+## Pipeline stages
 
-- MiniMax runs directly on your computer without a sandbox. **Ask** shows the requests
+On Linux with a working `/usr/bin/bwrap` (bubblewrap), MiniMax Code can be the primary
+or fallback executor for a [pipeline](pipelines.md). Supported `mcode` versions are 0.8.8,
+0.9.2, and 0.9.3. Select a global npm installation that GrigDesk recognizes on the
+executor card and sign in to your subscription account. At launch,
+GrigDesk checks local sign-in status and the CLI version without calling the model.
+
+Open the node and choose **Executors → MiniMax Code**. The default model is MiniMax-M4.
+M4 and M3.1-Flash offer five effort levels from `low` to `max`. Leave M3 at Unset.
+Your subscription determines which listed models you can use. If the stage is running,
+saved settings apply on the next launch of that node.
+
+Each stage starts a fresh session. Commands run in a separate sandbox without network
+access. Only stages with write access can change project files. Browser tools require
+permission from the node. Requests for user input are denied automatically. If the
+connection drops after submission begins, check the journal and files before retrying.
+GrigDesk will not automatically repeat that work with a fallback executor.
+
+## Chat turns, permissions, and clarifications
+
+- In chat, MiniMax runs directly on your computer without a sandbox. **Ask** shows the requests
   MiniMax sends to GrigDesk. MiniMax may edit project and temporary files without
   asking. Choose **Plan** to review the plan first.
 - **Auto** approves requests to read, search and think. You review requests to edit or

@@ -87,7 +87,7 @@ const inheritedModelLabel = computed(() => {
 });
 const inheritedEffort = computed(() => (
   props.options?.inherited?.effort ?? props.options?.effective.effort ?? effort.value
-));
+) || t('core.stageNoEffort'));
 const selectedModel = computed(() => props.draft?.model ?? inheritValue);
 const selectedEffort = computed(() => props.draft?.effort ?? inheritValue);
 const unlistedModel = computed(() => props.draft?.model !== null && props.draft?.model !== undefined

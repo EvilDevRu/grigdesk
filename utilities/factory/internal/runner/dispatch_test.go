@@ -115,6 +115,7 @@ func TestAdapterContracts(t *testing.T) {
 	t.Run("deepseek-glm", TestDeepSeekGlmLaunch)
 	t.Run("claude", TestClaudeAdapter)
 	t.Run("kimi", TestKimiAdapter)
+	t.Run("minimax", TestMinimaxAdapter)
 	t.Run("qwen", TestQwenAdapterArgs)
 	t.Run("epoch", TestRunEpoch)
 }

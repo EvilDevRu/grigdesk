@@ -101,6 +101,11 @@ func probeProvider(ctx context.Context, candidate Candidate) error {
 		if candidate.Run.CacheDirectory != "" {
 			args = append(args, "--cache-dir", candidate.Run.CacheDirectory)
 		}
+	case "minimax":
+		path, args = candidate.Node, []string{candidate.Wrapper, "--probe", "--bin", candidate.Binary}
+		if candidate.Run.External != nil {
+			args = append(args, "--cli-descriptor", candidate.Run.External.helperDescriptor())
+		}
 	case "qwen":
 		path, args = candidate.Node, []string{candidate.Wrapper, "--metadata", "options", "--bin", candidate.Binary}
 	}
@@ -108,7 +113,7 @@ func probeProvider(ctx context.Context, candidate Candidate) error {
 	env := metadataEnvironment(candidate.Provider, candidate.Run.Environment)
 	result := host.RunProcess(ctx, host.Process{Path: path, Args: args,
 		Env:     candidate.Run.External.withEnvironment(env),
-		Timeout: 8 * time.Second, Limit: 64 * 1024})
+		Timeout: 8 * time.Second, Limit: 64 * 1024, Owned: candidate.Provider == "minimax"})
 	if candidate.Provider == "glm" && result.RC == 1 && !result.OutputOverflow {
 		if incompatibleGLM(result.Stderr) {
 			return &AdapterError{Code: 4, Marker: "RUNNER_SUPPLY_INCOMPATIBLE=glm"}
@@ -119,6 +124,15 @@ func probeProvider(ctx context.Context, candidate Candidate) error {
 	}
 	if result.RC == 124 {
 		return context.DeadlineExceeded
+	}
+	if candidate.Provider == "minimax" && (!result.OwnedTreeClosed ||
+		strings.TrimSpace(string(result.Stdout)) != "minimax-acp-ready") {
+		if result.OwnedTreeClosed && !result.OutputOverflow {
+			if reason := minimaxFailureCode(result.RC, result.Stdout); reason != "" {
+				return probeFailure(reason)
+			}
+		}
+		return adapterError(4, "MiniMax Code не прошёл проверку запуска")
 	}
 	if result.RC != 0 || result.OutputOverflow || strings.TrimSpace(string(result.Stdout)) == "" {
 		return adapterError(4, "metadata preflight недоступен")
@@ -158,7 +172,8 @@ func metadataEnvironment(provider string, environment []string) []string {
 			continue
 		}
 		nativeHome := (provider == "codex" && key == "CODEX_HOME") ||
-			(provider == "claude" && key == "CLAUDE_CONFIG_DIR")
+			(provider == "claude" && key == "CLAUDE_CONFIG_DIR") ||
+			(provider == "minimax" && (key == "GRIGDESK_MINIMAX_HOME" || key == "MINIMAX_DATA_DIR"))
 		if systemRunnerEnv(key) || nativeHome || slices.Contains([]string{
 			"GRIGDESK_HOME", "GRIGDESK_GLM_API_MODE", "GRIGDESK_DEEPSEEK_RUNTIME_MODE",
 			"GRIGDESK_QWEN_HOME", "GRIGDESK_QWEN_CONFIG_ROOT", "PYTHONDONTWRITEBYTECODE",

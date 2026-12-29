@@ -33,6 +33,12 @@ Helper `factory-runner-models` собирает metadata конвейерных 
 раннера использует Node закреплённого runtime. Контракт и состав проверки —
 [модель и effort этапа](../pipeline/node-model-and-effort.md).
 
+Помощник `minimax-runner` проверяет и запускает [MiniMax Code](../../engine/minimax.md)
+в закреплённой поставке. Проверка `--probe` доходит до ACP initialize без обращения
+к модели. Во время хода `work-mcp` соединяет песочницу с `factory-status-mcp` и
+отдельным исполнителем команд. Копию внешнего CLI защищает общий с
+`factory-runner-models` механизм `providerInstall/factoryCliLease.ts`.
+
 `factory-run-usage` запускается закреплённым Node в отдельном процессе после
 закрытия дерева Codex или Claude. Go передаёт открытый файл событий и каталог
 запуска в FD 3 и 4. Помощник сверяет inode и стабильность источника и возвращает

@@ -189,6 +189,10 @@ in the fields below the tiles.
 Choices save immediately. From profile restores current project inheritance independently
 for model, effort and speed. The app explains which selection needs correction, and each
 field label has a tooltip for its source.
+[MiniMax Code](minimax.md) requires Linux with bubblewrap, a supported `mcode` version,
+and a signed-in subscription account. Commands run without network access. M4 and
+M3.1-Flash support effort selection. M3 runs without an effort setting. After the task
+has been sent, it will not be retried automatically on a fallback executor.
 [Qwen](qwen.md) lists effort levels for the selected model and connection. Unset uses the
 service default. `none` disables reasoning.
 GLM loads models and effort levels from the Harness
@@ -328,7 +332,7 @@ approval gate, close the task panel, and reopen it. Check the stage and journal,
 the decision, and continue. The journal should show one result for the completed check.
 Once the route finishes, its card shows that it is done.
 
-To check DeepSeek or Qwen on a Linux build with the Go engine, choose a stage that
+To check DeepSeek, MiniMax Code, or Qwen on a Linux build with the Go engine, choose a stage that
 allows browser access. Enable [browser access](browser.md) before the stage starts.
 In server mode the stage can use `grigdesk_browser` even with the client closed.
 Select the task number in the Qt Agent browser panel to view the page.

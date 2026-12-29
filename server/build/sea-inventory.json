@@ -1019,6 +1019,15 @@
       "detail": "package.json Playwright разрешается из server/node_modules комплекта."
     },
     {
+      "file": "server/src/lib/browser/serverChromium.ts",
+      "construct": "dynamic-import",
+      "target": "playwright-core",
+      "count": 2,
+      "owner": "task-9",
+      "fate": "package",
+      "detail": "Браузер сервера загружает Playwright из внешнего npm-пакета при первом использовании."
+    },
+    {
       "file": "server/src/lib/showcase/render/recorder.ts",
       "construct": "dynamic-import",
       "target": "playwright-core",
@@ -1197,6 +1206,24 @@
       "owner": "task-13",
       "fate": "development-only",
       "detail": "Сборочная подготовка существующего Markdown renderer своим Node; не исполняется из payload."
+    },
+    {
+      "file": "server/scripts/minimaxRunner.mts",
+      "construct": "import-meta",
+      "target": "url",
+      "count": 1,
+      "owner": "task-1",
+      "fate": "helper",
+      "detail": "Точка входа MiniMax Code для проверки и запуска этапа Factory."
+    },
+    {
+      "file": "server/src/lib/minimax/factorySandbox.ts",
+      "construct": "exec-path",
+      "target": "",
+      "count": 1,
+      "owner": "task-1",
+      "fate": "helper",
+      "detail": "Обёртка MiniMax выдаёт песочнице текущий Node через монтирование только для чтения."
     },
     {
       "file": "server/scripts/qwenRunner.mts",

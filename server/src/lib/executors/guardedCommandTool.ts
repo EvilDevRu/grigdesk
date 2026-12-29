@@ -1,8 +1,9 @@
-import { evaluateDirectCommand } from '../executors/_directSshPolicy.ts';
-import type { DirectCommandOptions, DirectCommandDecision } from '../executors/_directSshPolicy.ts';
+import { evaluateDirectCommand } from './_directSshPolicy.ts';
+import type { DirectCommandOptions, DirectCommandDecision } from './_directSshPolicy.ts';
 import { runCommand } from '../packageInstall/runCommand.ts';
 import type { PluginCommandRunner } from '../packageInstall/runCommand.ts';
-import { COMMAND_TOOL } from './commandProfile.ts';
+
+export const COMMAND_TOOL = 'run_command';
 
 interface Options {
   cwd: string;
@@ -43,7 +44,7 @@ function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
  * Только этот серверный объект владеет policy, рабочей папкой и запуском процесса.
  * MCP передаёт данные команды; исключения проверок превращаются в отказ до runner.
  */
-export function createKimiCommandTool(options: Options) {
+export function createGuardedCommandTool(options: Options) {
   const controller = new AbortController();
   const signal = options.signal
     ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;

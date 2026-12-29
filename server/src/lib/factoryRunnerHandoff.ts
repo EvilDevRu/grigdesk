@@ -134,6 +134,9 @@ const reasonLabels: Record<string, string> = {
   access_mode: 'core.runnerPreflightAccessMode',
   cli: 'core.runnerPreflightCliUnavailable',
   metadata: 'core.runnerPreflightMetadataUnavailable',
+  login: 'core.runnerPreflightLogin',
+  version: 'core.runnerPreflightVersion',
+  sandbox: 'core.runnerPreflightSandbox',
   timeout: 'core.runnerPreflightTimeout',
 };
 

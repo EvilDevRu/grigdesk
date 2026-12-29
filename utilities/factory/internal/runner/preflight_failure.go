@@ -33,10 +33,19 @@ var errProbeAccessScope = errors.New("доступ исполнителя не �
 
 var errProbeAccessMode = errors.New("режим доступа GLM отсутствует в окружении этапа")
 
+// probeFailure переносит проверенную хостом причину из закрытого списка
+// вместо сырого текста запуска, который мог содержать данные окружения.
+type probeFailure string
+
+func (reason probeFailure) Error() string { return string(reason) }
+
 // providerProbeReason оставляет в диагностике только фиксированные значения.
 // Вывод и аргументы внешнего процесса не становятся частью причины остановки.
 func providerProbeReason(err error) string {
+	var failure probeFailure
 	switch {
+	case errors.As(err, &failure):
+		return string(failure)
 	case errors.Is(err, errProbeAccessMode):
 		return "access_mode"
 	case errors.Is(err, context.DeadlineExceeded):

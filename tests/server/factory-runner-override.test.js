@@ -329,6 +329,33 @@ test('override отклоняет неустановленного исполн�
   assert.equal(await missing(callsLog), true);
 });
 
+test('источником путей MiniMax для этапа остаётся конфигурация сервера', () => {
+  const env = routeLaunchEnv({
+    factoryHome: '/opt/grigdesk/engine',
+    profilesDir: '/opt/grigdesk/profiles',
+    factoryConfigRoot: '/tmp/factory-config',
+    minimaxHome: '/fixture/mini-data',
+    minimaxBin: '/fixture/mcode',
+    runtimeNode: '/fixture/node',
+  }, {
+    GRIGDESK_MINIMAX_HOME: '/other/profile',
+    GRIGDESK_MINIMAX_BIN: '/other/mcode',
+    GRIGDESK_MINIMAX_NODE_BIN: '/other/node',
+    GRIGDESK_MINIMAX_CLI_NODE: '/other/node',
+    GRIGDESK_MINIMAX_WORKTREE: '/other/workspace',
+    MINIMAX_DATA_DIR: '/other/home',
+    MINIMAX_API_KEY: 'never-forward',
+  });
+
+  assert.equal(env.GRIGDESK_MINIMAX_HOME, '/fixture/mini-data');
+  assert.equal(env.GRIGDESK_MINIMAX_BIN, '/fixture/mcode');
+  assert.equal(env.GRIGDESK_MINIMAX_NODE_BIN, '/fixture/node');
+  assert.equal(env.GRIGDESK_MINIMAX_CLI_NODE, undefined);
+  assert.equal(env.GRIGDESK_MINIMAX_WORKTREE, undefined);
+  assert.equal(env.MINIMAX_DATA_DIR, undefined);
+  assert.equal(env.MINIMAX_API_KEY, undefined);
+});
+
 test('точный binary pin DeepSeek передаётся в Go-движок', () => {
   const bin = '/opt/grigdesk/deepseek/install/current/node_modules/.bin/dsh';
   const env = routeLaunchEnv({

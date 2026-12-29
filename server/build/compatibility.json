@@ -32,6 +32,11 @@
       "kind": "script"
     },
     {
+      "path": "server/scripts/minimaxRunner.mts",
+      "helper": "minimax-runner",
+      "kind": "script"
+    },
+    {
       "path": "server/scripts/qwenRunner.mts",
       "helper": "qwen-runner",
       "kind": "script"

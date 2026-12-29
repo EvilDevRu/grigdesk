@@ -1,7 +1,10 @@
 import { parse, stringify } from 'smol-toml';
 
+import { COMMAND_TOOL } from '../executors/guardedCommandTool.ts';
+
+export { COMMAND_TOOL };
+
 export const COMMAND_MCP = 'grigdesk-command';
-export const COMMAND_TOOL = 'run_command';
 export const COMMAND_NAME = `mcp__${COMMAND_MCP}__${COMMAND_TOOL}`;
 
 export interface CommandProfile {

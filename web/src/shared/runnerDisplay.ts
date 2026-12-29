@@ -69,6 +69,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   claude: 'Claude',
   codex: 'Codex',
   kimi: 'Kimi',
+  minimax: 'MiniMax Code',
   deepseek: 'DeepSeek',
   glm: 'GLM',
   qwen: 'Qwen',

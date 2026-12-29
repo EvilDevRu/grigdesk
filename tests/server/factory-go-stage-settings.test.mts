@@ -13,8 +13,13 @@ import { Worker } from 'node:worker_threads';
 
 import { buildHelper } from '../../server/scripts/sea/helpers.mts';
 import { stageFactoryCandidate } from '../../server/scripts/binary/factoryCandidate.mts';
+import { getExecutor } from '../../server/src/lib/executors/index.ts';
+import {
+  buildFactoryExternalCliDescriptor,
+} from '../../server/src/lib/providerInstall/factoryExternalCli.ts';
 import { reserveFactoryRuntime } from '../../server/src/lib/factoryRuntimePins.ts';
 import { acquireCliLease, inspectCliLeases } from '../../server/src/lib/providerInstall/leases.ts';
+import { readRunnerAttempts } from '../../server/src/lib/runnerState.ts';
 import { executableIdentity } from '../../server/src/lib/providerInstall/executableIdentity.ts';
 import {
   createRuntimePaths, helperCommandFor, readHelperCatalog,
@@ -107,6 +112,173 @@ async function stageSettingsRuntime(
     helpers: files,
   };
 }
+
+test('MiniMax проходит узел в закреплённой поставке с reader выбранной копии и настоящим статусом', {
+  timeout: 90_000,
+  skip: process.platform !== 'linux',
+}, async (t) => {
+  const probe = spawnSync('/usr/bin/bwrap', ['--unshare-net', '--ro-bind', '/', '/', '--', '/bin/true']);
+
+  if (probe.status !== 0) {
+    t.skip('Изолированные команды bwrap недоступны');
+
+    return;
+  }
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'factory-minimax-'));
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+  const binary = testFactoryBinary();
+  const runtime = await stageSettingsRuntime(root, binary, [
+    'factory-runtime-pin', 'factory-runner-models', 'external-cli-lease',
+    'minimax-runner', 'work-mcp', 'factory-status-mcp',
+  ]);
+  const fixture = await prepareCommandServer(t, root, binary, true);
+  const { config } = fixture;
+  const prefix = path.join(root, 'npm');
+  const cli = path.join(prefix, 'lib/node_modules/@minimax-ai/code/route.mjs');
+  const bin = path.join(prefix, 'bin');
+  const account = path.join(root, 'account');
+  const descriptor = path.join(root, 'external.json');
+  const ticket = path.join(root, 'ticket.json');
+  const leaseDirectory = path.join(root, 'lease');
+  const adapter = await getExecutor('minimax');
+
+  assert.ok(adapter);
+  await fs.mkdir(bin, { recursive: true });
+  await fs.mkdir(path.join(path.dirname(cli), 'node_modules'), { recursive: true });
+  await fs.writeFile(path.join(path.dirname(cli), 'package.json'), JSON.stringify({
+    name: '@minimax-ai/code',
+    version: '0.9.2',
+    bin: { mcode: 'route.mjs' },
+  }));
+  await fs.symlink(process.execPath, path.join(bin, 'node'));
+  await fs.symlink(cli, path.join(bin, 'mcode'));
+  await fs.writeFile(path.join(root, '.bashrc'), 'export PATH="$HOME/npm/bin:/usr/bin:/bin"\n');
+  await fs.writeFile(path.join(root, '.bash_profile'), 'source "$HOME/.bashrc"\n');
+  await fs.symlink(
+    path.join(repo, 'server/node_modules'), path.join(runtime.runtimeRoot, 'server/node_modules'),
+  );
+  await fs.copyFile(path.join(repo, 'tests/engine/fixtures/minimax-acp.mjs'), cli);
+  await fs.chmod(cli, 0o700);
+  await fs.mkdir(path.join(account, 'auth'), { recursive: true, mode: 0o700 });
+  await fs.writeFile(path.join(account, 'auth/auth.json'), '{}', { mode: 0o600 });
+  await fs.writeFile(path.join(fixture.checkout, 'fixture'), 'original');
+  await fs.writeFile(path.join(root, 'release-command'), '');
+  await fs.writeFile(path.join(config.profilesDir, 'demo-profile/runners.env'), [
+    'RUNNERS_SCHEMA=1', 'CONFIG_REVISION=1', 'RUNNERS_COVERAGE=required',
+    'PROJECT_RUNNER_PRIMARY=minimax', 'PROJECT_RUNNER_FAILOVER=',
+    'MODEL_BUILD_MINIMAX_EFFORT=xhigh', '',
+  ].join('\n'));
+  await fs.writeFile(ticket, JSON.stringify({
+    schema: 1,
+    taskId: '71',
+    title: 'Проверка MiniMax',
+    description: 'Проверка одного этапа',
+    acceptanceCriteria: ['Один принятый результат'],
+    sourceUrl: 'https://example.test/tasks/71',
+  }));
+
+  const { providers } = await buildFactoryExternalCliDescriptor({
+    adapters: new Map([['minimax', adapter]]),
+    config: { minimaxBin: 'mcode' },
+    env: {
+      HOME: root,
+      SHELL: '/bin/bash',
+      PATH: '/usr/bin:/bin',
+      MINIMAX_API_KEY: 'private',
+    },
+    home: root,
+    scratch: root,
+    leaseDirectory,
+    descriptorPath: descriptor,
+  });
+  const selected = providers.minimax;
+
+  assert.ok(selected);
+  assert.equal(selected.bin, cli);
+  assert.equal(selected.env.GRIGDESK_MINIMAX_CLI_NODE, await fs.realpath(process.execPath));
+  assert.equal(selected.env.MINIMAX_API_KEY, undefined);
+
+  const reservation = await reserveFactoryRuntime({
+    ...runtime,
+    controlRoot: config.factoryControlDir,
+    stateRoot: config.stateDir,
+    profileRoot: config.profilesDir,
+    task: '71',
+  });
+  const env = {
+    HOME: root,
+    PATH: path.dirname(runtime.node) + ':/usr/bin:/bin',
+    NODE_BIN: runtime.node,
+    GRIGDESK_MINIMAX_BIN: '/missing/mcode',
+    GRIGDESK_MINIMAX_HOME: account,
+    FACTORY_EXTERNAL_CLI_DESCRIPTOR: descriptor,
+    FACTORY_HOME: runtime.engineHome,
+    GRIGDESK_SERVER_RUNTIME_RESERVATION: reservation.reservation,
+    GRIGDESK_SERVER_RUNTIME_NODE: runtime.node,
+    GRIGDESK_SERVER_RUNTIME_PIN_HELPER: runtime.helper,
+    FACTORY_PROFILES_DIR: config.profilesDir,
+  };
+
+  /**
+   * На всех переходах выбранная копия берётся только из закрытого descriptor.
+   * В PATH и явном env нет доступной альтернативы.
+   */
+  function invoke(...args: string[]) {
+    const result = spawnSync(runtime.engineBin, [
+      '71', ...args, '--profile', 'demo-profile', '--routes-dir', config.routesDir,
+      '--state-dir', config.stateDir, '--control-dir', config.factoryControlDir,
+    ], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+      timeout: 25_000,
+    });
+
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+  }
+
+  invoke('start', '--route', 'command', '--ticket-json', ticket);
+
+  const { attempt } = await expectAttempt(fixture.adapter, (value) => value.cursor?.node === 'gate_accept');
+
+  invoke('gate', '--attempt', attempt, '--node', 'gate_accept', '--decision', 'approved', '--commit-only');
+  invoke('resume', '--attempt', attempt);
+
+  const final = await expectAttempt(fixture.adapter, (value) => value.terminal === 'completed');
+  const { registry } = await fixture.adapter.readRegistry('71');
+
+  assert.equal(final.attempt, attempt);
+  assert.equal(registry.SIZE, 'M');
+  assert.equal(registry.BUILD_COMMENT, 'fixture-accepted');
+  assert.equal(await fs.readFile(path.join(fixture.checkout, 'fixture'), 'utf8'), 'original');
+  assert.equal(await fs.readFile(path.join(config.stateDir, 'agent.txt'), 'utf8'), 'ok');
+
+  const attempts = await readRunnerAttempts(config.stateDir, '71', 'BUILD');
+
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0]?.runner, 'minimax');
+  assert.equal(attempts[0]?.model, 'MiniMax-M4');
+  assert.equal(attempts[0]?.effort, 'xhigh');
+  assert.equal(attempts[0]?.rc, 0);
+  assert.equal(attempts[0]?.result, 'ok');
+
+  assert.equal(attempts[0]?.tokens?.in, 17);
+  assert.equal(attempts[0]?.tokens?.out, 5);
+  assert.equal(attempts[0]?.tokens?.costUsd, null);
+  assert.equal(attempts[0]?.tokens?.cacheRead, null);
+
+  const writer = await acquireCliLease({
+    directory: leaseDirectory,
+    resourceKey: selected.resourceKey,
+    providerId: 'minimax',
+    mode: 'exclusive',
+  });
+
+  await writer.release();
+});
 
 /**
  * Готовит точную попытку на воротах и проверяет оба способа применения.

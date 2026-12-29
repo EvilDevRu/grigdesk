@@ -220,6 +220,13 @@
       "description": "Нормализация удержанного потока аналитики Go-раннера."
     },
     {
+      "id": "minimax-runner",
+      "entry": "server/scripts/minimaxRunner.mts",
+      "entryKind": "main",
+      "exports": ["main"],
+      "description": "Проверка MiniMax Code и изолированный запуск этапа через ACP."
+    },
+    {
       "id": "qwen-runner",
       "entry": "server/scripts/qwenRunner.mts",
       "entryKind": "main",

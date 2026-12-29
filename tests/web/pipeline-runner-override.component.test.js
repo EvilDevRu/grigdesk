@@ -738,6 +738,37 @@ test('options-models-and-efforts-match-selected-provider', async (t) => {
   assert.deepEqual(fx.applyCalls, []);
 });
 
+test('редактор MiniMax показывает имя и отсутствие усилия M3 без пустой подписи', async (t) => {
+  const options = stageSettingsOptions({ provider: 'minimax' });
+
+  options.effective.model = 'MiniMax-M3';
+  options.effective.effort = '';
+  options.models = [{
+    id: 'MiniMax-M3',
+    label: 'MiniMax-M3',
+    efforts: [''],
+    aliases: [],
+  }];
+
+  const fx = await mountPipeline(t, {
+    ...makeFixture(),
+    runners: ['minimax'],
+    settings: options,
+  });
+
+  await fx.openPlanStage('wait');
+
+  const [model, effort] = settingsFields(fx.wrapper);
+
+  assert.match(fx.wrapper.get('#stage-executors-panel').text(), /MiniMax Code/u);
+  assert.deepEqual(model.findAll('option').map((item) => item.text()), [
+    'Из профиля: MiniMax-M3', 'MiniMax-M3',
+  ]);
+  assert.deepEqual(effort.findAll('option').map((item) => item.text()), [
+    'Из профиля: Не задано', 'Не задано',
+  ]);
+});
+
 test('редактор GLM отображает имя, сохраняя непрозрачный id модели', async (t) => {
   const options = stageSettingsOptions({ provider: 'glm' });
   const profileModel = '["zai","glm-5.3"]';

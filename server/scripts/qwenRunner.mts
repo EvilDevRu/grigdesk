@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 
 import qwen from '../src/lib/executors/qwen.ts';
 import { qwenCatalog, qwenFactoryOptions } from '../src/lib/qwen/catalog.ts';
-import { createQwenFactoryStatus } from '../src/lib/qwen/factoryStatus.ts';
+import { createFactoryStatusIpc } from '../src/lib/factory/statusIpc.ts';
 import {
   assertFactoryTurnResult,
   emitRunnerEvent,
@@ -115,7 +115,7 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
 
   await fs.mkdir(args.runtimeHome, { recursive: true, mode: 0o700 });
 
-  const status = await createQwenFactoryStatus(env);
+  const status = await createFactoryStatusIpc(env);
 
   try {
     const result = await qwen.run!({

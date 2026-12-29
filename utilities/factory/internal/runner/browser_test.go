@@ -11,7 +11,7 @@ func TestBrowserAdapterHost(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("брокер использует Linux identity")
 	}
-	for _, provider := range []string{"deepseek", "qwen"} {
+	for _, provider := range []string{"deepseek", "minimax", "qwen"} {
 		t.Run(provider, func(t *testing.T) {
 			testBrowserAdapterHost(t, provider)
 		})

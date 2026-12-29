@@ -398,6 +398,8 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 		switch id {
 		case "deepseek", "glm", "qwen":
 			path = filepath.Join(filepath.Dir(req.FactoryHome), "bin", "deepseek")
+		case "minimax":
+			path, _ = exec.LookPath("mcode")
 		default:
 			path, _ = exec.LookPath(id)
 		}
@@ -437,7 +439,7 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 		Timeout: req.Timeout, IdleTimeout: req.IdleTimeout, Ceiling: req.Ceiling, CodexShared: req.CodexShared,
 		AgentControlDir: req.AgentControlDir, ReadAgentRules: req.ReadAgentRules,
 	}
-	if id == "deepseek" || id == "glm" || id == "qwen" {
+	if id == "deepseek" || id == "glm" || id == "minimax" || id == "qwen" {
 		c, err = wrapperCandidate(req, c, values)
 	}
 	return c, err
@@ -542,6 +544,8 @@ func (candidate Candidate) invoke(prompt string, policy routePolicy) (Outcome, *
 			home = filepath.Join(env["HOME"], ".kimi-code")
 		}
 		return runKimiAdapter(run, candidate.Binary, home, candidate.Effort, prompt)
+	case "minimax":
+		return runMinimaxAdapter(run, candidate.Node, policy, prompt)
 	case "qwen":
 		return runQwenAdapter(run, candidate.Node, policy, candidate.Model, prompt)
 	default:
