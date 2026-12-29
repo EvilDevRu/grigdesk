@@ -105,7 +105,7 @@ function compileShell() {
       '../../stores/settings.ts': 'export const useSettingsStore = () => ({ isOpen: false });',
       '../settingsNavigation.ts': 'export const openSettings = () => {};',
       '../apiClient.ts': `export const api = { get: async () => ({}) };
-        export { failureText } from ${JSON.stringify(webFile('src/shared/apiClient.ts'))};`,
+        export { ApiError, failureText } from ${JSON.stringify(webFile('src/shared/apiClient.ts'))};`,
       '../../composables/useSse.ts': `
         export const reconnectSse = () => {};
         export const sseRecovering = { value: false };
@@ -162,8 +162,9 @@ test('типы исполнителей в настоящих настройка
     '../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'
   );
 
-  setActivePinia(createPinia());
+  const pinia = createPinia();
 
+  setActivePinia(pinia);
   globalThis.__typesApi = { get: async () => ({}), post: async () => ({}) };
 
   await t.test('реактивный топбар показывает Tripo с ключом, credits/ошибку и удаление; SSE invalidation',
@@ -218,7 +219,10 @@ test('типы исполнителей в настоящих настройка
       const Shell = await compileShell();
       const wrapper = mount(Shell, {
         attachTo: browser.document.querySelector('#mount'),
-        global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+        global: {
+          plugins: [pinia],
+          stubs: { RouterLink: { template: '<a><slot /></a>' } },
+        },
       });
 
       s.after(() => wrapper.unmount());
@@ -296,6 +300,27 @@ test('типы исполнителей в настоящих настройка
       await nextTick();
       assert.match(browser.document.body.textContent, /Месяц/u);
       assert.match(browser.document.querySelector(lastTurn)?.textContent ?? '', /вход 40.*выход 16 токенов/u);
+
+      // MiniMax передаёт измеренные токены последнего хода даже без источника
+      // квот подписки. Смена карточки не должна оставлять цифры предыдущей модели.
+      prov.providers.push(card('minimax', 'universal'));
+      globalThis.__typesShellSse('providers-usage', {
+        usage: {
+          minimax: {
+            state: 'unsupported',
+            bars: [],
+            lastTurnTokens: { inputTokens: 100, outputTokens: 33 },
+          },
+        },
+        autoRefresh: false,
+      });
+      await nextTick();
+      await wrapper.get('.prov.minimax').trigger('click');
+      await flushPromises();
+
+      const lastTurnText = browser.document.querySelector(lastTurn)?.textContent ?? '';
+
+      assert.match(lastTurnText, /вход 100.*выход 33 токенов/u);
     });
 
   delete globalThis.__typesStores;

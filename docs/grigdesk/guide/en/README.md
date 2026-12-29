@@ -43,6 +43,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Conversation working folder](chat-workdir.md)
 - [Chat list filters: Android project icon, filter panel and reset](chat-list-filters.md)
 - [Qwen on DeepSeek Harness: access, models, quotas, and night discounts](qwen.md)
+- [MiniMax Code: installation, sign-in, edit approvals, and the model used for a reply](minimax.md)
 - [DeepSeek and GLM: Harness installation, updates, rollback, and access](deepseek.md)
 - [Usage forecasts](usage-forecast.md)
 - [Executor access profiles](access-profiles.md)

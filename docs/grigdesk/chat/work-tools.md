@@ -1,7 +1,7 @@
 # Рабочие инструменты GrigDesk
 
 `supervised_ssh` доставляется Claude через MCP, Codex как app-server dynamic tool,
-Kimi и DeepSeek через ACP/MCP; descriptor и dispatcher едины. Агент видит все живые
+Kimi, DeepSeek и MiniMax Code через ACP/MCP; descriptor и dispatcher едины. Агент видит все живые
 SSH-сессии с допуском человека независимо от проекта задачи, проекта свободного чата
 или обычной рабочей папки. Список содержит `sessionId`, `projectId`, `label` и `role`.
 Команда выбирает сессию по `sessionId`; прежняя пара метка/роль допустима только при

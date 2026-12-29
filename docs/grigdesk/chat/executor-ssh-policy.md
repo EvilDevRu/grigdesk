@@ -18,3 +18,4 @@
   | Qwen | `command-hook` | server-owned final guard ACP до исполнения, включая yolo |
   | Kimi contained | `network-sandbox` | egress разрешён только API Kimi |
   | Kimi host | `fail-closed` | при включённом запрете весь ход отклоняется до spawn |
+  | MiniMax Code | `command-hook` | команду проверяет мост разрешений ACP до показа человеку; «Без подтверждений» с включённым запретом отклоняет ход |

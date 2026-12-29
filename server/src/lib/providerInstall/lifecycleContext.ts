@@ -12,7 +12,7 @@ import {
   resolveUserCliNpm, resolveUserCliEnvironment, type UserCliEnvironment,
 } from './userCliEnvironment.ts';
 import { discoverExternalCli } from './inventory.ts';
-import { prepareNpmStrategy, type PreparedNpmStrategy } from './npmStrategy.ts';
+import { npmViewString, prepareNpmStrategy, type PreparedNpmStrategy } from './npmStrategy.ts';
 import { prepareNativeStrategy, type PreparedNativeStrategy } from './nativeStrategy.ts';
 import type { RemovedCliBinding } from './lifecycleBinding.ts';
 import { readEnvFile } from '../envFile.ts';
@@ -158,7 +158,7 @@ export async function prepareLifecycleContext(input: {
       });
 
     if (result.code === 0) {
-      version = JSON.parse(result.stdout);
+      version = npmViewString(result.stdout);
     }
   }
 

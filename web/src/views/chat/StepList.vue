@@ -193,10 +193,20 @@ function failureLine(step: ChatStep, name = step.name) {
 }
 
 /**
- * Статус цели строится из событий Harness, пояснение блокировки остаётся текстом.
- * Сохранённые заметки без кода по-прежнему отображаются как есть.
+ * Служебные статусы переводятся по известной метке и причине.
+ * Сохранённые и внешние заметки без известного кода отображаются как есть.
  */
 function noteText(row: StepRow) {
+  if (row.label === 'commandPolicy') {
+    switch (row.reasonCode) {
+      case 'unrequested': return t('core.chatCommandPolicyUnrequested', { provider: row.name || '' });
+      case 'ssh': return t('core.chatCommandPolicySsh');
+      case 'db': return t('core.chatCommandPolicyDb');
+      case 'unparsed': return t('core.chatCommandPolicyUnparsed');
+      default: return row.text;
+    }
+  }
+
   const progress = { round: Number(row.round) || 0, total: Number(row.total) || 0 };
 
   if (row.label === 'goalRound') {

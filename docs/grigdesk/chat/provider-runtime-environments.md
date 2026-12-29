@@ -1,6 +1,6 @@
 # Окружение запуска и источники лимитов исполнителей
 
-Проверка проблемы PATH у Kimi охватывает все шесть встроенных адаптеров.
+Проверка проблемы PATH у Kimi охватывает все семь встроенных адаптеров.
 Наличие CLI и чтение статистики — разные проверки: исправный ответ баланса не доказывает
 готовность модельного хода, а отсутствие программы не означает исчерпание квоты.
 
@@ -12,6 +12,7 @@
 | DeepSeek | Выбранный автономный ELF по абсолютному пути; общий allowlist Harness пропускает PATH | HTTPS-чтение баланса по отдельному ключу DeepSeek |
 | GLM | Автономный Harness по абсолютному пути; тот же allowlist с отдельным ключом выбранного режима | HTTPS-чтение баланса API или квот Coding Plan |
 | Tripo | API-адаптер, исполняемый CLI не требуется | HTTPS-чтение credits выбранного региона |
+| MiniMax Code | Внешний CLI; host launch `mcode acp` с data dir CLI, caller-env чата | Квоты не читаются: источник отложен до живой проверки |
 
 Фиксированный PATH contained-профиля Kimi относится к смонтированной песочнице и не
 подменяет host-окружение. Managed DeepSeek/GLM и Tripo не получают capability `externalCli`.
@@ -21,4 +22,5 @@
 Проверки: `external-cli-process`, `external-cli-adapter`, `provider-usage`,
 `providers-usage-tick`, `kimi-usage-startup`, `kimi-host-launch`, `kimi-server-runtime`,
 `deepseek-provider`, `deepseek-usage`, `glm-provider`, `glm-env`, `glm-usage`,
-`glm-startup`, `tripo-provider`, `tripo-client` в `tests/server/`.
+`glm-startup`, `tripo-provider`, `tripo-client`, `minimax-profile`, `minimax-provider`,
+`minimax-runtime` в `tests/server/`.

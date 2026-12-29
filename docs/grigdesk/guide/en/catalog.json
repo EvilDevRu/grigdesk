@@ -468,5 +468,18 @@
       "folders",
       "auto"
     ]
+  },
+  {
+    "file": "minimax.md",
+    "id": "minimax",
+    "title": "Connect MiniMax Code",
+    "section": "Conversations",
+    "keywords": [
+      "minimax",
+      "mcode",
+      "executor",
+      "ACP",
+      "subscription"
+    ]
   }
 ]

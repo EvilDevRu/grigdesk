@@ -1142,6 +1142,12 @@
         "none": "не авторизован (kimi login)"
       }
     },
+    "minimax": {
+      "auth": {
+        "cli": "CLI хоста (mcode login)",
+        "none": "не авторизован (mcode login)"
+      }
+    },
     "deepseek": {
       "settings": {
         "writeAdditionalFolders": {
@@ -1512,6 +1518,10 @@
       "containedSsh": "Contained-режим закрывает SSH сетевой песочницей независимо от тумблера.",
       "containedMcp": "Contained-режим изолирует пользовательские и проектные MCP-серверы.",
       "savedMcp": "Показана конфигурация mcp.json; живость Kimi проверяет в новой сессии."
+    },
+    "minimax": {
+      "sshPolicy": "GrigDesk проверяет команды, для которых MiniMax запросил разрешение.",
+      "sshSettingNote": "При запросе разрешения SSH блокируется. Без запроса возможно лишь предупреждение после команды."
     },
     "qwen": {
       "guard": "Проверка перед исполнением инструмента.",

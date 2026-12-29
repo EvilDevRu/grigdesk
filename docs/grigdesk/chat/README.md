@@ -4,7 +4,7 @@
 
 Чат, исполнители ИИ, каталог моделей, режимы прав, кольцо контекста и MCP.
 
-Читай перед правкой: `server/src/modules/chat`, `server/src/lib/chat`, `server/src/lib/executors`, `server/src/modules/providers`, `server/src/lib/kimi`, `server/src/lib/deepseek`, `server/src/lib/acp`, `web/src/views/chat`.
+Читай перед правкой: `server/src/modules/chat`, `server/src/lib/chat`, `server/src/lib/executors`, `server/src/modules/providers`, `server/src/lib/kimi`, `server/src/lib/minimax`, `server/src/lib/deepseek`, `server/src/lib/acp`, `web/src/views/chat`.
 
 ## Контракты продукта
 
@@ -209,6 +209,7 @@
 - [Квоты QwenCloud, Alibaba и OpenRouter](qwen-token-plan-usage.md)
 - [Ночные акции QwenCloud Token Plan](qwen-token-plan-discounts.md)
 - [Архив поставки Qwen Code Preview.2](qwen-preview-runtime.md)
+- [MiniMax Code, профиль подписки, права на хосте, ACP, SQLite и расход токенов](minimax-executor.md)
 - [Исполнитель GLM (Z.ai): допуск, живая проверка, model-only и ограничения чата](glm-executor.md)
 - [Coding Plan: полный smoke выбранного ELF и условия допуска](glm-coding-plan-smoke.md)
 - [Ошибки модели GLM: отказы доступа и квоты, временные ограничения и границы повторов](glm-model-errors.md)

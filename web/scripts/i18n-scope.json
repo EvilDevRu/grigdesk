@@ -4251,6 +4251,15 @@
       ]
     },
     {
+      "file": "server/src/lib/executors/minimax.ts",
+      "properties": [
+        "note"
+      ],
+      "catalogPrefixes": [
+        "settings.builtinProviderText."
+      ]
+    },
+    {
       "file": "server/src/lib/executors/tripo.ts",
       "properties": [
         "note",

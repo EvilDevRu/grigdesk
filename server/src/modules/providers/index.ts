@@ -428,6 +428,8 @@ async function providersModule(
                 entry.installationId === inventory.selectedId && ['npm', 'native'].includes(entry.source)),
             } : {}),
             installCommand: installation.install.command,
+            ...(installation.manualInstallCommand
+              ? { manualInstallCommand: installation.manualInstallCommand } : {}),
             updateCommand: installation.update?.command || null,
             fallbackInstallCommand: installation.install.fallbackCommand,
             fallbackUpdateCommand: installation.update?.fallbackCommand || null,

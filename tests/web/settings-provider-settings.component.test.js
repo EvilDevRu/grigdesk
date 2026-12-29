@@ -79,6 +79,119 @@ test('после удаления npm оставшаяся копия сохра
   assert.equal(h.wrapper.find('[data-provider-removal-result]').exists(), false);
 });
 
+test('карточка показывает ручную установку только после отказа v2 из-за отсутствующего npm', async (t) => {
+  const command = 'fixture-official-installer';
+  const prepare = '/api/providers/installations/v2/fixture/install/prepare';
+  const terminals = [];
+
+  globalThis.__providerCardTerminal = (target) => {
+    terminals.push(target);
+
+    return Promise.resolve(true);
+  };
+  t.after(() => delete globalThis.__providerCardTerminal);
+
+  const h = await settingsHarness(t, 'agents.providers', 'ProviderPage', {
+    entityId: 'fixture',
+    moduleStubs: {
+      '../ui.ts': `
+        export * from './src/ui.ts';
+        export const confirmDialog = async (...args) => {
+          globalThis.__settingsHarness.confirms.push(args);
+          return true;
+        };
+      `,
+      '../../../shared/tools/launcher.ts': `
+        export const useToolLauncher = () => ({ openTerminal: globalThis.__providerCardTerminal });
+      `,
+    },
+    prepare({ providers, control }) {
+      Object.assign(providers.providers[0], {
+        installed: false,
+        available: false,
+        installation: {
+          lifecycleProtocol: 2,
+          canInstall: true,
+          manualInstallCommand: command,
+        },
+      });
+      control.handlers[prepare] = () => new Response(JSON.stringify({
+        error: 'npm_missing',
+        message: '',
+      }), { status: 409 });
+    },
+  });
+
+  h.settings.selectPage('agents.providers', 'fixture', 'overview');
+  await h.flushPromises();
+  assert.equal(h.wrapper.find('[data-provider-manual-install]').exists(), false);
+
+  const install = () => h.wrapper.findAll('button').find((button) => button.text() === 'Установить');
+
+  await install().trigger('click');
+  await h.flushPromises();
+
+  const store = h.pinia._s.get('provider-install');
+
+  const manualInstall = h.wrapper.get('[data-provider-manual-install]');
+
+  assert.equal(store.selectedFailure?.fallbackCommand, command);
+
+  assert.equal(manualInstall.text().includes(command), true);
+  await manualInstall.trigger('click');
+  await h.flushPromises();
+  assert.deepEqual(terminals, [{ insert: command }]);
+  assert.deepEqual(h.writes().map((call) => call.path), [prepare]);
+
+  h.settings.requestOpen({ pageId: 'agents.providers', entityId: 'fixture' });
+  h.settings.selectPage('agents.providers', 'fixture', 'overview');
+  await h.flushPromises();
+
+  h.control.handlers[prepare] = () => new Response(JSON.stringify({
+    error: 'installer_strategy_unverified',
+    message: '',
+  }), { status: 409 });
+  await install().trigger('click');
+  await h.flushPromises();
+
+  assert.equal(h.wrapper.find('[data-provider-manual-install]').exists(), false);
+  assert.deepEqual(h.writes().map((call) => call.path), [prepare, prepare]);
+
+  const start = '/api/providers/installations/v2/fixture/install/start';
+
+  h.control.handlers[prepare] = () => new Response(JSON.stringify({
+    schemaVersion: 2,
+    token: 'fixture-npm-prepare',
+    expiresAt: Date.now() + 60_000,
+    providerId: 'fixture',
+    operation: 'install',
+    installationId: null,
+    method: 'npm',
+    affectedProviderIds: ['fixture'],
+    fromVersion: null,
+    targetVersion: '1.0.0',
+    prefix: '/fixture/.local',
+    command: 'npm i -g @fixture/cli@1.0.0',
+    footprint: [],
+    shellChanges: [],
+    warnings: [],
+  }));
+  h.control.handlers[start] = () => new Response(JSON.stringify({
+    schemaVersion: 2,
+    revision: 1,
+    active: null,
+    recent: {},
+    blockedReason: null,
+  }));
+  await install().trigger('click');
+  await h.flushPromises();
+
+  assert.equal(h.control.confirms.length, 1, store.selectedFailure?.message);
+  assert.deepEqual(h.writes().map((call) => call.path), [prepare, prepare, prepare, start]);
+  assert.deepEqual(h.writes().at(-1).body, { preparationToken: 'fixture-npm-prepare' });
+  assert.equal(h.wrapper.find('[data-provider-manual-install]').exists(), false);
+});
+
 test('страница исполнителя не предлагает отдельную миграцию из старого снимка сервера', async (t) => {
   const h = await settingsHarness(t, 'agents.providers', 'ProviderPage', {
     entityId: 'fixture',

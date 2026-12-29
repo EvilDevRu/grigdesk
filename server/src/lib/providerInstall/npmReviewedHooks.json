@@ -109,5 +109,33 @@
     "files": {
       "install.cjs": "32a7b2429d7447c5aa043e383bcf9a72e0b233dff66336ea4b5b32531da981ad"
     }
+  },
+  {
+    "name": "@minimax-ai/code",
+    "reviewedVersion": "0.8.8",
+    "integrity": "sha512-S6AI8FhqqpqEVqmvBzNmJHWh8Vo2CatWR+egqkSX9sJnEA6UhrpFaqb40OqDPryWu6jqtjO1TLRxMeVmNDCFjw==",
+    "lifecycle": {
+      "postinstall": "node ./verify-native-install.mjs"
+    },
+    "files": {
+      "verify-native-install.mjs": "e2430eccbb222f0818a199a80c9b7edbe60087e697a8d95c885402b372b26f49"
+    }
+  },
+  {
+    "name": "better-sqlite3",
+    "reviewedVersion": "12.11.1",
+    "integrity": "sha512-dq9AtApgg5PGFtBzPFSBl3HZQjHok5gaQCM6zh2Yk0aSmDCs1CbnVI8/HgASQkNKsWFpseIO9beg5xxpYhbIfA==",
+    "lifecycle": {
+      "install": "prebuild-install || node-gyp rebuild --release"
+    },
+    "files": {
+      "binding.gyp": "2a48a110d17a692e769e4747dfea3b4471842ba86501db7cdcda33f8dfcb2921",
+      "deps/sqlite3.gyp": "a009b8f80cf0a944eacaf71a84e590504f353fbd8f8b341138d0c3094e372d18",
+      "deps/common.gypi": "e71a565cd7733e05efc3a2792b54e260126f03f490325aa2a201202acbbdb315",
+      "deps/defines.gypi": "029426d3d6528d56ea75682a67a49e48747ccb7439faa75107601d4e2cafabc3",
+      "deps/copy.js": "05a2bd41dbd96e33e2fc6cf4bcbc722b4bc8c529813b882f92113d7dbbbece67",
+      "deps/download.sh": "cc2c1539a4c906bd0ec38104264f9bc1d45120e79de8cc595c29a2319d5c4628",
+      "deps/test_extension.c": "948af88dbf356835f5496c1a3d047fdbcc58f3717aa9bc94d0943d7de2b7cf5b"
+    }
   }
 ]

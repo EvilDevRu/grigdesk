@@ -18,11 +18,20 @@ let mount;
 
 before(async () => {
   browser = await createUiBrowser();
-  StepList = await compileVue(STEP_LIST_PATH);
+  StepList = await compileVue(STEP_LIST_PATH, {
+    stubs: {
+      '../../ui': `
+        export * from './src/ui.ts';
+        import { setUiLocale } from './src/ui.ts';
+        globalThis.__stepListSetLocale = setUiLocale;
+      `,
+    },
+  });
   ({ mount } = await import('../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'));
 });
 
 after(async () => {
+  delete globalThis.__stepListSetLocale;
   await browser.close();
 });
 
@@ -359,6 +368,39 @@ test('StepList рисует вложенным шаг субагента, а н�
   assert.equal(rows[3].find('.path').exists(), false, 'булев sub показан как путь «true»');
   await rows[0].find('button').trigger('click');
   assert.equal(rows[0].find('.path').text(), '/repo/src/a.ts');
+});
+
+test('StepList переводит статусы политики и сохраняет исходный текст старых шагов', async (t) => {
+  globalThis.__stepListSetLocale('en');
+  t.after(() => globalThis.__stepListSetLocale('ru'));
+
+  const notices = ['unrequested', 'ssh', 'db', 'unparsed'].map((reasonCode) => ({
+    k: 'note',
+    label: 'commandPolicy',
+    reasonCode,
+    name: 'MiniMax Code',
+  }));
+  const wrapper = await mountStepList(t, [
+    ...notices,
+    { k: 'note', text: 'Ранее сохранённая заметка' },
+    { k: 'note', text: 'core.chatCommandPolicySsh' },
+    {
+      k: 'note',
+      label: 'commandPolicy',
+      reasonCode: 'future',
+      text: 'External text',
+    },
+  ]);
+
+  assert.deepEqual(wrapper.findAll('.step > .note').map((note) => note.text()), [
+    'MiniMax Code ran a command without requesting permission. The command restriction did not apply.',
+    'The direct SSH restriction blocked the command.',
+    'The direct database client restriction blocked the command.',
+    'The command could not be parsed. The active restriction blocked it.',
+    'Ранее сохранённая заметка',
+    'core.chatCommandPolicySsh',
+    'External text',
+  ]);
 });
 
 test('StepList не сдвигает служебную строку вдвое', async (t) => {

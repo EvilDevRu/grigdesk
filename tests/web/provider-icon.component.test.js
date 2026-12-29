@@ -24,6 +24,7 @@ const MARKED = [
   { id: 'deepseek', name: 'DeepSeek' },
   { id: 'glm', name: 'GLM (Z.ai)' },
   { id: 'tripo', name: 'Tripo' },
+  { id: 'minimax', name: 'Код-агент' },
 ];
 
 /**

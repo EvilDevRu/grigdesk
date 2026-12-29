@@ -52,6 +52,13 @@
     <path v-for="(shape, index) in tripoPaths" :key="index" :d="shape"
           :fill="index === 0 && provider.available !== false ? '#F6D85A' : 'currentColor'" />
   </svg>
+  <!-- MiniMax: монохромный контур знака из Simple Icons (CC0). Цвет задаёт место,
+       поэтому заливка — цвет текста, а не фирменный. -->
+  <svg v-else-if="provider.id === 'minimax'" :width="alignedFrame.width" :height="size"
+       :viewBox="alignedFrame.viewBox || '0 0 24 24'"
+       fill="currentColor" aria-hidden="true">
+    <path :d="minimaxPath" />
+  </svg>
   <span v-else class="fb" :style="{ width: size + 'px', height: size + 'px', fontSize: size * 0.62 + 'px' }">
     {{ (provider.name || '?')[0]!.toUpperCase() }}
   </span>
@@ -86,6 +93,21 @@ const markBounds: Record<string, [number, number, number, number]> = {
   qwen: [0, 0, 23.585, 24],
   tripo: [0, 1, 24.001, 21.485],
 };
+
+// Контур знака MiniMax из Simple Icons (CC0), разбит по командам пути под лимит строки.
+const minimaxPath = [
+  'M11.43 3.92a.86.86 0 1 0-1.718 0v14.236a1.999 1.999 0 0 1-3.997 0V9.022',
+  'a.86.86 0 1 0-1.718 0v3.87a1.999 1.999 0 0 1-3.997 0V11.49',
+  'a.57.57 0 0 1 1.139 0v1.404a.86.86 0 0 0 1.719 0V9.022',
+  'a1.999 1.999 0 0 1 3.997 0v9.134a.86.86 0 0 0 1.719 0V3.92',
+  'a1.998 1.998 0 1 1 3.996 0v11.788a.57.57 0 1 1-1.139 0z',
+  'm10.572 3.105a2 2 0 0 0-1.999 1.997v7.63a.86.86 0 0 1-1.718 0V3.923',
+  'a1.999 1.999 0 0 0-3.997 0v16.16a.86.86 0 0 1-1.719 0V18.08',
+  'a.57.57 0 1 0-1.138 0v2a1.998 1.998 0 0 0 3.996 0V3.92',
+  'a.86.86 0 0 1 1.719 0v12.73a1.999 1.999 0 0 0 3.996 0V9.023',
+  'a.86.86 0 1 1 1.72 0v6.686a.57.57 0 0 0 1.138 0V9.022',
+  'a2 2 0 0 0-1.998-1.997',
+].join('');
 
 // Одинаковый относительный отступ оставляет рисунку 14 из 15 px высоты.
 // Пропорции сохраняются; обычные квадратные иконки вне топбара используют прежний кадр.

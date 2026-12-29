@@ -5,10 +5,103 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import minimax from '../../server/src/lib/executors/minimax.ts';
+
 import {
   installFixture, installNpmFixture, current, start, completed, until, cookie,
   prepare, startWithToken,
 } from './helpers/providerInstallFixture.js';
+
+test('первая установка MiniMax: карточка сохраняет ручную команду, v2 проверяет npm', async (t) => {
+  const commands = [];
+  const fixture = await installNpmFixture(t, {
+    installed: false,
+    packageId: '@minimax-ai/code',
+    binName: 'mcode',
+    configKey: 'minimaxBin',
+    envKey: 'GRIGDESK_MINIMAX_BIN',
+    configuredBin: 'mcode',
+    /**
+     * Фиктивный npm даёт минимальный граф без сети и пишет только в sandbox prefix.
+     * Запрещаем старт реального installer-а и фиксируем режимы проверки пакета.
+     */
+    async runner(file, args) {
+      const npm = args.findIndex((arg) => arg.endsWith('/npm'));
+      const command = args[npm + 1];
+      let stdout = '';
+
+      assert.notEqual(npm, -1, file);
+      commands.push(args.slice(npm + 1));
+
+      if (command === 'view') {
+        stdout = JSON.stringify(args.includes('dist.integrity') ? 'sha512-Zml4dHVyZQ==' : '0.8.8');
+      } else {
+        assert.equal(command, 'install');
+        assert.ok(args.includes('--ignore-scripts'));
+
+        const prefix = args[args.indexOf('--prefix') + 1];
+        const module = path.join(prefix, 'lib/node_modules/@minimax-ai/code');
+
+        await fs.mkdir(module, { recursive: true });
+        await fs.writeFile(path.join(module, 'package.json'), JSON.stringify({
+          name: '@minimax-ai/code',
+          version: '0.8.8',
+        }));
+      }
+
+      return {
+        code: 0,
+        signal: null,
+        timedOut: false,
+        aborted: false,
+        stdout,
+        stderr: '',
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        workspaceLimitExceeded: false,
+      };
+    },
+  });
+
+  Object.assign(fixture.provider, {
+    install: minimax.install,
+    bin: minimax.bin,
+    installation: minimax.installation,
+    externalCli: minimax.externalCli,
+  });
+
+  const prepare = () => fixture.app.inject({
+    method: 'POST',
+    url: '/api/providers/installations/v2/claude/install/prepare',
+    payload: {},
+  });
+  const readCard = async () => (await fixture.app.inject('/api/providers?refresh=1')).json().providers[0];
+  const savedNpm = await fs.readFile(fixture.npm);
+
+  await fs.unlink(fixture.npm);
+
+  const missing = await readCard();
+  const unavailable = await prepare();
+
+  assert.equal(missing.installation.lifecycleProtocol, 2);
+  assert.equal(missing.installation.canInstall, true);
+  assert.equal(unavailable.statusCode, 409, unavailable.body);
+  assert.equal(unavailable.json().error, 'npm_missing');
+  assert.equal(commands.length, 0);
+  assert.equal(missing.installation.manualInstallCommand, minimax.install);
+
+  await fs.writeFile(fixture.npm, savedNpm, { mode: 0o755 });
+
+  const available = await readCard();
+  const prepared = await prepare();
+
+  assert.equal(available.installation.installCommand, 'npm i -g @minimax-ai/code@latest');
+  assert.equal(available.installation.manualInstallCommand, minimax.install);
+  assert.equal(prepared.statusCode, 200, prepared.body);
+  assert.equal(prepared.json().method, 'npm');
+  assert.equal(prepared.json().targetVersion, '0.8.8');
+  assert.ok(commands.some((args) => args[0] === 'install' && args.includes('--offline')));
+});
 
 test('реестр после удаления npm сохраняет обычные действия оставшейся native-копии', async (t) => {
   const fixture = await installNpmFixture(t);
