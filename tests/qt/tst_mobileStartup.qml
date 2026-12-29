@@ -37,6 +37,7 @@ Item {
     Component {
         id: factory
         Shell.MobileStartup {
+            language: "ru"
             width: 390
             height: 812
             machines: State.Computers {
@@ -55,6 +56,8 @@ Item {
                 pairScan: "Сканировать QR-код",
                 pairScanPrompt: "Наведите камеру",
                 pairPaste: "Вставить строку привязки",
+                tryDemo: "Попробовать без подключения",
+                privacyPolicy: "Конфиденциальность",
                 pairVerify: "Проверьте адрес сервера",
                 pairVerifyHint: "Подключайтесь, только если узнаёте адрес.",
                 pairAnother: "Вставить другую строку",
@@ -125,6 +128,28 @@ Item {
             verify(item("scanPairing").visible && !item("cancelPairing").visible)
             tryVerify(() => !item("mobileSplash"))
             compare(queue.task, "discover")
+        }
+
+        // Вход без машины не создаёт запрос привязки. Во время чтения QR
+        // и до решения по адресу кнопка не позволяет потерять приглашение.
+        function test_demoIsExplicit() {
+            queue.received({computers: []})
+            let entered = false
+            page.demoRequested.connect(() => {
+                entered = true
+            })
+            const demo = item("tryDemo")
+            verify(demo.visible && demo.enabled)
+            compare(item("privacyPolicy").address, "https://grigdesk.com/ru/privacy/")
+            page.language = "en"
+            compare(item("privacyPolicy").address, "https://grigdesk.com/privacy/")
+            demo.clicked()
+            verify(entered)
+            compare(queue.task, "discover")
+            item("scanPairing").clicked()
+            verify(!demo.enabled)
+            queue.received({preview: "server.example:443"})
+            verify(!demo.visible)
         }
 
         // Даже после отзыва доступа сохранённую машину можно оставить

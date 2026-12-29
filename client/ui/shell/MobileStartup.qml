@@ -7,7 +7,9 @@ Rectangle {
     id: page
     required property Computers machines
     required property var labels
+    required property string language
     required property url wordmark
+    signal demoRequested()
 
     readonly property bool loading: machines.loading || !!machines.current
     color: Skin.colors.base
@@ -48,9 +50,11 @@ Rectangle {
     Component {
         id: connection
         MobileConnection {
+            language: page.language
             wordmark: page.wordmark
             machines: page.machines
             labels: page.labels
+            onDemoRequested: page.demoRequested()
         }
     }
 }

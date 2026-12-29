@@ -32,6 +32,9 @@ ApplicationWindow {
     property bool exitApproved: false
     property url draftLocation
     property State.Computers machines: null
+    property var returnToPairing: null
+    property string androidReleases: ""
+    property var androidLicenses: []
     required property var microphone
     required property var readers
     required property var sections
@@ -623,8 +626,8 @@ ApplicationWindow {
     // На компьютере сначала применяем сохранённое оформление. Тогда первое
     // появление окна не сопровождается сменой рамки и потерей фокуса.
     Component.onCompleted: {
-        // Демонстрационное окно открывается напрямую, минуя Startup.qml.
-        if (!machines) {
+        // Только --demo запускается напрямую без уже загруженного профиля.
+        if (!machines && !returnToPairing) {
             profile.restore(initialLanguage, forceLanguage)
         }
         visible = true
@@ -723,6 +726,9 @@ ApplicationWindow {
             }
         } else if (!projects.allowClose() || (editor && !editor.allowClose())) {
             event.accepted = false
+        } else if (returnToPairing) {
+            event.accepted = false
+            returnToPairing()
         } else if (exitReader && Qt.platform.os === "linux"
                 && (!machines || machines.ownsServer || machines.switching)) {
             event.accepted = false

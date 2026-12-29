@@ -242,6 +242,18 @@ Install the APK alongside the main app on ARM64 devices with Android 11 or later
 If you see two GrigDesk icons, choose the lavender swift on a blue and purple background
 with a bright arc. Your Android launcher determines the shape of the icon.
 
+On the Android pairing screen, select **Try without connecting**. Open a sample chat
+or choose **Sections** → **Board** or **Pipeline**. To return to pairing, go to the
+chat list and tap the arrow in the top bar. Use sample data in demo mode.
+Connect a computer to work with your own projects.
+
+Update the app through the store you installed it from. In the GitHub edition, open
+**Settings** → **About** → **Android releases on GitHub**. Choose a newer Qt Android
+release, download the signed APK and confirm installation in Android. The preview
+and public Qt editions install separately. Pair your computer again on first launch
+of the public edition. The privacy policy is available on the pairing screen and
+under **About**, where you can also read component licenses in the public edition.
+
 Find the Qt technical build number (`0.3.x`) under Settings → About.
 On Linux, run `bin/grigdesk-qt --version` to see the same number. The main app
 and server have their own version numbers.

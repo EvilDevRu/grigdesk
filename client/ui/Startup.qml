@@ -14,8 +14,8 @@ QtObject {
     property var workspace: null
 
     /**
-     * Ни одна страница раздела не существует до подтверждения входа. Первую
-     * загрузку направляем уже на выбранный компьютер, без запроса демо-данных.
+     * Ноль доступен только по кнопке примера. Демо получает тот же набор
+     * очередей, но без профилей машин, пути черновиков и управления сервером.
      */
     function enter(port) {
         if (workspace) {
@@ -26,10 +26,15 @@ QtObject {
             queue.usePort(port)
         }
         const source = Qt.createComponent("Main.qml")
-        const props = Object.assign({}, options, {
-            port: port,
-            machines: machines
-        })
+        const session = port ? { port, machines } : {
+            port: 0,
+            width: landing.width,
+            height: landing.height,
+            exitReader: null,
+            draftLocation: "",
+            returnToPairing: startup.leave
+        }
+        const props = Object.assign({}, options, session)
         workspace = source.createObject(startup, props)
         if (!workspace) {
             console.error(source.errorString())
@@ -40,6 +45,22 @@ QtObject {
         workspace.requestActivate()
     }
 
+    /**
+     * Сначала показываем форму, чтобы закрытие последнего окна не завершило
+     * процесс. Поздние ответы не должны попасть в следующую сессию.
+     */
+    function leave() {
+        landing.show()
+        workspace.hide()
+        workspace.destroy()
+        workspace = null
+
+        for (const queue of Object.values(options.readers)) {
+            queue.reset()
+        }
+        landing.requestActivate()
+    }
+
     property Computers machines: Computers {
         id: machines
         reader: startup.reader
@@ -47,20 +68,7 @@ QtObject {
         dictating: !!startup.workspace?.dictating
         onActivated: port => startup.enter(port)
 
-        // Окно запуска остаётся в том же движке. Отзываем и обычные чтения,
-        // и подписки, чтобы старый сервер не обновлял новый сеанс.
-        onDisconnected: {
-            landing.show()
-            startup.workspace.hide()
-            startup.workspace.destroy()
-            startup.workspace = null
-
-            for (const queue of Object.values(startup.options.readers)) {
-                queue.reset()
-            }
-
-            landing.requestActivate()
-        }
+        onDisconnected: startup.leave()
     }
 
     property Window landing: Window {
@@ -84,9 +92,16 @@ QtObject {
         Component {
             id: mobilePage
             MobileStartup {
+                language: startup.profile.prefs.language
                 machines: startup.machines
                 labels: startup.welcomeLabels
                 wordmark: landing.wordmark
+                onDemoRequested: {
+                    if (!startup.workspace && machines.canChange && machines.pairing && !machines.current
+                            && !machines.target && !machines.preview && !machines.removing) {
+                        startup.enter(0)
+                    }
+                }
             }
         }
         Component {

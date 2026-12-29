@@ -215,17 +215,26 @@ Rectangle {
             Layout.maximumWidth: bar.small ? Skin.sizes.button
                 : Math.min(implicitWidth, Math.max(100, bar.available * 0.32))
             Layout.minimumWidth: bar.small ? bar.minimumAction : Skin.sizes.button
-            symbol: bar.machines?.current < 0 ? "rack" : "server"
+            symbol: bar.desk.returnToPairing ? "back" : bar.machines?.current < 0 ? "rack" : "server"
             flatStyle: true
             dropdown: !!bar.machines && !bar.nav.phone
-            enabled: !!bar.machines
+            enabled: !!bar.machines || !!bar.desk.returnToPairing
             selected: !!bar.machineMenu?.visible
-            text: bar.small ? "" : bar.machines && !bar.machines.online ? bar.labels.offlineState : title
+            text: bar.small || (bar.desk.returnToPairing && bar.nav.phone) ? ""
+                : bar.machines && !bar.machines.online ? bar.labels.offlineState : title
             font.pixelSize: Skin.text.body
-            description: bar.labels.connection + " · " + title
-            ink: !bar.machines ? Skin.colors.muted : bar.machines.switching ? Skin.colors.pending
+            description: bar.desk.returnToPairing ? bar.labels.leaveDemo
+                : bar.labels.connection + " · " + title
+            ink: bar.desk.returnToPairing ? Skin.colors.accent
+                : !bar.machines ? Skin.colors.muted : bar.machines.switching ? Skin.colors.pending
                 : bar.machines.online ? Skin.colors.ok : Skin.colors.warn
-            onClicked: bar.machineMenu.open()
+            onClicked: {
+                if (bar.desk.returnToPairing) {
+                    bar.desk.close()
+                } else {
+                    bar.machineMenu.open()
+                }
+            }
             Loader {
                 id: connectionLoader
                 active: !!bar.machines

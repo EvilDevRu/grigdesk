@@ -1,0 +1,255 @@
+name: GrigDesk Qt Android
+run-name: Qt Android · ${{ inputs.target }} · ${{ inputs.mode }} · ${{ inputs.version || github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Канал выпуска
+        required: true
+        type: choice
+        default: rustore
+        options: [rustore, github, play, all]
+      mode:
+        description: check — собрать без ключа, sign — подписать, submit — подписать и отправить
+        required: true
+        type: choice
+        default: check
+        options: [check, sign, submit]
+      version:
+        description: Версия Qt из client/CMakeLists.txt (обязательна для sign и submit)
+        type: string
+      notes_ru:
+        description: Что нового (для submit)
+        type: string
+      notes_en:
+        description: Английское описание для GitHub и Google Play
+        type: string
+      rustore_mode:
+        description: Действие RuStore после одобрения модератором
+        type: choice
+        default: MANUAL
+        options: [MANUAL, INSTANTLY]
+      play_track:
+        description: Трек Google Play
+        type: choice
+        default: internal
+        options: [internal, production]
+      rollout:
+        description: Процент пользователей RuStore и Google Play production
+        type: choice
+        default: '100'
+        options: ['5', '10', '25', '50', '75', '100']
+
+permissions:
+  contents: read
+
+# У двух заданий не должно быть возможности изменять одну карточку одновременно.
+concurrency:
+  group: grigdesk-qt-android
+  cancel-in-progress: false
+
+env:
+  TARGET: ${{ inputs.target }}
+  MODE: ${{ inputs.mode }}
+  VERSION: ${{ inputs.version }}
+  NOTES_RU: ${{ inputs.notes_ru }}
+  NOTES_EN: ${{ inputs.notes_en }}
+  RUSTORE_MODE: ${{ inputs.rustore_mode }}
+  PLAY_TRACK: ${{ inputs.play_track }}
+  ROLLOUT: ${{ inputs.rollout }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      channels: ${{ steps.plan.outputs.channels }}
+      version: ${{ steps.plan.outputs.version }}
+      packages: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Проверить версию и каналы
+        id: plan
+        run: node tools/qtAndroid/plan.mts
+      - name: Проверить сценарии выдачи пакетов без доступа к магазинам
+        run: bash tests/run-node-tests-safe.sh --test tests/cli/qt-android-release.test.mts
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Проверить общее ядро клиента
+        run: go test ./client/core/...
+      - name: Установить Qt, JDK и инструменты Android
+        run: bash tools/qtAndroid/runner.sh build "$TARGET"
+      - name: Подготовить обработку значка для локального комплекта RuStore
+        if: inputs.mode == 'check' && (inputs.target == 'rustore' || inputs.target == 'all')
+        run: |
+          if ! command -v gdk-pixbuf-thumbnailer >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libgdk-pixbuf2.0-bin
+          fi
+      - name: Собрать Qt Quick и проверить пакеты
+        env:
+          EXPECTED: ${{ steps.plan.outputs.version }}
+          QT_ANDROID_BUILD_DIR: ${{ runner.temp }}/build
+        run: |
+          set -euo pipefail
+          bash tools/qtAndroid/build.sh "$RUNNER_TEMP/packages" "$TARGET"
+          delivery="$RUNNER_TEMP/delivery"
+          mkdir "$delivery"
+          for file in "$RUNNER_TEMP"/packages/*-unsigned.*; do
+            name="$(basename "$file")"
+            python3 -B tools/qtAndroid/release.py check "${name%%-*}" "$file" --version "$EXPECTED"
+            if [[ "$MODE" == check && "$name" == rustore-unsigned.apk ]]; then
+              bash tools/qtAndroid/rustore-kit.sh "$file" "$delivery/RuStore-$EXPECTED"
+            else
+              cp -- "$file" "$delivery/"
+            fi
+          done
+      - name: Сохранить неподписанные пакеты и комплект для локальной подписи
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qt-android-${{ steps.plan.outputs.version }}-unsigned-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/delivery/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: ${{ inputs.mode == 'check' && '6' || '0' }}
+
+  sign:
+    needs: build
+    if: inputs.mode != 'check' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.build.outputs.channels) }}
+    environment: ${{ matrix.channel == 'play' && 'qt-android-play-signing' || 'qt-android-signing' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.packages }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+      - name: Подготовить инструменты подписи
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: bash tools/qtAndroid/runner.sh sign "$CHANNEL"
+      - name: Подписать и сверить сертификат
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          QT_KEYSTORE_BASE64: ${{ secrets.QT_KEYSTORE_BASE64 }}
+          QT_KEY_ALIAS: ${{ vars.QT_KEY_ALIAS }}
+          QT_STORE_PASSWORD: ${{ secrets.QT_STORE_PASSWORD }}
+          QT_KEY_PASSWORD: ${{ secrets.QT_KEY_PASSWORD }}
+          QT_CERT_SHA256: >-
+            ${{ vars[matrix.channel == 'play' && 'PLAY_UPLOAD_CERT_SHA256' || 'QT_CERT_SHA256'] }}
+        run: bash tools/qtAndroid/sign-ci.sh "$CHANNEL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qt-android-${{ needs.build.outputs.version }}-${{ matrix.channel }}
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  rustore:
+    needs: [build, sign]
+    if: inputs.mode == 'submit' && contains(fromJSON(needs.build.outputs.channels), 'rustore')
+    environment: qt-android-rustore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: qt-android-${{ needs.build.outputs.version }}-rustore
+          path: ${{ runner.temp }}/signed
+      - name: Проверить карточку, загрузить APK и отправить на модерацию
+        env:
+          PACKAGE_DIR: ${{ runner.temp }}/signed
+          QT_CERT_SHA256: ${{ vars.QT_CERT_SHA256 }}
+          RUSTORE_KEY_ID: ${{ secrets.RUSTORE_KEY_ID }}
+          RUSTORE_PRIVATE_KEY_BASE64: ${{ secrets.RUSTORE_PRIVATE_KEY_BASE64 }}
+        run: node tools/qtAndroid/rustore.mts
+
+  github-release:
+    needs: [build, sign]
+    if: inputs.mode == 'submit' && contains(fromJSON(needs.build.outputs.channels), 'github')
+    permissions:
+      contents: write
+    environment: qt-android-github
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: qt-android-${{ needs.build.outputs.version }}-github
+          path: ${{ runner.temp }}/signed
+      - name: Создать отдельный выпуск APK без смены Latest
+        env:
+          PACKAGE_DIR: ${{ runner.temp }}/signed
+          QT_CERT_SHA256: ${{ vars.QT_CERT_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/qtAndroid/github.mts
+
+  play:
+    needs: [build, sign]
+    if: inputs.mode == 'submit' && contains(fromJSON(needs.build.outputs.channels), 'play')
+    environment: qt-android-play
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: qt-android-${{ needs.build.outputs.version }}-play
+          path: ${{ runner.temp }}/signed
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
+        with:
+          workload_identity_provider: ${{ vars.PLAY_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Отправить AAB в выбранный трек
+        env:
+          PACKAGE_DIR: ${{ runner.temp }}/signed
+          QT_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+          PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: node tools/qtAndroid/play.mts
