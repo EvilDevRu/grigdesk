@@ -13,18 +13,12 @@ import { recordOrEmpty } from '../../../shared/lib/objects.ts';
 import { projectIcon } from '../../../shared/runtime/projectIcon.ts';
 
 import { PROFILE_RE, listFactoryProfiles } from './profiles.ts';
-import { loadTriageProfile } from './analysis/profile.ts';
-import type { TriageProfilePaths } from './analysis/profile.ts';
+import { loadProfileRepos } from './projects/profileRepos.ts';
+import type { ProjectPathsConfig } from './projects/profileRepos.ts';
 
 // Архивность читают и соседние разделы, поэтому она живёт отдельным модулем;
 // здесь — только реэкспорт, чтобы у читателей паспорта была одна точка входа.
 export { archivedProjectIds, isProjectArchived } from './projects/archive.ts';
-
-// Паспорту проекта нужен каталог профилей и пути чтения bash-профиля; каталог
-// маршрутов читает только сводка раздела. Полная форма config — в config.ts.
-type ProjectPathsConfig = TriageProfilePaths & {
-  profilesDir: string;
-};
 
 // Prefs как источник паспортов. Содержимое недоверенное: форму каждой записи
 // проверяет нормализация, поэтому порт объявляет только сам факт чтения.
@@ -101,11 +95,10 @@ const EMPTY_IMPORT: ProjectImport = {
   candidates: null,
 };
 
-// Чтение профиля — это source bash-файла (см. analysis/profile.ts), не дёшево.
-// Короткого кэша хватает: профили правятся руками и редко.
+// Клиент может сразу запросить и список проектов, и рабочие папки чата.
+// Сохраняем на короткое время только список исходных репозиториев.
 const TTL = 15_000;
-// имя профиля → его последнее прочтение, чтобы не пересорсить bash на каждый запрос.
-const cache = new Map<string, { at: number; profile: Awaited<ReturnType<typeof loadTriageProfile>> }>();
+const cache = new Map<string, { at: number; repos: ProjectRepoRef[] }>();
 
 // Ключ кэша — каталог профилей вместе с именем: в одном процессе бывает несколько
 // фабрик (тесты, вложенные установки), и один и тот же id в них означает разные профили.
@@ -270,17 +263,19 @@ export function projectRepoAdditions(
  * Профиль фабрики с коротким кэшем: source bash-файла не дёшев, а профили правят руками
  * и редко. Кэш общий на процесс — раздел «Проекты» и плагин «Код» читают один профиль.
  */
-export async function cachedTriageProfile(config: ProjectPathsConfig, name: string) {
+export async function cachedProfileRepos(config: ProjectPathsConfig, name: string) {
   const key = cacheKey(config, name);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL) return hit.profile;
-  const profile = await loadTriageProfile(config, name);
-  cache.set(key, { at: Date.now(), profile });
-  return profile;
-}
 
-async function factoryRepos(config: ProjectPathsConfig, name: string) {
-  return (await cachedTriageProfile(config, name)).repos;
+  if (hit && Date.now() - hit.at < TTL) {
+    return hit.repos;
+  }
+
+  const repos = await loadProfileRepos(config, name);
+
+  cache.set(key, { at: Date.now(), repos });
+
+  return repos;
 }
 
 /**
@@ -308,8 +303,8 @@ export async function projectRepos({ config, prefs, id, isFactory = null, strict
   const factory = isFactory ?? (await listFactoryProfiles(config.profilesDir, { strict })).includes(id);
   const record = readProjectRecord(prefs, id);
   const profileRepos = factory ? (strict
-    ? (await loadTriageProfile(config, id, { strict: true })).repos
-    : await factoryRepos(config, id)) : [];
+    ? await loadProfileRepos(config, id, { strict: true })
+    : await cachedProfileRepos(config, id)) : [];
   const repos = profileRepos.length ? profileRepos : record?.repos ?? [];
   const additions = projectRepoAdditions(repos, record?.additionalRepos ?? []);
 

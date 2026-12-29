@@ -36,7 +36,7 @@ resolve the access issue and try again. GrigDesk checks that no other run has st
 The task card shows warnings alongside the launch confirmation. A tracker warning about
 missing comments means the agent received the ticket without them.
 
-1. Open the launch form and check project, route, triage, working copies and proposed settings.
+1. Open the launch form and check project, route, working copies and proposed settings.
 2. Confirm and open Pipelines. Choose the attempt card.
 3. Follow the current stage: blue runs, green passed, yellow awaits a human, red failed.
    Open a node by click, Enter or Space.
@@ -88,10 +88,10 @@ stage dialog and retry closing the attempt.
 
 ## Start a task in the Qt client
 
-1. Open a [board task](tasks.md) and select **Preview route**. Check the project, stages and
-   decision points. Choose another route if needed.
-2. Select **Review setup**. Check the working directory, test site, project checks, target branches
-   and possible tracker comments. Provide diagnostic files if required.
+1. Open a [board task](tasks.md) and select **Send to pipeline**. Check the project and route.
+   To see the stages or change the route, select **Preview route** and return via **Review setup**.
+2. Check the working directory, test site, project checks, target branches and possible tracker
+   comments. Provide diagnostic files if required.
 3. If the setup is unknown or a stage can use a browser but there is no test site, choose how
    to verify the result. Enter an existing address without credentials or query parameters,
    offer to start the site yourself, choose a command from the route, work without a running
@@ -331,6 +331,12 @@ state reads the current attempt identity, graph reads the workflow, and doc read
 For a launch, the agent reads `pipeline source <board>` and
 `pipeline launch-options <task> <profile> <source>`, presents the selected route, and sends the
 agreed JSON to `pipeline launch <task>`. Both source and route are explicit.
+
+In a chat started with **Discuss with agent**, ask the agent to send the task with the agreed
+criteria. The agent gets `source` and `expectedTask` from the task context, `expectedLaunch`
+from launch-options and `expectedCatalogHash` from `options.catalogHash`.
+The agreed criteria go in `acceptanceCriteria`. The server retrieves the original title,
+description and link. If automatic start is off, the attempt waits for you to start it manually.
 
 Stop, resume, return and gate commands use the identity that was read before the decision.
 Before the main cursor exists, `pipeline prelude-state <task>` provides expectedPrelude for

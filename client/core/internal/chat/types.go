@@ -22,12 +22,13 @@ type Workdir struct {
 }
 
 type Options struct {
-	ModelRef ModelRef `json:"modelRef"`
-	Mode     string   `json:"mode"`
-	Effort   string   `json:"effort"`
-	Speed    string   `json:"speed"`
-	TaskID   any      `json:"taskId"`
-	Workdir  Workdir  `json:"workdir"`
+	BoardTask *directory.BoardTask `json:"boardTask,omitempty"`
+	ModelRef  ModelRef             `json:"modelRef"`
+	Mode      string               `json:"mode"`
+	Effort    string               `json:"effort"`
+	Speed     string               `json:"speed"`
+	TaskID    any                  `json:"taskId"`
+	Workdir   Workdir              `json:"workdir"`
 }
 
 type Head struct {

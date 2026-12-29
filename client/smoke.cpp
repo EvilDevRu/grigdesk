@@ -8217,13 +8217,8 @@ private slots:
         click("board-send-comment");
         QTRY_COMPARE(item("board-comments")->property("count").toInt(), 4);
         QTRY_COMPARE(item("board-comment-text")->property("text").toString(), "");
-        click("board-tab-analysis");
-        QTRY_VERIFY(item("board-analyze") && item("board-analyze")->isEnabled());
-        click("board-analyze");
-        QTRY_VERIFY(item("board-confirm") && item("board-confirm")->isEnabled());
-        click("board-confirm");
-        QTRY_COMPARE(item("board-analyze")->property("text").toString(), "Оценить заново");
-        snapshot("tasks-analysis");
+        QVERIFY(!item("board-tab-analysis"));
+        QVERIFY(!item("board-analyze"));
         click("board-tab-overview");
         click("board-transition");
         QTRY_VERIFY(item("board-cancel"));

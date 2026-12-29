@@ -77,10 +77,9 @@ test('Контекст различает файловый current и автор
   assert.equal(script.source.mode, 'profile-script');
   assert.equal(script.currentCatalogHash, hash);
   assert.deepEqual(script.snapshot, source);
-  assert.deepEqual(script.capabilities.externalRouteIds, ['quick']);
+  assert.equal('externalRouteIds' in script.capabilities, false);
   assert.equal(script.capabilities.capabilities.commands[0].id, 'project-check');
-  assert.equal(script.profileConfig.find((item) => item.name === 'PROFILE_TRIAGE_ROUTES').value,
-    'normal:light=quick');
+  assert.equal(script.profileConfig.some((item) => item.name === 'PROFILE_TRIAGE_ROUTES'), false);
   assert.ok(script.docs.every((file) => path.isAbsolute(file)));
   assert.ok(path.isAbsolute(script.routesCli));
 

@@ -25,9 +25,8 @@ Qwen uses the same Harness.
 
 ## Result
 
-During [task triage](tasks.md), GLM and DeepSeek receive only the tools allowed
-for the assessment. They can read code and save the result in a dedicated folder.
-Regular chat tools and shell commands are unavailable in this mode.
+[Task discussions](tasks.md) use the permissions of the selected chat. Check the model,
+working folder and project access before sending your first message.
 
 ### Choose a DeepSeek model
 

@@ -23,14 +23,14 @@ Operation {
     signal received(var query, var reply)
     running: !!pending
 
-    // Запоминаем только уточнение серверной подсказки для того же источника,
+    // Запоминаем только явный выбор человека для того же источника,
     // группы, профиля и опубликованной версии в пределах этого подключения.
     function scope(ref, options) {
-        if (!ref?.groupId || !options?.catalogHash || !options.routeSuggestion?.route) {
+        if (!ref?.groupId || !options?.catalogHash || !options.defaultRoute) {
             return ""
         }
         return JSON.stringify([ref.source, ref.generation, ref.groupId, options.profile,
-            options.catalogHash, options.routeSuggestion.route])
+            options.catalogHash, options.defaultRoute])
     }
 
     function suggestion(ref, options) {
@@ -38,7 +38,7 @@ Operation {
         if (saved && options?.routes?.includes(saved)) {
             return saved
         }
-        return options?.routeSuggestion?.route || options?.defaultRoute || ""
+        return options?.defaultRoute || ""
     }
 
     function remember(ref, options, choice) {

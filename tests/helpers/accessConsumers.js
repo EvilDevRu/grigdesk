@@ -1,8 +1,5 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { Analyzer } from '../../server/src/lib/analysis/analyzer.ts';
-import { AnalysisArbiter } from '../../server/src/lib/analysis/arbiter.ts';
 import { runInboxTriage } from '../../server/src/lib/inbox/triage.ts';
 import { runMeetingPlan } from '../../server/src/lib/media/meetingPlan.ts';
 import { createScriptOps } from '../../server/src/lib/showcase/scriptOps.ts';
@@ -25,36 +22,6 @@ async function target(f) {
     effort: null,
     executor: await resolvedAdapter(f),
   };
-}
-
-/**
- * Настоящий Analyzer использует временные источники и staging-каталог.
- * Неготовый итог фикстуры допустим: предмет AP19 — фактический env внешнего вызова.
- */
-async function analyzer(f) {
-  const value = new Analyzer({
-    config: {
-      ...f.config,
-      analysisTimeoutMs: 2000,
-      analysisConcurrency: 1,
-      factoryProfile: '',
-    },
-    tracker: {
-      taskDetail: async () => ({ title: 'Задача фикстуры', description: '' }),
-      taskPageData: async () => ({ comments: [] }),
-    },
-    factoryState: { primaryProfile: async () => null },
-    prefs: { read: () => ({}) },
-    pluginEnabled: () => true,
-    pluginSettings: () => ({ triageModel: REF, autoArbitrate: false }),
-    providerRegistry: async () => REGISTRY,
-    executorFor: async () => resolvedAdapter(f),
-    log: null,
-  });
-
-  await value._ready;
-
-  return value;
 }
 
 /**
@@ -225,37 +192,7 @@ export async function consumer(f, name) {
     return () => ops.generateBrief('fixture', 'Показать новый интерфейс');
   }
 
-  const analysis = await analyzer(f);
   let index = 0;
-
-  if (name === 'analysis') {
-    return () => analysis.analyze(String(++index + 40));
-  }
-
-  if (name === 'analysis-arbiter') {
-    const arbiter = new AnalysisArbiter({
-      analyzer: analysis,
-      pluginEnabled: () => true,
-      pluginSettings: () => ({ triageModel: REF }),
-      providerRegistry: async () => REGISTRY,
-      executorFor: () => resolvedAdapter(f),
-    });
-
-    return async () => {
-      const id = String(++index + 40);
-
-      await fs.writeFile(path.join(f.config.analysisDir, `t${id}.analysis.json`), JSON.stringify({
-        task: Number(id),
-        questions: [{
-          id: 'fact',
-          text: 'Существует ли настройка?',
-          options: []
-        }],
-      }));
-
-      return arbiter.arbitrate(id);
-    };
-  }
 
   return () => conversation(f, ++index);
 }

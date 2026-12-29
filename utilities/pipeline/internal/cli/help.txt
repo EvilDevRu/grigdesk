@@ -32,3 +32,7 @@ pipeline — управление конвейерами GrigDesk.
 
 В JSON selection команды runner-set можно выбрать speed standard, fast или ultrafast.
 Значение null возвращает наследование из профиля. Пропущенное поле сохраняет прежний выбор.
+
+При запуске из чата задачи возьмите profile, route и expectedCatalogHash (catalogHash) из options,
+expectedLaunch из ответа launch-options, source и expectedTask из контекста задачи.
+Передайте в stdin launch согласованные acceptanceCriteria. Сервер сам прочитает исходный текст и ссылку.

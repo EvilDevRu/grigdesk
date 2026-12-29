@@ -189,10 +189,14 @@ func (store *demoStore) edit(q Query) Page {
 			return Page{ChatID: q.ChatID}
 		case "workspace":
 			c.Workdir, c.TaskID = q.Options.Workdir, q.Options.TaskID
+			if c.TaskID != nil {
+				c.BoardTask = nil
+			}
 			c.Project = c.Workdir.ProjectID
 		case "new", "options":
 			if q.Kind == "options" {
 				q.Options.Workdir, q.Options.TaskID = c.Workdir, c.TaskID
+				q.Options.BoardTask = c.BoardTask
 			}
 			c.Options = q.Options
 			c.Project = c.Workdir.ProjectID

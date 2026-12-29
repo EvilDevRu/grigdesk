@@ -406,6 +406,7 @@ ApplicationWindow {
         }
         onSettings: section => app.settings(section)
         onOpenGuide: (article, fragment) => app.help(article, fragment)
+        onOpenBoardTask: task => routesSession.navigate("board", task)
         onOpenInbox: target => {
             const entry = navigator.allLeft.concat(navigator.tools).find(item => item.id === "inbox")
             if (!entry) {

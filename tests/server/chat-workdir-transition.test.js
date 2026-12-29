@@ -10,7 +10,7 @@ import { chatAppFixture, TEST_MODEL_REF, waitFor, seedChatFile } from './helpers
  * Настоящие HTTP-маршруты работают с временным cwd и фейковым исполнителем.
  * Выжимка и первый ход новой сессии наблюдаются на границе executor.run.
  */
-async function fixture(t, { taskId = null, title = '', autoTitle, purpose } = {}) {
+async function fixture(t, { taskId = null, title = '', autoTitle, purpose, boardTask } = {}) {
   const runs = [];
   const executor = {
     id: 'test-provider',
@@ -35,6 +35,7 @@ async function fixture(t, { taskId = null, title = '', autoTitle, purpose } = {}
   const response = await seedChatFile(f.app, {
         id: 'moving-chat',
         taskId,
+        boardTask,
         purpose,
         title,
         autoTitle,
@@ -112,8 +113,8 @@ test('CODE-BRANCH-CHAT-ACTIVE: проверка занятости относи�
  * Переход собирается из реального предпросмотра, включая CAS и эффективные корни.
  * Повтор использует неизменное исходное тело, как при потере HTTP-ответа.
  */
-async function change(f, directory, transfer, operationId) {
-  const candidate = { taskId: null, workdir: { kind: 'path', path: directory } };
+async function change(f, directory, transfer, operationId, taskId = null) {
+  const candidate = { taskId, workdir: { kind: 'path', path: directory } };
   const preview = await f.app.inject({
     method: 'POST',
     url: '/api/chat/workdir/preview',
@@ -211,6 +212,28 @@ test('явный null в preview не подменяется сохранённ�
   assert.equal(response.json().error, 'bad_workdir');
   assert.equal((await read(f.app)).workdir.path, f.first);
   assert.equal(f.runs.length, 0);
+});
+
+test('обсуждение сохраняет источник при смене папки и снимает его при выборе задачи конвейера', async (t) => {
+  const boardTask = {
+    id: '42',
+    source: 'fixture-a@' + 'a'.repeat(64),
+    generation: 1,
+  };
+  const f = await fixture(t, { boardTask, title: 'Карточка доски' });
+  const moved = await change(f, f.second, 'resume', 'discussion-folder');
+
+  assert.equal(moved.response.statusCode, 200, moved.response.body);
+  assert.deepEqual((await read(f.app)).boardTask, boardTask);
+
+  const bound = await change(f, f.second, 'resume', 'discussion-task', '1234');
+
+  assert.equal(bound.response.statusCode, 200, bound.response.body);
+
+  const saved = await read(f.app);
+
+  assert.equal(saved.taskId, '1234');
+  assert.equal(saved.boardTask, undefined);
 });
 
 test('снятие задачи очищает прежний #номер даже при запоздалом сохранении окна', async (t) => {

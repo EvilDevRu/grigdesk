@@ -33,7 +33,7 @@ RowLayout {
                 DeskButton {
                     id: tab
                     required property string modelData
-                    readonly property int count: bar.feed.diff?.files.length || 0
+                    readonly property int count: bar.feed.diff?.files?.length || 0
                     objectName: "pipeline-tab-" + modelData
                     height: tabs.height
                     text: bar.pane.fmt.tabs[modelData]

@@ -57,7 +57,7 @@ Sheet {
         Caption {
             Layout.fillWidth: true
             text: !prompt.board.feed.desk.localMode ? prompt.labels.boardDemoHint
-                : prompt.command === "analyze" ? prompt.labels.boardAnalyzeHint : prompt.labels.boardWriteHint
+                : prompt.labels.boardWriteHint
             color: Skin.colors.soft
             wrapMode: Text.Wrap
             elide: Text.ElideNone

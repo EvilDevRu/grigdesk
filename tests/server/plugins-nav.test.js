@@ -97,7 +97,6 @@ test('каждый системный плагин объявляет род р�
     {
       video: 'work',
       code: 'dev',
-      analysis: 'work',
       shelf: 'work',
       inbox: 'work',
       telegram: 'work',

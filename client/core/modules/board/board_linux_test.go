@@ -196,7 +196,7 @@ func TestRejectStaleAndUnknown(t *testing.T) {
 		attempts.Add(1)
 		fmt.Fprintf(w, `{"generation":0,"source":"atlas@%s","capabilities":{}}`, scope)
 	})
-	for _, kind := range []string{"detail", "favorite", "create", "check", "analyze", "complete"} {
+	for _, kind := range []string{"detail", "favorite", "create", "check", "complete"} {
 		q := query(kind)
 		q.Source = "atlas@" + strings.Repeat("b", 64)
 		q.Title, q.Item = "Test", "2"
@@ -213,7 +213,7 @@ func TestRejectStaleAndUnknown(t *testing.T) {
 	if p := Handle(t.Context(), port, q); p.Error != "expired" {
 		t.Fatal(p)
 	}
-	for _, kind := range []string{"check", "comment", "create", "delete", "../start"} {
+	for _, kind := range []string{"check", "comment", "create", "delete", "../start", "analysis", "analyze"} {
 		if p := Handle(t.Context(), port, query(kind)); p.Error != "invalid" {
 			t.Fatal(kind, p)
 		}
@@ -225,12 +225,12 @@ func TestRejectStaleAndUnknown(t *testing.T) {
 			t.Fatal(driver, p)
 		}
 	}
-	if attempts.Load() != 8 {
+	if attempts.Load() != 7 {
 		t.Fatal(attempts.Load())
 	}
 }
 
-// Карточка, комментарии, список проектов и оценка читаются отдельно.
+// Карточка, комментарии и список проектов читаются отдельно.
 // Проверяем разные формы ответа, очистку разметки и циклы в чек-листе.
 func TestDetail(t *testing.T) {
 	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
@@ -254,12 +254,6 @@ func TestDetail(t *testing.T) {
 			io.WriteString(w, `{"comments":[{"text":"<i>Answer</i>","author":"John"}]}`)
 		case "/api/tracker/atlas/groups":
 			io.WriteString(w, `{"groups":[{"id":1,"name":"Site"}]}`)
-		case "/api/analysis/12":
-			if r.URL.Query().Get("source") != "atlas@"+scope {
-				t.Error("Потерян источник")
-			}
-			fmt.Fprintf(w, `{"task":12,"source":"atlas@%s","analysis":{"summary":"Estimate",
-				"complexity":3,"questions":[{"text":"Ready?"}]},"note":"hidden","stale":["hidden"]}`, scope)
 		default:
 			t.Error(r.URL.Path)
 		}
@@ -279,7 +273,7 @@ func TestDetail(t *testing.T) {
 	if !checked {
 		t.Fatal(item.Checks)
 	}
-	for kind, want := range map[string]string{"comments": "Answer", "groups": "Site", "analysis": "Ready?"} {
+	for kind, want := range map[string]string{"comments": "Answer", "groups": "Site"} {
 		data, _ := json.Marshal(Handle(t.Context(), port, query(kind)))
 		if !strings.Contains(string(data), want) || strings.Contains(string(data), "hidden") {
 			t.Fatal(string(data))

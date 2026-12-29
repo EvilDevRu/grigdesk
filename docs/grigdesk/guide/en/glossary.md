@@ -13,7 +13,7 @@ Names refer to the selected server and current section.
 - Executor: an adapter for an installed service or CLI. Model: the chosen model of that service.
 - Turn: work from a sent message until a result, stop or error.
 - Context: model working memory, separate from visible messages and account quota.
-- Task: a specification and expected outcome. Triage: its assessment before launch.
+- **Task** describes the expected outcome. Open it on the board to discuss or launch it.
 - Route: stages and checks. Attempt: one execution of a route.
 - Gate: a planned human decision point. Arbiter: assistance analysing a stop.
 - Profile: project/automation configuration. Environment: a running workspace for testing.

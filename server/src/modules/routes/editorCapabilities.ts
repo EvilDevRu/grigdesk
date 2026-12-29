@@ -7,7 +7,6 @@ import { promisify } from 'node:util';
 import { isRecord } from '../../../../shared/lib/objects.ts';
 
 import type { RouteDraft, RouteEditorIssue } from '../../../../shared/pipeline/routesEditorContracts.ts';
-import { parseRouteMap } from '../../lib/analysis/routePolicy.ts';
 import { loadRunnerConfig } from '../../lib/runnerState.ts';
 
 import { assertProfileId } from './schema.ts';
@@ -44,7 +43,6 @@ export interface EditorCapabilitiesSnapshot {
   capabilitiesHash: string | null;
   issues: RouteEditorIssue[];
   profileAvailable: boolean;
-  externalRouteIds: string[];
   nativeFanoutRunners: string[];
   runnerChain: string[];
 }
@@ -153,55 +151,6 @@ async function readManifest(file: string): Promise<{
 }
 
 /**
- * Значение присваивания карты триажа — литерал в кавычках, возможно в несколько строк:
- * так карту и пишут живые профили. Внутри двойных кавычек `$`, обратная кавычка и `\`
- * означали бы вычисление, поэтому отвергаются; после литерала — только комментарий.
- */
-function triageLiteral(rest: string): string {
-  const quote = rest[0];
-  const end = quote === '"' || quote === '\'' ? rest.indexOf(quote, 1) : -1;
-  const value = end > 0 ? rest.slice(1, end) : '';
-  const tail = end > 0 ? rest.slice(end + 1).split(/\r?\n/, 1)[0] ?? '' : '';
-  const literal = end > 0
-    && !(quote === '"' && /[$`\\]/.test(value))
-    && /^[ \t]*(?:#.*)?$/.test(tail);
-
-  if (!literal) {
-    throw new Error('Карта триажа не является literal metadata');
-  }
-
-  return value;
-}
-
-/**
- * Вытаскивает только literal assignment карты триажа из profile.sh как metadata.
- * Неизвестное shell-выражение не вычисляется и блокирует допуск публикации.
- */
-async function staticTriageRoutes(file: string): Promise<string[]> {
-  let info;
-  try {
-    info = await fs.lstat(file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-  if (!info.isFile() || info.isSymbolicLink() || info.size > 256 * 1024) {
-    throw new Error('Профильная карта триажа недоступна');
-  }
-  const source = await fs.readFile(file, 'utf8');
-  const assignments = [...source.matchAll(/^[ \t]*(?:export[ \t]+)?PROFILE_TRIAGE_ROUTES[ \t]*=/gm)];
-  if (assignments.length === 0) return [];
-  if (assignments.length !== 1) throw new Error('Карта триажа неоднозначна');
-  const [assignment] = assignments;
-  // Пробел перед `=` делает строку командой shell, а не присваиванием.
-  if (!assignment || !assignment[0].endsWith('PROFILE_TRIAGE_ROUTES=')) {
-    throw new Error('Карта триажа не является literal metadata');
-  }
-  const raw = triageLiteral(source.slice(assignment.index + assignment[0].length));
-  return [...new Set(parseRouteMap(raw).byKey.values())].sort();
-}
-
-/**
  * Только metadata: не запускает профиль, не раскрывает runners.env или prompts.
  */
 /**
@@ -234,7 +183,6 @@ export async function readEditorCapabilities(
   }
 
   let manifest: Awaited<ReturnType<typeof readManifest>> = null;
-  let externalRouteIds: string[] = [];
   if (profileAvailable) {
     try {
       const routesDir = path.join(profileDir, 'routes');
@@ -264,15 +212,6 @@ export async function readEditorCapabilities(
     timeoutClasses: builtins.timeoutClasses,
     retryStrategies: builtins.retryStrategies,
   };
-  if (profileAvailable) {
-    try {
-      externalRouteIds = await staticTriageRoutes(path.join(profileDir, 'profile.sh'));
-    } catch {
-      issues.push(profileIssue('triage_metadata_unavailable',
-        'Карту маршрутов триажа нельзя проверить без исполнения профиля.',
-        '/profile/triageRoutes'));
-    }
-  }
   const runners = loadRunnerConfig(profilesDir, profile);
   const runnerChain = [
     runners.PROJECT_RUNNER_PRIMARY,
@@ -289,15 +228,16 @@ export async function readEditorCapabilities(
       manifest,
       capabilities,
       metadata,
-      externalRouteIds,
+      // Сохраняем отпечатки уже открытых черновиков без ссылок прежнего оценщика.
+      externalRouteIds: [],
       nativeFanoutRunners: builtins.nativeFanoutRunners,
     }))).digest('hex') : null;
+
   return {
     capabilities,
     capabilitiesHash,
     issues,
     profileAvailable,
-    externalRouteIds,
     nativeFanoutRunners: builtins.nativeFanoutRunners,
     runnerChain,
   };
@@ -376,19 +316,6 @@ export function validateDraftCapabilities(
           }
         }
       }
-    }
-  }
-  for (const routeId of snapshot.externalRouteIds) {
-    if (!Object.hasOwn(draft.routes, routeId)) {
-      issues.push({
-        code: 'external_route_dependency',
-        severity: 'error',
-        scope: 'catalog',
-        routeId,
-        nodeId: null,
-        path: `/routes/${routeId}`,
-        message: 'Маршрут ещё используется декларативной картой триажа профиля.',
-      });
     }
   }
   return issues;

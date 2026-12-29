@@ -58,7 +58,7 @@ func Mobile(value any) (Record, error) {
 // Допустимые дополнительные поля передаются как есть.
 func launch(value any) error {
 	row, err := Exact(value, "profile route source expectedCatalogHash expectedLaunch",
-		"title description acceptanceCriteria sourceUrl runnerPrimary deliveryTargets "+
+		"title description acceptanceCriteria sourceUrl expectedTask runnerPrimary deliveryTargets "+
 			"instrumentationFiles diagnosisKind diagnosisSignal")
 	if err != nil {
 		return err
@@ -67,6 +67,25 @@ func launch(value any) error {
 		!Matches("source", row["source"]) || !Matches("digest", row["expectedCatalogHash"]) ||
 		!Matches("digest", row["expectedLaunch"]) {
 		return Usage("Запуску нужны явные profile/route/source и SHA256 прочитанных вариантов.")
+	}
+	if stamp, ok := row["expectedTask"]; ok {
+		if !Matches("digest", stamp) {
+			return Usage("Для запуска из обсуждения нужна версия задачи из контекста чата.")
+		}
+		for _, field := range []string{"title", "description", "sourceUrl"} {
+			if _, present := row[field]; present {
+				return Usage("С expectedTask сервер сам получает текст и ссылку у трекера.")
+			}
+		}
+		criteria, ok := row["acceptanceCriteria"].([]any)
+		if !ok || len(criteria) > 100 {
+			return Usage("Передайте согласованные критерии списком до 100 строк.")
+		}
+		for _, item := range criteria {
+			if !InputText(item, 2000) {
+				return Usage("Каждый критерий должен содержать от 1 до 2000 символов.")
+			}
+		}
 	}
 	return nil
 }

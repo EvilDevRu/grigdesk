@@ -179,13 +179,14 @@ func (s *sampleProject) book(profile string, edit bool) *Book {
 
 func (b *Book) exampleOptions(t Task) *Options {
 	options := &Options{
-		Task:          t.ID,
-		Source:        t.Source,
-		Profile:       b.Profile,
-		Profiles:      []string{"atlas", "north", "harbor", "studio"},
-		Choices:       map[string]RouteOption{},
-		DefaultRoute:  "debug",
-		Suggested:     &Suggestion{Route: "debug", Reason: "Сначала воспроизведём сбой и проверим причину."},
+		Task:         t.ID,
+		Source:       t.Source,
+		Profile:      b.Profile,
+		Profiles:     []string{"atlas", "north", "harbor", "studio"},
+		ChatDefault:  true,
+		Choices:      map[string]RouteOption{},
+		DefaultRoute: "debug",
+
 		Hash:          b.Current,
 		Stamp:         strings.Repeat("d", 64),
 		AutoStart:     true,

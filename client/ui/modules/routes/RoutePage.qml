@@ -78,6 +78,8 @@ Rectangle {
             session.pipeline(launched.query, launched.reply)
         } else if (screen === "editor" && feed.origin && !feed.draft && view.row) {
             feed.resumeTask()
+        } else if (screen === "setup" && feed.direct) {
+            session.leaveTask(feed.task)
         } else if (screen) {
             screen = ""
         } else if (feed.task) {
@@ -108,7 +110,7 @@ Rectangle {
         if (feed.origin) {
             feed.resumeTask(id, "")
         } else {
-            feed.select(id)
+            feed.select(id, "", screen === "setup" && feed.direct)
         }
     }
 

@@ -5,11 +5,10 @@ package board
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"regexp"
-	"strings"
 	"time"
 
+	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/events"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -60,24 +59,18 @@ type Page struct {
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
 	Task         *Task         `json:"task,omitempty"`
 	Personal     *Personal     `json:"personal,omitempty"`
-	Analysis     *Analysis     `json:"analysis,omitempty"`
 	ID           string        `json:"id,omitempty"`
 	Changed      bool          `json:"changed,omitempty"`
 }
 
-var (
-	driverPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
-	scopePattern  = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	numberPattern = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
-)
+var numberPattern = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 
 func validDriver(id string) bool {
-	return len(id) <= 41 && driverPattern.MatchString(id) && id != "own"
+	return directory.ValidBoard(id)
 }
 
 func validSource(driver, source string) bool {
-	id, scope, ok := strings.Cut(source, "@")
-	return ok && id == driver && scopePattern.MatchString(scope)
+	return driver != "" && directory.BoardSource(source) == driver
 }
 
 func (q Query) prefix() string {
@@ -120,8 +113,8 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		}
 		return watch(ctx, port)
 	case "list", "createOptions", "groups", "create":
-	case "detail", "comments", "analysis", "favorite", "shelf", "seen", "check", "comment",
-		"start", "pause", "stop", "complete", "renew", "approve", "disapprove", "analyze":
+	case "detail", "comments", "favorite", "shelf", "seen", "check", "comment",
+		"start", "pause", "stop", "complete", "renew", "approve", "disapprove":
 		if !numberPattern.MatchString(q.ID) {
 			return Page{Error: "invalid"}
 		}
@@ -152,7 +145,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		return Page{Error: "boardUnsupported"}
 	}
 	switch q.Kind {
-	case "detail", "comments", "groups", "analysis":
+	case "detail", "comments", "groups":
 		return readCard(ctx, port, q, caps)
 	default:
 		return write(ctx, port, q)
@@ -163,7 +156,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 // трекер при исполнении. Неизвестные команды запрещены по умолчанию.
 func (c Capabilities) permits(kind string) bool {
 	switch kind {
-	case "detail", "analysis", "analyze", "favorite", "seen", "shelf":
+	case "detail", "favorite", "seen", "shelf":
 		return true
 	case "groups":
 		return c.Create && c.Projects
@@ -241,8 +234,4 @@ func watch(ctx context.Context, port int) Page {
 		}
 		return Page{Changed: true}
 	}
-}
-
-func (q Query) analysisPath() string {
-	return "/api/analysis/" + q.ID + "?source=" + url.QueryEscape(q.Source)
 }

@@ -33,6 +33,8 @@ class RoutesTest final : public WindowTest {
         QTRY_VERIFY(item("task-route-preview")->isEnabled());
         snapshot("route-task");
         click("task-route-preview");
+        QTRY_VERIFY(!itemBounds("route-launch").isEmpty());
+        click("route-show-preview");
         QTRY_VERIFY(!itemBounds("route-prepare").isEmpty());
     }
 
@@ -146,6 +148,37 @@ private slots:
     }
 
     /**
+     * Окно создаёт обычный пустой чат. Открытая карточка становится
+     * контекстом первого сообщения только после явного нажатия «Отправить».
+     */
+    void serverDiscussion() {
+        const int port = qEnvironmentVariableIntValue("GRIGDESK_QT_ROUTES_PORT");
+        if (!port || !qEnvironmentVariableIsSet("GRIGDESK_WINDOW_KEY_PATH")) {
+            QSKIP("Нужна отдельная серверная фикстура обсуждения");
+        }
+        QQmlApplicationEngine engine;
+        connectFixture(engine, port);
+        QVERIFY(window);
+        click("rail-board");
+        QTRY_VERIFY(item("section-list"));
+        QTRY_COMPARE_WITH_TIMEOUT(item("section-list")->property("count").toInt(), 1, 12000);
+        click("section-row-0");
+        QTRY_VERIFY_WITH_TIMEOUT(item("board-discuss") && item("board-discuss")->isEnabled(), 12000);
+        click("board-discuss");
+        QTRY_VERIFY_WITH_TIMEOUT(!itemBounds("discussion-title").isEmpty(), 12000);
+        QTRY_COMPARE(item("chat-task")->property("text").toString(), "#42");
+        QTRY_VERIFY(item("composer")->property("editable").toBool());
+        QCOMPARE(item("input")->property("text").toString(), "");
+        QVERIFY(!item("message-0"));
+        item("input")->setProperty("text", QStringLiteral("Что требуется в этой задаче?"));
+        QTRY_VERIFY(item("send")->isEnabled());
+        click("send");
+        QTRY_VERIFY_WITH_TIMEOUT(!itemBounds("message-1").isEmpty(), 12000);
+        QTRY_VERIFY(item("composer")->property("editable").toBool());
+        snapshot("discussion-reply");
+    }
+
+    /**
      * Источник доски отличается от основного источника сервера. Проверяем
      * и переход из карточки, и принятие квитанции реального launch API.
      */
@@ -164,8 +197,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(item("task-route-preview"), 12000);
         QTRY_VERIFY(item("task-route-preview")->isEnabled());
         click("task-route-preview");
-        QTRY_VERIFY_WITH_TIMEOUT(item("route-prepare") && item("route-prepare")->isEnabled(), 12000);
-        click("route-prepare");
+        QTRY_VERIFY_WITH_TIMEOUT(item("route-launch"), 12000);
         QTRY_VERIFY(item("route-check-none"));
         click("route-check-none");
         QTRY_VERIFY(item("route-launch") && item("route-launch")->isEnabled());
@@ -316,6 +348,48 @@ private slots:
         QTRY_VERIFY(item("project-copy-mobile"));
     }
 
+    /**
+     * Открытие обсуждения не пишет в трекер и не отправляет сообщение.
+     * Из чата возвращаемся на исходную доску, проверяя совпадающий номер.
+     */
+    void discuss() {
+        QQmlApplicationEngine engine;
+        start(engine);
+        click("rail-board");
+        QTRY_VERIFY(item("section-list"));
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 12);
+        click("section-row-0");
+        QTRY_VERIFY(item("task-route-preview") && item("task-route-preview")->isVisible());
+        QTRY_VERIFY(item("board-discuss") && item("board-discuss")->isEnabled());
+        QCOMPARE(item("task-route-preview")->property("text").toString(), "На конвейер");
+        QCOMPARE(item("board-discuss")->property("text").toString(), "Обсудить с агентом");
+        QVERIFY(!item("board-tab-analysis"));
+        snapshot("discussion-actions");
+        click("board-discuss");
+        QTRY_VERIFY(item("chat-task"));
+        QTRY_COMPARE(item("chat-task")->property("text").toString(), "#1842");
+        QTRY_COMPARE(item("chat-project")->property("text").toString(), "Atlas");
+        QTRY_VERIFY(!itemBounds("input").isEmpty());
+        QTRY_COMPARE(item("input")->property("text").toString(), "");
+        QVERIFY(!item("message-0"));
+        QTRY_VERIFY(!itemBounds("discussion-title").isEmpty());
+        QVERIFY(item("discussion-title")->property("text").toString().contains("Сохранять фильтры"));
+        snapshot("discussion-chat");
+        click("chat-task");
+        QTRY_VERIFY(item("board-check-3") && item("board-check-3")->isEnabled());
+        QTRY_VERIFY(item("task-route-preview") && item("task-route-preview")->isVisible());
+        click("task-route-preview");
+        QTRY_VERIFY(!itemBounds("route-launch").isEmpty());
+        snapshot("discussion-launch");
+        click("route-cancel");
+        QTRY_VERIFY(!itemBounds("board-discuss").isEmpty());
+        window->resize(390, 844);
+        QTRY_VERIFY(!itemBounds("board-discuss").isEmpty());
+        QTRY_VERIFY(!itemBounds("task-route-preview").isEmpty());
+        QVERIFY(!itemBounds("board-discuss").intersects(itemBounds("task-route-preview")));
+        snapshot("discussion-phone");
+    }
+
     void launch() {
         QQmlApplicationEngine engine;
         start(engine);
@@ -325,6 +399,8 @@ private slots:
         click("section-back");
         QTRY_VERIFY(!itemBounds("task-route-preview").isEmpty());
         click("task-route-preview");
+        QTRY_VERIFY(!itemBounds("route-launch").isEmpty());
+        click("route-show-preview");
         QTRY_VERIFY(!itemBounds("route-prepare").isEmpty());
         choose("route-project", Qt::Key_End);
         QTRY_COMPARE(item("route-project")->property("value").toString(), "studio");

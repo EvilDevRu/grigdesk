@@ -493,6 +493,9 @@ export class ChatWorkdirTransitions {
       ...taskTitleChange(current, transition.target.taskId),
       executionRunId: null,
       taskId: transition.target.taskId,
+      // Явная смена на задачу конвейера снимает прежний адрес доски.
+      // При выборе проекта или рабочей папки обсуждение остаётся привязанным.
+      ...(transition.target.taskId && current.boardTask ? { boardTask: undefined } : {}),
       workdir: transition.target.workdir,
       workdirState: {
         ...current.workdirState,

@@ -10,8 +10,6 @@ PROFILE_CTX=${_sample_values[1]}
 PROFILE_AGENT_CWD=${_sample_values[2]}
 PROFILE_SERVICE_HOST=${_sample_values[3]}
 PROFILE_TRIAGE_REPOS=${_sample_values[4]}
-PROFILE_TRIAGE_RULES=${_sample_values[5]}
-PROFILE_TRIAGE_ROUTES='feature:light=small feature:mid=small feature:full=feature debug:light=debug debug:mid=debug debug:full=debug'
 mapfile -t PROFILE_AGENT_ALLOW < <(python3 -B "$_SAMPLE_PROFILE_DIR/hookData.py" allow)
 mapfile -t PROFILE_AGENT_DENY < <(python3 -B "$_SAMPLE_PROFILE_DIR/hookData.py" deny)
 unset _sample_metadata _sample_values

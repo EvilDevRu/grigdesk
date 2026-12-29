@@ -30,7 +30,7 @@ func TestCommands(t *testing.T) {
 		{"renew", "POST", "task/12/renew", "{}", `{"id":12,"title":"Updated"}`, ""},
 		{"approve", "POST", "task/12/approve", "{}", `{"ok":true}`, ""},
 		{"disapprove", "POST", "task/12/disapprove", "{}", `{"id":"13","title":"Other"}`, "boardUnconfirmed"},
-		{"analyze", "POST", "/api/tasks/12/analyze", `"source":"atlas@` + scope + `"`, `{"outcome":"queued"}`, ""},
+
 		{"start", "POST", "task/12/timer/start", "{}", `{"ok":true}`, ""},
 		{"pause", "POST", "task/12/timer/pause", "{}", `{"ok":false}`, "boardUnconfirmed"},
 		{"stop", "POST", "task/12/timer/stop", "{}", "", "boardUnconfirmed"},

@@ -102,7 +102,7 @@ origin, включая перенаправления внутри него.
 ```bash
 bin/utilities/routes profile-config get <профиль>
 bin/utilities/routes profile-config set <профиль> --file profile.sh \
-  --set PROFILE_LOOP_MAX_ROUNDS=40 --set PROFILE_TRIAGE_MARKERS="миграции, API"
+  --set PROFILE_LOOP_MAX_ROUNDS=40
 ```
 
 set читает актуальный config и отправляет from каждой переменной, включая null для

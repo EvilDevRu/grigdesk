@@ -1,6 +1,24 @@
 import { isRecord } from '../lib/objects.ts';
 import type { TrackerLabel, TrackerSettingsSchema, TrackerWidget } from './contracts.ts';
 
+const RESERVED_DRIVERS = new Set(['own', 'constructor', 'prototype', '__proto__']);
+
+/**
+ * Установщик и адрес карточки принимают одно написание имени драйвера.
+ * Зарезервированные имена проверяются отдельно для точной ошибки установщика.
+ */
+export function isTrackerDriverName(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 41 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.test(value);
+}
+
+/**
+ * Встроенные имена недоступны для новых пакетов и привязок.
+ * В частности, прежняя локальная доска не является внешним трекером.
+ */
+export function isReservedTrackerDriver(name: string): boolean {
+  return RESERVED_DRIVERS.has(name);
+}
+
 /**
  * Подпись допускает только данные или явный ключ общего каталога.
  * HTML, функции и произвольные объекты не проходят границу DTO.

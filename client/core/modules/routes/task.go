@@ -2,9 +2,9 @@ package routes
 
 import (
 	"net/url"
-	"regexp"
 	"slices"
-	"strings"
+
+	"grigdesk.local/tools/client/core/internal/directory"
 )
 
 type Task struct {
@@ -15,12 +15,6 @@ type Task struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	GroupID     string `json:"groupId"`
-}
-
-type Suggestion struct {
-	Route  string `json:"route"`
-	Reason string `json:"reason"`
-	Depth  string `json:"depth"`
 }
 
 type RouteOption struct {
@@ -34,11 +28,6 @@ type Repository struct {
 	Branch string `json:"targetBranch"`
 }
 
-type Scope struct {
-	Criteria []string `json:"criteria"`
-	Skip     []string `json:"skip"`
-}
-
 type Diagnosis struct {
 	Kind   string `json:"kind"`
 	Signal string `json:"signal"`
@@ -49,16 +38,13 @@ type Options struct {
 	Source        string                 `json:"source"`
 	Profile       string                 `json:"profile"`
 	Profiles      []string               `json:"profiles"`
+	ChatDefault   bool                   `json:"chatDefault"`
 	Routes        []string               `json:"routes"`
 	Choices       map[string]RouteOption `json:"routeOptions"`
 	Repositories  []Repository           `json:"repositories"`
 	Runners       []string               `json:"runners"`
 	DefaultRunner string                 `json:"defaultRunner"`
 	DefaultRoute  string                 `json:"defaultRoute"`
-	Suggested     *Suggestion            `json:"routeSuggestion"`
-	Scope         Scope                  `json:"scopeSuggestion"`
-	Files         []string               `json:"instrumentationSuggestions"`
-	Diagnosis     Diagnosis              `json:"diagnosisSuggestion"`
 	OnConveyor    bool                   `json:"onConveyor"`
 	Running       bool                   `json:"running"`
 	ReadOnly      bool                   `json:"readOnly"`
@@ -71,14 +57,11 @@ type Options struct {
 	Message       string                 `json:"message,omitempty"`
 }
 
-var driverID = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
-
+// Адрес разговора и запуска принадлежит одной карточке. Движок принимает
+// только те номера доски, которые также укладываются в формат тикета.
 func (task Task) valid() bool {
-	driver, scope, ok := strings.Cut(task.Source, "@")
-	return ok && driver == task.Driver && driver != "own" && len(driver) <= 41 &&
-		driverID.MatchString(driver) &&
-		digest.MatchString(scope) && taskNumber.MatchString(task.ID) &&
-		task.Generation != nil && *task.Generation >= 0
+	ref := directory.BoardTask{ID: task.ID, Source: task.Source, Generation: task.Generation}
+	return ref.Valid() && directory.BoardSource(task.Source) == task.Driver && taskNumber.MatchString(task.ID)
 }
 
 // Для трекеров с одинаковыми номерами всегда передаём полный source.
@@ -123,12 +106,11 @@ func (c client) options() Reply {
 	return Reply{Options: &opt}
 }
 
-// Подсказка допустима только от подтверждённого каталога. Нельзя
-// переносить прежний выбор на другую ревизию или на соседний проект.
+// Прямой запуск начинается с опубликованного маршрута профиля.
+// Сервер повторно сверяет его ревизию и состав параметров перед запуском.
 func (o Options) valid() bool {
 	if !digest.MatchString(o.Hash) || !digest.MatchString(o.Stamp) ||
-		!slices.Contains(o.Routes, o.DefaultRoute) ||
-		o.Suggested != nil && !slices.Contains(o.Routes, o.Suggested.Route) {
+		!slices.Contains(o.Routes, o.DefaultRoute) {
 		return false
 	}
 	for _, id := range o.Routes {

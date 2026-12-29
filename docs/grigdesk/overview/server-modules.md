@@ -14,7 +14,6 @@
 | `chat` | `/api/chat*`, `/api/tasks/:id/chat`, история/вложения/permission, `/api/chat/transcribe*` | выбранный executor + `chats/`; процесс исполнителя живёт между ходами (`lib/chat/liveSessions.ts`; список и гашение — `/api/chat/sessions`), непрошеный (фоновый) ход агента пишется сервером прямо в ленту чата; browser/локальная диктовка использует тот же speech-контракт ([детали](../chat/README.md)) |
 | `routes` | `GET/POST /api/profiles`, immutable `/api/routes/*` (current, revisions, catalog, route+graph, publish) | v2 bundles — `~/.grigdesk/factory/routes` (`GRIGDESK_ROUTES_DIR`); проекты GrigDesk — prefs |
 | `providers` | `/api/providers*` (модели, usage/resources/actions, обновления CLI) | `lib/executors/*` + локальный реестр моделей |
-| `analysis` | gated `/api/analysis*`, analyze/clarifications и ручной triage-arbiter | системный плагин, очередь и локальные файлы в `~/.grigdesk/factory/analysis` |
 | `projects`, `code` | `/api/projects*`, `/api/code/{roots,:project/*}`: чтение дерева/дифа, stage/unstage, commit, push и генерация названия | профили/prefs + git/worktree + выбранный `runUntrusted` executor |
 | `documents` | `/api/documents/{resolve,file}` | зарегистрированные read-only MD/TXT sources ([детали](../plugins/documents.md)) |
 | `inbox` | `GET /api/inbox[/{summary,status}]`, `POST /api/inbox/channels/:channel/{activate,deactivate}`, решения `POST /api/inbox/items/:ref/{task,dismiss,reset}` | общий merge Telegram/GitHub, account-owned `inbox-state.json`, единый draft/triage/worker и B24 task service; provider credentials здесь отсутствуют |
@@ -108,35 +107,10 @@ resume и пересборка стенда, обе вторым тапом с T
 задач принадлежит Входящим, запуск прогонов, деньги, goto, снос и закрытие — GrigDesk.
 Полный контракт — [telegram-pult.md](../telegram/README.md).
 
-**Триаж (lib/analysis/analyzer.ts), устойчивость:** очередь оценок при старте сервера
-ВОССТАНАВЛИВАЕТСЯ из статус-файлов (`queued` → снова в очередь; `running` → interrupted,
-перезапуск из бейджа топбара). Воркеров — `GRIGDESK_ANALYSIS_CONCURRENCY` (дефолт 2);
-git-refresh перед оценкой — не чаще раза в 10 мин (волна задач не дёргает pull каждый раз).
-Одна оценка ~5–15 мин: очередь в 70 задач — это часы, «висит» ≠ сломано (смотри /api/analysis).
-Триаж зарегистрирован системным default-on плагином. Настройка `triageModel` хранит exact
-provider/model/effort и проверяется по свежему provider registry перед каждым dispatch;
-`autoArbitrate` по умолчанию выключен. Legacy env только засеивает отсутствующую настройку
-при первом старте и дальше не конкурирует с prefs. Все шесть прежних ручек и ручной
-`POST /api/tasks/:id/analysis/arbitrate` используют живой gate `plugin_disabled`; off
-останавливает новые dispatch, но сохраняет очередь, оценки и `t<id>.clarify.md`.
-
-Claude, Codex с restricted read или именованными permission profiles, GLM, Kimi и DeepSeek
-объявляют `scopedWorkspace` ([выбор модели триажа](../pipeline/triage-model-selection.md)):
-`PROFILE_AGENT_CWD`, все `PROFILE_AGENT_DIRS`,
-`PROFILE_TRIAGE_REPOS` и per-run input — read-only, единственный writable root/cwd — output
-staging анализа. Сеть, общие temp-каталоги и внешние MCP закрыты. Claude не получает общий
-Bash; команды Codex ограничивает файловый профиль. GLM, Kimi и DeepSeek используют
-[файловый брокер и проверку инструментов](../pipeline/triage-executors.md).
-Bounded `git log/show` идут через
-единственный private `repo_history`. Выбранные изображения сначала проверяются
-server-owned token resolver-ом и копируются в input запуска, общий каталог вложений модели
-не выдаётся. Это ограничивает последствия prompt injection из B24/Telegram, но не делает
-машинную оценку достоверной само по себе.
-
-`questions[]` канонически хранит объекты с вариантами и рекомендацией; старые строки
-нормализуются только при чтении. Ответы человека и отдельного triage-arbiter остаются в
-одном `t<id>.clarify.md` с server-owned marker actor/status. Арбитр закрывает только
-доказуемые по коду вопросы; продуктовый выбор, приоритет и изменение scope остаются человеку.
+**Задачи с доски.** Модуль чата сохраняет адрес `boardTask` и читает исходную карточку для
+[обсуждения](../chat/chat-task-actions.md). Модуль фабрики принимает
+[прямой запуск или передачу из чата](../pipeline/task-triage.md). Сервер не регистрирует
+плагин оценок задач, очередь, предварительный арбитраж и API `/api/analysis`.
 
 **Инструкции этапов:** промпты принадлежат опубликованному каталогу маршрутов профиля.
 Модель, исполнитель и effort задаются политикой запуска вне route bundle.

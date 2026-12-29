@@ -19,7 +19,7 @@ Folders are created on demand: a missing folder means the feature has not been u
 | `chats/` | Conversation history and attachments (see below) |
 | `state/` | Server state: settings, model registry, sessions and keys, SSH/DB profiles, logs, plugin data, speech and presentation resources |
 | `artifacts/` | Agent working folder: snapshots, dumps, scripts and verification reports |
-| `factory/` | Pipeline: engine state and executor homes, routes and drafts, task triage |
+| `factory/` | Pipeline: engine state and executor homes, routes, drafts and historical task assessments |
 | `qwen-runtime/` | Qwen session homes: memory and executor session bindings |
 | `runtimes/` | Standalone server and DeepSeek delivery caches |
 | `dev/android/` | Android SDK, Java, Android settings, Gradle, and source build downloads |

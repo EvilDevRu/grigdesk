@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import routesModule from '../../server/src/modules/routes/index.ts';
 import { makeDraft } from '../fixtures/routes-editor.mjs';
 import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
-import { analysisSourceFixture } from '../server/helpers/analysisSource.js';
+import { controlDriver, taskSourceFixture } from '../server/helpers/trackerMulti.js';
 import { chatAppFixture, controlledExecutor } from '../server/helpers/chat-turns.js';
 import { factoryLaunchFixture } from '../server/helpers/factoryLaunch.js';
 
@@ -23,7 +23,7 @@ const prefs = { projects: { sample: { title: 'Витрина' } } };
  * Проверяем авторизацию и Origin окна отдельно от внутренних обращений
  * тестового исполнителя. Все права и данные ограничены временным каталогом.
  */
-function registerWindow(app, key, cookie, actions) {
+function registerWindow(app, key, cookie, actions, projects = [{ id: profile, title: 'Витрина' }]) {
   app.addHook('onRequest', async (request, reply) => {
     reply.header('X-GrigDesk-Api', '0.1');
 
@@ -58,7 +58,7 @@ function registerWindow(app, key, cookie, actions) {
     }],
   }));
   app.get('/api/plugins', async () => ({ plugins: [] }));
-  app.get('/api/projects', async () => ({ projects: [{ id: profile, title: 'Витрина' }] }));
+  app.get('/api/projects', async () => ({ projects }));
   app.get('/api/tasks', async () => ({ tasks: [], sourcesVersion: 1 }));
   app.get('/api/trackers/timers', async () => ({ timers: [], unavailable: [] }));
 }
@@ -364,7 +364,7 @@ function registerLaunch(app, source, factory) {
 test('Qt: задача другого трекера → без стенда → запуск с проверкой источника и каталога', {
   skip: !binary && 'Укажите GRIGDESK_QT_TEST_ROUTES с путём к qt_routes_test',
 }, async (t) => {
-  const source = await analysisSourceFixture(t);
+  const source = await taskSourceFixture(t);
   const factory = await factoryLaunchFixture(t, { sourceFixture: source });
   const key = randomBytes(32).toString('base64url');
   const cookie = 'grigdesk_sid=' + randomBytes(24).toString('base64url');
@@ -396,4 +396,72 @@ test('Qt: задача другого трекера → без стенда →
   assert.match(JSON.stringify(ticket.acceptanceCriteria), /без стенда/);
   assert.equal(actions.filter(item => item === 'POST /api/tasks/42/launch').length, 1);
   assert.ok(actions.filter(item => item.endsWith('/fixture-a/task/42')).length >= 2);
+});
+
+test('Qt: обсуждение карточки обращается к агенту только с первым сообщением', {
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_ROUTES с путём к qt_routes_test',
+}, async (t) => {
+  const source = await taskSourceFixture(t);
+  const factory = await factoryLaunchFixture(t, { sourceFixture: source });
+  const key = randomBytes(32).toString('base64url');
+  const cookie = 'grigdesk_sid=' + randomBytes(24).toString('base64url');
+  const actions = [];
+  const agent = controlledExecutor();
+
+  agent.executor.acceptsSystemInstructions = true;
+  await controlDriver(source, 'fixture-a', {
+    detail: { description: 'Проверить фильтры в каталоге' },
+    comments: [{ text: 'Только на узком экране' }],
+  });
+
+  const project = {
+    id: 'demo',
+    title: 'Витрина',
+    defaultRepoKey: 'web',
+    repos: [],
+  };
+  const { app, root } = await chatAppFixture(t, {
+    executor: agent.executor,
+    prefs: { projects: { demo: project } },
+    syntheticPorts: { tracker: source.tracker },
+    withSsePlugin: true,
+    beforeChat: async (server, { root, config }) => {
+      const dir = path.join(root, 'web');
+
+      config.profilesDir = path.join(root, 'profiles');
+      await mkdir(dir);
+      project.repos.push({ key: 'web', dir });
+      registerWindow(server, key, cookie, actions, [project]);
+      registerLaunch(server, source, factory);
+    },
+  });
+
+  await app.listen({ host: '127.0.0.1', port: 0 });
+
+  const results = await Promise.allSettled([
+    openWindow(root, key, app.server.address().port, 'serverDiscussion'),
+    agent.waitForRuns(1, 16000).then(([turn]) => turn.release('Сверить фильтры на телефоне.')),
+  ]);
+
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      t.diagnostic(actions.join('\n'));
+
+      throw result.reason;
+    }
+  }
+
+  assert.equal(agent.runs.length, 1);
+
+  const run = agent.runs[0];
+
+  assert.ok(run.message.includes(source.a.source));
+  assert.match(run.message, /"profile":"demo"/);
+  assert.equal(run.options.cwd, path.join(root, 'web'));
+  assert.match(run.message, /Что требуется в этой задаче/);
+  assert.match(run.message, /Проверить фильтры в каталоге/);
+  assert.match(run.message, /Только на узком экране/);
+  assert.doesNotMatch(run.message, /fixture-b|pipeline launch-options/);
+  assert.match(run.options.systemInstructions, /pipeline launch-options/);
+  assert.ok(!actions.some(item => /\/(analyze|analysis|launch|comment)$/.test(item)));
 });

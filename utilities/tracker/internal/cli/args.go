@@ -65,7 +65,7 @@ func parseCommand(args []string) (task.Command, error) {
 		}
 		command.Value = strings.Join(rest, "")
 		return command, nil
-	case "task", "comment", "timer", "start", "complete", "renew", "analyze", "launch-options", "launch":
+	case "task", "comment", "timer", "start", "complete", "renew", "launch-options", "launch":
 		return parseTaskCommand(command, rest)
 	default:
 		return task.Command{}, errors.New("Неизвестная команда.")

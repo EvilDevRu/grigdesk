@@ -12,7 +12,7 @@ ColumnLayout {
     readonly property string section: pane.section
     readonly property int tab: pane.tab
     readonly property var modules: ({
-        automation: {4: ["analysis", "shelf", "inbox"]},
+        automation: {4: ["shelf", "inbox"]},
         integrations: {1: ["github"], 2: ["telegram"], 3: ["ssh"], 4: ["db"]},
         tools: {0: ["docker"], 1: ["code"], 2: ["showcase"]},
         speech: {1: ["video"]},

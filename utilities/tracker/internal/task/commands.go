@@ -45,7 +45,7 @@ func Execute(
 	switch command.Kind {
 	case "boards":
 		return boards(ctx, connection, send)
-	case "analyze", "launch-options", "launch":
+	case "launch-options", "launch":
 		return pipeline(ctx, command, connection, stdin, send)
 	case "start":
 		base := taskPath(command)
@@ -173,7 +173,7 @@ func boards(ctx context.Context, connection Connection, send Sender) ([]byte, er
 	return jsonv2.Marshal(result)
 }
 
-// pipeline подтверждает источник адресной доски до оценки, чтения опций или постановки запуска.
+// pipeline подтверждает источник адресной доски до чтения опций или постановки запуска.
 // Явный источник stdin при этом может совпасть с подтверждённым, а без доски остаётся как был.
 func pipeline(
 	ctx context.Context, command Command, connection Connection, stdin io.Reader, send Sender,

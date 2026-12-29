@@ -20,6 +20,7 @@ import (
 
 	"grigdesk.local/tools/client/core/catalog"
 	"grigdesk.local/tools/client/core/internal/chat"
+	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
 
@@ -606,5 +607,86 @@ func TestReadMarkRevision(t *testing.T) {
 	}
 	if patches != 5 {
 		t.Fatal("Лишние запросы", patches)
+	}
+}
+
+// Обсуждение — обычный чат с полным адресом доски. Совпадающий номер не
+// выбирает рабочую копию запуска, а ответ другого владельца не открываем.
+func TestNewBoardDiscussion(t *testing.T) {
+	task := directory.BoardTask{
+		ID:         "42",
+		Source:     "alpha@" + strings.Repeat("a", 64),
+		Generation: new(int64),
+	}
+	query := Query{
+		Kind:          "new",
+		Title:         "Задача с доски",
+		ListTurnReady: true,
+		Options: chat.Options{
+			ModelRef:  chat.ModelRef{Provider: "test", Model: "one"},
+			Mode:      "read",
+			Workdir:   chat.Workdir{Kind: "project", ProjectID: "atlas"},
+			BoardTask: &task,
+		},
+	}
+
+	for _, mode := range []string{"same", "other", "missing"} {
+		t.Run(mode, func(t *testing.T) {
+			port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/providers" {
+					io.WriteString(w, sampleModels)
+					return
+				}
+				id, ok := strings.CutPrefix(r.URL.Path, "/api/chat/store/chat/")
+				if !ok || !chat.ValidID(id) || r.Method != http.MethodPatch {
+					t.Error("Лишний запрос", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				var body struct {
+					Patch struct {
+						BoardTask *directory.BoardTask
+						TaskID    any
+						Workdir   chat.Workdir
+						Messages  json.RawMessage
+					}
+				}
+				if json.NewDecoder(r.Body).Decode(&body) != nil || !task.Matches(body.Patch.BoardTask) ||
+					body.Patch.TaskID != nil || body.Patch.Workdir != query.Options.Workdir ||
+					body.Patch.Messages != nil {
+					t.Error("Неверная привязка обсуждения", body)
+				}
+				head := chat.Head{ID: id, Revision: 1, Updated: 100, Options: query.Options}
+				switch mode {
+				case "other":
+					other := task
+					other.Source = "alpha@" + strings.Repeat("b", 64)
+					head.BoardTask = &other
+				case "missing":
+					head.BoardTask = nil
+				}
+				json.NewEncoder(w).Encode(object{"head": head})
+			})
+			result := Handle(t.Context(), port, query)
+			if mode != "same" {
+				if result.Error != "incompatible" || result.Chat != nil {
+					t.Fatal(result)
+				}
+				return
+			}
+			if result.Error != "" || result.Chat == nil || !task.Matches(result.Chat.BoardTask) ||
+				chatPath(*result.Chat, "chat") != "/api/chat" {
+				t.Fatal(result)
+			}
+		})
+	}
+	query.Options.TaskID = "42"
+	if result := Handle(t.Context(), 0, query); result.Error != "invalid" {
+		t.Fatal(result)
+	}
+	query.Options.TaskID = nil
+	task.Source = "alpha"
+	if result := Handle(t.Context(), 0, query); result.Error != "invalid" {
+		t.Fatal(result)
 	}
 }

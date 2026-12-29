@@ -104,6 +104,7 @@ export async function pdFixture(t, { source = 'both', git = false } = {}) {
   const owned = [
     'chats/owner.json', 'bindings/owner.json', 'ssh/connections.json', 'db/profiles.json',
     'routes/demo/draft.json', 'attempts/attempt.json', 'showcase/movie.json', 'sandboxes/state.json',
+    'analysis/t42.status.json', 'analysis/t42.clarify.md',
   ];
 
   for (const name of owned) {
@@ -164,20 +165,9 @@ export async function pdFixture(t, { source = 'both', git = false } = {}) {
  * Паспорт исключён: именно его жизненный цикл меняет проверяемая операция.
  */
 export async function pdSnapshot(f) {
-  const files = inspectHistory(h.config.chatsDir, (db) => {
-    const rows = {};
-    const tables = ['chats', 'tapes', 'drafts', 'turns', 'messages', 'steps', 'attachments', 'text_chunks'];
-
-    for (const table of tables) {
-      rows[table] = db.all('SELECT * FROM ' + table);
-
-      if (table === 'chats') {
-        rows[table] = rows[table].map(({ normalized, ...entry }) => entry);
-      }
-    }
-
-    return rows;
-  });
+  // У этой фикстуры владельцы представлены файлами. Живую базу чатов
+  // сверяет отдельная проверка pdHistoryBytes в фикстуре с историей.
+  const files = {};
 
   /**
    * Обход сохраняет байты каждого файла владельца под относительным именем.

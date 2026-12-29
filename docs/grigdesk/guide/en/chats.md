@@ -360,6 +360,10 @@ To view it again, select the button in the chat again. The preview must be a sel
 HTML file of up to 1 MiB from this conversation’s run folder. Images and scripts from other
 sites do not load. If the file has been deleted, ask the agent to recreate it.
 
+If you opened a [board task](tasks.md) with **Discuss with agent**, select the task number
+in the header to return to its tracker card. Choose the project and folder separately.
+Ask the agent in the same chat to send the agreed criteria to the pipeline.
+
 The Task picker in the header shows each task’s number, title, and board logo. When multiple
 boards are enabled, the All and board buttons appear below the search field, just like in the
 model picker. Search covers all boards. A single board uses a flat list. Choosing a task changes

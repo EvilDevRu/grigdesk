@@ -3,7 +3,11 @@ import { readTrackerLogo } from './trackerLogo.ts';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { isTrackerSettingsSchema } from '../../../../shared/trackers/validation.ts';
+import {
+  isReservedTrackerDriver,
+  isTrackerDriverName,
+  isTrackerSettingsSchema,
+} from '../../../../shared/trackers/validation.ts';
 import { parseSemVer } from '../releaseCommon.ts';
 import { installError } from '../packageInstall/errors.ts';
 import { assertRealPackageRoot, readPackageTree } from '../packageInstall/packageTree.ts';
@@ -17,8 +21,6 @@ import {
 } from '../packageInstall/validatePackage.ts';
 import type { PackageExpectations, ValidatedPackage } from '../packageInstall/validatePackage.ts';
 
-const DRIVER_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
-const RESERVED_IDS = new Set(['own', 'constructor', 'prototype', '__proto__']);
 const PLUGIN_FIELDS = ['api', 'nav', 'category', 'web', 'webModule', 'api-ext', 'legacy'];
 
 /**
@@ -45,11 +47,11 @@ export async function validateDriverPackage(
     : await readPackageTree(directory, PACKAGE_LIMITS);
   const { id, version } = manifest;
 
-  if (typeof id !== 'string' || !DRIVER_ID.test(id) || id.length > 41) {
+  if (!isTrackerDriverName(id)) {
     throw installError('id_invalid');
   }
 
-  if (RESERVED_IDS.has(id) || expected.reservedIds.has(id)) {
+  if (isReservedTrackerDriver(id) || expected.reservedIds.has(id)) {
     throw installError('id_reserved');
   }
 

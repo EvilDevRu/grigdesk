@@ -25,7 +25,6 @@
     "typecheck:showcase": "tsc -p tsconfig.showcase.json --noEmit",
     "typecheck:shelf": "tsc -p tsconfig.shelf.json --noEmit",
     "typecheck:video": "tsc -p tsconfig.video.json --noEmit",
-    "typecheck:triage": "tsc -p tsconfig.triage.json --noEmit",
     "typecheck:ssh": "tsc -p tsconfig.ssh.json --noEmit",
     "typecheck:github": "tsc -p tsconfig.github.json --noEmit",
     "typecheck:db": "tsc -p tsconfig.db.json --noEmit",

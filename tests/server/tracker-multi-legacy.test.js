@@ -4,7 +4,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { Analyzer } from '../../server/src/lib/analysis/analyzer.ts';
 import { inboxConsumerFixture, REVISION } from './helpers/trackerInbox.js';
 import { multiFixture } from './helpers/trackerMulti.js';
 import { selectTracker, trackerCalls } from './helpers/trackerFixture.js';
@@ -45,17 +44,8 @@ test('MD-LEGACY: прежние DTO, default, auth и SSE alias сохраняю
   }
 });
 
-test('MD-CONSUMERS: Inbox и analyzer без цели используют default B', async (t) => {
+test('MD-CONSUMERS: Inbox без цели использует default B', async (t) => {
   const fixture = await multiFixture(t);
-  const analyzer = Object.create(Analyzer.prototype);
-
-  Object.assign(analyzer, {
-    config: fixture.config,
-    tracker: fixture.tracker,
-    log: { warn() {} },
-  });
-  assert.equal((await analyzer._fetchTicket('42')).title, 'fixture-b');
-
   const inbox = inboxConsumerFixture({ b24: fixture.tracker });
   const created = await inbox.service.task(inbox.itemRef, {
     revision: REVISION,
@@ -103,7 +93,6 @@ exit 42
     config,
     tracker: fixture.tracker,
     prefs: { read: () => ({}) },
-    analyzer: { readClarifications: async () => null, readOpenQuestions: async () => null },
     factoryState: {
       discoverProfiles: () => ['beta'],
       primaryProfile: async () => 'beta',

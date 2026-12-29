@@ -21,7 +21,6 @@ type exampleTask struct {
 	Hour                     int
 	Favorite, Fresh, Shelved bool
 	Discussion               []Comment
-	Report                   Analysis
 }
 
 type exampleBoard struct {
@@ -218,18 +217,12 @@ func (b *exampleBoard) apply(q Query, t *exampleTask) Page {
 		return Page{Task: &row, Capabilities: &b.Capabilities}
 	case "comments":
 		return Page{Rows: append([]Comment{}, t.Discussion...)}
-	case "analysis":
-		report := t.Report
-		return Page{Analysis: &report}
 	case "favorite", "shelf", "seen":
 		p := b.Personal
 		marks := map[string]*Marks{"favorite": p.Favorites, "shelf": p.Shelf, "seen": p.Seen}[q.Kind]
 		marks.Revision++
 		marks.IDs[t.ID] = q.Value || q.Kind == "seen"
 		return Page{Personal: b.marks(), Changed: true}
-	case "analyze":
-		t.Report = Analysis{State: "done", Complexity: 3, Risk: 2, Route: "feature",
-			Summary: "Проверить основной сценарий и добавить тесты для граничных случаев."}
 	case "comment":
 		t.Discussion = append(t.Discussion, Comment{Author: "Вы", Text: q.Text, Time: now.Format(time.RFC3339)})
 	case "check":

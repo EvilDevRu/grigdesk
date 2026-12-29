@@ -65,7 +65,7 @@ function expectedAction(sequence, current, target) {
     sequence.indexOf(current) + 1) } : { stop: 'human' };
 }
 
-test('SAMPLE-ROUTES-01: exact sequences and triage', async (t) => {
+test('SAMPLE-ROUTES-01: маршруты и исходные репозитории без настроек оценки', async (t) => {
   const f = await fixture(t);
   const p = await published(f);
 
@@ -80,11 +80,16 @@ test('SAMPLE-ROUTES-01: exact sequences and triage', async (t) => {
     assert.deepEqual(machine.nodes.map((node) => node.id).sort(), [...sequence, 'ship'].sort());
   }
 
-  const triage = ok(run('bash', ['-c', 'source "$1" || exit; printf "%s" "$PROFILE_TRIAGE_ROUTES"',
-    'fixture', path.join(f.profile, 'profile.sh')], { env: f.env }));
+  const checkProfile = [
+    'unset PROFILE_TRIAGE_ROUTES PROFILE_TRIAGE_RULES',
+    'source "$1" || exit',
+    '[[ ! -v PROFILE_TRIAGE_ROUTES && ! -v PROFILE_TRIAGE_RULES ]] || exit 1',
+    'printf "%s" "$PROFILE_TRIAGE_REPOS"',
+  ].join('\n');
+  const roots = ok(run('bash', ['-c', checkProfile, 'fixture', path.join(f.profile, 'profile.sh')],
+    { env: f.env }));
 
-  assert.equal(triage, 'feature:light=small feature:mid=small feature:full=feature '
-    + 'debug:light=debug debug:mid=debug debug:full=debug');
+  assert.equal(roots, `app:${f.source}`);
 });
 
 test('SAMPLE-ROUTES-02: owners and contiguous resets', async (t) => {

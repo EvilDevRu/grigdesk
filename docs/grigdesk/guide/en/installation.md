@@ -306,7 +306,7 @@ and does not run agents.
 
 Before sending, check the selected computer, model, permissions, task and working directory.
 Changes affect chats and tasks. Other participants can see your task comments.
-Assessing tasks, running an agent and compacting context can use quota.
+Agent replies, including those in task discussions, and context compaction can use quota.
 
 The chat list groups pinned chats first, followed by date groups. Click the conversation
 title to rename it. Click its folder to pick the project, repository and task.

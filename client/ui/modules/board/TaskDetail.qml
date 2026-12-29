@@ -29,14 +29,12 @@ Rectangle {
     readonly property bool complete: !done && !review && stateKind !== "await_acceptance" && caps.complete
     readonly property var tabs: [
         {key: "overview", label: labels.boardOverview},
-        {key: "comments", label: labels.boardDiscussion},
-        {key: "analysis", label: labels.boardAssessment}
+        {key: "comments", label: labels.boardDiscussion}
     ].filter(option => option.key !== "comments" || caps.comments)
     property string tab: "overview"
     property var detail: null
     property var detailCaps: null
     property var comments: null
-    property var analysis: null
     property string failure: ""
     property string extraError: ""
     property bool loading: false
@@ -58,7 +56,6 @@ Rectangle {
         detail = null
         detailCaps = null
         comments = null
-        analysis = null
         failure = ""
         extraError = ""
         copied = false
@@ -84,7 +81,7 @@ Rectangle {
         }
     }
 
-    // Сброс очереди защищает оценку от запоздавшего ответа обсуждения.
+    // Смена вкладки отменяет прежнее чтение комментариев.
     // Ранее прочитанная вкладка остаётся доступной при потере связи.
     function loadTab(key) {
         tab = key
@@ -96,8 +93,8 @@ Rectangle {
         }
     }
 
-    // Комментарий очищаем только после подтверждения. Новая оценка
-    // загружается независимо от описания и статуса открытой задачи.
+    // Черновик комментария остаётся на месте до подтверждения записи.
+    // Отметка чтения относится только к текущей карточке.
     function finished(query, reply) {
         if (reply.error) {
             return
@@ -107,9 +104,6 @@ Rectangle {
         }
         if (query.kind === "comment") {
             extraPane.item?.clearComment()
-        }
-        if (query.kind === "analyze" && tab === "analysis") {
-            loadTab("analysis")
         }
     }
 
@@ -178,8 +172,6 @@ Rectangle {
             pane.extraError = reply.error || ""
             if (pane.tab === "comments") {
                 pane.comments = Array.from(reply.rows || [])
-            } else if (pane.tab === "analysis") {
-                pane.analysis = reply.analysis || null
             }
         }
     }
@@ -187,12 +179,6 @@ Rectangle {
         id: revert
         interval: Skin.motion.copied
         onTriggered: pane.copied = false
-    }
-    Timer {
-        running: pane.tab === "analysis" && !pane.waiting && !pane.readonlyMode && !pane.extraError
-            && ["queued", "running"].includes(pane.analysis?.state)
-        interval: 4000
-        onTriggered: pane.loadTab("analysis")
     }
 
     ColumnLayout {
@@ -294,8 +280,6 @@ Rectangle {
                         ? "  " + pane.comments.length : "")
                     enabled: !pane.readonlyMode || modelData.key === "overview"
                         || !!pane[modelData.key]
-                    symbol: modelData.key === "analysis" && pane.width > Skin.limits.narrowBar ? "spark" : ""
-                    iconSize: Skin.sizes.iconSmall
                     font.pixelSize: Skin.text.caption
                     selected: pane.tab === modelData.key
                     tabStyle: true
