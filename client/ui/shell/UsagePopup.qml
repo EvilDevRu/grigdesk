@@ -86,11 +86,31 @@ Popup {
             Caption {
                 id: title
                 x: popup.inset
-                width: parent.width - x - closeButton.width - popup.inset
+                width: Math.min(Math.ceil(implicitWidth),
+                    Math.max(0, closeButton.x - settingsButton.width - x))
                 height: Skin.sizes.button + Skin.space.panel
                 text: popup.labels.usageTitle
                 font.pixelSize: Skin.text.compactTitle
                 font.weight: Skin.text.strong
+            }
+
+            DeskButton {
+                id: settingsButton
+                objectName: "usageSettings"
+                anchors.left: title.right
+                anchors.verticalCenter: title.verticalCenter
+                symbol: "settingsSmall"
+                iconSize: Skin.sizes.iconSmall
+                description: popup.labels.settings + " → " + popup.labels.agents
+                flatStyle: true
+                hoverColor: "transparent"
+                ink: hovered || down ? Skin.colors.accent : Skin.colors.muted
+                opacity: hovered || down || visualFocus ? 1 : 0.55
+
+                onClicked: {
+                    popup.close()
+                    popup.desk.settings("agents")
+                }
             }
 
             DeskButton {

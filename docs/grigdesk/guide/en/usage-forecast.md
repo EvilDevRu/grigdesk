@@ -43,6 +43,8 @@ currency lines up with the start of the bars.
 For Tripo, this row shows available credits and any reserved credits.
 The available amount already excludes the reserve.
 
+Select the gear next to “Provider limits” to open **Settings → Agents → Overview** directly.
+
 If [Qwen](qwen.md) temporarily fails to load its models, its icon stays in the top bar
 while it is installed. To refresh the model list, select ↻ in **Settings → Agents → Overview**.
 Quota checks run separately.

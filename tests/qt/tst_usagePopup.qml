@@ -102,6 +102,7 @@ Item {
                 hasCodex: strip.desk.catalog.providers.some(provider => provider.id === "codex")
             }
             readonly property var labels: new Proxy({
+                usageTitle: "Лимиты исполнителей",
                 providerUpdateAvailable: "Update · {providers}",
                 providerUpdateAction: "Update {provider}"
             }, {
@@ -416,6 +417,38 @@ Item {
             wait(Skin.motion.feedback)
             compare(action.background.color.a, 0)
             compare(action.ink, Skin.colors.accent)
+        }
+
+        /**
+         * Шестерёнка следует сразу за текстом и остаётся доступной при обрезке
+         * длинного заголовка. При наведении приглушённый значок становится ярче.
+         */
+        function test_settingsButton() {
+            open()
+
+            const content = strip.panel.contentItem
+            const title = collect(content, child => child.text === strip.desk.labels.usageTitle)[0]
+            const settings = findChild(content, "usageSettings")
+            const close = findChild(content, "usageClose")
+            const gear = collect(settings, child => child.name === settings.symbol)[0]
+
+            compare(settings.x, title.x + Math.ceil(title.implicitWidth))
+            tryVerify(() => gear.ready)
+            compare(gear.width, gear.height)
+            mouseMove(close)
+            tryCompare(settings, "opacity", 0.55)
+            checkInlineHover(settings)
+            compare(settings.opacity, 1)
+            mouseMove(close)
+            tryCompare(settings, "opacity", 0.55)
+
+            screen.width = 320
+            strip.width = screen.width - Skin.space.xl
+            Skin.zoom = 1.5
+
+            tryVerify(() => title.truncated)
+            verify(settings.x + settings.width <= close.x)
+            compare(settings.x, title.x + title.width)
         }
 
         /**

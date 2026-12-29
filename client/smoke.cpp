@@ -1916,6 +1916,14 @@ private slots:
 
         window->resize(1180, 780);
         QTRY_COMPARE(item("mainBar")->width(), 1180);
+        click("providerLimits");
+        click("usageSettings");
+        QTRY_VERIFY(!item("usagePanel") || !item("usagePanel")->isVisible());
+        QTRY_VERIFY(item("settingsAgentOverview") && item("settingsAgentOverview")->isVisible());
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(window->property("chatId"), chat);
+
         click("settings");
         settingsTab(2);
         choose("pref-language", Qt::Key_Down);
