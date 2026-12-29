@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 import "../../client/ui/modules/chats" as Chats
+import "../../client/ui/theme"
 
 Item {
     id: screen
@@ -14,6 +15,15 @@ Item {
         signal received(var page)
         property var rows: []
         property var sent: []
+        property string copied: ""
+
+        function copy(text) {
+            copied = text
+        }
+
+        function highlightCode(document, language, light) {
+            return language
+        }
 
         function reset() {
             sent = []
@@ -49,6 +59,12 @@ Item {
             requestPosition: "Запрос {current} из {total}",
             requestProgress: "Заполнено {current} из {total}",
             requestOther: "Свой вариант",
+            requestSshCommand: "Выполнить SSH-команду?",
+            requestAllow: "Разрешить",
+            requestAllowOnce: "Разрешить один раз",
+            requestDeny: "Запретить",
+            requestCopyCommand: "Скопировать команду",
+            requestReviewCommand: "Проверить команду",
             send: "Отправить",
             cancel: "Отмена"
         }, {get: (values, key) => values[key] || String(key)})
@@ -89,12 +105,14 @@ Item {
             screen.width = 900
             screen.height = 600
             channel.rows = []
+            channel.copied = ""
             requests.restart()
         }
 
         function cleanup() {
             alerts.panel.close()
             tryCompare(alerts.panel, "visible", false)
+            Skin.touch = Qt.platform.os === "android"
         }
 
         function publish(data) {
@@ -273,13 +291,15 @@ Item {
          * доступно то же решение, повторное нажатие не создаёт второй запрос.
          */
         function test_sshApproval() {
-            const destination = "dev / web · 2\nroot@localhost:22"
+            const tab = "dev / web · 2"
+            const destination = "root@localhost:22"
             const details = "pwd && echo '<b>test</b>'"
 
             publish({
                 kind: "ssh",
                 tool: "SSH",
                 version: "a",
+                tab,
                 destination,
                 details
             })
@@ -287,10 +307,12 @@ Item {
             const toast = findChild(alerts, "toast-a")
 
             verify(!findChild(toast, "toast-allow-a").visible)
+            compare(toast.message, [destination, tab, details].join("\n"))
             mouseClick(findChild(toast, "toast-inspect-a"))
             tryCompare(alerts.panel, "visible", true)
             waitForRendering(alerts.panel.contentItem)
             compare(control("requestDestination").text, destination)
+            compare(control("requestTab").text, tab)
             compare(control("requestBody").text, details)
             verify(control("detail-deny-a").enabled)
             verify(control("detail-allow-a").enabled)
@@ -300,6 +322,7 @@ Item {
             waitForRendering(inlinePanel)
             compare(channel.sent.length, 0)
             compare(inChat("inline-requestDestination").text, destination)
+            compare(inChat("inline-requestTab").text, tab)
             compare(inChat("inline-requestBody").textFormat, Text.PlainText)
             compare(inChat("inline-requestBody").text, details)
             mouseClick(inChat("inline-allow-a"))
@@ -314,6 +337,139 @@ Item {
             channel.rows = []
             channel.received({})
             tryCompare(inlinePanel, "visible", false)
+        }
+
+        /**
+         * В маленьком окне кнопки не должны уехать вместе с концом документа.
+         * Даже при выделенном фрагменте действие копирует всю исходную команду.
+         */
+        function test_longSshApproval() {
+            screen.width = 320
+            screen.height = 340
+            Skin.touch = true
+            const details = "node <<'NODE'\n" + "  console.log('<test>')\n".repeat(40) + "NODE\n"
+            const entry = {
+                kind: "ssh",
+                tool: "SSH",
+                tab: "atlas / web · 2",
+                version: "a",
+                destination: "deploy@staging.example.org:22",
+                details
+            }
+
+            publish(entry)
+            const inspect = findChild(alerts, "toast-inspect-a")
+            compare(inspect.text, alerts.labels.requestReviewCommand)
+            mouseClick(inspect)
+            tryCompare(alerts.panel, "visible", true)
+            waitForRendering(alerts.panel.contentItem)
+            const popup = control("requestDetailsScroll")
+            const approve = control("detail-allow-a")
+            const buttonY = approve.mapToItem(null, 0, 0).y
+
+            verify(popup.contentHeight > popup.height)
+            verify(popup.mapToItem(null, 0, popup.height).y <= buttonY)
+            verify(buttonY + approve.height <= screen.height)
+            popup.contentY = popup.contentHeight - popup.height
+            compare(approve.mapToItem(null, 0, 0).y, buttonY)
+            mouseClick(control("requestCopy"))
+            compare(channel.copied, details)
+            mouseClick(control("requestChat"))
+            tryCompare(alerts.panel, "visible", false)
+            waitForRendering(inlinePanel)
+
+            const scroll = inChat("requestScroll")
+            const code = inChat("inline-requestBody")
+            const address = inChat("inline-requestDestination")
+            const deny = inChat("inline-deny-a")
+            const top = address.mapToItem(inlinePanel, 0, 0).y
+            const bottom = deny.mapToItem(inlinePanel, 0, 0).y
+
+            compare(scroll.contentY, 0)
+            verify(code.readOnly && code.selectByMouse)
+            verify(scroll.height >= code.cursorRectangle.height)
+            verify(address.mapToItem(scroll, 0, address.height).y <= 0)
+            verify(scroll.mapToItem(inlinePanel, 0, scroll.height).y <= bottom)
+            verify(bottom + deny.height <= inlinePanel.height)
+            code.forceActiveFocus()
+            keyClick(Qt.Key_PageDown)
+            verify(scroll.contentY > 0)
+            keyClick(Qt.Key_End)
+            compare(scroll.contentY, scroll.contentHeight - scroll.height)
+            compare(address.mapToItem(inlinePanel, 0, 0).y, top)
+            compare(deny.mapToItem(inlinePanel, 0, 0).y, bottom)
+            code.select(0, 4)
+            channel.copied = ""
+            mouseClick(inChat("inline-requestCopy"))
+            compare(channel.copied, details)
+            compare(channel.sent.length, 0)
+
+            // Сверка той же версии оставляет позицию, новая команда начинается с первой строки.
+            requests.refresh()
+            compare(inChat("requestScroll"), scroll)
+            verify(scroll.contentY > 0)
+            publish(Object.assign({}, entry, {pid: "b", version: "b", details: "pwd"}))
+            compare(inChat("requestScroll").contentY, 0)
+            compare(inChat("inline-requestBody").text, "pwd")
+            mouseClick(inChat("inline-deny-b"))
+            compare(channel.sent.length, 1)
+            compare(channel.sent[0].reply, {origin: "ssh", allow: false, expectedVersion: "b"})
+        }
+
+        /**
+         * Номера относятся к исходным строкам, даже если первая перенеслась несколько раз.
+         * Длинный адрес прокручивается отдельно и не отнимает место у кнопок.
+         */
+        function test_sshCommandLines() {
+            inlinePanel.chatId = "chat"
+            const first = "echo " + "file-name".repeat(7)
+            const details = first + "\r\n" + "  echo '<test>'\r\n".repeat(350) + "pwd"
+
+            publish({
+                kind: "ssh",
+                tool: "SSH",
+                version: "a",
+                tab: "atlas / web · 2",
+                destination: "deploy@staging.example.org:22",
+                details
+            })
+            const code = inChat("inline-requestBody")
+            const start = first.length + 1
+            compare(inChat("inline-commandLine-2").y, code.positionToRectangle(start).y)
+
+            screen.width = 320
+            waitForRendering(inlinePanel)
+            const second = inChat("inline-commandLine-2")
+            verify(second.y > 2 * code.cursorRectangle.height)
+            compare(second.y, code.positionToRectangle(start).y)
+            code.forceActiveFocus()
+            keyClick(Qt.Key_End)
+            const last = inChat("inline-commandLine-352")
+            compare(last.y, code.positionToRectangle(code.length - 3).y)
+            mouseClick(inChat("inline-requestCopy"))
+            compare(channel.copied, details)
+
+            screen.height = 340
+            Skin.touch = true
+            publish({
+                kind: "ssh",
+                tool: "SSH",
+                pid: "b",
+                version: "b",
+                tab: "atlas / " + "Длинное имя вкладки ".repeat(4),
+                destination: "preview@primary.staging.application.example.org:2222",
+                details
+            })
+            const connection = inChat("inline-requestConnection")
+            const allow = inChat("inline-allow-b")
+            const scroll = inChat("requestScroll")
+
+            verify(connection.height > 0 && connection.contentHeight > connection.height)
+            connection.contentY = connection.contentHeight - connection.height
+            verify(inChat("inline-requestTab").mapToItem(scroll, 0, 0).y < 0)
+            verify(scroll.height >= inChat("inline-requestBody").cursorRectangle.height)
+            verify(allow.mapToItem(inlinePanel, 0, allow.height).y <= inlinePanel.height)
+            compare(channel.sent.length, 0)
         }
 
         /**

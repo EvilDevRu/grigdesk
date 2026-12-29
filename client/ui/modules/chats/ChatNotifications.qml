@@ -77,12 +77,14 @@ Item {
 
         required property var modelData
         readonly property bool question: modelData.kind === "question"
+        readonly property bool ssh: modelData.kind === "ssh"
         readonly property string prefix: toast ? "toast-" : "notice-"
         objectName: prefix + modelData.pid
         title: alerts.title(modelData)
         subtitle: alerts.requests.subject(modelData, alerts.labels)
-        message: [modelData.details || modelData.questions?.[0]?.question,
-            modelData.directory, modelData.reason].filter(Boolean).join("\n")
+        message: ssh ? [modelData.destination, modelData.tab, modelData.details].join("\n")
+            : [modelData.details || modelData.questions?.[0]?.question,
+               modelData.directory, modelData.reason].filter(Boolean).join("\n")
         symbol: question ? "chat" : "shield"
         tone: question ? Skin.colors.accent : Skin.colors.pending
         busy: alerts.requests.sending === modelData.key
@@ -94,10 +96,11 @@ Item {
             DeskButton {
                 objectName: card.prefix + "inspect-" + card.modelData.pid
                 flatStyle: true
-                description: card.question ? alerts.labels.requestReply : alerts.labels.requestDetails
-                text: !card.question && card.width < Skin.limits.narrowBar ? "" : description
+                description: card.ssh ? alerts.labels.requestReviewCommand
+                    : card.question ? alerts.labels.requestReply : alerts.labels.requestDetails
+                text: !card.ssh && !card.question && card.width < Skin.limits.narrowBar ? "" : description
                 ink: Skin.colors.accent
-                symbol: card.question ? "reply" : "info"
+                symbol: card.ssh ? "terminal" : card.question ? "reply" : "info"
                 Layout.minimumWidth: Skin.sizes.button
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
@@ -249,16 +252,11 @@ Item {
                     }
                 }
             }
-            Repeater {
-                model: alerts.selected ? [alerts.selected] : []
-                delegate: ChatRequestDetails {
-                    required property var modelData
-                    requests: alerts.requests
-                    labels: alerts.labels
-                    entry: modelData
-                    visible: !viewer.frame
-                    imageViewer: viewer
-                }
+            ChatRequestView {
+                requests: alerts.requests
+                labels: alerts.labels
+                entry: alerts.selected
+                imageViewer: viewer
             }
             ChatImageViewer {
                 id: viewer

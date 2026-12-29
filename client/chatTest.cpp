@@ -4126,6 +4126,110 @@ private slots:
     }
 
     /**
+     * Длинная команда приходит из тестовой очереди SSH. Прокрутка не сдвигает
+     * адрес и решение, а в буфер попадает исходник без номеров и переносов окна.
+     */
+    void sshApproval() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+
+        const auto script = QString::fromUtf8(R"sh(cd /srv/atlas && node <<'NODE'
+const fs = require('node:fs')
+const path = require('node:path')
+
+const reports = fs.readdirSync('reports')
+  .filter(name => name.endsWith('.json'))
+  .map(name => {
+    const file = path.join('reports', name)
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  })
+
+for (const report of reports) {
+  const { name, version, tests } = report
+  const failed = tests.filter(test => test.status === 'failed')
+  console.log(name, version, tests.length)
+
+  for (const test of failed) {
+    console.log('  <test>', test.name)
+  }
+}
+NODE
+)sh");
+        const QJsonObject entry{
+            {"pid", "ssh1"}, {"origin", "ssh"}, {"chatKey", "release"}, {"chatTitle", "Подготовка релиза"},
+            {"tab", QJsonObject{{"projectId", "atlas"}, {"label", "Сборка · 2"}}},
+            {"server", QJsonObject{{"host", "staging.example.org"}, {"port", 22}}},
+            {"user", "deploy"}, {"command", script}
+        };
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.keepEvents = true;
+        fixture.respond("/api/chat/waiting", QJsonDocument(QJsonObject{
+            {"waiting", QJsonArray{entry}}
+        }).toJson());
+        fixture.listen();
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1280);
+        QTRY_VERIFY(!itemBounds("inline-requestBody").isEmpty());
+        QTRY_VERIFY(itemBounds("chatRequestPanel").contains(itemBounds("inline-allow-ssh1")));
+        QCOMPARE(item("inline-requestDestination")->property("text").toString(),
+                 "deploy@staging.example.org:22");
+        QCOMPARE(item("inline-requestTab")->property("text").toString(), "atlas / Сборка · 2");
+        const auto initial = itemBounds("requestScroll").height();
+        snapshot("ssh-approval", "chatRequestPanel");
+        click("enlargeRequest");
+        QTRY_VERIFY(itemBounds("requestScroll").height() > initial);
+        QVERIFY(itemBounds("chatRequestPanel").bottom() <= itemBounds("composer").top());
+        snapshot("ssh-approval-expanded", "chatRequestPanel");
+        click("enlargeRequest");
+        QTRY_COMPARE(itemBounds("requestScroll").height(), initial);
+
+        window->resize(390, 700);
+        QTRY_VERIFY(itemBounds("chatRequestPanel").width() < 390);
+        const auto address = itemBounds("inline-requestDestination");
+        const auto allow = itemBounds("inline-allow-ssh1");
+        const auto viewport = itemBounds("requestScroll");
+        QVERIFY(address.bottom() <= viewport.top());
+        QVERIFY(viewport.bottom() <= allow.top());
+        snapshot("ssh-approval-narrow", "chatRequestPanel");
+
+        const auto center = viewport.center().toPoint();
+        auto *scroll = item("requestScroll");
+        wheel(center, -1, true);
+        QTRY_VERIFY(scroll->property("contentY").toReal() > 0);
+        const auto afterPad = scroll->property("contentY").toReal();
+        wheel(center, -1);
+        QTRY_VERIFY(scroll->property("contentY").toReal() > afterPad);
+        QTRY_VERIFY(!scroll->property("moving").toBool());
+        const auto afterWheel = scroll->property("contentY").toReal();
+        swipe(center, QPoint(0, -68));
+        QTRY_VERIFY(scroll->property("contentY").toReal() > afterWheel);
+        QTRY_VERIFY(!scroll->property("moving").toBool());
+        QCOMPARE(itemBounds("inline-requestDestination"), address);
+        QCOMPARE(itemBounds("inline-allow-ssh1"), allow);
+        click("inline-requestCopy");
+        QCOMPARE(QGuiApplication::clipboard()->text(), script);
+        QVERIFY(item("inline-deny-ssh1")->isEnabled());
+
+        item("input")->setProperty("text", "Черновик");
+        window->resize(320, 340);
+        QTRY_VERIFY(itemBounds("chatRequestPanel").width() < 320);
+        QTRY_VERIFY(itemBounds("composer").isEmpty());
+        snapshot("ssh-approval-small");
+        QVERIFY(itemBounds("requestScroll").height() >= 16);
+        QVERIFY(itemBounds("chatRequestPanel").contains(itemBounds("inline-deny-ssh1")));
+        QVERIFY(itemBounds("chatRequestPanel").contains(itemBounds("inline-allow-ssh1")));
+        click("foldRequest");
+        QTRY_VERIFY(!itemBounds("composer").isEmpty());
+        QCOMPARE(item("input")->property("text").toString(), "Черновик");
+        click("foldRequest");
+        QTRY_VERIFY(itemBounds("requestScroll").height() >= 16);
+        QVERIFY(itemBounds("composer").isEmpty());
+    }
+
+    /**
      * Длинная команда в узком окне переносится без потери текста.
      * Копируется сам скрипт с отступами, повторное нажатие закрывает блок.
      */

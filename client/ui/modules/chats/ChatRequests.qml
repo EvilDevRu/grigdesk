@@ -56,6 +56,10 @@ QtObject {
      * источник. Оба приходят от сервера как текст и не являются ключами перевода.
      */
     function subject(item, labels) {
+        if (item.kind === "ssh") {
+            return labels.requestSshCommand
+        }
+
         const name = item.kind !== "question" ? labels.requestPermission
             : item.questions?.length > 1 ? labels.requestQuestions : labels.requestQuestion
         const tool = item.tool || item.source

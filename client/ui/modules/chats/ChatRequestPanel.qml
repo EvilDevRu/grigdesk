@@ -17,15 +17,20 @@ Rectangle {
     readonly property int index: entries.findIndex(row => row.key === current?.key)
     readonly property bool multiple: entries.length > 1
     readonly property bool question: current?.kind === "question"
+    readonly property bool ssh: current?.kind === "ssh"
+    readonly property bool shortPosition: ssh && multiple && width < Skin.limits.form
+    readonly property int bottomInset: ssh && width < Skin.limits.form ? Skin.space.xs : Skin.space.lg
     readonly property color tone: question ? Skin.colors.accent : Skin.colors.pending
     readonly property bool presenting: visible && conversationVisible
     property ChatImageViewer imageViewer
     property var current: null
     property bool folded: false
+    property bool canEnlarge: false
+    property bool enlarged: false
 
     visible: !!current
     implicitHeight: header.implicitHeight + 2 * Skin.space.xs
-        + (folded ? 0 : body.implicitHeight + Skin.space.lg)
+        + (folded ? 0 : body.implicitHeight + bottomInset)
     color: Skin.colors.panel
     radius: Skin.radius.notice
     border.color: Qt.alpha(tone, 0.45)
@@ -63,6 +68,7 @@ Rectangle {
             show("")
         }
     }
+    onCurrentChanged: enlarged = false
     onPresentingChanged: dismissToasts()
     onChatIdChanged: dismissToasts()
     Connections {
@@ -88,11 +94,22 @@ Rectangle {
             Layout.minimumWidth: 0
             flatStyle: true
             alignLeft: true
-            symbol: panel.question ? "chat" : "shield"
+            symbol: panel.shortPosition ? "" : panel.question ? "chat" : "shield"
+            font.pixelSize: panel.ssh && panel.width >= Skin.limits.narrowBar
+                ? Skin.text.label : Skin.text.body
             ink: panel.tone
             labelWeight: Skin.text.strong
-            text: panel.multiple && panel.width < Skin.limits.form && panel.current?.source
-                ? panel.current.source : title
+            text: {
+                if (panel.ssh && panel.multiple && panel.width < Skin.limits.conversation) {
+                    return panel.labels.ssh
+                }
+                if (panel.ssh && enlarge.visible && panel.width < Skin.limits.narrowBar) {
+                    return panel.labels.requestSshShort
+                }
+
+                return panel.multiple && panel.width < Skin.limits.form && panel.current?.source
+                    ? panel.current.source : title
+            }
             description: title
             onClicked: panel.folded = !panel.folded
         }
@@ -108,8 +125,10 @@ Rectangle {
         Caption {
             objectName: "requestPosition"
             visible: panel.multiple
-            text: panel.labels.requestPosition.replace("{current}", panel.index + 1)
-                .replace("{total}", panel.entries.length)
+            readonly property string position: panel.labels.requestPosition
+                .replace("{current}", panel.index + 1).replace("{total}", panel.entries.length)
+            text: panel.shortPosition ? (panel.index + 1) + " / " + panel.entries.length : position
+            Accessible.name: position
             font.pixelSize: Skin.text.caption
             color: Skin.colors.soft
         }
@@ -121,6 +140,15 @@ Rectangle {
             description: panel.labels.next
             enabled: panel.index < panel.entries.length - 1
             onClicked: panel.show(panel.entries[panel.index + 1].key)
+        }
+        DeskButton {
+            id: enlarge
+            objectName: "enlargeRequest"
+            visible: panel.ssh && panel.canEnlarge && !panel.folded
+            flatStyle: true
+            symbol: panel.enlarged ? "restore" : "expand"
+            description: panel.enlarged ? panel.labels.requestRestore : panel.labels.requestEnlarge
+            onClicked: panel.enlarged = !panel.enlarged
         }
         DeskButton {
             objectName: "foldRequest"
@@ -139,18 +167,14 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: panel.folded ? 0 : Skin.space.lg
+        anchors.bottomMargin: panel.folded ? 0 : panel.bottomInset
 
-        Repeater {
-            model: panel.current ? [panel.current] : []
-            delegate: ChatRequestDetails {
-                required property var modelData
-                requests: panel.requests
-                entry: modelData
-                imageViewer: panel.imageViewer
-                labels: panel.labels
-                prefix: "inline-"
-            }
+        ChatRequestView {
+            requests: panel.requests
+            entry: panel.current
+            imageViewer: panel.imageViewer
+            labels: panel.labels
+            prefix: "inline-"
         }
     }
 }

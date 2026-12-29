@@ -132,6 +132,7 @@ QtObject {
     readonly property int notificationBadge: 15
     readonly property int notificationWidth: 450
     readonly property int toastWidth: 384
+    readonly property int sshApproval: 364 + step * 4
     readonly property int modelPickerWidth: 628
     readonly property int modelPickerHeight: 434 + step * 20
     readonly property int modelGroupWidth: 188

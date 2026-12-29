@@ -215,8 +215,14 @@ to collapse or expand the card.
   Use the back arrow or press Esc to return to the question. Your selections and any
   text you entered are preserved.
 - When an agent asks for permission, check the action. Select **Details** to see
-  the full command and parameters. Select **Allow** or **Deny** in the chat, on the popup
-  card or in the list. The decision applies to that request only.
+  the full command and parameters. For a standard request, select **Allow** or **Deny**
+  in the chat, on the popup card or in the list. The decision applies to that request only.
+- For SSH, open the card in the chat or select **Review command** in the notification.
+  Check the user, address and connection tab. Scroll through the code between the address
+  and the decision buttons. In the chat, the four-corner icon enlarges the preview when
+  there is room. In a very short window, collapse the card to return to your message draft.
+  The copy button at the bottom left copies the entire command. **Allow once** (**Allow**
+  on a narrow card) approves one run of the entire command. Select **Deny** to decline.
 - Select one option with a radio button or tick multiple checkboxes. Some options have
   a description below the title. Select either the title or the description to choose
   the option. If **Other** is available, select it to enter your own answer.

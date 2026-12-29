@@ -76,8 +76,10 @@ TypeScript должны согласовываться с API. Их совмес
 `state/NotificationQueue.qml` различает активные записи и их всплывающие копии по ключу
 версии. `components/NotificationCard.qml` размещает заголовок, текст и кнопки владельца
 как в списке, так и в тосте. Их использует [очередь чатов Qt](qt-chat.md#оповещения-о-запросах-чатов).
-Внутри модуля чатов `ChatRequestDetails` и `ChatRequestButtons` общие для оповещений
-и карточки над полем сообщения. В обоих местах `ChatRequestForm` использует
+Внутри модуля чатов `ChatRequestView` и `ChatRequestButtons` общие для оповещений
+и карточки над полем сообщения. `ChatSshApproval` показывает
+[команду SSH](qt-chat.md#разрешение-на-команду-ssh) через `ChatCommandPreview`,
+остальные запросы используют `ChatRequestDetails`. В обоих местах `ChatRequestForm` использует
 `ChatRequestOption` для выбора ответа. `ChatRequestFooter` закрепляет прогресс и действия
 под прокручиваемыми вопросами. Черновики ответов хранятся в `ChatRequests`.
 `components/GrigDeskMark.qml` выводит [«Стрижа»](qt-client.md#окно) через `Glyph` в цвете

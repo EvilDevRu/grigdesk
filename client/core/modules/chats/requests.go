@@ -57,6 +57,7 @@ type requestHeader struct {
 
 type waitingRequest struct {
 	requestHeader
+	Tab         string          `json:"tab,omitempty"`
 	Destination string          `json:"destination,omitempty"`
 	Details     string          `json:"details"`
 	Directory   string          `json:"directory,omitempty"`
@@ -156,7 +157,8 @@ func sshRequest(data json.RawMessage, header requestHeader) (waitingRequest, boo
 			Tool:      "SSH",
 		},
 		Kind:        "ssh",
-		Destination: tab + "\n" + target.User + "@" + address,
+		Tab:         tab,
+		Destination: target.User + "@" + address,
 		Details:     target.Command,
 	}, true
 }

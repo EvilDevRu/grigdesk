@@ -17,6 +17,10 @@ Item {
     readonly property var labels: desk.labels
     readonly property var chat: desk.selected || ({})
     readonly property bool compact: desk.compact
+    // В низком окне для текста команды не остаётся места между шапкой и полем ввода.
+    // Сворачивание запроса возвращает поле с тем же черновиком.
+    readonly property bool readingSsh: requestPanel.ssh && !requestPanel.folded
+        && height < Skin.limits.minimumHeight
     readonly property bool readingEarlier: !thread.follow || !!search.text
     // Человек видит последнюю реплику: лента держится конца и поиск не открыт.
     readonly property bool atEnd: !viewer.visible && thread.atYEnd && !readingEarlier
@@ -83,12 +87,6 @@ Item {
             lastY = thread.contentY
             programmatic = previous
         }
-    }
-
-    function boundedY(value) {
-        const top = thread.originY - thread.topMargin
-        const bottom = thread.originY + thread.contentHeight - thread.height
-        return Math.max(top, Math.min(bottom, value))
     }
 
     /**
@@ -179,7 +177,7 @@ Item {
         if (offset < 0) {
             thread.follow = false
             positionThread(() => {
-                thread.contentY = boundedY(thread.contentY + offset - Skin.space.xxl)
+                thread.contentY = threadWheel.boundedY(thread.contentY + offset - Skin.space.xxl)
             })
         }
     }
@@ -330,7 +328,7 @@ Item {
         if (item) {
             const residual = item.mapToItem(thread, 0, 0).y - target.offset
             if (Math.abs(residual) >= 0.5) {
-                thread.contentY = boundedY(thread.contentY + residual)
+                thread.contentY = threadWheel.boundedY(thread.contentY + residual)
             }
         }
     }
@@ -683,7 +681,7 @@ component Cell: Item {
                     }
 
                     conversation.positionThread(() => {
-                        contentY = conversation.boundedY(top - Skin.space.xxl)
+                        contentY = threadWheel.boundedY(top - Skin.space.xxl)
                     })
                     stepTarget = null
                 }
@@ -769,33 +767,18 @@ component Cell: Item {
                         thread.follow = !pressed && thread.atYEnd
                     }
                 }
-                // Колесо остаётся за ListView и вложенными Flickable: обработчик только
-                // замечает движение вверх, включая явную попытку на границе, где
-                // координата уже не меняется. События тачпада только с pixelDelta и без
-                // фазы (Qt.NoScrollPhase = 0) ListView не двигает, поэтому их прокручиваем сами.
-                WheelHandler {
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    blocking: false
-                    onWheel: event => {
+                // Запоминаем намерение до изменения координаты. На границе
+                // попытка прокрутить вверх тоже запрашивает раннюю историю.
+                ChatWheelHandler {
+                    id: threadWheel
+                    viewport: thread
+                    onScrolling: delta => {
                         conversation.disturbed = true
-                        if (event.angleDelta.y === 0 && event.pixelDelta.y !== 0
-                                && event.phase === 0) {
-                            const pixels = event.pixelDelta.y
-                            if (pixels > 0) {
-                                conversation.beginUpwardScroll()
-                            }
-                            thread.contentY = conversation.boundedY(thread.contentY - pixels)
-                            if (pixels > 0) {
-                                conversation.checkTop(thread.atYBeginning)
-                            }
-                            return
+                        if (delta > 0) {
+                            conversation.beginUpwardScroll()
                         }
-                        if ((event.angleDelta.y || event.pixelDelta.y) <= 0) {
-                            return
-                        }
-                        conversation.beginUpwardScroll()
-                        conversation.checkTop(true)
                     }
+                    onUpward: manual => conversation.checkTop(!manual || thread.atYBeginning)
                 }
                 delegate: Cell {}
             }
@@ -940,11 +923,25 @@ component Cell: Item {
         }
         ChatRequestPanel {
             id: requestPanel
+
+            // Длинная команда сначала оставляет место ленте. По кнопке можно
+            // занять и его, сохранив под карточкой поле ввода обычной высоты.
+            readonly property real standard: conversation.height * 0.53
+            readonly property real preview: Math.min(standard, Skin.sizes.sshApproval)
+            readonly property real inputSpace: composer.visible
+                ? Math.min(composer.implicitHeight, composer.Layout.maximumHeight)
+                    + composer.Layout.topMargin + composer.Layout.bottomMargin : 0
+            readonly property real available: Math.max(0,
+                conversation.height - Skin.sizes.heading - Skin.space.xs - inputSpace)
+
             objectName: "chatRequestPanel"
             Layout.fillWidth: true
             Layout.maximumWidth: conversation.measure
             Layout.alignment: Qt.AlignHCenter
-            Layout.maximumHeight: conversation.height * 0.53
+            canEnlarge: !conversation.readingSsh
+                && Math.min(implicitHeight, available) > preview + Skin.sizes.noticeLine
+            Layout.maximumHeight: !ssh ? standard
+                : conversation.readingSsh || (canEnlarge && enlarged) ? available : preview
             Layout.bottomMargin: Skin.space.xs
             requests: conversation.desk.requests
             imageViewer: viewer
@@ -962,7 +959,7 @@ component Cell: Item {
                 ? Skin.space.row : Skin.space.section
             Layout.topMargin: Skin.space.xs
             Layout.maximumHeight: conversation.height * 0.45
-            visible: !conversation.chat.archived
+            visible: !conversation.chat.archived && !conversation.readingSsh
             desk: conversation.desk
             labels: conversation.labels
         }

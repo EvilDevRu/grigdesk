@@ -63,9 +63,9 @@ If the terminal channel drops while the session is live, choose Restore terminal
 If the session has ended, choose Reconnect or select another tab. Session files uses
 the open directory for uploads and downloads.
 
-Catalog searches resemble chat search. Before confirming SSH, check server address and connection tab:
-the card shows the project with its icon and same tab name as SSH. Repeated connections are numbered.
-Compound-command parts are separated visually; Allow approves the entire command.
+Catalog searches resemble chat search. An [SSH request in chat](chats.md) shows the user,
+address and port, project and tab name from the SSH panel. Repeated connections are numbered.
+
 Refresh precedes other actions. The plus in the header adds a server or profile.
 Press the minus to hide the form and keep the draft.
 Open a session from a database profile. The project, session, engine and role appear above the SQL editor.
@@ -137,10 +137,11 @@ commands in the selected session. A shield in the terminal header and the sessio
 with access enabled. Turn the switch off to revoke access. Closing the panel keeps
 access active. Each new session starts with access off.
 
-In Qt, the SSH request appears above the message box in the chat that requested the command.
-From another chat, select the notification bell and open the request details.
-Check the connection tab, user, address and full command, then choose **Allow** or **Deny**.
-The decision applies once to the entire command.
+In Qt, the SSH request appears in the chat that requested the command.
+From another chat, select the notification bell and choose **Review command**.
+Check the connection and read the full command. The address and buttons stay in place
+as you scroll through the code. Choose **Allow once** (**Allow** on a narrow card)
+or **Deny**. The decision applies to the entire command.
 
 You can insert a line from a reply and add terminal output to a draft. If the selection
 toolbar is visible, close it with the × button to bring the switch back.

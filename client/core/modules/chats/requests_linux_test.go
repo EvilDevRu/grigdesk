@@ -57,7 +57,7 @@ func TestWaitingRequests(t *testing.T) {
 
 	ssh := rows[4]
 	if ssh.Kind != "ssh" || ssh.PID != "p8" || ssh.Version != ssh.PID || ssh.ChatKey != "a" ||
-		ssh.Destination != "dev / web · 2\nroot@[::1]:2222" || ssh.Details != "pwd && id" ||
+		ssh.Tab != "dev / web · 2" || ssh.Destination != "root@[::1]:2222" || ssh.Details != "pwd && id" ||
 		ssh.Actions != nil || ssh.Questions != nil {
 		t.Fatal(ssh)
 	}
