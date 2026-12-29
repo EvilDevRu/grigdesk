@@ -3,6 +3,7 @@ export interface ExternalCliDefinition {
   binName: string;
   configKey: string;
   envKey: string;
+  verifySqlite?: boolean;
   native?: { entry: string; root: string }[];
 }
 

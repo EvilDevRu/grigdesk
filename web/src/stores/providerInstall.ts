@@ -723,7 +723,9 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
         operation,
         phase,
         message: notice,
-        fallbackCommand: '',
+        fallbackCommand: phase === 'prepare' && operation === 'install' && typeof notice !== 'string'
+          && ['npm_missing', 'npm_runtime_missing'].includes(notice.code)
+          ? provider.installation?.manualInstallCommand || '' : '',
       };
       show(id);
 

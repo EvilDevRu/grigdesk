@@ -9,7 +9,7 @@ import { artifactsPath } from '../../shared/runtime/dataHome.ts';
 import reviewed from '../../server/src/lib/providerInstall/npmReviewedHooks.json' with { type: 'json' };
 
 import {
-  prepareNpmStrategy, revalidateNpmStrategy, executeNpmStrategy,
+  npmViewString, prepareNpmStrategy, revalidateNpmStrategy, executeNpmStrategy,
 } from '../../server/src/lib/providerInstall/npmStrategy.ts';
 
 const base = path.join(artifactsPath({ env: process.env, home: os.homedir() }),
@@ -178,6 +178,69 @@ async function reviewedFixture(t, version = '1.2.4', integrity = 'sha512-bmV3LXZ
     files,
   });
 }
+
+test('npm view читает одну версию в форматах npm 11 и 12', () => {
+  assert.equal(npmViewString('"0.9.2"'), '0.9.2');
+  assert.equal(npmViewString('["0.9.2"]'), '0.9.2');
+  assert.equal(npmViewString('["0.8.8", "0.9.2"]'), null);
+  assert.equal(npmViewString('invalid'), null);
+});
+
+test('npm 12 возвращает единственное значение integrity в массиве', async (t) => {
+  const integrity = 'sha512-Ynl0ZXM=';
+  const { input } = await reviewedFixture(t, '1.2.4', [integrity]);
+  const run = input.run;
+  const approvals = [];
+
+  input.run = async (file, args, options) => {
+    if (args.includes('install')) {
+      approvals.push(options.env.npm_config_allow_scripts);
+    }
+
+    return run(file, args, options);
+  };
+
+  const prepared = await prepareNpmStrategy(input);
+
+  assert.equal(prepared.graph[0].integrity, integrity);
+  await executeNpmStrategy(prepared, { async phase() {} });
+  assert.deepEqual(approvals, [undefined, undefined, '@fixture/cli']);
+  assert.equal(input.runtime.env.npm_config_allow_scripts, undefined);
+});
+
+test('npm отвергает неоднозначную или вложенную выдачу и сверяет прежний integrity', async (t) => {
+  const hash = 'sha512-Ynl0ZXM=';
+
+  for (const integrity of [[], [hash, hash], [[hash]], [null]]) {
+    const { input } = await fixture(t, 'install', { integrity });
+
+    await assert.rejects(prepareNpmStrategy(input), { code: 'npm_graph_invalid' });
+  }
+
+  const { input } = await reviewedFixture(t, '1.2.3', [hash]);
+
+  await assert.rejects(prepareNpmStrategy(input), { code: 'installer_strategy_unverified' });
+});
+
+test('проверка обязательной SQLite не даёт подтвердить сломанную установку по версии', async (t) => {
+  const { input } = await fixture(t, 'install');
+  const run = input.run;
+
+  input.definition.verifySqlite = true;
+  input.run = async (file, args, options) => {
+    if (args.includes('--eval')) {
+      return { ...result(), code: 1 };
+    }
+
+    return run(file, args, options);
+  };
+
+  const prepared = await prepareNpmStrategy(input);
+
+  await assert.rejects(executeNpmStrategy(prepared, { async phase() {} }), {
+    code: 'version_unverified',
+  });
+});
 
 test('repair сохраняет версию, восстанавливает dependency и оставляет backup до postcheck', async (t) => {
   const { input, root, directory, calls } = await fixture(t);

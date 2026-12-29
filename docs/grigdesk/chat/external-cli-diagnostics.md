@@ -1,6 +1,6 @@
 # Диагностика внешних CLI и свежесть лимитов
 
-Claude, Codex и host Kimi объявляют capability `externalCli`. Реестр дополнительно возвращает
+Claude, Codex, host Kimi и MiniMax Code объявляют capability `externalCli`. Реестр дополнительно возвращает
 `installation.inventory`: найденные копии, npm/native/unknown происхождение, aliases, выбранную
 копию, команду из переданного PATH и признак расхождения. Contained Kimi, DeepSeek, GLM и API-провайдеры
 эту возможность не получают. Опись только читает файлы; она не является разрешением на удаление.

@@ -523,5 +523,18 @@
       "дополнительные папки",
       "авто"
     ]
+  },
+  {
+    "file": "minimax.md",
+    "id": "minimax",
+    "title": "Подключить MiniMax Code",
+    "section": "Разговоры",
+    "keywords": [
+      "minimax",
+      "mcode",
+      "исполнитель",
+      "ACP",
+      "подписка"
+    ]
   }
 ]

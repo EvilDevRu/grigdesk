@@ -348,6 +348,8 @@ export interface ProviderInstallation {
   update: ProviderInstallCommand | null;
   loginCommand: string;
   nativeBinDirs?: string[];
+  // Ручная установка подходит и при отсутствии внешнего npm.
+  manualInstallCommand?: string;
   // Аргументы входа объявлены списком: shell-строка loginCommand не разбирается.
   loginArgs?: string[];
 }

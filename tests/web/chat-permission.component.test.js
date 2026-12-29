@@ -1,6 +1,7 @@
 // Карточка разрешения сохраняет payload решения и использует public UI facade.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { minimaxPermissionPresentation } from '../../server/src/lib/minimax/permission.ts';
 import { kimiServerApprovalInput } from '../../server/src/lib/kimi/serverApproval.ts';
 import {
   compileVue,
@@ -178,6 +179,41 @@ test('галка сессии использует checked-семантику и
   await button(wrapper, 'Разрешить').trigger('click');
 
   assert.deepEqual(wrapper.emitted('answer'), [[true, true]]);
+});
+
+test('запрос MiniMax без запретов скрывает флажок сохранения разрешения', async (t) => {
+  const request = minimaxPermissionPresentation({
+    toolCall: {
+      title: 'Bash',
+      kind: 'execute',
+      rawInput: { command: 'ls' },
+    },
+  });
+  const { wrapper } = await mountPermission(t, { pid: 'minimax-once', ...request });
+
+  assert.equal(wrapper.find('input[type="checkbox"]').exists(), false);
+  await button(wrapper, 'Разрешить').trigger('click');
+  assert.deepEqual(wrapper.emitted('answer'), [[true, false]]);
+});
+
+test('карточка MiniMax показывает замену из запроса edit без блока content', async (t) => {
+  const request = minimaxPermissionPresentation({
+    toolCall: {
+      name: 'edit',
+      kind: 'edit',
+      rawInput: {
+        file_path: 'README.md',
+        old_string: 'До',
+        new_string: 'После',
+      },
+    },
+  });
+  const { wrapper } = await mountPermission(t, { pid: 'minimax-edit', ...request });
+
+  assert.equal(wrapper.get('.p-path').text(), 'README.md');
+  assert.equal(wrapper.find('.p-diff').exists(), true);
+  assert.equal(wrapper.get('.dcell.del').text(), 'До');
+  assert.equal(wrapper.get('.dcell.add').text(), 'После');
 });
 
 test('запрос Kimi показывает команду и путь вместо сырого JSON', async (t) => {

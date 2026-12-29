@@ -134,6 +134,21 @@ export async function assertNoLegacyKimiShim(input: NpmStrategyInput): Promise<v
 }
 
 /**
+ * До npm 12 запрос одного поля возвращал строку, теперь возможен массив.
+ * Несколько совпадений, вложенный список и прочие типы не подтверждают поле.
+ */
+export function npmViewString(output: string): string | null {
+  try {
+    const raw: unknown = JSON.parse(output);
+    const value = Array.isArray(raw) && raw.length === 1 ? raw[0] : raw;
+
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Граф фиксирует integrity каждого разрешённого узла, включая optional/transitive пакеты.
  * Точный профиль закрепляет tarball; допуск новой версии по байтам закрепляет integrity в preview.
  */
@@ -142,7 +157,7 @@ async function graphIdentity(input: Pick<NpmStrategyInput, 'runtime' | 'run' | '
   const result: PreparedNpmStrategy['graph'] = [];
 
   for (const entry of graph) {
-    const value = JSON.parse(await npm(input, ['view', `${entry.name}@${entry.version}`, 'dist.integrity',
+    const value = npmViewString(await npm(input, ['view', `${entry.name}@${entry.version}`, 'dist.integrity',
       '--json', '--offline', '--cache', cache]));
 
     if (typeof value !== 'string' || !/^sha512-[A-Za-z0-9+/]+=*$/u.test(value)) {
@@ -556,6 +571,15 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
     env.npm_config_nodedir = prepared.headers;
   }
 
+  // npm 12 требует согласия на установочные скрипты. Только для этого запуска
+  // берём имена из уже проверенного графа и списка изученных хуков.
+  const scripts = new Set(prepared.graph.map((entry) => entry.name)
+    .filter((name) => reviewed.some((profile) => profile.name === name)));
+
+  if (scripts.size) {
+    env.npm_config_allow_scripts = [...scripts].join(',');
+  }
+
   await options.phase('backup');
 
   if (input.selected) {
@@ -620,6 +644,28 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
 
   if (probe.code !== 0 || !probe.stdout.includes(prepared.version!)) {
     throw new InstallEnvironmentError('version_unverified', 'Установленная версия не подтверждена');
+  }
+
+  if (input.definition.verifySqlite) {
+    // Проверяем именно локальную зависимость этой копии с выбранным Node до привязки bin.
+    // Для печати версии CLI нативный модуль не нужен. Пользовательская БД не открывается.
+    const script = [
+      "const Database = require('./node_modules/better-sqlite3');",
+      "const db = new Database(':memory:');",
+      "if (db.prepare('SELECT 1 AS ok').get().ok !== 1) process.exitCode = 1;",
+      'db.close();',
+    ].join('\n');
+    const check = await (input.run ?? runCommand)(input.runtime.node, ['--eval', script], {
+      cwd: packageRoot,
+      env: input.runtime.env,
+      timeoutMs: 30_000,
+      signal: input.signal,
+      ownership: options.ownership,
+    });
+
+    if (check.code !== 0 || check.aborted || check.timedOut) {
+      throw new InstallEnvironmentError('version_unverified', 'Не работает модуль SQLite новой копии');
+    }
   }
 }
 

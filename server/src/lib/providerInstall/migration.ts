@@ -22,7 +22,7 @@ import {
   InstallEnvironmentError, npmNodeArguments, type ExternalInstallRuntime, type InstallRoots,
 } from './npmEnvironment.ts';
 import {
-  assertNoLegacyKimiShim, executeNpmStrategy, prepareNpmStrategy, revalidateNpmStrategy,
+  assertNoLegacyKimiShim, executeNpmStrategy, npmViewString, prepareNpmStrategy, revalidateNpmStrategy,
   type PreparedNpmStrategy,
 } from './npmStrategy.ts';
 import { BLOCK_END, BLOCK_START, findManagedBlock } from './bashPath.ts';
@@ -386,13 +386,9 @@ async function latestVersion(input: {
     return null;
   }
 
-  try {
-    const value: unknown = JSON.parse(result.stdout);
+  const value = npmViewString(result.stdout);
 
-    return typeof value === 'string' && versionPattern.test(value) ? value : null;
-  } catch {
-    return null;
-  }
+  return value && versionPattern.test(value) ? value : null;
 }
 
 /**

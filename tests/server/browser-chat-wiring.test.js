@@ -15,7 +15,7 @@ import { real, serverBrowserFixture, serverBrowserSite } from './helpers/browser
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
-const PROVIDERS = ['claude', 'codex', 'kimi', 'deepseek', 'glm', 'qwen'];
+const PROVIDERS = ['claude', 'codex', 'kimi', 'deepseek', 'glm', 'qwen', 'minimax'];
 const PROMPT_RULE = 'Для браузерной проверки используй grigdesk_browser; отдельный браузер не запускай.';
 
 /**

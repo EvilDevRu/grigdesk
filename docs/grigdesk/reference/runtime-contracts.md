@@ -42,7 +42,8 @@ fail-closed и не разрешает новое действие.
 Настройка `blockDirectSsh` хранится как `providerSettings.<id>.blockDirectSsh` и меняется
 существующим `POST /api/providers/:id/settings` с `confirmed: true`. При отсутствии ключа
 запрет по умолчанию включён (`true`). Claude использует command-hook, Codex — command-hook,
-DeepSeek — command-hook, Kimi — network-sandbox в contained и command-broker в host server. После изменения
+DeepSeek — command-hook, Kimi — network-sandbox в contained и command-broker в host server,
+MiniMax Code — command-hook на мосту разрешений ACP. После изменения
 `providerSettings` сессию надо переоткрыть или restart.
 
 Это граница для кооперативного агента, не защита от намеренного обхода через base64/sh или
@@ -144,7 +145,11 @@ localhost, loopback и unix socket; неизвестная форма блоки
 разрешён. Обёртки запуска снимаются до разбора: кроме `command`, `exec`, `nohup`, `env` и
 `sudo` — это `setsid`, `time`, `nice`, `ionice`, `stdbuf` и `timeout` вместе с его
 длительностью. Claude/Codex/DeepSeek применяют server-owned command-hook. Kimi host server использует command-broker с тем же разбором до запуска команды;
-обычный текст проходит при включённом плагине БД. Внутренний ACP host при активной
+обычный текст проходит при включённом плагине БД.
+MiniMax Code разбирает команду тем же кодом на мосту разрешений ACP. Запрещённая
+команда закрывается до человека. Режим «Без подтверждений» при активном запрете
+возвращает `direct_ssh_policy_unavailable` или `direct_db_policy_unavailable` до
+запуска процесса. Внутренний ACP host при активной
 DB-политике возвращает `direct_db_policy_unavailable` до build/spawn во всех режимах прав;
 contained по-прежнему закрыт network/egress-песочницей.
 

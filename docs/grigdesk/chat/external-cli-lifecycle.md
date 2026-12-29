@@ -1,6 +1,6 @@
 # Lifecycle внешних CLI: установка, обслуживание и окружение
 
-Claude, Codex и host Kimi объявляют `externalCli` и обслуживаются одним
+Claude, Codex, host Kimi и MiniMax Code объявляют `externalCli` и обслуживаются одним
 `ProviderInstallService`. Обычные четыре операции (`install`, `update`, `reinstall`,
 `uninstall`) выбирают стратегию по происхождению копии. Первая установка и npm-копии
 используют пользовательский npm, найденный в новом Bash. Для копий из официального

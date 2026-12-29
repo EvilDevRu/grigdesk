@@ -307,6 +307,27 @@ test('типы исполнителей в настоящих настройка
       await nextTick();
       assert.match(browser.document.body.textContent, /Месяц/u);
       assert.match(browser.document.querySelector(lastTurn)?.textContent ?? '', /вход 40.*выход 16 токенов/u);
+
+      // MiniMax передаёт измеренные токены последнего хода даже без источника
+      // квот подписки. Смена карточки не должна оставлять цифры предыдущей модели.
+      prov.providers.push(card('minimax', 'universal'));
+      globalThis.__typesShellSse('providers-usage', {
+        usage: {
+          minimax: {
+            state: 'unsupported',
+            bars: [],
+            lastTurnTokens: { inputTokens: 100, outputTokens: 33 },
+          },
+        },
+        autoRefresh: false,
+      });
+      await nextTick();
+      await wrapper.get('.prov.minimax').trigger('click');
+      await flushPromises();
+
+      const lastTurnText = browser.document.querySelector(lastTurn)?.textContent ?? '';
+
+      assert.match(lastTurnText, /вход 100.*выход 33 токенов/u);
     });
 
   delete globalThis.__typesStores;

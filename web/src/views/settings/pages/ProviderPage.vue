@@ -389,6 +389,15 @@
             </UiCommandButton>
           </div>
           <UiCommandButton
+            v-if="manualInstallCommand"
+            data-provider-manual-install
+            :disabled="installation.busy"
+            @click="terminal(manualInstallCommand)"
+          >
+            {{ t('settings.providerInstallationTerminal') }}:
+            {{ manualInstallCommand }}
+          </UiCommandButton>
+          <UiCommandButton
             v-if="!selected.available && (selected.installed || !selected.installation)
               && (selected.setupCommand || selected.install)"
             @click="terminal(selected.setupCommand || selected.install || '')"
@@ -530,6 +539,12 @@ const registry = computed(() => (providers.providers as ProviderEntry[]).map((en
   chatReadiness: providerChatReadiness(localizeProviderMetadata(entry, uiLocale.value), uiLocale),
 })));
 const selected = computed(() => registry.value.find((entry) => entry.id === settings.entityId));
+const manualInstallCommand = computed(() => {
+  const failure = installation.selectedFailure;
+
+  return !selected.value?.installed && installation.providerId === selected.value?.id
+    && failure?.operation === 'install' && failure.phase === 'prepare' ? failure.fallbackCommand : '';
+});
 const distributionLifecycle = computed(() =>
   selected.value?.distribution?.managed && selected.value.installation?.lifecycleProtocol === 2);
 const servicingSelected = computed(() =>

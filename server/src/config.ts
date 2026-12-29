@@ -151,6 +151,12 @@ export const config = {
   kimiSystemdRunBin: process.env.GRIGDESK_KIMI_SYSTEMD_RUN_BIN || '/usr/bin/systemd-run',
   kimiSystemctlBin: process.env.GRIGDESK_KIMI_SYSTEMCTL_BIN || '/usr/bin/systemctl',
   kimiCaBundle: process.env.GRIGDESK_KIMI_CA_BUNDLE || '/etc/ssl/certs/ca-certificates.crt',
+  // MiniMax Code ставится внешним npm-CLI; ход поднимает `mcode acp`, данные и вход
+  // лежат в data dir самого CLI.
+  minimaxBin: process.env.GRIGDESK_MINIMAX_BIN || 'mcode',
+  minimaxHome: process.env.GRIGDESK_MINIMAX_HOME
+    || process.env.MINIMAX_DATA_DIR
+    || path.join(home, '.minimax'),
   // Pinned DeepSeek Harness живёт в server-owned runtime home. API key намеренно
   // не попадает в config: дочернее окружение строится отдельным allowlist-ом.
   deepseekRuntimeHome,
