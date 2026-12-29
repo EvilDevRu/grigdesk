@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"grigdesk.local/tools/utilities/internal/processidentity"
 )
@@ -39,6 +40,9 @@ func ProcessStartCommand(args []string, out io.Writer) (bool, int) {
 // TrustedReadCommand читает control с проверкой того же DACL, что у движка.
 // Node получает проверенные байты, а режим Unix не используется как подмена ACL.
 func TrustedReadCommand(args []string, out io.Writer) (bool, int) {
+	if len(args) != 0 && args[0] == "_windows-read-contained" {
+		return true, readContained(args, out)
+	}
 	if len(args) == 0 || args[0] != "_windows-read-protected" {
 		return false, 0
 	}
@@ -92,6 +96,37 @@ func TrustedReadCommand(args []string, out io.Writer) (bool, int) {
 	}
 
 	return true, 0
+}
+
+// readContained читает ограниченный префикс пользовательского файла относительно
+// открытого корня. OpenAt запрещает переходы через reparse points и потоки NTFS.
+func readContained(args []string, out io.Writer) int {
+	if len(args) != 4 || !filepath.IsAbs(args[1]) || filepath.Clean(args[1]) != args[1] ||
+		strings.Contains(args[2], "\\") {
+		return 2
+	}
+	limit, err := strconv.Atoi(args[3])
+	if err != nil || limit <= 0 || limit > (1024*1024+1)*4 {
+		return 2
+	}
+	root, err := os.OpenRoot(args[1])
+	if err != nil {
+		return 3
+	}
+	defer root.Close()
+	file, err := OpenAt(root, args[2], os.O_RDONLY, 0, Nonblocking)
+	if err != nil {
+		return 3
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return 3
+	}
+	if _, err := io.Copy(out, io.LimitReader(file, int64(limit))); err != nil {
+		return 74
+	}
+	return 0
 }
 
 func trustedReadMode(file *os.File, info os.FileInfo, kind string) bool {

@@ -68,7 +68,13 @@ async function ipcRequest(socketPath, nonce, request) {
     let buffer = '';
     socket.setEncoding('utf8');
     socket.once('connect', () => {
-      socket.end(`${JSON.stringify({ nonce, ...request })}\n`);
+      const line = `${JSON.stringify({ nonce, ...request })}\n`;
+
+      if (process.platform === 'win32') {
+        socket.write(line);
+      } else {
+        socket.end(line);
+      }
     });
     socket.on('data', (chunk) => {
       buffer += chunk;

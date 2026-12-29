@@ -10,6 +10,7 @@ import {
   configureDarwinProcessHelper, darwinFactoryToolEnvironment, readDarwinProcessIdentity,
   signalDarwinBuildMember, type DarwinProcessIdentity,
 } from '../../shared/node/processIdentity.ts';
+import { configureWindowsProcessIdentity } from '../../shared/node/windowsProcessIdentity.ts';
 
 import { isDirectRun } from '../src/lib/helperEntry.ts';
 import { executableIdentity } from '../src/lib/providerInstall/executableIdentity.ts';
@@ -26,6 +27,10 @@ import {
  * Хелпер обязан пропустить их в CLI, иначе factory-стадия теряет отчёт инструмента.
  */
 async function inheritedStdio(): Promise<StdioOptions> {
+  if (process.platform === 'win32') {
+    return 'inherit';
+  }
+
   if (process.platform === 'darwin') {
     const inherited: StdioOptions = ['inherit', 'inherit', 'inherit'];
 
@@ -82,6 +87,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   // Флаги читаются парно до «--»: метка разговора приходит только от живой
   // сессии чата, а probe и usage запускают helper без неё.
   let directory = '';
+  let node = '';
   let providerId = '';
   let resourceKey = '';
   let chatKey: string | null = null;
@@ -94,11 +100,17 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     if (flag === '--' || flag === undefined) {
       break;
     }
-    if (!['--lease-dir', '--provider', '--resource', '--job'].includes(flag)
+    if (!['--lease-dir', '--provider', '--resource', '--job', '--node'].includes(flag)
       || typeof value !== 'string') {
       return 2;
     }
-    if (flag === '--job') {
+    if (flag === '--node') {
+      if (node || !path.isAbsolute(value) || path.extname(value).toLowerCase() !== '.exe') {
+        return 2;
+      }
+
+      node = value;
+    } else if (flag === '--job') {
       if (!/^[a-zA-Z0-9_-]{1,64}$/u.test(value)) {
         return 2;
       }
@@ -121,11 +133,19 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
 
   const darwin = process.platform === 'darwin';
+  const windows = process.platform === 'win32';
   let owner: DarwinProcessIdentity | null = null;
   let setsid = '';
-  let sessionId: number;
+  let sessionId: number | undefined;
 
-  if (darwin) {
+  if (node && (!windows || providerId !== 'minimax' || path.basename(command) !== 'cli.js')
+    || windows && providerId === 'minimax' && !node) {
+    return 2;
+  }
+
+  if (windows) {
+    configureWindowsProcessIdentity(process.env.GRIGDESK_FACTORY_BIN ?? '');
+  } else if (darwin) {
     const tools = await darwinFactoryToolEnvironment({ root: runtimeRoot(), packaged: runtimeKind() === 'packaged' });
 
     await configureDarwinProcessHelper(tools.FACTORY_DARWIN_PROCESS_HELPER!,
@@ -163,13 +183,23 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
 
   // Helper-лидер уже владеет сессией: CLI остаётся в его группе и умирает вместе с ней.
   // В factory helper не лидер, поэтому CLI получает собственную сессию для учёта потомков.
-  const childOwnsSession = sessionId !== process.pid;
+  const childOwnsSession = !windows && sessionId !== process.pid;
   const binding = owner ? await reserveDarwinExternalProvider(owner).catch(async (error) => {
     await lease.release();
 
     throw error;
   }) : null;
   const childEnv = { ...process.env };
+
+  if (windows) {
+    delete childEnv.GRIGDESK_FACTORY_BIN;
+  }
+  if (darwin) {
+    delete childEnv.GRIGDESK_BUILD_PROCESS_HELPER;
+    delete childEnv.GRIGDESK_BUILD_PROCESS_HELPER_SHA256;
+    delete childEnv.GRIGDESK_TEST_SETSID_BIN;
+    delete childEnv.GRIGDESK_BUILD_SETSID_SHA256;
+  }
 
   if (darwin && process.env.FACTORY_RUN_TASK && process.env.FACTORY_STATUS_MODE === 'request'
     && process.env.FACTORY_STATUS_ENGINE_PROTOCOL === 'go-v1') {
@@ -185,9 +215,12 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     stdio.push('pipe');
   }
 
-  const child = spawn(held ? setsid : command, held ? ['--permit-fd', '9', '--', command, ...args] : args, {
+  const cliArgs = node ? [command, ...args] : args;
+  const childArgs = held ? ['--permit-fd', '9', '--', command, ...args] : cliArgs;
+  const child = spawn(held ? setsid : node || command, childArgs, {
     stdio,
     env: childEnv,
+    windowsHide: true,
     detached: !darwin && childOwnsSession,
   });
   const closed = new Promise<number>((resolve) => {

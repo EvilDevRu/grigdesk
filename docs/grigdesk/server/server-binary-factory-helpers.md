@@ -38,6 +38,11 @@ Helper `factory-runner-models` собирает metadata конвейерных 
 к модели. Во время хода `work-mcp` соединяет песочницу с `factory-status-mcp` и
 отдельным исполнителем команд. Копию внешнего CLI защищает общий с
 `factory-runner-models` механизм `providerInstall/factoryCliLease.ts`.
+В Docker отдельный `minimax-container` работает как PID 1 внутри Linux-контейнера.
+Серверные манифесты `resources.json` и `binary-resources.json` включают рецепт
+`server/build/minimax/Dockerfile` с `package.json` и `package-lock.json` из той же папки.
+Владелец сервера собирает образ один раз до запуска этапов.
+В Windows те же помощники запускаются из исходных входов серверного архива.
 
 `factory-run-usage` запускается закреплённым Node в отдельном процессе после
 закрытия дерева Codex или Claude. Go передаёт открытый файл событий и каталог

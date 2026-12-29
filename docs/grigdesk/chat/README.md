@@ -224,7 +224,7 @@
 - [Квоты QwenCloud, распознавание ConsoleNeedLogin, Alibaba и OpenRouter](qwen-token-plan-usage.md)
 - [Ночные акции QwenCloud Token Plan](qwen-token-plan-discounts.md)
 - [Архив поставки Qwen Code Preview.2](qwen-preview-runtime.md)
-- [MiniMax Code, профиль подписки, права чата и этапа, ACP, SQLite и расход токенов](minimax-executor.md)
+- [MiniMax Code на Linux, macOS и Windows, профиль подписки, права чата и этапа, ACP и SQLite](minimax-executor.md)
 - [Исполнитель GLM (Z.ai): допуск, живая проверка, model-only и ограничения чата](glm-executor.md)
 - [Coding Plan: полный smoke выбранного ELF и условия допуска](glm-coding-plan-smoke.md)
 - [Ошибки модели GLM: отказы доступа и квоты, временные ограничения и границы повторов](glm-model-errors.md)

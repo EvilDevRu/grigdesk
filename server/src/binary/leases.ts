@@ -5,6 +5,10 @@ import path from 'node:path';
 
 import { acquireDirectoryLock, type DirectoryLockOptions } from '../../../shared/node/directoryLock.ts';
 import { darwinProcessOwnerState, readDarwinProcessIdentity } from '../../../shared/node/processIdentity.ts';
+import { windowsProcessHelper } from '../../../shared/node/windowsProcessIdentity.ts';
+import {
+  ensureWindowsProtectedDirectory, readWindowsProtectedFile, writeWindowsProtectedFile,
+} from '../../../shared/node/windowsProtectedFiles.ts';
 import type { ExtractionOptions } from './cache.ts';
 
 export interface RuntimeOwner {
@@ -50,7 +54,8 @@ export function runtimeError(code: string): Error {
  * Проверка physical path запрещает ссылки в любом компоненте, включая готовый cache.
  */
 export async function privateRuntimeDirectory(directory: string, create = true): Promise<void> {
-  if (!path.isAbsolute(directory) || path.resolve(directory) !== directory || directory === '/') {
+  if (!path.isAbsolute(directory) || path.resolve(directory) !== directory
+    || path.dirname(directory) === directory) {
     throw runtimeError('server_cache_invalid');
   }
 
@@ -71,6 +76,10 @@ export async function privateRuntimeDirectory(directory: string, create = true):
       break;
     }
 
+    if (path.dirname(existing) === existing) {
+      throw runtimeError('server_cache_invalid');
+    }
+
     missing.push(existing);
     existing = path.dirname(existing);
   }
@@ -81,6 +90,24 @@ export async function privateRuntimeDirectory(directory: string, create = true):
 
   if (!create && missing.length > 0) {
     throw Object.assign(new Error('Metadata ещё не опубликована'), { code: 'ENOENT' });
+  }
+
+  if (process.platform === 'win32') {
+    // Проверка для чтения не создаёт каталог, даже если его удалили между
+    // lstat и открытием. При создании права задаются отдельно каждому уровню.
+    const factory = windowsProcessHelper();
+
+    try {
+      for (const item of missing.reverse()) {
+        await ensureWindowsProtectedDirectory(factory, item);
+      }
+
+      await readWindowsProtectedFile(factory, directory, 'directory', 1);
+    } catch {
+      throw runtimeError('server_cache_invalid');
+    }
+
+    return;
   }
 
   for (const item of missing.reverse()) {
@@ -101,11 +128,31 @@ export async function privateRuntimeDirectory(directory: string, create = true):
 }
 
 /**
+ * Фабрика проверяет владельца, DACL и число ссылок на открытом файле.
+ * Чтение и замена требуют одних и тех же прав на существующую запись.
+ */
+async function readWindowsMetadata(file: string) {
+  try {
+    return await readWindowsProtectedFile(windowsProcessHelper(), file, 'file', 1024 * 1024);
+  } catch {
+    throw runtimeError('server_runtime_metadata_invalid');
+  }
+}
+
+/**
  * O_NOFOLLOW и fstat защищают приватные записи от подмены последнего компонента ссылкой.
  * Родитель проверяется до чтения; отсутствие отличается от повреждённой metadata.
  */
 export async function readRuntimeJson(file: string): Promise<unknown> {
   await privateRuntimeDirectory(path.dirname(file), false);
+
+  if (process.platform === 'win32') {
+    // Сохраняем ENOENT для отсутствующего файла. Если файл найден, отказ
+    // чтения или проверки его прав должен остановить выбор поколения.
+    await fs.lstat(file);
+
+    return JSON.parse((await readWindowsMetadata(file)).toString('utf8')) as unknown;
+  }
 
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 
@@ -128,6 +175,12 @@ export async function readRuntimeJson(file: string): Promise<unknown> {
  * Это выполняется снаружи marker tree и не меняет fingerprints готового payload.
  */
 export async function syncRuntimeDirectory(directory: string): Promise<void> {
+  if (process.platform === 'win32') {
+    // Как в host.SyncDirectory, фабрика синхронизирует содержимое файла
+    // до переименования. Unix fsync для каталога здесь недоступен.
+    return;
+  }
+
   const handle = await fs.open(directory, constants.O_RDONLY | constants.O_DIRECTORY);
 
   try {
@@ -151,6 +204,14 @@ export async function writeRuntimeJson(file: string, value: unknown): Promise<vo
 
     return null;
   });
+
+  if (process.platform === 'win32') {
+    if (existing) {
+      await readWindowsMetadata(file);
+    }
+
+    return writeWindowsProtectedFile(windowsProcessHelper(), file, JSON.stringify(value));
+  }
 
   if (existing && (!existing.isFile() || existing.uid !== process.getuid?.()
     || (existing.mode & 0o777) !== 0o600)) {

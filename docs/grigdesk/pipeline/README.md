@@ -1,6 +1,6 @@
 # Конвейер
 
-- [MiniMax Code в этапах, вход, модели, изоляция команд и условия резерва](../../engine/minimax.md)
+- [MiniMax Code в этапах на Linux, macOS и Windows, bubblewrap, Docker и резерв](../../engine/minimax.md)
 - [Qwen на DeepSeek Harness: каталог усилий, запуск, песочница, status IPC и причины отказов](../../engine/qwen.md)
 
 Читай при изменении запуска, маршрутов, графа, остановок, триажа и арбитра.

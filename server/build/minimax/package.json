@@ -1,0 +1,12 @@
+{
+  "name": "grigdesk-minimax",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@mariozechner/clipboard": "0.3.9",
+    "@trycua/cua-driver": "0.47.9",
+    "@ubjs/node": "0.31.0-3",
+    "@vscode/ripgrep": "1.18.0",
+    "better-sqlite3": "12.11.1"
+  }
+}

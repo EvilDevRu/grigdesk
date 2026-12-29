@@ -123,6 +123,19 @@ test('MiniMax объявляет транспорт рабочих инстру�
 });
 
 test('MiniMax: установка, вход и опись внешнего CLI', () => {
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    const suffix = process.platform === 'win32' ? '.cmd' : '';
+
+    assert.equal(minimax.installation, undefined);
+    assert.equal(minimax.install, 'npm' + suffix + ' install -g @minimax-ai/code@0.9.3'
+      + ' --include=optional "--allow-scripts=@minimax-ai/code,better-sqlite3"');
+    assert.equal(minimax.login, 'mcode' + suffix + ' login --region global');
+
+    return;
+  }
+
+  assert.ok(minimax.installation);
+
   const installer = 'curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash';
   const installation = minimax.installation(
     { minimaxBin: 'mcode' },

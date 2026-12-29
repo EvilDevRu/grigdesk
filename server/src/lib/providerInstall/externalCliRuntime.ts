@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -6,7 +7,7 @@ import { artifactsPath, dataHome } from '../../../../shared/runtime/dataHome.ts'
 import type { ExecutorAdapter } from '../executors/index.ts';
 import { discoverExternalCli } from './inventory.ts';
 import { executableIdentity } from './executableIdentity.ts';
-import { resolveUserCliEnvironment } from './userCliEnvironment.ts';
+import { resolveExternalCliEnvironment } from './userCliEnvironment.ts';
 import { InstallEnvironmentError } from './npmEnvironment.ts';
 import type { ExternalCliProcessContext } from './externalCliProcess.ts';
 
@@ -32,7 +33,7 @@ export async function prepareExternalCliRuntime(adapter: ExecutorAdapter, config
   const input = { env: parent, home };
   const artifacts = typeof values.artifactsDir === 'string' ? values.artifactsDir : artifactsPath(input);
   const data = typeof values.dataHome === 'string' ? values.dataHome : dataHome(input);
-  const shell = await resolveUserCliEnvironment({
+  const shell = await resolveExternalCliEnvironment({
     env: parent,
     cliName: definition.binName,
     scratch: path.join(artifacts, 'provider-install-probes'),
@@ -46,7 +47,10 @@ export async function prepareExternalCliRuntime(adapter: ExecutorAdapter, config
   });
   const selected = inventory.installations.find((item) => item.installationId === inventory.selectedId);
 
-  if (!selected?.realpath || ['missing', 'broken'].includes(selected.state)) {
+  const windowsNode = process.platform === 'win32' && adapter.id === 'minimax';
+
+  if (!selected?.realpath || ['missing', 'broken'].includes(selected.state)
+    || windowsNode && (selected.state !== 'ready' || shell.node.kind !== 'file')) {
     throw new InstallEnvironmentError('cli_missing', 'Выбранная программа исполнителя отсутствует');
   }
 
@@ -54,6 +58,7 @@ export async function prepareExternalCliRuntime(adapter: ExecutorAdapter, config
     config: { ...values, [definition.configKey]: selected.path },
     process: {
       providerId: adapter.id,
+      ...windowsNode ? { node: await fs.realpath(shell.node.path) } : {},
       executable: selected.path,
       executableIdentity: await executableIdentity(selected.path),
       resourceKey: selected.resourceKey,

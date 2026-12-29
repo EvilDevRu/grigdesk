@@ -7,6 +7,33 @@ const execute = promisify(execFile);
 type FileKind = 'directory' | 'file' | 'immutable' | 'owner';
 
 /**
+ * Файл внутри пользовательского каталога может иметь обычные права доступа.
+ * Фабрика проверяет сам путь и читает не больше запрошенного числа байтов.
+ */
+export async function readWindowsContainedText(
+  factory: string, root: string, relative: string, limit: number,
+): Promise<string | null> {
+  const maxBuffer = (limit + 1) * 4;
+  const result = await execute(factory, [
+    '_windows-read-contained', root, relative, String(maxBuffer),
+  ], {
+    encoding: 'buffer',
+    timeout: 5000,
+    windowsHide: true,
+    maxBuffer,
+  }).catch((error: unknown) => {
+    if ((error as { code?: unknown }).code === 3) {
+      return null;
+    }
+
+    throw error;
+  });
+
+  return !result || result.stdout.includes(0)
+    ? null : result.stdout.toString('utf8').slice(0, limit + 1);
+}
+
+/**
  * Проверку DACL и чтение выполняет фабрика через открытый handle.
  * Вызывающий выбирает доверенный исполняемый файл для своей установки.
  */

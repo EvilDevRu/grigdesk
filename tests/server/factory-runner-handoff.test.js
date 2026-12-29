@@ -14,7 +14,8 @@ test('отказ MiniMax в конвейере подсказывает вход
 
   assert.match(routeFailure(marker + 'login')?.message, /minimax — .*mcode login --region global/u);
   assert.match(routeFailure(marker + 'version')?.message, /версия MiniMax Code/u);
-  assert.match(routeFailure(marker + 'sandbox')?.message, /Linux .*bubblewrap/u);
+  assert.match(routeFailure(marker + 'sandbox')?.message,
+    /bubblewrap .*Linux .*Docker .*grigdesk-minimax:1/u);
   assert.doesNotMatch(routeFailure(marker + 'internal')?.message, /internal/u);
 });
 

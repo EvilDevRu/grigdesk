@@ -4,6 +4,11 @@
 
 Веб-тесты на happy-dom, Playwright и ловушки, из-за которых тест врёт.
 
+[MiniMax Code](../../engine/minimax.md#проверки-и-границы) проверяют
+`tests/server/minimax-desktop.test.mts`, `tests/server/minimax-docker.test.mts`
+и `tests/server/factory-go-stage-settings.test.mts`. Интеграционный запуск Docker
+требует явного `GRIGDESK_TEST_MINIMAX_DOCKER=1` и локального образа.
+
 Для [хранилища запусков](../server/project-storage.md#проверки) используйте изолированные
 фикстуры `tests/server/storage-cleanup.test.js`, `tests/server/chat-artifact-runs.test.js`
 и `tests/web/project-storage-dialog.component.test.mts`. Они проверяют выбор папок,

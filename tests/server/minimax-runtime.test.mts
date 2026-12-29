@@ -31,7 +31,11 @@ interface Scenario {
   extensions?: string[];
   advertiseResume?: boolean;
   availableModes?: string[];
-  sessionError?: { code: number; message: string };
+  sessionError?: {
+    code: number;
+    message: string;
+    data?: unknown;
+  };
   resumeError?: { code: number; message: string };
   ask?: AskKind;
   holdPrompt?: boolean;
@@ -756,6 +760,7 @@ test('ход 1: протокол, сессия, права и модель ух�
     options: {
       cwd: f.cwd,
       env: {},
+      windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     },
   }]);
@@ -1775,6 +1780,35 @@ test('ход 11: модель, усилие и чужое вложение за�
     { code: 'minimax_attachment_outside_root' },
   );
   assert.equal(spawned, 0);
+});
+
+test('занятый файл SQLite не раскрывает путь профиля и останавливает ход до prompt', async (t) => {
+  const details = 'current_local_runtime_v2_migration_failed:sqlite:runtime-state:open:EBUSY: '
+    + 'chmod C:\\Users\\private-user\\runtime-state.sqlite-shm';
+  const f = await fixture(t, {
+    sessionError: {
+      code: -32603,
+      message: 'Internal error',
+      data: { details },
+    },
+  });
+
+  await assert.rejects(runMinimaxTurn({
+    config: f.config,
+    cwd: f.cwd,
+    message: 'запрос',
+    model: 'MiniMax-M4',
+    providerSettings: NO_BANS,
+    deps: depsOf(f),
+  }), (error: Record<string, unknown>) => {
+    assert.equal(error.code, 'minimax_storage_busy');
+    assert.equal(error.retryState, 'pre_prompt');
+    assert.match(String(error.message), /SQLite/u);
+    assert.doesNotMatch(String(error.message), /private-user/u);
+
+    return true;
+  });
+  assert.ok(!methodsOf(f.proc).includes('session/prompt'));
 });
 
 test('ход 12: чужой агент, отказ входа и потеря сессии получают явные коды до prompt', async (t) => {

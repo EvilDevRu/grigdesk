@@ -3,6 +3,8 @@ import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
+import { readContainedText } from '../../../../shared/node/readContainedText.ts';
+import { desktopCliEntry } from './desktopCli.ts';
 import type {
   ExternalCliInstallation,
   ExternalCliInventory,
@@ -17,6 +19,26 @@ const inside = (file: string, root: string): boolean => file === root || file.st
  * Неверные или слишком большие метаданные оставляют кандидата неизвестным.
  */
 async function manifestOf(root: string): Promise<Record<string, unknown> | null> {
+  const limit = 128 * 1024;
+
+  if (process.platform === 'win32') {
+    // У Win32 нет O_NOFOLLOW. Проверка и чтение идут через один открытый
+    // дескриптор, чтобы между lstat и open не потребовалось заново искать файл.
+    try {
+      const text = await readContainedText(root, 'package.json', limit);
+
+      if (!text || Buffer.byteLength(text) > limit) {
+        return null;
+      }
+
+      const value: unknown = JSON.parse(text);
+
+      return isRecord(value) ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
   const file = await fs.open(path.join(root, 'package.json'), constants.O_RDONLY | constants.O_NOFOLLOW)
     .catch(() => null);
 
@@ -29,7 +51,7 @@ async function manifestOf(root: string): Promise<Record<string, unknown> | null>
       return null;
     }
 
-    const buffer = Buffer.alloc(128 * 1024 + 1);
+    const buffer = Buffer.alloc(limit + 1);
     const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
 
     if (bytesRead === buffer.length) {
@@ -51,7 +73,8 @@ async function manifestOf(root: string): Promise<Record<string, unknown> | null>
  * Файл с подходящим именем или ссылка за пределы package tree доказательством не является.
  */
 async function npmAt(root: string, physical: string | null, input: ExternalCliInventoryInput) {
-  const suffix = path.join('lib', 'node_modules', input.definition.packageId);
+  const windows = process.platform === 'win32' && input.definition.binName === 'mcode';
+  const suffix = path.join(windows ? '' : 'lib', 'node_modules', input.definition.packageId);
 
   if (!root.endsWith(path.sep + suffix) || await fs.realpath(root).catch(() => null) !== root) {
     return null;
@@ -73,7 +96,9 @@ async function npmAt(root: string, physical: string | null, input: ExternalCliIn
   const declared = path.resolve(root, bin);
   const resolved = await fs.realpath(declared).catch(() => null);
 
-  if (!inside(declared, root) || resolved && (!inside(resolved, root) || physical && physical !== resolved)) {
+  if (windows && (declared !== path.join(root, 'cli.js') || resolved && resolved !== declared)
+    || !inside(declared, root)
+    || resolved && (!inside(resolved, root) || physical && physical !== resolved)) {
     return null;
   }
   if (physical && !resolved) {
@@ -210,7 +235,7 @@ async function inspect(candidate: string, input: ExternalCliInventoryInput):
  */
 async function candidatesOf(input: ExternalCliInventoryInput): Promise<string[]> {
   const candidates = (input.env.PATH || '').split(path.delimiter).filter(path.isAbsolute)
-    .map((directory) => path.join(directory, input.definition.binName));
+    .map((directory) => desktopCliEntry(directory, input.definition.binName, process.platform));
 
   if (path.isAbsolute(input.configuredBin)) {
     candidates.push(input.configuredBin);
@@ -267,7 +292,7 @@ export async function discoverExternalCli(input: ExternalCliInventoryInput): Pro
   let terminal: ExternalCliInstallation | undefined;
 
   for (const directory of (input.env.PATH || '').split(path.delimiter).filter(path.isAbsolute)) {
-    const candidate = path.join(directory, input.definition.binName);
+    const candidate = desktopCliEntry(directory, input.definition.binName, process.platform);
     const item = aliases.get(candidate);
     const usable = await fs.stat(candidate).then((stat) => stat.isFile(), () => false)
       && await fs.access(candidate, constants.X_OK).then(() => true, () => false);

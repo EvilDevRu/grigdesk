@@ -343,6 +343,7 @@ test('источником путей MiniMax для этапа остаётся
     GRIGDESK_MINIMAX_NODE_BIN: '/other/node',
     GRIGDESK_MINIMAX_CLI_NODE: '/other/node',
     GRIGDESK_MINIMAX_WORKTREE: '/other/workspace',
+    GRIGDESK_MINIMAX_SANDBOX: 'none',
     MINIMAX_DATA_DIR: '/other/home',
     MINIMAX_API_KEY: 'never-forward',
   });
@@ -352,6 +353,7 @@ test('источником путей MiniMax для этапа остаётся
   assert.equal(env.GRIGDESK_MINIMAX_NODE_BIN, '/fixture/node');
   assert.equal(env.GRIGDESK_MINIMAX_CLI_NODE, undefined);
   assert.equal(env.GRIGDESK_MINIMAX_WORKTREE, undefined);
+  assert.equal(env.GRIGDESK_MINIMAX_SANDBOX, process.env.GRIGDESK_MINIMAX_SANDBOX ?? '');
   assert.equal(env.MINIMAX_DATA_DIR, undefined);
   assert.equal(env.MINIMAX_API_KEY, undefined);
 });

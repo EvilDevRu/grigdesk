@@ -113,13 +113,15 @@ async function stageSettingsRuntime(
   };
 }
 
-test('MiniMax проходит узел в закреплённой поставке с reader выбранной копии и настоящим статусом', {
-  timeout: 90_000,
-  skip: process.platform !== 'linux',
-}, async (t) => {
-  const probe = spawnSync('/usr/bin/bwrap', ['--unshare-net', '--ro-bind', '/', '/', '--', '/bin/true']);
+/**
+ * Проход узла проверяет одинаковую сдачу из обеих реализаций изоляции.
+ * Docker получает заранее подготовленный локальный образ по явному запросу.
+ */
+async function minimaxStage(t: TestContext, docker: boolean) {
+  const probe = docker ? null
+    : spawnSync('/usr/bin/bwrap', ['--unshare-net', '--ro-bind', '/', '/', '--', '/bin/true']);
 
-  if (probe.status !== 0) {
+  if (probe && probe.status !== 0) {
     t.skip('Изолированные команды bwrap недоступны');
 
     return;
@@ -132,12 +134,12 @@ test('MiniMax проходит узел в закреплённой постав
   const binary = testFactoryBinary();
   const runtime = await stageSettingsRuntime(root, binary, [
     'factory-runtime-pin', 'factory-runner-models', 'external-cli-lease',
-    'minimax-runner', 'work-mcp', 'factory-status-mcp',
+    'minimax-runner', 'minimax-container', 'work-mcp', 'factory-status-mcp',
   ]);
   const fixture = await prepareCommandServer(t, root, binary, true);
   const { config } = fixture;
   const prefix = path.join(root, 'npm');
-  const cli = path.join(prefix, 'lib/node_modules/@minimax-ai/code/route.mjs');
+  const cli = path.join(prefix, 'lib/node_modules/@minimax-ai/code/cli.js');
   const bin = path.join(prefix, 'bin');
   const account = path.join(root, 'account');
   const descriptor = path.join(root, 'external.json');
@@ -150,8 +152,9 @@ test('MiniMax проходит узел в закреплённой постав
   await fs.mkdir(path.join(path.dirname(cli), 'node_modules'), { recursive: true });
   await fs.writeFile(path.join(path.dirname(cli), 'package.json'), JSON.stringify({
     name: '@minimax-ai/code',
+    type: 'module',
     version: '0.9.2',
-    bin: { mcode: 'route.mjs' },
+    bin: { mcode: './cli.js' },
   }));
   await fs.symlink(process.execPath, path.join(bin, 'node'));
   await fs.symlink(cli, path.join(bin, 'mcode'));
@@ -214,6 +217,7 @@ test('MiniMax проходит узел в закреплённой постав
     NODE_BIN: runtime.node,
     GRIGDESK_MINIMAX_BIN: '/missing/mcode',
     GRIGDESK_MINIMAX_HOME: account,
+    GRIGDESK_MINIMAX_SANDBOX: docker ? 'docker' : 'bubblewrap',
     FACTORY_EXTERNAL_CLI_DESCRIPTOR: descriptor,
     FACTORY_HOME: runtime.engineHome,
     GRIGDESK_SERVER_RUNTIME_RESERVATION: reservation.reservation,
@@ -278,7 +282,17 @@ test('MiniMax проходит узел в закреплённой постав
   });
 
   await writer.release();
-});
+}
+
+test('MiniMax проходит узел в закреплённой поставке с reader выбранной копии и настоящим статусом', {
+  timeout: 90_000,
+  skip: process.platform !== 'linux',
+}, (t) => minimaxStage(t, false));
+
+test('MiniMax проходит тот же узел через локальные Linux-контейнеры без общего сокета', {
+  timeout: 90_000,
+  skip: process.platform !== 'linux' || process.env.GRIGDESK_TEST_MINIMAX_DOCKER !== '1',
+}, (t) => minimaxStage(t, true));
 
 /**
  * Готовит точную попытку на воротах и проверяет оба способа применения.

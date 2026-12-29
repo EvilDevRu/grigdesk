@@ -3,6 +3,7 @@ import { COMMAND_TOOL, createGuardedCommandTool } from '../executors/guardedComm
 import type { WorkToolsPort } from '../executors/workIpc.ts';
 import { createFactoryStatusIpc } from '../factory/statusIpc.ts';
 import { emitRunnerEvent } from '../factoryProviderRunner.ts';
+import { DOCKER_PROJECT, DOCKER_STATE } from './factoryDocker.ts';
 import { minimaxCommandRunner, type MinimaxFactoryRoots } from './factorySandbox.ts';
 import { isMinimaxQuestion, type MinimaxPermissionParams } from './permission.ts';
 
@@ -19,6 +20,7 @@ export async function createMinimaxFactoryTools(
   let pending = false;
   let submitted = false;
   const names = new Set<string>();
+  const run = minimaxCommandRunner(roots);
   const commands = createGuardedCommandTool({
     cwd: roots.mode === 'state-only' ? roots.state : roots.worktree,
     env: {},
@@ -28,7 +30,19 @@ export async function createMinimaxFactoryTools(
     signal,
     nativeGuard: async () => active && !submitted && !signal.aborted,
     authorize: async () => ({ allow: active && !submitted && !signal.aborted }),
-    run: minimaxCommandRunner(roots),
+    /**
+     * Если изоляция или остановка не подтвердились, штатная ошибка инструмента
+     * не должна оставлять возможность принять успешную сдачу этого этапа.
+     */
+    async run(...args) {
+      try {
+        return await run(...args);
+      } catch (error) {
+        active = false;
+
+        throw error;
+      }
+    },
   });
 
   /**
@@ -116,8 +130,9 @@ export function minimaxStagePrompt(prompt: string, roots: MinimaxFactoryRoots, b
     'Инструменты этого запуска MiniMax Code находятся на MCP-сервере factory-status.',
     'Файлы, поиск, правки и проверки выполняй через run_command с полем command (bash).',
     'Каждая команда запускается отдельно, без сети. Файлы проекта и состояния сохраняются.',
-    'Проект ($GRIGDESK_WORKTREE) ' + JSON.stringify(roots.worktree),
-    'Состояние и артефакты ($STATE_DIR) ' + JSON.stringify(roots.state),
+    'Проект ($GRIGDESK_WORKTREE) ' + JSON.stringify(roots.docker ? DOCKER_PROJECT : roots.worktree),
+    'Состояние и артефакты ($STATE_DIR) ' + JSON.stringify(roots.docker ? DOCKER_STATE : roots.state),
+    ...roots.docker ? ['В командах используй эти пути Linux вместо путей компьютера из задания.'] : [],
     roots.mode === 'state-only'
       ? 'Рабочая папка команд — $STATE_DIR. Проект доступен только для чтения.'
       : 'Рабочая папка команд — $GRIGDESK_WORKTREE. Можно менять файлы проекта и артефакты.',

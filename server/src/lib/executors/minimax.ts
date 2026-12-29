@@ -9,6 +9,7 @@ import {
   MINIMAX_AUTH_PROFILE_ID,
   MINIMAX_COMMANDS,
   MINIMAX_EFFORT_HINTS,
+  MINIMAX_FACTORY_VERSIONS,
   MINIMAX_HOST_SECURITY_PROFILE,
   MINIMAX_PACKAGE_ID,
   MINIMAX_RETRY_CONTRACT,
@@ -19,7 +20,12 @@ import { npmInstallCommand } from '../providerInstall/commands.ts';
 import { execFile } from '../providerInstall/externalCliProcess.ts';
 
 const OFFICIAL_INSTALLER = 'curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash';
-const LOGIN_COMMAND = 'mcode login --region global';
+const WINDOWS = process.platform === 'win32';
+const DESKTOP = WINDOWS || process.platform === 'darwin';
+const NPM_INSTALL = (WINDOWS ? 'npm.cmd' : 'npm') + ' install -g '
+  + MINIMAX_PACKAGE_ID + '@' + MINIMAX_FACTORY_VERSIONS.at(-1)
+  + ' --include=optional "--allow-scripts=@minimax-ai/code,better-sqlite3"';
+const LOGIN_COMMAND = (WINDOWS ? 'mcode.cmd' : 'mcode') + ' login --region global';
 
 interface MinimaxConfig {
   minimaxBin: string;
@@ -60,14 +66,14 @@ const adapter = {
     authProfileId: () => MINIMAX_AUTH_PROFILE_ID,
     securityProfile: () => MINIMAX_HOST_SECURITY_PROFILE,
   },
-  install: OFFICIAL_INSTALLER,
+  install: DESKTOP ? NPM_INSTALL : OFFICIAL_INSTALLER,
   login: LOGIN_COMMAND,
   statusPage: 'https://status.minimax.io',
   retryContract: MINIMAX_RETRY_CONTRACT,
   inTurnInput: {
     protocol: 1,
     text: true,
-    confirmation: 'forwarded',
+    confirmation: 'forwarded' as const,
   },
   // Родной `/compact` в ACP есть, но живая проверка не проводилась: сжимаем выжимкой.
   compaction: { kind: 'summary' },
@@ -88,10 +94,10 @@ const adapter = {
   },
 
   /**
-   * Пользовательский npm имеет приоритет; без npm остаётся официальный установщик,
-   * который кладёт приватный runtime в домашний каталог.
+   * Автоматическая установка зависит от проверок Bash и Linux. На настольных
+   * хостах карточка сразу показывает команду для терминала и версию для конвейера.
    */
-  installation(_config: unknown, context?: ProviderInstallationContext) {
+  installation: DESKTOP ? undefined : (_config: unknown, context?: ProviderInstallationContext) => {
     const install = context?.npm
       ? npmInstallCommand(MINIMAX_PACKAGE_ID, context.npm, {
         binName: 'mcode',

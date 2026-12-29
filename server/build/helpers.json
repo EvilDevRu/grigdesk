@@ -227,6 +227,13 @@
       "description": "Проверка MiniMax Code и изолированный запуск этапа через ACP."
     },
     {
+      "id": "minimax-container",
+      "entry": "server/scripts/minimaxContainer.mts",
+      "entryKind": "script",
+      "exports": [],
+      "description": "Мост стандартных потоков MiniMax Code внутри контейнера этапа."
+    },
+    {
       "id": "qwen-runner",
       "entry": "server/scripts/qwenRunner.mts",
       "entryKind": "main",

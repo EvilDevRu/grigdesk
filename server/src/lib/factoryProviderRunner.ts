@@ -1,4 +1,5 @@
 import { FACTORY_STATUS_ENGINE_ENV } from './factoryRuntime.ts';
+import { readFactoryWindowsFile, writeFactoryWindowsFile } from './factoryWindowsFiles.ts';
 import { factoryBrowserReady } from './browser/factoryBrowserCapability.ts';
 
 import { promises as fs } from 'node:fs';
@@ -98,7 +99,9 @@ function inside(parent: string, child: string): boolean {
  * Пути попытки абсолютные и физические: prompt — private regular file внутри RUN_DIR,
  * runtime home тоже внутри RUN_DIR, DSH binary — исполняемый файл.
  */
-export async function validateRunnerPaths<T extends FactoryRunnerPaths>(args: T, label: string): Promise<T> {
+export async function validateRunnerPaths<T extends FactoryRunnerPaths>(
+  args: T, label: string, entry: 'executable' | 'minimax' = 'executable',
+): Promise<T> {
   for (const [name, value] of Object.entries({
     bin: args.bin,
     cwd: args.cwd,
@@ -121,16 +124,26 @@ export async function validateRunnerPaths<T extends FactoryRunnerPaths>(args: T,
   const promptStat = await fs.lstat(args.promptFile);
   const binStat = await fs.stat(bin);
 
-  if (promptStat.isSymbolicLink() || !promptStat.isFile() || (promptStat.mode & 0o077) !== 0) {
+  const windows = process.platform === 'win32';
+  const executable = windows ? path.extname(bin).toLowerCase() === '.exe' : (binStat.mode & 0o111) !== 0;
+  const npmEntry = windows && entry === 'minimax' && bin === args.bin
+    && bin.endsWith(path.sep + path.join('node_modules', '@minimax-ai', 'code', 'cli.js'));
+
+  if (promptStat.isSymbolicLink() || !promptStat.isFile() || !windows && (promptStat.mode & 0o077) !== 0) {
     throw new Error(`${label}: prompt-file должен быть private regular file`);
   }
 
-  if (!binStat.isFile() || (binStat.mode & 0o111) === 0) {
+  if (!binStat.isFile() || !executable && !npmEntry) {
     throw new Error(`${label}: DSH binary не исполняемый файл`);
   }
 
   if (!inside(runDir, promptFile) || !inside(runDir, args.runtimeHome)) {
     throw new Error(`${label}: служебные пути вышли из RUN_DIR`);
+  }
+  if (windows) {
+    // Проверяем DACL, владельца и единственную ссылку на открытом handle.
+    // При фактическом чтении проверка повторяется для нового handle.
+    await readFactoryWindowsFile(promptFile, 'owner', PROMPT_LIMIT);
   }
 
   return {
@@ -261,6 +274,10 @@ export function redactRunnerError(error: unknown, secrets: readonly (string | un
 export async function writeRunnerLast(runDir: string, text: string): Promise<void> {
   const target = path.join(runDir, 'last.md');
 
+  if (process.platform === 'win32') {
+    return writeFactoryWindowsFile(target, text);
+  }
+
   await fs.writeFile(target, text, { mode: 0o600 });
   await fs.chmod(target, 0o600);
 }
@@ -270,7 +287,9 @@ export async function writeRunnerLast(runDir: string, text: string): Promise<voi
  * без частичного prompt. Текст prompt в события wrapper не выводится.
  */
 export async function readRunnerPrompt(file: string, label: string): Promise<string> {
-  const prompt = await fs.readFile(file, 'utf8');
+  const prompt = process.platform === 'win32'
+    ? (await readFactoryWindowsFile(file, 'owner', PROMPT_LIMIT)).toString('utf8')
+    : await fs.readFile(file, 'utf8');
 
   if (Buffer.byteLength(prompt, 'utf8') > PROMPT_LIMIT) {
     throw new Error(`${label}: prompt превышает 2 MiB`);

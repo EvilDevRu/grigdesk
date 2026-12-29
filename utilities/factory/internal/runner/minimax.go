@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"grigdesk.local/tools/utilities/factory/internal/host"
 	"grigdesk.local/tools/utilities/factory/internal/state"
@@ -47,10 +50,11 @@ func runMinimaxAdapter(run Run, node string, policy routePolicy, prompt string) 
 	if run.AgentControlDir != "" {
 		private = append(private, run.AgentControlDir)
 	}
-	if runtime.GOOS != "linux" || !physicalRunnerDirectory(run.Worktree) ||
+	if !slices.Contains([]string{"linux", "darwin", "windows"}, runtime.GOOS) ||
+		!physicalRunnerDirectory(run.Worktree) ||
 		!physicalRunnerDirectory(run.Store.StateDir) || runnerPathsOverlap(run.Worktree, run.Store.StateDir) ||
 		runnerRootSetsOverlap(roots, private) {
-		return Outcome{RC: 4}, adapterError(4, "MiniMax Code требует изолированных каталогов Linux")
+		return Outcome{RC: 4}, adapterError(4, "MiniMax Code требует отдельных физических каталогов")
 	}
 	call, err := prepareACPWrapper(run, node, "minimax", policy.filesystem, prompt, []string{
 		"GRIGDESK_MINIMAX_WORKTREE=" + run.Worktree,
@@ -82,6 +86,28 @@ func runMinimaxAdapter(run Run, node string, policy routePolicy, prompt string) 
 		return Outcome{RC: 78}, adapterError(78, "не подтверждено завершение MiniMax Code")
 	}
 	return outcome, terminalErr
+}
+
+// providerExecutable оставляет прямой запуск только для настоящего исполняемого файла.
+// Исключение Windows — физический npm entry MiniMax, передаваемый Node лишь как аргумент.
+func providerExecutable(provider, file string) (string, error) {
+	if runtime.GOOS != "windows" || provider != "minimax" {
+		return existingExecutable(file)
+	}
+	const suffix = "/node_modules/@minimax-ai/code/cli.js"
+	if !filepath.IsAbs(file) || filepath.Clean(file) != file ||
+		!strings.HasSuffix(filepath.ToSlash(file), suffix) {
+		return "", fmt.Errorf("нужен физический npm entry MiniMax Code")
+	}
+	physical, err := filepath.EvalSymlinks(file)
+	if err != nil || physical != file {
+		return "", fmt.Errorf("некорректный путь к MiniMax Code")
+	}
+	info, err := os.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("npm entry MiniMax недоступен")
+	}
+	return file, nil
 }
 
 // minimaxTerminal подтверждает сдачу после обработки заявок хостом. Потеря

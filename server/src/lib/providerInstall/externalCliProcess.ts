@@ -7,12 +7,14 @@ import { promisify } from 'node:util';
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import { USER_CLI_PARENT_KEY } from '../../../../shared/node/userCliParentEnvironment.ts';
 import { darwinSetsidPath } from '../../../../shared/node/processIdentity.ts';
+import { windowsProcessHelper } from '../../../../shared/node/windowsProcessIdentity.ts';
 import { applyAccessEnvironment } from '../accessProfiles/runtime.ts';
 import { helperCommand, runtimeKind, runtimeRoot } from '../runtimePaths.ts';
 
 export interface ExternalCliProcessContext {
   providerId: string;
   executable: string;
+  node?: string;
   executableIdentity?: string;
   resourceKey: string;
   leaseDirectory: string;
@@ -110,19 +112,41 @@ function launchArguments(file: string, rest: unknown[], mode: 'spawn' | 'execFil
     '--lease-dir', context.leaseDirectory,
     '--provider', context.providerId,
     '--resource', context.resourceKey,
+    ...(context.node ? ['--node', context.node] : []),
     ...(job ? ['--job', job] : []),
     '--', file, ...args,
   ]);
+
+  if (process.platform === 'win32') {
+    const factory = windowsProcessHelper();
+    const env = launchEnvironment(context, options.env);
+
+    return [factory, ['_windows-cli-job', helper.command, ...helper.args], {
+      ...options,
+      windowsHide: true,
+      env: { ...env, GRIGDESK_FACTORY_BIN: factory },
+    }, ...tail];
+  }
 
   // execFile не переносит detached в свой spawn; setsid создаёт тот же session scope без shell.
   const launcher = () => process.platform === 'darwin'
     ? darwinSetsidPath({ root: runtimeRoot(), packaged: runtimeKind() === 'packaged' }) : '/usr/bin/setsid';
   const executable = mode === 'execFile' ? launcher() : helper.command;
   const helperArgs = mode === 'execFile' ? [helper.command, ...helper.args] : helper.args;
+  const env = launchEnvironment(context, options.env);
+
+  // В исходном дереве Darwin нет подписанных файлов рядом с helper. Выдаём ему
+  // только проверяемые инструменты хоста, из окружения самого mcode они удаляются.
+  if (process.platform === 'darwin' && runtimeKind() === 'source') {
+    for (const key of ['GRIGDESK_BUILD_PROCESS_HELPER', 'GRIGDESK_BUILD_PROCESS_HELPER_SHA256',
+      'GRIGDESK_TEST_SETSID_BIN', 'GRIGDESK_BUILD_SETSID_SHA256']) {
+      env[key] = process.env[key];
+    }
+  }
 
   return [executable, helperArgs, {
     ...options,
-    env: launchEnvironment(context, options.env),
+    env,
     detached: true,
   }, ...tail];
 }
@@ -149,7 +173,7 @@ export function externalCliSpawnSpec(file: string, args: string[], options: {
  * Без этого timeout убивал бы только посредника, оставляя CLI и reader живыми навсегда.
  */
 function ownGroup<T extends ChildProcess>(file: string, child: T): T {
-  if (contexts.getStore()?.executable !== file || process.platform === 'darwin') {
+  if (contexts.getStore()?.executable !== file || process.platform !== 'linux') {
     return child;
   }
 

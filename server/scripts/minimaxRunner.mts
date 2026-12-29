@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { configureWindowsProcessIdentity } from '../../shared/node/windowsProcessIdentity.ts';
+import { configureDarwinProcessHelper } from '../../shared/node/processIdentity.ts';
 import {
   emitRunnerEvent,
   factoryRunIdentity,
@@ -12,10 +14,13 @@ import {
   writeRunnerLast,
 } from '../src/lib/factoryProviderRunner.ts';
 import { factoryStatusCommands } from '../src/lib/factoryRuntime.ts';
+import { windowsFactoryExecutable } from '../src/lib/factoryWindowsFiles.ts';
 import { isDirectRun } from '../src/lib/helperEntry.ts';
+import { resolveMinimaxDocker } from '../src/lib/minimax/factoryDocker.ts';
 import {
   assertMinimaxRoots,
   buildMinimaxFactoryLaunch,
+  checkMinimaxCommandMounts,
   minimaxAccount,
   probeMinimaxFactory,
 } from '../src/lib/minimax/factorySandbox.ts';
@@ -55,7 +60,7 @@ async function runStage(
     runDir: args.required('--run-dir'),
     runtimeHome: args.required('--runtime-home'),
     promptFile: args.required('--prompt-file'),
-  }, LABEL);
+  }, LABEL, 'minimax');
 
   if ((mode !== 'state-only' && mode !== 'workspace-write')
     || paths.cwd !== (mode === 'state-only' ? state : worktree)
@@ -79,7 +84,12 @@ async function runStage(
 
   await fs.mkdir(paths.runtimeHome, { mode: 0o700 });
 
-  const tools = await createMinimaxFactoryTools(env, roots, signal);
+  const docker = await resolveMinimaxDocker(env, paths.runtimeHome);
+  const sandbox = { ...roots, docker };
+
+  await checkMinimaxCommandMounts(sandbox, signal);
+
+  const tools = await createMinimaxFactoryTools(env, sandbox, signal);
   let lastActivity = 0;
 
   try {
@@ -89,7 +99,7 @@ async function runStage(
         minimaxHome: home,
         chatsDir: paths.runtimeHome,
       },
-      message: minimaxStagePrompt(prompt, roots, tools.ipc.browser),
+      message: minimaxStagePrompt(prompt, sandbox, tools.ipc.browser),
       cwd: paths.cwd,
       signal,
       model,
@@ -121,6 +131,7 @@ async function runStage(
           home,
           cwd: paths.cwd,
           runtimeHome: paths.runtimeHome,
+          docker,
           ipc: tools.ipc,
         }),
       },
@@ -160,6 +171,12 @@ async function runMinimaxFactory(argv: string[], env: NodeJS.ProcessEnv) {
   }
   if (descriptor !== undefined) {
     await reserveFactoryCli(descriptor, 'minimax', bin);
+  } else if (process.platform === 'win32') {
+    configureWindowsProcessIdentity(windowsFactoryExecutable());
+  } else if (process.platform === 'darwin') {
+    await configureDarwinProcessHelper(
+      env.FACTORY_DARWIN_PROCESS_HELPER ?? '', env.FACTORY_DARWIN_PROCESS_HELPER_SHA256 ?? '',
+    );
   }
 
   const home = await minimaxAccount(env);
@@ -168,7 +185,7 @@ async function runMinimaxFactory(argv: string[], env: NodeJS.ProcessEnv) {
     const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'minimax-probe-'));
 
     try {
-      await probeMinimaxFactory(bin, home, temp);
+      await probeMinimaxFactory(bin, home, temp, await resolveMinimaxDocker(env, temp));
       process.stdout.write('minimax-acp-ready\n');
     } finally {
       await fs.rm(temp, { recursive: true, force: true });
@@ -209,7 +226,9 @@ export async function main(argv = process.argv.slice(2)) {
       ['minimax_model_unconfirmed', 'MiniMax Code не подтвердил модель этапа.'],
       ['minimax_effort_unconfirmed', 'MiniMax Code не подтвердил усилие этапа.'],
       ['minimax_turn_incomplete', 'MiniMax Code не подтвердил завершение хода на выбранной модели.'],
-      ['minimax_sandbox_unavailable', 'MiniMax Code требует Linux с рабочим bubblewrap.'],
+      ['minimax_sandbox_unavailable', 'Проверьте bubblewrap или Docker с образом grigdesk-minimax:1.'],
+      ['minimax_mounts_unavailable', 'Проверьте доступ Docker к папкам проекта и состояния.'],
+      ['minimax_storage_busy', 'MiniMax Code не смог открыть SQLite. Проверьте папку данных.'],
       ['minimax_roots_invalid', 'Проверьте отдельные каталоги проекта, состояния и входа MiniMax Code.'],
       ['minimax_no_result', 'MiniMax Code не сдал результат через stage_result.'],
     ]);

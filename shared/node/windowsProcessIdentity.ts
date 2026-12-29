@@ -5,6 +5,18 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 let factory: string | undefined;
 
+/**
+ * Чтение пользовательских файлов и проверка владельцев используют один
+ * выбранный сервером Win32 helper. Поиска через PATH при его отсутствии нет.
+ */
+export function windowsProcessHelper(): string {
+  if (!factory) {
+    throw new Error('windows_process_helper_missing');
+  }
+
+  return factory;
+}
+
 /** Сервер передаёт путь уже выбранной фабрики.
  * Общий код блокировок не ищет программу по PATH.
  */

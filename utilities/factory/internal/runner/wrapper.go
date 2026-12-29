@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,10 +41,8 @@ func prepareACPWrapper(
 	if !filepath.IsAbs(run.Binary) || filepath.Clean(run.Binary) != run.Binary {
 		return invocation{}, adapterError(4, "нет физического бинарника из descriptor")
 	}
-	info, err := os.Stat(run.Binary)
-	physical, pathErr := filepath.EvalSymlinks(run.Binary)
-	if err != nil || pathErr != nil || physical != run.Binary ||
-		!host.Executable(run.Binary, info) {
+	physical, pathErr := providerExecutable(provider, run.Binary)
+	if pathErr != nil || physical != run.Binary {
 		return invocation{}, adapterError(4, "бинарник descriptor недоступен")
 	}
 	if run.Wrapper != "" {
@@ -57,7 +56,14 @@ func prepareACPWrapper(
 		return invocation{}, adapterError(78, err.Error())
 	}
 	file := filepath.Join(root, "prompt.md")
-	if err := os.WriteFile(file, []byte(prompt), 0600); err != nil {
+	// На Windows Unix mode не ограничивает наследование. Создаём prompt с
+	// тем же приватным DACL, которым защищены потоки и метаданные запуска.
+	output, err := host.OpenPath(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600, 0)
+	if err != nil {
+		return invocation{}, adapterError(78, err.Error())
+	}
+	_, writeErr := output.WriteString(prompt)
+	if err := errors.Join(writeErr, output.Close()); err != nil {
 		return invocation{}, adapterError(78, err.Error())
 	}
 	cwd := run.Worktree

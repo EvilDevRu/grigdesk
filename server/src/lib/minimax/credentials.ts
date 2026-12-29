@@ -16,7 +16,7 @@ const MAX_ENTRIES = 64;
  * смотрим только статус, не передаём данные профиля и ошибки разбора в журнал.
  */
 async function hasActiveStatus(home: string, directory: string): Promise<boolean> {
-  const relative = path.relative(home, path.join(directory, STATE_FILE));
+  const relative = path.relative(home, path.join(directory, STATE_FILE)).split(path.sep).join('/');
 
   try {
     const text = await readContainedText(home, relative, STATE_LIMIT);

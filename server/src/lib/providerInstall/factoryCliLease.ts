@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { contractDecoders } from '../../../../shared/lib/contractDecoders.ts';
+import { configureWindowsProcessIdentity } from '../../../../shared/node/windowsProcessIdentity.ts';
 import {
   configureDarwinProcessHelper, readDarwinProcessIdentity,
 } from '../../../../shared/node/processIdentity.ts';
+import { windowsFactoryExecutable } from '../factoryWindowsFiles.ts';
 import { executableIdentity } from './executableIdentity.ts';
 import { acquireCliLease } from './leases.ts';
 
@@ -25,7 +27,15 @@ const externalMetadata = decode.objectOf(externalMetadataFields);
  * Получает реальную сессию Go, которую reader удерживает до её закрытия.
  * На Darwin используется тот же проверенный порт, которым Go подтвердил запуск.
  */
-async function metadataSessionId(): Promise<number> {
+async function metadataSessionId(): Promise<number | undefined> {
+  if (process.platform === 'win32') {
+    // В Windows границей владения служит Job самой фабрики. Reader привязан
+    // к PID и времени создания обёртки, POSIX-сессии у процесса нет.
+    configureWindowsProcessIdentity(windowsFactoryExecutable());
+
+    return undefined;
+  }
+
   if (process.platform === 'darwin') {
     await configureDarwinProcessHelper(
       process.env.FACTORY_DARWIN_PROCESS_HELPER ?? '',

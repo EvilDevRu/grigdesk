@@ -2,6 +2,8 @@ import { constants, promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { readDarwinContainedText } from './processIdentity.ts';
+import { windowsProcessHelper } from './windowsProcessIdentity.ts';
+import { readWindowsContainedText } from './windowsProtectedFiles.ts';
 
 const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
@@ -33,6 +35,9 @@ export async function readContainedText(
 
   if (process.platform === 'darwin') {
     return readDarwinContainedText(path.resolve(cwd), relative, limit);
+  }
+  if (process.platform === 'win32') {
+    return readWindowsContainedText(windowsProcessHelper(), path.resolve(cwd), relative, limit);
   }
 
   // Сам корень разрешён реестром стенда; каждый вложенный компонент открываем без ссылок.

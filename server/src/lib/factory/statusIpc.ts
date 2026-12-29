@@ -3,7 +3,7 @@ import { realpath } from 'node:fs/promises';
 
 import { createAcpClient } from '../acp/client.ts';
 import { factoryBrowserChildEnv } from '../browser/factoryBrowserEnvironment.ts';
-import { createWorkIpc, type WorkToolsPort } from '../executors/workIpc.ts';
+import { createWorkIpc, dispatchWorkRequest, type WorkToolsPort } from '../executors/workIpc.ts';
 import { factoryStatusEnvironment } from '../factoryProviderRunner.ts';
 import { helperCommand } from '../runtimePaths.ts';
 import { BROWSER_DESCRIPTOR } from '../../../../shared/browser/browserTool.ts';
@@ -74,14 +74,17 @@ export async function createFactoryStatusIpc(
         return result;
       },
     };
+    const workTools = wrap ? wrap(status) : status;
     const ipc = await createWorkIpc({
       // У Unix socket предел адреса. Каталог запуска этапа может быть длиннее.
-      root: await realpath('/tmp'),
-      workTools: wrap ? wrap(status) : status,
+      root: process.platform === 'win32' ? undefined : await realpath('/tmp'),
+      workTools,
     });
 
     return {
       socketPath: ipc.socketPath,
+      nonce: ipc.nonce,
+      relay: (request: unknown) => dispatchWorkRequest(workTools, ipc.nonce, request),
       mcpServer: { name: 'factory-status', ...ipc.mcpServer },
       browser,
       /**

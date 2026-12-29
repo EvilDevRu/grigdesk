@@ -3,7 +3,11 @@ import { readWindowsProtectedFile, writeWindowsProtectedFile } from '../../../sh
 import { factoryRuntimePaths } from './factoryRuntime.ts';
 import { runtimeKind, runtimeRoot } from './runtimePaths.ts';
 
-function factoryBin(): string {
+/**
+ * Нативные операции Win32 выполняет фабрика выбранной установки.
+ * Помощникам запрещено искать другую копию в PATH текущей задачи.
+ */
+export function windowsFactoryExecutable(): string {
   return factoryRuntimePaths({
     kind: runtimeKind(),
     root: runtimeRoot(),
@@ -18,7 +22,7 @@ function factoryBin(): string {
 export function readFactoryWindowsFile(
   file: string, kind: 'directory' | 'file' | 'immutable' | 'owner', limit = 16 * 1024 * 1024,
 ): Promise<Buffer> {
-  return readWindowsProtectedFile(factoryBin(), file, kind, limit);
+  return readWindowsProtectedFile(windowsFactoryExecutable(), file, kind, limit);
 }
 
 /**
@@ -26,5 +30,5 @@ export function readFactoryWindowsFile(
  * Путь к фабрике берётся из того же описания runtime, что при работе с маршрутами.
  */
 export function writeFactoryWindowsFile(file: string, text: string | Buffer): Promise<void> {
-  return writeWindowsProtectedFile(factoryBin(), file, text);
+  return writeWindowsProtectedFile(windowsFactoryExecutable(), file, text);
 }

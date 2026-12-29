@@ -6,7 +6,7 @@ import { helperCommand } from '../runtimePaths.ts';
 import { writeDurableFile } from '../durableFile.ts';
 import { executableIdentity } from './executableIdentity.ts';
 import { discoverExternalCli } from './inventory.ts';
-import { resolveUserCliEnvironment } from './userCliEnvironment.ts';
+import { resolveExternalCliEnvironment } from './userCliEnvironment.ts';
 
 /**
  * Закрытый канал стадии: точная копия, её identity, PATH и только безопасные
@@ -87,7 +87,7 @@ export async function buildFactoryExternalCliDescriptor(input: {
 
       selectedBin = configuredBin || definition.binName;
 
-      const shell = await resolveUserCliEnvironment({
+      const shell = await resolveExternalCliEnvironment({
         env: input.env,
         cliName: definition.binName,
         scratch: input.scratch,
@@ -104,7 +104,8 @@ export async function buildFactoryExternalCliDescriptor(input: {
 
       selectedBin = selected?.path || shell.cli.path || selectedBin;
 
-      if (!selected?.realpath || selected.state !== 'ready') {
+      if (!selected?.realpath || selected.state !== 'ready'
+        || adapter.id === 'minimax' && process.platform === 'win32' && shell.node.kind !== 'file') {
         unavailable[adapter.id] = selected?.state === 'broken' ? 'cli_broken' : 'cli_missing';
         unavailableBins[adapter.id] = selectedBin;
 

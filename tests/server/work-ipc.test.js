@@ -1,14 +1,67 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createConnection } from 'node:net';
+import path from 'node:path';
 import test from 'node:test';
 
 import { createWorkIpc } from '../../server/src/lib/executors/workIpc.ts';
 
 const descriptors = [{ name: 'echo', inputSchema: { type: 'object' } }];
 
+test('закрытие work IPC освобождает канал с недописанным запросом', { timeout: 5000 }, async () => {
+  const ipc = await createWorkIpc({ workTools: { descriptors, invoke: async () => assert.fail() } });
+  const socket = createConnection(ipc.socketPath);
+
+  await once(socket, 'connect');
+
+  const closed = new Promise((resolve) => socket.once('close', resolve));
+
+  socket.on('error', (error) => assert.match(error.code, /^(ECONNRESET|EPIPE)$/u));
+  socket.write('{');
+  await ipc.close();
+  await closed;
+  assert.equal(socket.destroyed, true);
+});
+
+test('work IPC отвечает по границе строки без half-close и не повторяет запрос при EOF',
+  { timeout: 5000 }, async (t) => {
+    let calls = 0;
+    const ipc = await createWorkIpc({
+      workTools: {
+        descriptors,
+        async invoke() {
+          calls += 1;
+
+          return 'ответ';
+        },
+      },
+    });
+    const socket = createConnection(ipc.socketPath);
+
+    t.after(async () => {
+      socket.destroy();
+      await ipc.close();
+    });
+
+    if (process.platform === 'win32') {
+      assert.ok(ipc.socketPath.startsWith('\\\\.\\pipe\\'));
+    } else {
+      assert.ok(path.isAbsolute(ipc.socketPath));
+      assert.ok(Buffer.byteLength(ipc.socketPath) < 104);
+    }
+
+    const response = once(socket, 'data');
+    const closed = once(socket, 'close');
+
+    socket.write(JSON.stringify({ nonce: ipc.nonce, name: 'echo' }));
+    socket.write('\n');
+    assert.deepEqual(JSON.parse(String((await response)[0])), { result: 'ответ' });
+    await closed;
+    assert.equal(calls, 1);
+  });
+
 /**
- * Отправляет один запрос через настоящий Unix-сокет с обычным half-close клиента.
+ * Unix-клиент сохраняет прежний half-close, Windows ожидает ответ после LF.
  * Ответ разбирается после закрытия, как в helper-е work-mcp.
  */
 function request(ipc, input) {
@@ -18,7 +71,13 @@ function request(ipc, input) {
 
     socket.setEncoding('utf8');
     socket.once('connect', () => {
-      socket.end(JSON.stringify({ nonce: ipc.nonce, ...input }));
+      const request = JSON.stringify({ nonce: ipc.nonce, ...input });
+
+      if (process.platform === 'win32') {
+        socket.write(request + '\n');
+      } else {
+        socket.end(request);
+      }
     });
     socket.on('data', (chunk) => {
       output += chunk;
@@ -98,11 +157,11 @@ for (const fail of [false, true]) {
     });
 
     await once(socket, 'connect');
-    socket.end(JSON.stringify({
+    socket.write(JSON.stringify({
       nonce: ipc.nonce,
       name: 'echo',
       input: { text: 'запрос' },
-    }));
+    }) + '\n');
 
     assert.deepEqual(await entered.promise, { name: 'echo', input: { text: 'запрос' } });
 
@@ -141,7 +200,7 @@ test('work IPC переживает обрыв во время передачи 
   socket.once('data', () => socket.destroy());
 
   await once(socket, 'connect');
-  socket.end(JSON.stringify({ nonce: ipc.nonce, name: 'echo' }));
+  socket.write(JSON.stringify({ nonce: ipc.nonce, name: 'echo' }) + '\n');
   await once(socket, 'close');
 
   assert.deepEqual(await request(ipc, { type: 'descriptors' }), { result: descriptors });

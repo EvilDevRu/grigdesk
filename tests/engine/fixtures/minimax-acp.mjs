@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
-const scenario = path.basename(process.argv[1], '.mjs');
+const chat = process.env.MINIMAX_CHAT_FIXTURE === '1';
+const file = path.basename(process.argv[1], '.mjs');
+const scenario = chat ? 'chat' : file === 'cli.js' ? 'route' : file;
 const provider = 'minimax_oauth';
 const home = process.env.MINIMAX_DATA_DIR;
 const selected = { m3: 'MiniMax-M3', flash: 'MiniMax-M3.1-Flash' }[scenario] || 'MiniMax-M4';
@@ -15,13 +17,22 @@ const model = provider + '/' + selected + (scenario === 'm3' ? '#thinking' : '')
 const options = { model, permissionMode: 'default' };
 let mcp;
 
+if (chat && process.argv[2] === '--version') {
+  console.log('0.9.2');
+  process.exit(0);
+}
+
 assert.deepEqual(process.argv.slice(2), ['acp']);
 assert.equal(process.env.FACTORY_STATUS_REQUEST_DIR, undefined);
 assert.equal(process.env.MINIMAX_API_KEY, undefined);
 assert.equal(process.env.FACTORY_CONTROL_ROOT, undefined);
 assert.equal(fs.existsSync('fixture'), false);
 assert.equal(fs.existsSync('t8101.pipeline'), false);
-assert.deepEqual(JSON.parse(fs.readFileSync(home + '/config.yaml')).agents.default.tools, []);
+
+if (!chat) {
+  assert.deepEqual(JSON.parse(fs.readFileSync(home + '/config.yaml')).agents.default.tools, []);
+  fs.writeFileSync(home + '/session.test', 'isolated');
+}
 
 /**
  * Ход проходит через транспорт, выданный wrapper процессу mcode.
@@ -105,7 +116,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(params.sessionId, 'fresh');
     assert.equal(params.mcpServers.length, 1);
     mcp = params.mcpServers[0];
-    assert.equal(mcp.name, 'factory-status');
+    assert.equal(mcp.name, chat ? 'grigdesk-work' : 'factory-status');
     result = { models: { currentModelId: model, availableModels: [{ modelId: model }] } };
   } else if (method === 'session/set_config_option') {
     const { configId, value } = params;
@@ -119,15 +130,21 @@ for await (const line of createInterface({ input: process.stdin })) {
     result = { configOptions: Object.entries(options).map(([id, currentValue]) => ({ id, currentValue })) };
   } else if (method === 'session/prompt') {
     assert.match(params.prompt[0].text, scenario === 'route' ? /Подтвердите проверку/u : /fixture-task/u);
-    assert.match(params.prompt[0].text, /run_command/u);
-    assert.match(params.prompt[0].text, /stage_result/u);
+
+    if (!chat) {
+      assert.match(params.prompt[0].text, /run_command/u);
+      assert.match(params.prompt[0].text, /stage_result/u);
+    }
+
     assert.deepEqual(options, {
       model,
       permissionMode: 'default',
       ...scenario === 'm3' ? {} : { thinkingEffort: scenario === 'flash' ? 'medium' : 'xhigh' },
     });
 
-    if (scenario === 'after') {
+    if (chat) {
+      assert.equal(call('echo', { value: 'проверка' }), 'ответ');
+    } else if (scenario === 'after') {
       error = { code: -32000, message: 'Authentication required: sentinel-private' };
     } else if (scenario === 'stop') {
       call('run_command', { command: 'printf started > "$STATE_DIR/started" && sleep 30' });

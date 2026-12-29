@@ -1,4 +1,6 @@
+import type { ChildProcess } from 'node:child_process';
 import { promises as fs } from 'node:fs';
+import type { MinimaxMcpServer } from './runtime.ts';
 
 export interface MinimaxLaunchConfig {
   minimaxBin?: unknown;
@@ -10,6 +12,13 @@ export interface MinimaxLaunch {
   args: string[];
   env: NodeJS.ProcessEnv;
   cwdReal: string;
+  container?: {
+    cwd: string;
+    watch: (child: ChildProcess) => void;
+    mcpServer?: MinimaxMcpServer;
+    relay?: (request: unknown) => Promise<unknown>;
+    cleanup: () => Promise<void>;
+  };
 }
 
 /**

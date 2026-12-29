@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"grigdesk.local/tools/utilities/factory/internal/host"
 )
 
 type CodexSharedAccess struct {
@@ -144,7 +146,7 @@ func nativeCodexELF(binary string) bool {
 }
 
 func physicalRunnerPath(path string) bool {
-	if !filepath.IsAbs(path) || path == "/" || filepath.Clean(path) != path ||
+	if !filepath.IsAbs(path) || path == filepath.Dir(path) || filepath.Clean(path) != path ||
 		strings.ContainsAny(path, "\r\n\x00") {
 		return false
 	}
@@ -169,7 +171,7 @@ func runnerRootSetsOverlap(left, right []string) bool {
 }
 
 func runnerPathsOverlap(a, b string) bool {
-	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
+	return host.PathsOverlap(a, b)
 }
 
 const codexShellCommand = `(?i)(?:^|[\s;&|()])(?:command\s+|sudo\s+|env\s+)*(?:/[^\s;&|()]*/)?`

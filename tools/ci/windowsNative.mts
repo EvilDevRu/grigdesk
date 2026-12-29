@@ -140,10 +140,13 @@ async function stageServer(
   root: string, target: WindowsTarget, plan: PackageIdentity, env: NodeJS.ProcessEnv, crossNode?: string,
 ): Promise<void> {
   const files = ['server/src', 'server/seed', 'server/build',
+    'server/scripts/externalCliLease.mts', 'server/scripts/minimaxRunner.mts',
+    'server/scripts/minimaxContainer.mts',
+    'server/scripts/deepseekStatusMcp.mts', 'server/scripts/factoryRunnerModels.mts',
     'server/deepseek-runtime-contract.json', 'server/deepseek-host-contract.json',
     'server/deepseek-distribution.json',
     'server/package.json', 'server/package-lock.json', 'shared', 'cli/darwinBuildProcesses.ts',
-    'deploy', 'docs/grigdesk/guide',
+    'deploy', 'engine/lib/delivery_contract.py', 'docs/grigdesk/guide',
     'docs/engine', 'docs/README.md', 'server/requirements-media.txt', 'VERSION'];
   const runtime = path.join(root, 'runtime');
 

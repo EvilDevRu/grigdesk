@@ -43,6 +43,16 @@ Ed25519-подпись описи и хеши каждого компонент�
 для этой платформы нет нативной проверки интерфейса. Профильным хукам,
 которые используют Bash, нужен Git for Windows.
 
+Для [MiniMax Code](../chat/minimax-executor.md) в архиве есть `externalCliLease.mts`,
+`minimaxRunner.mts`, `minimaxContainer.mts`, `factoryRunnerModels.mts` и
+`deepseekStatusMcp.mts` в `server/scripts` корня серверного комплекта.
+Защищённые файлы задания и ответа читает и записывает поставляемая `factory.exe`.
+В `engine/lib` поставляется `delivery_contract.py`. При продолжении попытки
+сервер проверяет физический каталог движка и [записи закрепления](server-binary-cache.md).
+Для [подготовки этапов](../guide/ru/minimax.md) в `server/build/minimax` поставляются
+`Dockerfile`, `package.json` и `package-lock.json`. Образ в установщик не входит.
+Серверный ZIP не устанавливает Docker и сам npm-пакет MiniMax Code.
+
 ## Локальная сборка из Linux
 
 На Linux x64 откройте «Дистрибутив → Windows x64» или выполните

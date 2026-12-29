@@ -6,6 +6,9 @@ import { createAcpClient, initializeAcp } from '../acp/client.ts';
 import type { WorkIpc } from '../executors/workIpc.ts';
 import type { PluginCommandRunner } from '../packageInstall/runCommand.ts';
 import { findMinimaxCredentialFile } from './credentials.ts';
+import {
+  dockerMinimaxAgent, dockerMinimaxCommand, type MinimaxDocker, watchMinimaxContainer,
+} from './factoryDocker.ts';
 import type { MinimaxLaunch } from './launch.ts';
 import { assertMinimaxAgent } from './runtime.ts';
 
@@ -74,14 +77,18 @@ export interface MinimaxFactoryRoots {
   state: string;
   home: string;
   mode: 'state-only' | 'workspace-write';
+  docker?: MinimaxDocker;
 }
 
-interface AgentInput {
+export interface MinimaxAgentInput {
   bin: string;
   home: string;
   cwd: string;
   runtimeHome: string;
-  ipc?: Pick<WorkIpc, 'socketPath' | 'mcpServer'>;
+  ipc?: Pick<WorkIpc, 'socketPath' | 'mcpServer' | 'nonce'> & {
+    relay: (request: unknown) => Promise<unknown>;
+  };
+  docker?: MinimaxDocker;
 }
 
 /**
@@ -89,14 +96,34 @@ interface AgentInput {
  * В пустой namespace нельзя целиком примонтировать /, системный каталог или /tmp.
  */
 async function assertRoot(directory: string) {
+  const windows = process.platform === 'win32';
+  const system = windows
+    ? [process.env.SystemRoot, process.env.ProgramFiles, process.env.ProgramData]
+      .filter((entry): entry is string => Boolean(entry))
+    : SYSTEM_DIRS;
+
   if (!path.isAbsolute(directory) || /[\r\n\0]/u.test(directory)
-    || ['/', '/tmp', '/home', '/tmp/home'].includes(directory)
-    || SYSTEM_DIRS.some((dir) => directory === dir || directory.startsWith(dir + '/'))
+    || path.dirname(directory) === directory
+    || windows && !/^[a-z]:\\/iu.test(directory)
+    || ['/tmp', '/home', '/tmp/home', '/private/tmp', '/Users', '/System'].includes(directory)
+    || system.some((dir) => containsPath(dir, directory))
     || await fs.realpath(directory) !== directory || !(await fs.stat(directory)).isDirectory()) {
     throw Object.assign(new Error('MiniMax Code требует отдельного физического каталога.'), {
       code: 'minimax_roots_invalid',
     });
   }
+}
+
+/**
+ * path.relative учитывает том и разделитель Windows. Для каталогов macOS
+ * консервативно сравниваем и регистр, чтобы не раскрыть соседний корень.
+ */
+function containsPath(root: string, file: string) {
+  const normalize = (value: string) => process.platform === 'darwin'
+    ? value.normalize('NFD').toLowerCase() : value;
+  const relative = path.relative(normalize(root), normalize(file));
+
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
 /**
@@ -138,7 +165,8 @@ async function baseSandbox(network: boolean) {
  * Читаем только признак входа, содержимое auth.json нужно исключительно CLI.
  */
 export async function minimaxAccount(env: NodeJS.ProcessEnv) {
-  const home = env.GRIGDESK_MINIMAX_HOME || env.MINIMAX_DATA_DIR || path.join(env.HOME ?? '', '.minimax');
+  const home = env.GRIGDESK_MINIMAX_HOME || env.MINIMAX_DATA_DIR
+    || path.join(env.HOME || env.USERPROFILE || '', '.minimax');
 
   const present = await fs.lstat(home).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') {
@@ -177,20 +205,32 @@ function installationRoot(bin: string) {
  * mcode видит пустую рабочую папку, одноразовую конфигурацию и выданный MCP.
  * Настоящий auth нужен для обновления входа и lock, при пробе он не монтируется.
  */
-export async function buildMinimaxFactoryLaunch(input: AgentInput): Promise<MinimaxLaunch> {
+export async function buildMinimaxFactoryLaunch(input: MinimaxAgentInput): Promise<MinimaxLaunch> {
   const { bin, home, cwd, runtimeHome, ipc } = input;
-  const { args, env, node } = await baseSandbox(Boolean(ipc));
-  const cliNode = process.env.GRIGDESK_MINIMAX_CLI_NODE || node;
   const config = path.join(runtimeHome, 'config.yaml');
   const install = installationRoot(bin);
 
-  if (!path.isAbsolute(bin) || await fs.realpath(bin) !== bin
-    || !path.isAbsolute(cliNode) || await fs.realpath(cliNode) !== cliNode
-    || !(await fs.stat(cliNode)).isFile()) {
+  if (!path.isAbsolute(bin) || await fs.realpath(bin) !== bin || !(await fs.stat(bin)).isFile()) {
     throw new Error('Нужен физический путь к MiniMax Code.');
+  }
+  if (ipc) {
+    await assertRoot(path.join(home, 'auth'));
   }
 
   await fs.writeFile(config, JSON.stringify(PROFILE), { flag: 'wx', mode: 0o600 });
+
+  if (input.docker) {
+    return dockerMinimaxAgent(input.docker, input, config);
+  }
+
+  const { args, env, node } = await baseSandbox(Boolean(ipc));
+  const cliNode = process.env.GRIGDESK_MINIMAX_CLI_NODE || node;
+
+  if (!path.isAbsolute(cliNode) || await fs.realpath(cliNode) !== cliNode
+    || !(await fs.stat(cliNode)).isFile()) {
+    throw new Error('Нужен физический путь к Node.');
+  }
+
   args.push('--ro-bind', cliNode, CLI_NODE, '--ro-bind', install, install,
     '--perms', '0700', '--tmpfs', home,
     '--ro-bind', config, path.join(home, 'config.yaml'), '--dir', cwd);
@@ -202,8 +242,6 @@ export async function buildMinimaxFactoryLaunch(input: AgentInput): Promise<Mini
     if (!helper || !path.isAbsolute(helper)) {
       throw new Error('Рабочий MCP MiniMax недоступен.');
     }
-
-    await assertRoot(auth);
 
     for (const file of [ipc.mcpServer.command, helper, path.dirname(ipc.socketPath)]) {
       args.push('--ro-bind', file, file);
@@ -231,16 +269,26 @@ export async function buildMinimaxFactoryLaunch(input: AgentInput): Promise<Mini
  * Проба проходит ту же инициализацию и проверку версии с отключённой сетью.
  * До открытия сессии, подключения рабочих инструментов и вызова модели она не доходит.
  */
-export async function probeMinimaxFactory(bin: string, home: string, runtimeHome: string) {
+export async function probeMinimaxFactory(
+  bin: string, home: string, runtimeHome: string, docker?: MinimaxDocker,
+) {
   const launch = await buildMinimaxFactoryLaunch({
     bin,
     home,
     cwd: '/tmp/workspace',
     runtimeHome,
+    docker,
   });
-  const child = spawn(launch.command, launch.args, { env: launch.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(launch.command, launch.args, {
+    cwd: docker?.cwd,
+    env: launch.env,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
   const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
   const client = createAcpClient(child);
+
+  launch.container?.watch(child);
 
   // При запрете пространств имён файл bwrap существует, но запуск прерывается
   // ещё до ACP. Удерживаем только признак отказа, без текста системной ошибки.
@@ -251,15 +299,15 @@ export async function probeMinimaxFactory(bin: string, home: string, runtimeHome
   });
 
   try {
-    assertMinimaxAgent(await initializeAcp(client, 5000), true);
+    assertMinimaxAgent(await initializeAcp(client, docker ? 15000 : 5000), true);
   } finally {
     client.close();
 
-    const timer = setTimeout(() => child.kill('SIGKILL'), 1000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), docker ? 3000 : 1000);
 
     try {
       if (await closed !== 0) {
-        if (sandboxFailed) {
+        if (sandboxFailed || docker) {
           throw Object.assign(new Error('MiniMax Code не смог открыть песочницу.'), {
             code: 'minimax_sandbox_unavailable',
           });
@@ -269,6 +317,7 @@ export async function probeMinimaxFactory(bin: string, home: string, runtimeHome
       }
     } finally {
       clearTimeout(timer);
+      await launch.container?.cleanup();
     }
   }
 }
@@ -284,8 +333,8 @@ export async function assertMinimaxRoots(roots: MinimaxFactoryRoots) {
     await assertRoot(dir);
   }
 
-  if (new Set(dirs).size !== dirs.length || dirs.some((dir) =>
-    dirs.some((other) => dir.startsWith(other + '/')))) {
+  if (dirs.some((dir, index) => dirs.some((other, otherIndex) =>
+    index !== otherIndex && containsPath(other, dir)))) {
     throw Object.assign(new Error('Каталоги MiniMax Code, проекта и состояния пересекаются.'), {
       code: 'minimax_roots_invalid',
     });
@@ -299,13 +348,19 @@ export async function assertMinimaxRoots(roots: MinimaxFactoryRoots) {
 async function commandLaunch(roots: MinimaxFactoryRoots) {
   await assertMinimaxRoots(roots);
 
-  const { args, env } = await baseSandbox(false);
   const { state, worktree, mode } = roots;
   const writable = mode === 'workspace-write';
   const cwd = writable ? worktree : state;
   const logs = path.join(state, 'logs');
 
   await assertRoot(logs);
+
+  if (roots.docker) {
+    return dockerMinimaxCommand(roots.docker, roots);
+  }
+
+  const { args, env } = await baseSandbox(false);
+
   args.push(writable ? '--bind' : '--ro-bind', worktree, worktree, '--bind', state, state,
     '--tmpfs', logs, '--remount-ro', logs);
 
@@ -326,6 +381,9 @@ async function commandLaunch(roots: MinimaxFactoryRoots) {
   args.push('--remount-ro', '/', '--chdir', cwd, '--');
 
   return {
+    command: BWRAP,
+    cwdReal: undefined,
+    cleanup: undefined,
     args,
     env: {
       ...env,
@@ -337,41 +395,84 @@ async function commandLaunch(roots: MinimaxFactoryRoots) {
 }
 
 /**
- * Процесс принадлежит той же сессии Go. Завершение bwrap уничтожает PID namespace,
- * включая потомков оболочки. Оба потока ограничены, stdin закрыт сразу.
+ * После отмены дожидаемся закрытия клиента, затем проверяем контейнер в демоне.
+ * У bwrap вместе с процессом закрывается и его пространство PID.
  */
 export function minimaxCommandRunner(roots: MinimaxFactoryRoots): PluginCommandRunner {
   return async (file, argv, options) => {
     const launch = await commandLaunch(roots);
+    const args = roots.docker ? launch.args : [...launch.args, file, ...argv];
 
     options.signal?.throwIfAborted();
 
-    return new Promise((resolve) => {
-      const child = execFile(BWRAP, [...launch.args, file, ...argv], {
+    return new Promise<Awaited<ReturnType<PluginCommandRunner>>>((resolve) => {
+      const child = execFile(launch.command, args, {
+        cwd: launch.cwdReal,
         env: launch.env,
+        windowsHide: true,
         timeout: options.timeoutMs,
         killSignal: 'SIGKILL',
-        signal: options.signal,
         maxBuffer: OUTPUT_LIMIT,
         encoding: 'utf8',
       }, (error, stdout, stderr) => {
+        options.signal?.removeEventListener('abort', stop);
+
         const aborted = options.signal?.aborted === true;
         const overflow = error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+        const failed = roots.docker && error?.code === 125;
 
         resolve({
           code: error ? Number(error.code) || 1 : 0,
           signal: error?.signal ?? null,
           aborted,
-          timedOut: !aborted && !overflow && error?.killed === true,
+          timedOut: !aborted && !overflow
+            && (error?.killed === true || !!roots.docker && error?.code === 124),
           stdout,
-          stderr,
+          stderr: failed ? 'Не удалось выполнить команду в контейнере MiniMax Code.' : stderr,
           stdoutTruncated: overflow && Buffer.byteLength(stdout) >= OUTPUT_LIMIT,
           stderrTruncated: overflow && Buffer.byteLength(stderr) >= OUTPUT_LIMIT,
           workspaceLimitExceeded: false,
         });
       });
+      const stop = () => child.kill('SIGKILL');
 
-      child.stdin?.end();
-    });
+      options.signal?.addEventListener('abort', stop, { once: true });
+
+      if (roots.docker) {
+        watchMinimaxContainer(child);
+        child.stdin?.write(JSON.stringify({ argv, timeout: options.timeoutMs }) + '\n');
+      } else {
+        child.stdin?.end();
+      }
+    }).finally(launch.cleanup);
   };
+}
+
+/**
+ * Docker Desktop разрешает общие папки по отдельности. Даже после удачной пробы
+ * CLI проверяем доступность проекта и состояния из другой песочницы до отправки задачи.
+ */
+export async function checkMinimaxCommandMounts(roots: MinimaxFactoryRoots, signal: AbortSignal) {
+  if (!roots.docker) {
+    return;
+  }
+
+  const command = [
+    'set -e',
+    'test -r "$GRIGDESK_WORKTREE" && test -x "$GRIGDESK_WORKTREE" || exit 1',
+    'test -w "$STATE_DIR"',
+    'test ! -e "$STATE_DIR/logs/runs"',
+    roots.mode === 'state-only' ? 'test ! -w "$GRIGDESK_WORKTREE"' : 'test -w "$GRIGDESK_WORKTREE"',
+  ].join('\n');
+  const result = await minimaxCommandRunner(roots)('/bin/bash', [
+    '--noprofile', '--norc', '-c', command,
+  ], { timeoutMs: 15000, signal });
+
+  signal.throwIfAborted();
+
+  if (result.code !== 0 || result.timedOut) {
+    throw Object.assign(new Error('Проверьте доступ Docker к папкам проекта и состояния.'), {
+      code: 'minimax_mounts_unavailable',
+    });
+  }
 }

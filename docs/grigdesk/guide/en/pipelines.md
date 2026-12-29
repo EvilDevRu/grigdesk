@@ -189,8 +189,9 @@ in the fields below the tiles.
 Choices save immediately. From profile restores current project inheritance independently
 for model, effort and speed. The app explains which selection needs correction, and each
 field label has a tooltip for its source.
-[MiniMax Code](minimax.md) requires Linux with bubblewrap, a supported `mcode` version,
-and a signed-in subscription account. Commands run without network access. M4 and
+[MiniMax Code](minimax.md) uses bubblewrap on a Linux server or Docker Desktop with the
+`grigdesk-minimax:1` image on macOS and Windows. Use a supported `mcode` version and
+sign in to your subscription account. Commands run without network access. M4 and
 M3.1-Flash support effort selection. M3 runs without an effort setting. After the task
 has been sent, it will not be retried automatically on a fallback executor.
 [Qwen](qwen.md) lists effort levels for the selected model and connection. Unset uses the

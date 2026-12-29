@@ -8,6 +8,8 @@ import type { FactoryEngineProtocol } from './factoryRuntime.ts';
 
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
 import type { DirectoryLockOptions } from '../../../shared/node/directoryLock.ts';
+import { windowsProcessHelper } from '../../../shared/node/windowsProcessIdentity.ts';
+import { readWindowsProtectedFile } from '../../../shared/node/windowsProtectedFiles.ts';
 import {
   PACKAGE_ID,
   RUNTIME_TOKEN,
@@ -228,8 +230,10 @@ export async function assertPhysicalRuntimePath(file: string, directory = true):
   }
 
   const stat = await fs.lstat(file);
+  const executable = process.platform === 'win32'
+    ? path.extname(file).toLowerCase() === '.exe' : (stat.mode & 0o111) !== 0;
 
-  if (directory ? !stat.isDirectory() : !stat.isFile() || (stat.mode & 0o111) === 0) {
+  if (directory ? !stat.isDirectory() : !stat.isFile() || !executable) {
     throw runtimeError('factory_runtime_pin_invalid');
   }
 }
@@ -512,6 +516,15 @@ export async function reserveFactoryRuntime(input: FactoryRuntimeRoots & Factory
  */
 async function readTrustedFile(file: string): Promise<Buffer> {
   await assertPhysicalRuntimePath(path.dirname(file));
+
+  if (process.platform === 'win32') {
+    await fs.lstat(file);
+
+    return readWindowsProtectedFile(windowsProcessHelper(), file, 'immutable', 1024 * 1024)
+      .catch(() => {
+        throw runtimeError('factory_runtime_attempt_invalid');
+      });
+  }
 
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 

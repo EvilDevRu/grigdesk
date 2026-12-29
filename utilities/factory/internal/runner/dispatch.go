@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -400,11 +401,14 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 			path = filepath.Join(filepath.Dir(req.FactoryHome), "bin", "deepseek")
 		case "minimax":
 			path, _ = exec.LookPath("mcode")
+			if runtime.GOOS == "windows" && filepath.IsAbs(path) {
+				path = filepath.Join(filepath.Dir(path), "node_modules", "@minimax-ai", "code", "cli.js")
+			}
 		default:
 			path, _ = exec.LookPath(id)
 		}
 	}
-	path, err = existingExecutable(path)
+	path, err = providerExecutable(id, path)
 	if err != nil {
 		return Candidate{}, err
 	}

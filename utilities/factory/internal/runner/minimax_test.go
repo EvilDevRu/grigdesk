@@ -20,7 +20,7 @@ import (
 func minimaxFixture(t *testing.T) (DispatchRequest, func(string)) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
-		t.Skip("Для MiniMax pipeline требуется Linux")
+		t.Skip("Фикстура проверяет вариант изоляции MiniMax через bubblewrap на Linux")
 	}
 	if err := exec.Command("/usr/bin/bwrap", "--unshare-net", "--ro-bind", "/", "/", "--", "/bin/true").Run(); err != nil {
 		t.Skipf("Нет доступного bubblewrap: %v", err)

@@ -51,7 +51,7 @@ import { discoverExternalCli } from '../../lib/providerInstall/inventory.ts';
 import { runtimeInstallationRoot, runtimeRoot } from '../../lib/runtimePaths.ts';
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import { artifactsPath } from '../../../../shared/runtime/dataHome.ts';
-import { resolveUserCliEnvironment } from '../../lib/providerInstall/userCliEnvironment.ts';
+import { resolveExternalCliEnvironment } from '../../lib/providerInstall/userCliEnvironment.ts';
 import type { ExternalCliInventory } from '../../../../shared/chat/providerInstallationInventory.ts';
 
 // Серверный config в объёме, который читает реестр. Полная его форма объявлена
@@ -283,7 +283,7 @@ async function providersModule(
         let environment: ExternalCliInventory['environment'];
 
         try {
-          const shell = await resolveUserCliEnvironment({
+          const shell = await resolveExternalCliEnvironment({
             env: serviceEnv,
             cliName: external.binName,
             scratch: path.join(opts.providerInstall?.artifactsDir

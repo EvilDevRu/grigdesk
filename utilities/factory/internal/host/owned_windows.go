@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 	"unsafe"
@@ -19,9 +21,28 @@ type jobAccounting struct {
 
 var getProcessIDOfThread = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIdOfThread")
 
+// PermitChild закрывает Unix-протокол и обслуживает Windows-обёртку внешних CLI.
+// Job охватывает и владельца lease, и CLI с его дочерними инструментами.
 func PermitChild(args []string) (bool, int) {
 	if len(args) > 0 && args[0] == "_factory-permit-exec" {
 		return true, 126
+	}
+	if len(args) > 0 && args[0] == "_windows-cli-job" {
+		if len(args) < 3 || !filepath.IsAbs(args[1]) || filepath.Clean(args[1]) != args[1] {
+			return true, 2
+		}
+		stat, err := os.Stat(args[1])
+		if err != nil || !Executable(args[1], stat) {
+			return true, 126
+		}
+		result := RunProcess(context.Background(), Process{
+			Path: args[1], Args: args[2:], Env: os.Environ(), Owned: true,
+			Stdin: os.Stdin, StdoutSink: os.Stdout, StderrSink: os.Stderr,
+		})
+		if !result.OwnedTreeClosed {
+			return true, 78
+		}
+		return true, result.RC
 	}
 
 	return false, 0
@@ -143,11 +164,13 @@ func startProcessJob(ctx context.Context, job, process windows.Handle, pid int, 
 	if err := windows.AssignProcessToJobObject(job, process); err != nil {
 		return err
 	}
-	leader, err := windowsIdentity(pid)
-	if err != nil {
-		return err
-	}
+	// Идентификатор загрузки нужен для публикуемого владельца. Одноразовый
+	// процесс без записи удерживается ядром через открытые handle процесса и Job.
 	if record != nil {
+		leader, err := windowsIdentity(pid)
+		if err != nil {
+			return err
+		}
 		if err := record(TreeOwner{Leader: leader}); err != nil {
 			return err
 		}

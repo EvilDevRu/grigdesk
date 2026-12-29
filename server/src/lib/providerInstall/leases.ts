@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import { readDarwinProcessCensus, readDarwinProcessIdentity } from '../../../../shared/node/processIdentity.ts';
+import { readWindowsProcessStart } from '../../../../shared/node/windowsProcessIdentity.ts';
 import {
   acquireDirectoryLock, processOwnerState, type DirectoryLockOwner,
 } from '../../../../shared/node/directoryLock.ts';
@@ -56,6 +57,20 @@ const fieldsOf = (stat: string): string[] => stat.slice(stat.lastIndexOf(')') + 
  * Ошибка чтения владельца запрещает допуск, а не превращается в пустую блокировку.
  */
 async function identity(pid: number, token: string): Promise<DirectoryLockOwner> {
+  if (process.platform === 'win32') {
+    const { starttime } = await readWindowsProcessStart(pid);
+
+    if (!starttime) {
+      throw new Error('Не удалось установить владельца CLI lease');
+    }
+
+    return {
+      pid,
+      starttime,
+      token,
+    };
+  }
+
   if (process.platform === 'darwin') {
     const owner = await readDarwinProcessIdentity(pid);
 
@@ -87,6 +102,10 @@ async function identity(pid: number, token: string): Promise<DirectoryLockOwner>
 async function sessionAlive(record: LeaseRecord): Promise<boolean> {
   if (record.sessionId === null) {
     return false;
+  }
+  if (process.platform === 'win32') {
+    // У Windows Job нет POSIX SID. Неизвестную запись старой сессии не снимаем.
+    return true;
   }
 
   if (process.platform === 'darwin') {
@@ -398,6 +417,13 @@ function leasePaths(input: { directory: string; providerId: string }): {
  * из-за возраста, даже если цифра окажется заниженной.
  */
 async function ownerAgeSeconds(owner: DirectoryLockOwner): Promise<number> {
+  if (process.platform === 'win32') {
+    // Win32 FILETIME отсчитывает интервалы по 100 нс с 1601 года.
+    const elapsed = Date.now() / 1000 - (Number(owner.starttime) / 10_000_000 - 11_644_473_600);
+
+    return Number.isFinite(elapsed) && elapsed > 0 ? Math.floor(elapsed) : 0;
+  }
+
   if (process.platform === 'darwin') {
     const state = await readDarwinProcessIdentity(owner.pid);
     const seconds = Date.now() / 1000 - Number(owner.starttime) / 1_000_000;
@@ -512,6 +538,19 @@ async function terminateHolderGroup(record: LeaseRecord): Promise<void> {
  * Свёрка starttime перед каждым сигналом исключает переиспользованный PID.
  */
 async function signalHolderProcesses(record: LeaseRecord, signal: NodeJS.Signals): Promise<void> {
+  if (process.platform === 'win32') {
+    // Смерть helper-а закрывает его Job, включая CLI и инструменты.
+    if (await processOwnerState(record.owner) === 'alive') {
+      try {
+        process.kill(record.owner.pid, signal);
+      } catch {
+        // Процесс успел завершиться. Состояние повторно проверяется вызывающим.
+      }
+    }
+
+    return;
+  }
+
   for (const owner of [record.owner, ...(record.child ? [record.child] : [])]) {
     const stat = await fs.readFile(`/proc/${owner.pid}/stat`, 'utf8').catch(() => null);
     const starttime = stat ? fieldsOf(stat)[19] : null;

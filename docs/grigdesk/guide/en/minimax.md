@@ -6,33 +6,54 @@ by the agent itself and continued by its session identifier.
 
 ## Installation and sign-in
 
+Install `mcode` on the computer running the **GrigDesk server**. Chat only needs the CLI
+and a signed-in account. Docker is required for pipeline stages on macOS and Windows.
+
 1. Open **Settings → Executors → MiniMax Code**.
-2. Click **Install**: GrigDesk installs the `@minimax-ai/code` npm package and finds the
-   `mcode` command. You need Node.js with headers and access to the npm registry and
-   `npmmirror.com` (the agent’s ready-made database module comes from there). If setup
-   reports that npm or Node.js is unavailable, click **Open in terminal** in the
-   installation dialog or on the card and run the official installer command shown.
-3. Sign in from a terminal with `mcode login --region global`. For a mainland China
-   account pass `--region cn`: open the link from the terminal and confirm the code.
-4. Refresh the card: the state changes to “Host CLI (mcode login)”.
+2. On Linux, click **Install**. Automatic setup requires Bash, npm, Node.js with headers,
+   and access to the npm registry and `npmmirror.com`. GrigDesk checks SQLite with
+   an in-memory database. If npm or Node.js is unavailable, click **Open in terminal**
+   and run the official installer command shown.
+3. On macOS and Windows, install a current release of Node.js 24 with npm and run
+   the command on the card in a terminal on the server. On macOS, use
+   `npm install -g @minimax-ai/code@0.9.3 --include=optional "--allow-scripts=@minimax-ai/code,better-sqlite3"`.
+   In PowerShell, use `npm.cmd` in place of `npm`. Restart the server after changing PATH.
+4. Run `mcode login --region global` or `mcode.cmd login --region global` in PowerShell.
+   For an account in mainland China, use `--region cn`. Open the link printed in the
+   terminal and confirm the code.
+5. Refresh the card. It should show “Host CLI (mcode login)”. Refresh the card again
+   after signing out to see the current status.
 
-During installation GrigDesk checks SQLite with an in-memory database. If the check
-fails, reinstall the CLI and check that npm allows the installation scripts for
-`@minimax-ai/code` and `better-sqlite3`.
+For a custom installation, set `GRIGDESK_MINIMAX_BIN` on the server. Provide the
+absolute path to `mcode` on macOS or to `node_modules\@minimax-ai\code\cli.js` under
+the global npm directory on Windows. The server needs `node.exe` on its PATH.
 
-Refresh the card again after signing out of MiniMax Code. If there are no active
-profiles, the card will prompt you to sign in.
-
-If you set a different agent data folder (the `GRIGDESK_MINIMAX_HOME` variable), run the
-sign-in command with the same folder: prefix it with `MINIMAX_DATA_DIR=<folder>`.
+If you set `GRIGDESK_MINIMAX_HOME` on the server, select the same folder before signing in
+with `export MINIMAX_DATA_DIR='/path/to/folder'` or `$env:MINIMAX_DATA_DIR = 'C:\MiniMax'`
+in PowerShell. Keep the profile on a local disk that supports hard links. If SQLite is busy,
+close other `mcode` sessions and check that the data folder is accessible.
 
 ## Pipeline stages
 
-On Linux with a working `/usr/bin/bwrap` (bubblewrap), MiniMax Code can be the primary
-or fallback executor for a [pipeline](pipelines.md). Supported `mcode` versions are 0.8.8,
-0.9.2, and 0.9.3. Select a global npm installation that GrigDesk recognizes on the
-executor card and sign in to your subscription account. At launch,
-GrigDesk checks local sign-in status and the CLI version without calling the model.
+MiniMax Code can be the primary or fallback [pipeline](pipelines.md) executor.
+Use a global npm installation of `mcode` 0.8.8, 0.9.2, or 0.9.3 and sign in to a subscription account.
+
+- Linux uses `/usr/bin/bwrap` (bubblewrap) by default.
+- On macOS and Windows, start Docker Desktop in Linux container mode. Allow Docker to
+  access the server, project, stage state, CLI, and MiniMax profile directories.
+  On Windows, keep stage state on a local NTFS volume. If your pipeline profile
+  includes Bash scripts, install Git for Windows.
+  Build the image once on the server using the `server/build/minimax` folder from
+  your GrigDesk installation. On Windows, look under the installed application's
+  `server` directory. On macOS, look in the server resources. In the directory
+  containing the `Dockerfile`, run `docker build -t grigdesk-minimax:1 .`
+  The build requires internet access.
+
+GrigDesk checks sign-in, version, and isolation before contacting the model.
+If Docker or the local image is missing, GrigDesk reports the problem. It never pulls
+the image automatically or runs commands without isolation. In Docker, commands use
+Bash and Linux paths. The project is mounted at `/workspace` and artifacts at `/state`.
+The stage browser requires a Linux server.
 
 Open the node and choose **Executors → MiniMax Code**. The default model is MiniMax-M4.
 M4 and M3.1-Flash offer five effort levels from `low` to `max`. Leave M3 at Unset.

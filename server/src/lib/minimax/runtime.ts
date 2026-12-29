@@ -265,6 +265,20 @@ function assertAttachmentPaths(attachmentPaths: readonly string[], chatsDir: str
  * дописывает общий catch хода.
  */
 function asTurnError(error: unknown): unknown {
+  // mcode сообщает о блокировке SQLite внутри data.details. Там же находится
+  // полный путь личного профиля, поэтому выводим только известную причину.
+  if (error instanceof AcpRpcError && error.code === -32603) {
+    const details = (error.data as { details?: unknown } | null)?.details;
+
+    if (typeof details === 'string'
+      && details.startsWith('current_local_runtime_v2_migration_failed:sqlite:runtime-state:open:EBUSY:')) {
+      return Object.assign(new Error('MiniMax Code не смог открыть SQLite. '
+        + 'Закройте другие сеансы mcode и проверьте, что папка данных доступна на локальном диске.'), {
+        code: 'minimax_storage_busy',
+      });
+    }
+  }
+
   const auth = error instanceof AcpRpcError
     && error.code === AUTH_REQUIRED_CODE
     && /authentication required/iu.test(error.message);
@@ -479,7 +493,9 @@ export async function runMinimaxTurn({
     cwd,
     env,
   });
-  const sessionMcpServers = mcpServers.filter((entry) => typeof entry?.name === 'string');
+  const container = deps.factory ? launch.container : undefined;
+  const sessionMcpServers = container?.mcpServer
+    ? [container.mcpServer] : mcpServers.filter((entry) => typeof entry?.name === 'string');
   const descriptors = Array.isArray(workTools?.descriptors) ? workTools.descriptors : [];
   const workNames = new Set(descriptors
     .map((descriptor) => String(descriptor?.name || ''))
@@ -575,6 +591,7 @@ export async function runMinimaxTurn({
     const proc = spawnProcess(launch.command, launch.args, {
       cwd: launch.cwdReal,
       env: launch.env,
+      windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stderrTail = '';
@@ -583,6 +600,7 @@ export async function runMinimaxTurn({
       stderrTail = `${stderrTail}${String(chunk || '')}`.slice(-8_000);
     };
 
+    container?.watch(proc);
     proc.stderr?.on('data', onStderr);
 
     const exit = observeExit(proc);
@@ -731,6 +749,10 @@ export async function runMinimaxTurn({
       // метод отклоняется ошибкой, рабочие инструменты не спрашиваются второй раз,
       // а запрещённая настройкой команда закрывается до показа человеку.
       async onReverseRequest(method, value) {
+        if (method === 'grigdesk/minimax/work' && container?.relay) {
+          return container.relay(value);
+        }
+
         if (method !== 'session/request_permission') {
           throw new Error(`ACP reverse method не разрешён: ${method}`);
         }
@@ -860,7 +882,7 @@ export async function runMinimaxTurn({
         id ? 'session/resume' : 'session/new',
         {
           ...(id ? { sessionId: id } : {}),
-          cwd: launch.cwdReal,
+          cwd: container?.cwd ?? launch.cwdReal,
           mcpServers: !id && confirmNew ? [] : sessionMcpServers,
         },
         SESSION_TIMEOUT_MS,
@@ -1101,6 +1123,7 @@ export async function runMinimaxTurn({
       await shutdown?.();
     } finally {
       onInTurnAvailability?.({ available: false, reason: 'not_ready' });
+      await container?.cleanup();
     }
   }
 }

@@ -2,6 +2,21 @@
   "schema": 1,
   "entries": [
     {
+      "source": "server/build/minimax/Dockerfile",
+      "target": "server/build/minimax/Dockerfile",
+      "kind": "file"
+    },
+    {
+      "source": "server/build/minimax/package.json",
+      "target": "server/build/minimax/package.json",
+      "kind": "file"
+    },
+    {
+      "source": "server/build/minimax/package-lock.json",
+      "target": "server/build/minimax/package-lock.json",
+      "kind": "file"
+    },
+    {
       "source": "VERSION",
       "target": "VERSION",
       "kind": "file"

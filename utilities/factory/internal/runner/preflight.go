@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -111,9 +112,15 @@ func probeProvider(ctx context.Context, candidate Candidate) error {
 	}
 	path, args = candidate.Run.External.command(path, args)
 	env := metadataEnvironment(candidate.Provider, candidate.Run.Environment)
+	timeout := 8 * time.Second
+	if candidate.Provider == "minimax" && (runtime.GOOS != "linux" ||
+		slices.Contains(env, "GRIGDESK_MINIMAX_SANDBOX=docker")) {
+		// Локальному движку контейнеров нужно время на создание первой песочницы.
+		timeout = 30 * time.Second
+	}
 	result := host.RunProcess(ctx, host.Process{Path: path, Args: args,
 		Env:     candidate.Run.External.withEnvironment(env),
-		Timeout: 8 * time.Second, Limit: 64 * 1024, Owned: candidate.Provider == "minimax"})
+		Timeout: timeout, Limit: 64 * 1024, Owned: candidate.Provider == "minimax"})
 	if candidate.Provider == "glm" && result.RC == 1 && !result.OutputOverflow {
 		if incompatibleGLM(result.Stderr) {
 			return &AdapterError{Code: 4, Marker: "RUNNER_SUPPLY_INCOMPATIBLE=glm"}
@@ -173,7 +180,8 @@ func metadataEnvironment(provider string, environment []string) []string {
 		}
 		nativeHome := (provider == "codex" && key == "CODEX_HOME") ||
 			(provider == "claude" && key == "CLAUDE_CONFIG_DIR") ||
-			(provider == "minimax" && (key == "GRIGDESK_MINIMAX_HOME" || key == "MINIMAX_DATA_DIR"))
+			(provider == "minimax" && (key == "GRIGDESK_MINIMAX_HOME" || key == "MINIMAX_DATA_DIR" ||
+				key == "GRIGDESK_MINIMAX_SANDBOX"))
 		if systemRunnerEnv(key) || nativeHome || slices.Contains([]string{
 			"GRIGDESK_HOME", "GRIGDESK_GLM_API_MODE", "GRIGDESK_DEEPSEEK_RUNTIME_MODE",
 			"GRIGDESK_QWEN_HOME", "GRIGDESK_QWEN_CONFIG_ROOT", "PYTHONDONTWRITEBYTECODE",

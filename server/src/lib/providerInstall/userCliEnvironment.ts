@@ -6,6 +6,7 @@ import {
   captureUserCliParent, decodeUserCliParent, USER_CLI_PARENT_KEY,
 } from '../../../../shared/node/userCliParentEnvironment.ts';
 import { resolveBashShell, runBashCommand, type BashCommandState } from './bashEnvironment.ts';
+import { desktopCliEnvironment } from './desktopCli.ts';
 import {
   InstallEnvironmentError, readGlobalPrefix, resolveExternalRuntime, resolveNpmNodeOptions,
   selectInstallPrefix, type InstallRoots,
@@ -60,8 +61,10 @@ function cleanEnvironment(input: NodeJS.ProcessEnv): Record<string, string> {
   const env: Record<string, string> = {};
 
   for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined && !DENY.has(key) && !key.startsWith('GRIGDESK_')
-      && !key.startsWith('BASH_FUNC_')) {
+    const name = process.platform === 'win32' ? key.toUpperCase() : key;
+
+    if (value !== undefined && !DENY.has(name) && !name.startsWith('GRIGDESK_')
+      && !name.startsWith('BASH_FUNC_')) {
       env[key] = value;
     }
   }
@@ -286,6 +289,37 @@ export function ptyStartEnvironment(input: NodeJS.ProcessEnv): Record<string, st
   }
 
   return env;
+}
+
+/**
+ * Готовый MiniMax Code на настольном хосте не требует Bash. Доступ к нему
+ * не меняет правила подтверждения окружения для установки и обновления CLI.
+ */
+export async function resolveExternalCliEnvironment(input: UserCliEnvironmentInput) {
+  const platform = process.platform;
+
+  if (input.cliName === 'mcode' && (platform === 'win32'
+    || platform === 'darwin' && !await resolveBashShell(input.env))) {
+    const env = ptyStartEnvironment(input.env);
+
+    if (platform === 'win32') {
+      // Копия process.env теряет нечувствительность к регистру ключей Windows.
+      const pathKey = Object.keys(input.env).find((key) => key.toUpperCase() === 'PATH');
+      const parent = decodeUserCliParent(input.env[USER_CLI_PARENT_KEY] ?? captureUserCliParent(input.env));
+
+      for (const key of Object.keys(env)) {
+        if (key.toUpperCase() === 'PATH' && key !== 'PATH') {
+          delete env[key];
+        }
+      }
+
+      env.PATH = parent?.path ?? (pathKey ? input.env[pathKey] : '') ?? '';
+    }
+
+    return desktopCliEnvironment(env, env.PATH ?? '', platform);
+  }
+
+  return resolveUserCliEnvironment(input);
 }
 
 /**
