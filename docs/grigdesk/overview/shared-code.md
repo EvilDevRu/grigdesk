@@ -82,6 +82,8 @@ TypeScript должны согласовываться с API. Их совмес
 остальные запросы используют `ChatRequestDetails`. В обоих местах `ChatRequestForm` использует
 `ChatRequestOption` для выбора ответа. `ChatRequestFooter` закрепляет прогресс и действия
 под прокручиваемыми вопросами. Черновики ответов хранятся в `ChatRequests`.
+`ChatWheelHandler` обслуживает прокрутку ленты и областей карточки SSH.
+Он дополняет штатную прокрутку Qt для тачпадов, передающих только смещение в пикселях без фазы.
 `components/GrigDeskMark.qml` выводит [«Стрижа»](qt-client.md#окно) через `Glyph` в цвете
 `Skin.colors.accent`. Градиент в `shell/WindowBar.qml` использует `Skin.colors.windowGlow`.
 В шапке подключения `shell/DesktopLogo.qml` знак соседствует с надписью

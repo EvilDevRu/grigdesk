@@ -391,6 +391,9 @@ Item {
             verify(address.mapToItem(scroll, 0, address.height).y <= 0)
             verify(scroll.mapToItem(inlinePanel, 0, scroll.height).y <= bottom)
             verify(bottom + deny.height <= inlinePanel.height)
+            const firstLine = code.cursorRectangle.height / 2
+            mouseDrag(code, 1, firstLine, code.positionToRectangle(4).x, 0, Qt.LeftButton)
+            compare(code.selectedText, "node")
             code.forceActiveFocus()
             keyClick(Qt.Key_PageDown)
             verify(scroll.contentY > 0)
@@ -398,7 +401,7 @@ Item {
             compare(scroll.contentY, scroll.contentHeight - scroll.height)
             compare(address.mapToItem(inlinePanel, 0, 0).y, top)
             compare(deny.mapToItem(inlinePanel, 0, 0).y, bottom)
-            code.select(0, 4)
+            compare(code.selectedText, "node")
             channel.copied = ""
             mouseClick(inChat("inline-requestCopy"))
             compare(channel.copied, details)

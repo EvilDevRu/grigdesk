@@ -133,7 +133,19 @@ FieldSurface {
             font.family: Skin.text.mono
             font.pixelSize: Skin.text.body
             text: preview.source
+            selectByMouse: !finger.active
             activeFocusOnTab: true
+
+            // Определяем касание до того, как TextEdit захватит жест для выделения.
+            // На гибридном экране палец листает, а мышь по-прежнему выделяет текст.
+            Item {
+                anchors.fill: parent
+                PointHandler {
+                    id: finger
+                    acceptedDevices: PointerDevice.TouchScreen
+                }
+            }
+
             Keys.onPressed: event => {
                 if (event.modifiers !== Qt.NoModifier) {
                     return
