@@ -124,6 +124,9 @@ are read-only. See [Human decisions and stops](gates.md) for acceptance and fail
 Open the run in Pipeline. Look for the button at the top right of the card.
 On a phone it appears below the task title. To find a completed run, select Finished.
 
+After you return to a stage or recover a run, the attempt stays open. If you stopped
+the run manually, find it under **Stopped**. You can close it without restarting it.
+
 - **Close pipeline** archives the run. A shared environment and the project's branches
   stay in place. If the task used an isolated working copy without a sandbox, empty
   task branches may be deleted.

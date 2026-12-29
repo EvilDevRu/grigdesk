@@ -11,8 +11,6 @@ QtObject {
         waiting: labels.pipeWait,
         completed: labels.pipeCompleted,
         abandoned: labels.pipeAbandoned,
-        recovered: labels.pipeAbandoned,
-        "human-rewind": labels.pipeAbandoned,
         held: labels.pipeHeld,
         preparing: labels.pipePreparing,
         paused: labels.pipePaused,

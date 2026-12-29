@@ -2921,6 +2921,7 @@ private slots:
                 "title": "Проверка обновления маршрута",
                 "profile": "sample",
                 "attempt": "a_11111111111111111111111111111111",
+                "result": "human-rewind",
                 "stages": ["SCOUT", "PLAN", "GATE_ACCEPT"],
                 "stageMap": {"GATE_ACCEPT": {"status": "waiting"}}
             }]

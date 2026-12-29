@@ -127,12 +127,8 @@ func (c connection) list() Page {
 	return page
 }
 
-func terminal(result string) bool {
-	return closedAttempt(result) || result == "recovered" || result == "human-rewind"
-}
-
-// Сводка даёт только ключи этапов. Дожидаемся графа для названий
-// пользовательского маршрута, текущего исполнителя и доступных команд.
+// В result могут сохраняться отметки возврата на этап и восстановления.
+// Для открытой попытки состояние определяют признаки запуска, ожидания и остановки.
 func (s summary) row(window int) Row {
 	row := Row{
 		ID:          s.Task.String(),
@@ -146,7 +142,7 @@ func (s summary) row(window int) Row {
 		Manual:      s.ManualStop,
 		Held:        s.Held,
 		Preparing:   s.HoldPending,
-		Terminal:    terminal(s.Result),
+		Terminal:    closedAttempt(s.Result),
 		Arbitrating: s.Arbitrating != nil,
 	}
 	var waiting, running, failed string

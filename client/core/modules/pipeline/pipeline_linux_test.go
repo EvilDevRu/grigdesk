@@ -95,32 +95,35 @@ func TestQueue(t *testing.T) {
             {"task":9007199254740993123,"profile":"demo","stages":["PLAN","GATE_PLAN"],
             "stageMap":{"PLAN":{"status":"done"},"GATE_PLAN":{"status":"waiting"}},
             "registry":{"secret":"private"}},
-            {"task":"12","daemonAlive":true,"silence":{"sec":65,"stage":"TESTS"}},
+            {"task":"12","result":"recovered","daemonAlive":true,"silence":{"sec":65,"stage":"TESTS"}},
             {"task":"9","daemonAlive":true,"result":"completed"},
             {"task":"4","stall":{"stage":"CHECK","title":"Проверка"}},
             {"task":"5","held":true},
             {"task":"6","holdPending":true},
-            {"task":"7","manualStop":"stopped"},
+            {"task":"7","result":"human-rewind","manualStop":"stopped"},
             {"task":"8","bootstrapStop":{"state":"waiting"}},
             {"task":"13","manualStop":"stopping","daemonAlive":true},
             {"task":"14","readOnly":true,"stages":["PLAN"],"stageMap":{"PLAN":{"status":"running"}}},
             {"task":"15","bootstrapStop":{"state":"answered"}},
             {"task":"16","stages":["GATE_PLAN"],"stageMap":{"GATE_PLAN":{"status":"wait"}}},
-            {"task":"17","stages":["TESTS"],"stageMap":{"TESTS":{"status":"failed"}}}
+            {"task":"17","stages":["TESTS"],"stageMap":{"TESTS":{"status":"failed"}}},
+            {"task":"18","result":"abandoned"}
         ],"silenceWindow":60}`)
 	})
 	page := Handle(t.Context(), port, query("list"))
 	want := []string{
 		"waiting", "running", "completed", "stopped", "held", "preparing", "stopped", "question",
-		"stopping", "archived", "answered", "waiting", "paused",
+		"stopping", "archived", "answered", "waiting", "paused", "abandoned",
 	}
 	if page.Error != "" || len(page.Rows) != len(want) || page.Rows[0].ID != sampleTask ||
 		page.Rows[0].Stage != "GATE_PLAN" || !page.Rows[1].Silent {
 		t.Fatal(page)
 	}
 	for i, state := range want {
-		if page.Rows[i].State != state {
-			t.Errorf("Состояние %d: %s", i, page.Rows[i].State)
+		row := page.Rows[i]
+		closed := state == "completed" || state == "abandoned"
+		if row.State != state || row.Terminal != closed {
+			t.Errorf("Задача %s: состояние %s, признак завершения %t", row.ID, row.State, row.Terminal)
 		}
 	}
 	if page.Rows[9].Group != "finished" || page.Rows[12].Stage != "TESTS" {
@@ -147,7 +150,7 @@ func TestTaskActivity(t *testing.T) {
 			{"task":"12","source":"OWNER","readOnly":true},
 			{"task":"13","source":"OWNER","result":"completed","daemonAlive":true},
 			{"task":"14","source":"OWNER","stages":["GATE_PLAN"],"stageMap":{"GATE_PLAN":{"status":"wait"}}},
-			{"task":"15","source":"OWNER","manualStop":"stopped"}
+			{"task":"15","source":"OWNER","result":"human-rewind","manualStop":"stopped"}
 		]}`, "OWNER", source))
 	})
 
