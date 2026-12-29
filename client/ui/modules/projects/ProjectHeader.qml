@@ -118,7 +118,7 @@ ColumnLayout {
                     symbol: "pipeline"
                 }
             ]
-            delegate: Tab {
+            delegate: ListTab {
                 required property var modelData
                 required property int index
                 title: modelData.title

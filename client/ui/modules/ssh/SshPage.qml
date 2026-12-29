@@ -46,7 +46,7 @@ Rectangle {
     }
 
     /**
-     * В узкой панели путь к другому серверу всегда открывает весь список.
+     * В узкой панели возвращаемся к выбранной вкладке без фильтра.
      * Закрываем только представление терминала, сама сессия остаётся на сервере.
      */
     function servers() {
@@ -92,6 +92,10 @@ Rectangle {
         target: pageRoot.ssh
         function onSaved() {
             pageRoot.editing = null
+            if (directory.sessionsTab) {
+                directory.switchTab(false)
+                directory.showAll()
+            }
         }
         function onOpened() {
             pageRoot.editing = null
@@ -115,7 +119,7 @@ Rectangle {
                 Layout.minimumWidth: 0
                 alignLeft: true
                 symbol: "back"
-                text: pageRoot.labels.sshServers
+                text: directory.sessionsTab ? pageRoot.labels.sshSessions : pageRoot.labels.sshServers
                 labelWeight: Skin.text.strong
                 ink: Skin.colors.ink
                 flatStyle: true

@@ -10,16 +10,31 @@ ColumnLayout {
 
     required property var pane
 
-    property var collapsed: []
+    property var collapsed: pane.memory.collapsed || []
+    property bool sessionsTab: !!pane.memory.sessionsTab
 
     readonly property var labels: pane.labels
     readonly property var ssh: pane.ssh
-    readonly property var rows: collect()
     readonly property string current: pane.host.context.project
     readonly property string filter: search.text.trim().toLowerCase()
+    readonly property var profiles: filter ? ssh.profiles.filter(matches) : ssh.profiles
+    readonly property var sessions: filter ? ssh.sessions.filter(matches) : ssh.sessions
+    readonly property var rows: collect()
+    readonly property bool canSwitch: !ssh.busy || ssh.probing
+    readonly property string pasteTab: !ssh.proposal || ssh.live || ssh.recipient ? ""
+        : ssh.sessions.length ? "sessions" : "servers"
     readonly property string problem: ssh.failure || (!ssh.selected && !ssh.target ? ssh.issue : "")
 
     spacing: Skin.space.md
+
+    // Вставка из чата может прийти до первого снимка каталога. Пока сессий
+    // нет, предлагаем вход. Обновление списка не прерывает начатый вход.
+    onPasteTabChanged: {
+        if (pasteTab && !ssh.target && !picker.profile) {
+            sessionsTab = pasteTab === "sessions"
+            showAll()
+        }
+    }
 
     function matches(item) {
         const words = [item.label, pane.address(item), item.projectId,
@@ -39,6 +54,23 @@ ColumnLayout {
     }
 
     /**
+     * Уход со вкладки закрывает форму и отменяет только проверку ключа.
+     * Во время записи решения или входа вкладки заблокированы.
+     */
+    function switchTab(live) {
+        if (!canSwitch || sessionsTab === live) {
+            return
+        }
+
+        if (ssh.target) {
+            ssh.cancelLogin()
+        }
+
+        sessionsTab = live
+        list.positionViewAtBeginning()
+    }
+
+    /**
      * Сворачивание не пересобирает модель и не сбрасывает форму в соседней группе.
      * Проверку ключа внутри скрываемой группы отменяем как при закрытии строки.
      */
@@ -52,23 +84,24 @@ ColumnLayout {
     }
 
     /**
-     * Открытые сессии отделены от сохранённых профилей. Профили текущего
-     * проекта идут первыми. Поиск сохраняет заголовок каждой непустой группы.
+     * Выбор из нескольких входов одного сервера остаётся вложенным списком.
+     * На общей вкладке сессий заголовок и счётчик уже есть в ряду вкладок.
      */
     function collect() {
-        const live = picker.profile ? picker.choices : ssh.sessions.filter(matches)
-        const rows = live.map((item, index) => ({
-            item,
-            live: true,
-            heading: index === 0,
-            count: live.length
-        }))
+        if (picker.profile || sessionsTab) {
+            const live = picker.profile ? picker.choices : sessions
 
-        if (picker.profile) {
-            return rows
+            return live.map((item, index) => ({
+                item,
+                live: true,
+                heading: !!picker.profile && index === 0,
+                count: live.length
+            }))
         }
 
-        for (const group of picker.groupByProject(ssh.profiles.filter(matches), current)) {
+        const rows = []
+
+        for (const group of picker.groupByProject(profiles, current)) {
             group.forEach((item, index) => rows.push({
                 item,
                 live: false,
@@ -117,6 +150,7 @@ ColumnLayout {
             id: search
             objectName: "dock-search"
             visible: !picker.profile
+            enabled: directory.canSwitch
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             implicitWidth: Skin.sizes.choiceWidth
@@ -136,11 +170,53 @@ ColumnLayout {
         }
     }
 
+    ColumnLayout {
+        visible: !picker.profile
+        Layout.fillWidth: true
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Skin.space.pageInset - Skin.space.md
+            Layout.rightMargin: Skin.space.md
+            spacing: Skin.space.xs
+            enabled: directory.canSwitch
+            opacity: enabled ? 1 : Skin.sizes.disabled
+            Accessible.role: Accessible.PageTabList
+
+            ListTab {
+                objectName: "ssh-servers-tab"
+                Layout.minimumWidth: 0
+                KeyNavigation.right: sessionsButton
+                compact: true
+                title: directory.labels.sshServersTab
+                number: directory.profiles.length
+                chosen: !directory.sessionsTab
+                onClicked: directory.switchTab(false)
+            }
+            ListTab {
+                id: sessionsButton
+                objectName: "ssh-sessions-tab"
+                Layout.minimumWidth: 0
+                compact: true
+                title: directory.labels.sshSessionsTab
+                number: directory.sessions.length
+                chosen: directory.sessionsTab
+                onClicked: directory.switchTab(true)
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+        }
+        Separator {
+            Layout.fillWidth: true
+        }
+    }
     Notice {
         Layout.fillWidth: true
         Layout.leftMargin: Skin.space.md
         Layout.rightMargin: Skin.space.md
-        visible: !!directory.ssh.proposal && !directory.ssh.recipient
+        visible: !!directory.pasteTab
         message: directory.labels.sshChoose
         tone: Skin.colors.accent
         closeLabel: directory.labels.cancel
@@ -165,13 +241,14 @@ ColumnLayout {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
         StateMessage {
+            objectName: "ssh-empty"
             anchors.centerIn: parent
             width: parent.width - Skin.space.section
             visible: !list.count && !directory.problem
             busy: directory.ssh.loading
             labels: directory.labels
             filtered: !!directory.filter
-            emptyText: directory.labels.sshEmpty
+            emptyText: directory.sessionsTab ? directory.labels.sshNoSessions : directory.labels.sshEmpty
         }
         delegate: Column {
             id: entry
@@ -205,16 +282,18 @@ ColumnLayout {
                     objectName: live ? "ssh-sessions" : "ssh-group-" + projectId
                     projectId: entry.live ? "" : entry.record.projectId
                     title: live ? directory.labels.sshSessions : directory.pane.project(projectId)
+                    titleWidth: live ? -1 : server.nameWidth
                     projectIcon: directory.pane.catalog.project(projectId)?.icon || ""
                     currentLabel: !live && projectId === directory.current ? directory.labels.sshCurrent : ""
                     count: entry.modelData.count
                     collapsed: entry.collapsed
-                    enabled: !entry.live && !directory.filter
-                        && (!directory.ssh.busy || directory.ssh.probing)
+                    rightPadding: (Skin.sizes.button - Skin.sizes.iconSmall) / 2
+                    enabled: !entry.live && !directory.filter && directory.canSwitch
                     onClicked: directory.toggle(projectId)
                 }
             }
             SshRow {
+                id: server
                 visible: !entry.collapsed
                 width: parent.width - 2 * x
                 x: Skin.space.md
@@ -251,6 +330,8 @@ ColumnLayout {
         target: directory.pane.host
         function onLeaving() {
             directory.pane.memory.search = search.text
+            directory.pane.memory.sessionsTab = directory.sessionsTab
+            directory.pane.memory.collapsed = directory.collapsed
         }
     }
 }

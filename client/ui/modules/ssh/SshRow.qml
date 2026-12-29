@@ -16,22 +16,20 @@ ItemDelegate {
     required property bool connected
 
     readonly property string title: live ? pane.title(record) : record.label
+    readonly property alias nameWidth: name.width
     readonly property string detail: pane.address(record)
-    readonly property bool inlineAddress: !live && width >= Skin.limits.panel
+    readonly property bool inlineAddress: width >= Skin.limits.panel
+    readonly property bool narrow: width < Skin.limits.form
+    readonly property bool stacked: !narrow && !inlineAddress
     readonly property bool shared: live && !!record.agentAllowed
     readonly property bool showEdit: Skin.touch || hovered || visualFocus || add.visualFocus
         || edit.hovered || edit.visualFocus
-
-    // У всех профилей одна сетка независимо от длины текста и наличия кнопки «+».
-    // Адрес занимает остаток строки или всю вторую строку в узкой панели.
-    readonly property int nameWidth: Math.round(width / 4)
-    readonly property int roleWidth: Math.round(width / 6)
 
     objectName: (live ? "ssh-session-" : "ssh-profile-") + record.id
     enabled: !pane.ssh.busy || pane.ssh.probing
     height: inlineAddress ? Math.max(Skin.sizes.shortRow, Skin.sizes.button) : Skin.sizes.row
     leftPadding: Skin.space.md
-    rightPadding: live ? Skin.space.lg : Skin.space.xs
+    rightPadding: 0
     topPadding: 0
     bottomPadding: 0
     Accessible.name: title + " · " + record.role + " · " + detail
@@ -64,85 +62,74 @@ ItemDelegate {
             implicitHeight: implicitWidth
             Glyph {
                 anchors.centerIn: parent
-                visible: row.live || row.connected
                 size: Skin.sizes.iconTitle
-                name: "terminal"
-                ink: Skin.colors.ok
+                name: row.live || row.connected ? "terminal" : "server"
+                ink: row.live || row.connected ? Skin.colors.ok : Skin.colors.muted
             }
         }
         GridLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            columns: row.inlineAddress ? 2 : 1
-            columnSpacing: Skin.space.lg
+            columns: row.inlineAddress ? 3 : 2
+            columnSpacing: Skin.space.inlineGap
             rowSpacing: Skin.space.micro
 
-            RowLayout {
+            // На средней ширине блок имени и адреса делит место с ролью в пропорции 3 к 2.
+            // В узкой панели адрес занимает всю вторую строку.
+            Caption {
+                id: name
+                objectName: "ssh-row-name"
                 Layout.fillWidth: !row.inlineAddress
                 Layout.minimumWidth: 0
-                Layout.preferredWidth: row.inlineAddress ? row.nameWidth + spacing + row.roleWidth : -1
-                spacing: Skin.space.md
+                Layout.preferredWidth: row.inlineAddress ? Math.round(row.availableWidth / 4) : 3
+                text: row.title
+                font.weight: row.live ? Skin.text.strong : Skin.text.medium
+                font.pixelSize: row.live && !row.narrow ? Skin.text.label : Skin.text.body
+                color: row.selected ? Skin.colors.accent : Skin.colors.ink
+                elide: Text.ElideMiddle
+            }
+            Item {
+                Layout.rowSpan: row.stacked ? 2 : 1
+                Layout.fillWidth: row.stacked
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: row.stacked ? 2 : Math.round(row.availableWidth / (row.narrow ? 4 : 6))
+                implicitHeight: role.implicitHeight
 
-                Caption {
-                    id: name
-                    objectName: "ssh-row-name"
-                    Layout.fillWidth: !row.inlineAddress
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: row.inlineAddress ? row.nameWidth : -1
-                    Layout.maximumWidth: row.inlineAddress ? row.nameWidth
-                        : Math.ceil(implicitWidth) + Skin.space.hairline
-                    text: row.title
-                    font.weight: row.live ? Skin.text.strong : Skin.text.medium
-                    font.pixelSize: row.live && row.width >= Skin.limits.form
-                        ? Skin.text.label : Skin.text.body
-                    color: row.selected ? Skin.colors.accent : Skin.colors.ink
-                    elide: Text.ElideMiddle
-                }
                 RoleBadge {
                     id: role
                     objectName: "ssh-row-role"
-                    Layout.maximumWidth: row.inlineAddress ? row.roleWidth : row.width * 0.32
+                    width: Math.min(implicitWidth, parent.width)
                     role: row.record.role
                 }
-                Item {
-                    visible: row.shared || row.inlineAddress
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                }
-                Glyph {
-                    visible: row.shared
-                    name: "shield"
-                    size: Skin.sizes.iconSmall
-                    ink: Skin.colors.pending
-                }
             }
-            RowLayout {
+            Caption {
+                id: address
+                objectName: "ssh-row-address"
+                Layout.columnSpan: row.narrow ? 2 : 1
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: Skin.space.md
-                Caption {
-                    id: address
-                    objectName: "ssh-row-address"
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: row.detail
-                    font.family: Skin.text.mono
-                    font.pixelSize: Skin.text.caption
-                    color: Skin.colors.muted
-                    elide: Text.ElideMiddle
-                }
-                Caption {
-                    visible: row.live
-                    text: row.live ? Format.time(row.record.openedAt) : ""
-                    font.pixelSize: Skin.text.caption
-                    color: Skin.colors.muted
-                }
+                Layout.preferredWidth: 0
+                text: row.detail
+                font.family: Skin.text.mono
+                font.pixelSize: Skin.text.caption
+                color: Skin.colors.muted
+                elide: Text.ElideMiddle
             }
         }
-        RowLayout {
-            visible: !row.live
+        // Место для действий и статусов постоянно, в том числе при наведении.
+        // Плюс и время занимают одну колонку, правка и щит — соседнюю.
+        Item {
             Layout.leftMargin: Skin.space.xs
-            spacing: 0
+            implicitWidth: Skin.sizes.button
+            implicitHeight: Skin.sizes.button
+            Caption {
+                objectName: "ssh-row-time"
+                anchors.centerIn: parent
+                visible: row.live
+                text: row.live ? Format.time(row.record.openedAt) : ""
+                font.pixelSize: Skin.text.caption
+                color: Skin.colors.muted
+            }
             DeskButton {
                 id: add
                 objectName: "ssh-new-session-" + row.record.id
@@ -153,18 +140,26 @@ ItemDelegate {
                 flatStyle: true
                 onClicked: row.pane.ssh.probe(row.record)
             }
-            Item {
-                implicitWidth: Skin.sizes.button
-                implicitHeight: Skin.sizes.button
-                DeskButton {
-                    id: edit
-                    objectName: "ssh-edit-" + row.record.id
-                    visible: row.showEdit
-                    symbol: "edit"
-                    flatStyle: true
-                    description: row.pane.labels.sshEdit
-                    onClicked: row.pane.edit(row.record)
-                }
+        }
+        Item {
+            implicitWidth: Skin.sizes.button
+            implicitHeight: Skin.sizes.button
+            Glyph {
+                objectName: "ssh-row-shield"
+                anchors.centerIn: parent
+                visible: row.shared
+                name: "shield"
+                size: Skin.sizes.iconSmall
+                ink: Skin.colors.pending
+            }
+            DeskButton {
+                id: edit
+                objectName: "ssh-edit-" + row.record.id
+                visible: !row.live && row.showEdit
+                symbol: "edit"
+                flatStyle: true
+                description: row.pane.labels.sshEdit
+                onClicked: row.pane.edit(row.record)
             }
         }
     }

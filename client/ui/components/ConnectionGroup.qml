@@ -14,6 +14,7 @@ AbstractButton {
     required property string currentLabel
     required property int count
     required property bool collapsed
+    property int titleWidth: -1
 
     readonly property bool live: !projectId
     readonly property bool current: !!currentLabel
@@ -45,7 +46,9 @@ AbstractButton {
             id: heading
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.maximumWidth: Math.ceil(implicitWidth) + Skin.space.hairline
+            Layout.preferredWidth: group.titleWidth
+            Layout.maximumWidth: group.titleWidth >= 0 ? group.titleWidth
+                : Math.ceil(implicitWidth) + Skin.space.hairline
             text: group.title
             font.weight: Skin.text.strong
             font.pixelSize: group.live ? Skin.text.label : Skin.text.brand
@@ -58,17 +61,25 @@ AbstractButton {
             }
         }
         Badge {
+            objectName: "connection-count"
             labelText: String(group.count)
             tone: group.live ? Skin.colors.ok : Skin.colors.muted
             subtle: !group.live
         }
         Item {
+            visible: !group.current || group.titleWidth < 0
             Layout.fillWidth: true
         }
         Caption {
             visible: group.current
+            Layout.fillWidth: group.titleWidth >= 0
+            Layout.preferredWidth: group.titleWidth >= 0 ? 0 : -1
+            Layout.minimumWidth: 0
+            horizontalAlignment: Text.AlignRight
             text: group.currentLabel
             font.pixelSize: Skin.text.caption
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: Skin.text.meta
             color: Skin.colors.accent
         }
         Glyph {

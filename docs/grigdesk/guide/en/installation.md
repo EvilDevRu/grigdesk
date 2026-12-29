@@ -256,11 +256,12 @@ the whole Compose group. When connected, [Agent browser](browser.md)
 lets you view and take over server tabs. For SSH, open the SSH panel. For a container shell,
 open the Terminal tab of a running container. Plugins without a native Qt panel show an information card.
 
-Open **SSH** on the right (Ctrl+Shift+4). Open sessions appear first, followed by
-servers grouped by project. The current chat's project comes first. Select a server to sign in.
-A green terminal icon means you can resume a session or choose from several numbered sessions.
-Select + in the server row to start another session. In a narrow panel, select **SSH servers**
-above the terminal to switch servers. The first session stays open.
+Open **SSH** on the right (Ctrl+Shift+4). On **Servers**, select a saved connection
+in its project group. On **Sessions**, select an open terminal to resume it.
+Search works across both tabs. A green terminal icon beside a server means you can
+resume a session or choose from several numbered sessions. Select + in the server row
+to start another session. In a narrow panel, the arrow above the terminal returns
+to the list and keeps the session open.
 
 Select + in the header to add a server. Enter the project,
 name, role, host, username and port. Use the pencil to edit or remove a profile.
@@ -329,7 +330,7 @@ Clear the field or select a swatch to return to the palette.
 
 Open About → UI Kit to try the theme, corner radius, density and accent on actual controls.
 On a phone, use the arrow in the header to open the section list. The sample
-buttons, notification, loading and error states only affect this page. Appearance changes
+buttons, SSH tabs, notification, loading and error states only affect this page. Appearance changes
 preview throughout the window. Select Apply to save them on this device. The count at the
 bottom opens [change review](settings.md). Cancel discards the draft. Closing with × or
 Esc asks for confirmation if you have unsaved changes.

@@ -312,6 +312,40 @@ ColumnLayout {
                     }
                 }
             }
+            RowLayout {
+                id: tabs
+
+                property bool sessions: false
+
+                Layout.fillWidth: true
+                spacing: Skin.space.xs
+                Accessible.role: Accessible.PageTabList
+                Accessible.name: kit.labels.ssh
+
+                Caption {
+                    Layout.fillWidth: true
+                    text: kit.labels.ssh
+                    color: Skin.colors.soft
+                }
+                ListTab {
+                    Layout.minimumWidth: 0
+                    KeyNavigation.right: sessionsTab
+                    compact: true
+                    title: kit.labels.sshServersTab
+                    number: 5
+                    chosen: !tabs.sessions
+                    onClicked: tabs.sessions = false
+                }
+                ListTab {
+                    id: sessionsTab
+                    Layout.minimumWidth: 0
+                    compact: true
+                    title: kit.labels.sshSessionsTab
+                    number: 2
+                    chosen: tabs.sessions
+                    onClicked: tabs.sessions = true
+                }
+            }
         }
     }
     Notice {

@@ -2,8 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import "../../components"
-import "../../theme"
+import "../theme"
 
 AbstractButton {
     id: tab
@@ -15,16 +14,15 @@ AbstractButton {
     property int inset: Skin.space.md
     implicitHeight: Skin.sizes.listTabs
     implicitWidth: row.implicitWidth + inset * 2
-    Accessible.name: title
-    Accessible.checked: chosen
+    Accessible.role: Accessible.PageTab
+    Accessible.name: number >= 0 ? title + " · " + number : title
+    Accessible.selected: chosen
     background: Item {
-        Rectangle {
-            visible: tab.hovered
+        ActionSurface {
+            control: tab
             anchors.fill: parent
             anchors.topMargin: Skin.space.xs
             anchors.bottomMargin: Skin.space.xs
-            color: Skin.colors.hover
-            radius: Skin.radius.button
         }
         Rectangle {
             visible: tab.chosen
@@ -40,6 +38,7 @@ AbstractButton {
         RowLayout {
             id: row
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width)
             spacing: tab.compact ? Skin.space.tool : Skin.space.md
             Glyph {
                 visible: tab.symbol !== ""
@@ -48,6 +47,8 @@ AbstractButton {
                 ink: tab.chosen ? Skin.colors.accent : Skin.colors.muted
             }
             Caption {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: tab.title
                 color: tab.chosen ? Skin.colors.accent : Skin.colors.muted
                 font.pixelSize: tab.compact ? Skin.text.body : Skin.text.label

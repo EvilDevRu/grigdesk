@@ -4255,11 +4255,27 @@ private slots:
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
         QTRY_VERIFY(window->property("ready").toBool());
         click("rail-ssh");
         QTRY_VERIFY(item("dock-list"));
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 7);
-        snapshot("ssh-list");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 5);
+        QCOMPARE(item("ssh-servers-tab")->property("number").toInt(), 5);
+        QCOMPARE(item("ssh-sessions-tab")->property("number").toInt(), 2);
+        snapshot("ssh-list", "toolPanel");
+        drag("dockDivider", -196);
+        QTRY_COMPARE(itemBounds("toolPanel").width(), 500);
+        snapshot("ssh-servers", "toolPanel");
+
+        const auto servers = itemBounds("ssh-servers-tab");
+        const auto sessions = itemBounds("ssh-sessions-tab");
+
+        click("ssh-sessions-tab");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        QCOMPARE(itemBounds("ssh-servers-tab"), servers);
+        QCOMPARE(itemBounds("ssh-sessions-tab"), sessions);
+        snapshot("ssh-sessions", "toolPanel");
+        click("ssh-servers-tab");
         auto *search = item("dock-search");
         QVERIFY(search);
         search->setProperty("text", "harbor");
@@ -4316,7 +4332,9 @@ private slots:
         click("dock-expand");
         QTRY_VERIFY(item("dock-list")->isVisible() && screen->isVisible());
         item("dock-search")->setProperty("text", "");
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 8);
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 5);
+        click("ssh-sessions-tab");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 3);
         snapshot("ssh-expanded");
         click("ssh-session-demo-1");
         QTRY_VERIFY(screen->findNext("deploy@api"));
@@ -4334,7 +4352,7 @@ private slots:
         click("ssh-back");
         search = item("dock-search");
         search->setProperty("text", "stage");
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
         // Нумерация входов в демо общая для процесса. В отфильтрованном каталоге
         // выбираем живую сессию по адресу открытого в начале сценария профиля.
         QTRY_VERIFY(findItemByProperty(window->contentItem(), "ssh-session-", "detail", stage));
@@ -4344,6 +4362,10 @@ private slots:
         snapshot("ssh-end");
         click("ssh-confirm");
         QTRY_VERIFY(item("dock-list")->isVisible());
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 0);
+        QVERIFY(item("ssh-empty")->isVisible());
+        click("ssh-servers-tab");
+        QCOMPARE(search->property("text").toString(), "stage");
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
     }
 
@@ -4362,6 +4384,7 @@ private slots:
         click("card-1");
         QTRY_COMPARE(window->property("chatId").toString(), "north");
         click("ssh-stage-1-0");
+        QTRY_VERIFY(item("ssh-sessions-tab") && item("ssh-sessions-tab")->property("chosen").toBool());
         click("ssh-session-demo-2");
         auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
         QVERIFY(screen);
@@ -4462,6 +4485,7 @@ private slots:
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
         click("rail-ssh");
+        click("ssh-sessions-tab");
         click("ssh-add");
         QTRY_VERIFY(item("ssh-label"));
         QVERIFY(!item("ssh-save")->isEnabled());
@@ -4475,6 +4499,7 @@ private slots:
         snapshot("ssh-profile");
         click("ssh-save");
         QTRY_VERIFY(!item("ssh-save"));
+        QVERIFY(item("ssh-servers-tab")->property("chosen").toBool());
         auto *search = item("dock-search");
         search->setProperty("text", "console.atlas.test");
         auto *list = item("dock-list");
@@ -4497,9 +4522,10 @@ private slots:
         click("ssh-confirm-remove");
         QTRY_COMPARE(list->property("count").toInt(), 0);
         search->setProperty("text", "");
-        QTRY_COMPARE(list->property("count").toInt(), 7);
+        QTRY_COMPARE(list->property("count").toInt(), 5);
         window->resize(340, 620);
-        snapshot("ssh-phone");
+        snapshot("ssh-phone", "toolPanel");
+        click("ssh-sessions-tab");
         click("ssh-session-demo-1");
         auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
         QVERIFY(screen);
@@ -4535,6 +4561,7 @@ private slots:
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
         click("rail-ssh");
+        click("ssh-sessions-tab");
         QTRY_VERIFY(item("ssh-session-demo-1"));
 
         const auto initialSize = window->size();
@@ -4606,7 +4633,7 @@ private slots:
         click("rail-ssh");
         QTRY_VERIFY(item("dock-search"));
         item("dock-search")->setProperty("text", "api.atlas.test");
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
         click("ssh-profile-api");
         auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
         QVERIFY(screen);
@@ -4614,7 +4641,7 @@ private slots:
         QTRY_VERIFY(screen->findNext("deploy@api"));
         QVERIFY(!item("ssh-connect"));
         click("ssh-back");
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 7);
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 5);
         QVERIFY(item("dock-search")->property("text").toString().isEmpty());
         click("ssh-new-session-api");
         click("ssh-connect");
@@ -4657,7 +4684,8 @@ private slots:
         screen->clearSelection();
         snapshot("ssh-ended");
         click("ssh-session-action");
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 7);
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 5);
+        click("ssh-sessions-tab");
         click("ssh-session-demo-1");
         QTRY_COMPARE(screen->phase(), "online");
         QVERIFY(!screen->findNext("exit"));

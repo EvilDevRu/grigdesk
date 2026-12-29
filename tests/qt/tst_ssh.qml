@@ -74,12 +74,16 @@ TestCase {
         id: catalog
 
         Remote.SshDirectory {
+            id: view
+
+            property var stored: ({})
+
             width: test.width
             height: test.height
 
             pane: QtObject {
                 readonly property var ssh: test.runtime
-                readonly property var memory: ({})
+                readonly property var memory: view.stored
                 readonly property var catalog: ({project: id => ({title: id})})
                 readonly property var labels: test.strings
                 readonly property QtObject host: QtObject {
@@ -239,8 +243,8 @@ TestCase {
     }
 
     /**
-     * У двух серверов совпадает имя, но различаются роль и адрес. Сессию
-     * первого показываем и вверху, и через значок у связанного профиля.
+     * У двух серверов совпадает имя, но различаются роль и адрес. Первый
+     * связан с открытой сессией, а третий проверяет обрезку длинных полей.
      */
     function openCatalog() {
         const api = {
@@ -284,7 +288,7 @@ TestCase {
 
     /**
      * Поиск временно раскрывает совпадения и пересчитывает число серверов.
-     * Свёрнутая группа не скрывает живой терминал и не оставляет пустого места.
+     * Свёрнутая группа не оставляет пустого места между проектами.
      */
     function test_projectGroups() {
         const view = openCatalog()
@@ -302,7 +306,8 @@ TestCase {
         mouseClick(group)
         tryVerify(() => next.mapToItem(view, 0, 0).y === folded)
         verify(!api.visible && !db.visible)
-        verify(findChild(view, "ssh-session-open").visible)
+        verify(!findChild(view, "ssh-session-open"))
+        compare(findChild(view, "ssh-sessions-tab").number, 1)
 
         search.text = "DB"
         tryCompare(findChild(view, "dock-list"), "count", 1)
@@ -317,6 +322,144 @@ TestCase {
         keyClick(Qt.Key_Space)
         tryVerify(() => findChild(view, "ssh-profile-db")?.visible)
         tryVerify(() => findChild(view, "ssh-group-north")?.mapToItem(view, 0, 0).y === before)
+    }
+
+    /**
+     * Обе вкладки считают совпадения общего поиска. При смене вкладки
+     * фильтр и свёрнутые проекты сохраняются независимо от открытых сессий.
+     */
+    function test_directoryTabs() {
+        const view = openCatalog()
+        const servers = findChild(view, "ssh-servers-tab")
+        const sessions = findChild(view, "ssh-sessions-tab")
+        const search = findChild(view, "dock-search")
+        const list = findChild(view, "dock-list")
+
+        verify(servers.chosen && !sessions.chosen)
+        compare(servers.number, 3)
+        compare(sessions.number, 1)
+        compare(list.count, 3)
+        mouseClick(findChild(view, "ssh-group-atlas"))
+        mouseClick(sessions)
+        tryVerify(() => findChild(view, "ssh-session-open")?.visible)
+        verify(!servers.chosen && sessions.chosen)
+        verify(!findChild(view, "ssh-group-atlas"))
+        verify(!findChild(view, "ssh-sessions"))
+        compare(list.count, 1)
+
+        search.text = "DB"
+        tryCompare(list, "count", 0)
+        compare(sessions.number, 0)
+        compare(servers.number, 1)
+        compare(findChild(view, "ssh-empty").text, "noMatch")
+        sessions.forceActiveFocus()
+        keyClick(Qt.Key_Left)
+        verify(servers.activeFocus)
+        keyClick(Qt.Key_Space)
+        tryVerify(() => findChild(view, "ssh-profile-db")?.visible)
+        compare(search.text, "DB")
+        search.clear()
+        tryVerify(() => findChild(view, "ssh-group-atlas")?.collapsed)
+
+        mouseClick(sessions)
+        ssh.sessions = []
+        tryCompare(list, "count", 0)
+        compare(sessions.number, 0)
+        compare(findChild(view, "ssh-empty").text, "sshNoSessions")
+        verify(sessions.chosen)
+    }
+
+    /**
+     * После ухода с панели вкладка, фильтр и свёрнутые проекты сохраняются.
+     * Запрос выбора из чата при повторном открытии имеет приоритет над фильтром.
+     */
+    function test_reopenDirectory() {
+        const view = openCatalog()
+
+        mouseClick(findChild(view, "ssh-group-atlas"))
+        mouseClick(findChild(view, "ssh-sessions-tab"))
+        findChild(view, "dock-search").text = "db"
+        view.pane.host.leaving()
+        view.visible = false
+
+        const restored = createTemporaryObject(catalog, test, {stored: view.stored})
+
+        verify(restored.sessionsTab)
+        compare(restored.filter, "db")
+        compare(restored.collapsed, ["atlas"])
+        restored.switchTab(false)
+        restored.pane.host.leaving()
+        restored.visible = false
+
+        ssh.stage("pwd", "chat")
+        const paste = createTemporaryObject(catalog, test, {stored: view.stored})
+
+        tryVerify(() => findChild(paste, "ssh-session-open")?.visible)
+        compare(paste.filter, "")
+        verify(!ssh.recipient)
+    }
+
+    /**
+     * У свёрнутого проекта нет видимых строк. Даже после пересоздания
+     * группы и смены ширины счётчик остаётся над соседними ролями.
+     */
+    function test_collapsedColumn() {
+        const view = openCatalog()
+
+        mouseClick(findChild(view, "ssh-group-atlas"))
+        mouseClick(findChild(view, "ssh-sessions-tab"))
+        mouseClick(findChild(view, "ssh-servers-tab"))
+        tryVerify(() => findChild(view, "ssh-group-atlas")?.collapsed)
+
+        const count = findChild(findChild(view, "ssh-group-atlas"), "connection-count")
+        const role = findChild(findChild(view, "ssh-profile-edge"), "ssh-row-role")
+
+        for (const width of [720, 499, 280]) {
+            view.width = width
+            verify(waitForPolish(view.Window.window))
+            compare(count.mapToItem(view, 0, 0).x, role.mapToItem(view, 0, 0).x)
+        }
+    }
+
+    /**
+     * Пока сессий нет, для вставки из чата нужен список серверов. Когда
+     * сессии появятся, показываем все варианты, не выбирая цель за человека.
+     */
+    function test_sessionForPaste() {
+        const view = openCatalog()
+        const search = findChild(view, "dock-search")
+        const open = ssh.sessions
+
+        search.text = "db"
+        ssh.sessions = []
+        view.switchTab(true)
+        ssh.stage("pwd", "chat")
+        verify(!view.sessionsTab)
+        compare(search.text, "")
+        ssh.sessions = open
+        tryVerify(() => findChild(view, "ssh-session-open")?.visible)
+        compare(search.text, "")
+        verify(!ssh.selected && !ssh.recipient)
+
+        mouseClick(findChild(view, "ssh-session-open"))
+        compare(ssh.recipient, "open")
+        compare(ssh.proposal, "pwd")
+    }
+
+    /**
+     * В широкой панели каталог остаётся рядом с терминалом. Если получатель
+     * уже выбран, вставка не должна менять вкладку и сбрасывать поиск.
+     */
+    function test_pasteIntoSelectedSession() {
+        const view = openCatalog()
+
+        ssh.show(ssh.sessions[0])
+        findChild(view, "dock-search").text = "db"
+        ssh.stage("pwd", "chat")
+
+        compare(ssh.recipient, "open")
+        verify(!view.sessionsTab)
+        compare(view.filter, "db")
     }
 
     /**
@@ -339,10 +482,85 @@ TestCase {
 
         view.width = 280
         tryVerify(() => address.mapToItem(api, 0, 0).y >= label.mapToItem(api, 0, label.height).y)
+        compare(findChild(api, "ssh-row-role").mapToItem(view, 0, 0).x, role.mapToItem(view, 0, 0).x)
         verify(address.mapToItem(api, address.width, 0).x <= add.mapToItem(api, 0, 0).x)
         verify(name.truncated && role.truncated)
         verify(name.mapToItem(edge, name.width, 0).x < role.mapToItem(edge, 0, 0).x)
         verify(role.mapToItem(edge, role.width, 0).x < edge.width)
+    }
+
+    /**
+     * Названия, роли, адреса и индикаторы занимают одинаковые колонки
+     * на обеих вкладках при разной длине подписей и разном доступе агента.
+     */
+    function test_sessionColumns() {
+        const view = openCatalog()
+        const sessions = findChild(view, "ssh-sessions-tab")
+        const servers = findChild(view, "ssh-servers-tab")
+        const extra = Object.assign({}, ssh.sessions[0], {
+            id: "another",
+            label: "gateway-with-a-very-long-name",
+            role: "qa",
+            agentAllowed: false
+        })
+
+        ssh.sessions = ssh.sessions.concat(extra)
+        for (const width of [720, 499, 316, 280]) {
+            view.width = width
+            verify(waitForPolish(view.Window.window))
+            const api = findChild(view, "ssh-profile-api")
+            const roleX = findChild(api, "ssh-row-role").mapToItem(view, 0, 0).x
+            const group = findChild(view, "ssh-group-atlas")
+            const count = findChild(group, "connection-count")
+            const add = findChild(api, "ssh-new-session-api")
+            const addX = add.mapToItem(view, add.width / 2, 0).x
+            const refresh = findChild(view, "dock-refresh")
+
+            compare(count.mapToItem(view, 0, 0).x, roleX)
+            if (api.stacked) {
+                const role = findChild(api, "ssh-row-role")
+
+                fuzzyCompare(role.mapToItem(api, 0, role.height / 2).y, api.height / 2, 1)
+            }
+
+            mouseClick(sessions)
+            tryVerify(() => findChild(view, "ssh-session-another")?.visible)
+            verify(waitForPolish(view.Window.window))
+            const open = findChild(view, "ssh-session-open")
+            const other = findChild(view, "ssh-session-another")
+            const shield = findChild(open, "ssh-row-shield")
+            const time = findChild(open, "ssh-row-time")
+
+            verify(shield.visible && !findChild(other, "ssh-row-shield").visible)
+            compare(findChild(open, "ssh-row-role").mapToItem(view, 0, 0).x, roleX)
+            compare(findChild(other, "ssh-row-role").mapToItem(view, 0, 0).x, roleX)
+            compare(findChild(open, "ssh-row-address").mapToItem(view, 0, 0).x,
+                findChild(other, "ssh-row-address").mapToItem(view, 0, 0).x)
+            compare(shield.mapToItem(view, shield.width / 2, 0).x,
+                refresh.mapToItem(view, refresh.width / 2, 0).x)
+            fuzzyCompare(time.mapToItem(view, time.width / 2, 0).x, addX, 1)
+
+            mouseClick(servers)
+            tryVerify(() => findChild(view, "ssh-profile-api")?.visible)
+        }
+    }
+
+    /**
+     * Повторное нажатие своей вкладки сохраняет форму. Переход на другую
+     * закрывает её и не принимает запоздалый результат проверки ключа.
+     */
+    function test_switchTabDuringProbe() {
+        const view = openCatalog()
+
+        mouseClick(findChild(view, "ssh-profile-db"))
+        mouseClick(findChild(view, "ssh-servers-tab"))
+        verify(ssh.probing)
+        mouseClick(findChild(view, "ssh-sessions-tab"))
+        compare(ssh.target, null)
+        compare(actions.pending, null)
+        actions.received({check: {status: "trusted"}})
+        compare(ssh.check, null)
+        tryVerify(() => findChild(view, "ssh-session-open")?.visible)
     }
 
     /**
@@ -381,9 +599,11 @@ TestCase {
         mouseClick(findChild(view, "ssh-trust"))
         compare(actions.pending.kind, "trust")
         verify(!group.enabled)
+        verify(!findChild(view, "ssh-sessions-tab").enabled)
 
         actions.received({check: {status: "trusted"}})
         verify(group.enabled && !group.collapsed)
+        verify(findChild(view, "ssh-sessions-tab").enabled)
         verify(findChild(view, "ssh-password").visible)
     }
 

@@ -99,7 +99,7 @@ Rectangle {
             Layout.leftMargin: directory.inset - Skin.space.md
             Layout.rightMargin: directory.inset
             spacing: Skin.space.xs
-            Tab {
+            ListTab {
                 objectName: "project-active"
                 compact: true
                 title: directory.labels.active
@@ -107,7 +107,7 @@ Rectangle {
                 chosen: !directory.session.archive
                 onClicked: directory.session.setScope(false)
             }
-            Tab {
+            ListTab {
                 objectName: "project-archive"
                 compact: true
                 title: directory.labels.archive

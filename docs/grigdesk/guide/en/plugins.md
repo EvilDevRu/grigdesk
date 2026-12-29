@@ -48,19 +48,13 @@ Use the right panel header to expand a tool across the workspace.
 On a computer you can also detach the tool into a separate window and dock it again.
 SSH and Databases show project names and icons. Search by project name or ID.
 The SSH terminal header shows the current session's project, role and address.
-Select a server row to sign in or return to its single live session. If several sessions
-are open, choose a tab in the dialog. Use the plus next to a server or New session in the
-dialog to sign in again. Check the address before entering your password.
-A robot icon next to a server means at least one of its live sessions is available
-to agents. In the session picker and on terminal tabs, the icon marks the specific
-session with agent access enabled.
+Check the address before entering your password.
 
 If the fingerprint check or SSH connection fails, check the address and whether the server
 is reachable, then try signing in again. Other GrigDesk sections remain available.
 
-If the terminal channel drops while the session is live, choose Restore terminal.
-If the session has ended, choose Reconnect or select another tab. Session files uses
-the open directory for uploads and downloads.
+If the terminal channel drops while the session is live, choose Reconnect.
+If the session has ended, choose Back to list and select another session or sign in again.
 
 Catalog searches resemble chat search. An [SSH request in chat](chats.md) shows the user,
 address and port, project and tab name from the SSH panel. Repeated connections are numbered.
@@ -128,21 +122,26 @@ In demo mode select Show sample request after granting access to try both steps 
 
 ### SSH in GrigDesk Qt
 
-In the [Qt client](installation.md), open sessions appear at the top. Each project below
-shows its server count. Select a project name to collapse or expand the group. Open sessions
-stay available. Search by project, server name, role or address to see matches even in
-collapsed groups. Clear the search to restore the previous view.
+The SSH panel in the [Qt client](installation.md) has two tabs below the search field.
 
-If servers share a name, compare their roles and addresses. In a narrow list, the address
-appears below the name. Select a server and sign in. You can switch servers
-while the key check is running. The terminal opens after sign-in. In a narrow panel,
-select **SSH servers** above the terminal to see the full list again. Switching keeps
-your sessions open. A wide panel shows the list next to the terminal.
+- **Servers** lists saved connections by project, with the current chat's project first.
+  Select a project name to collapse or expand its group. If servers share a name,
+  compare roles and addresses. Select a server row to sign in.
+- **Sessions** lists open sessions and their start times. Select a row to resume a terminal
+  without a password.
 
-To resume without a password, select a session at the top of the list or a server
-with a green terminal icon. If several sessions match, choose a number. Select All servers
-to go back to the full list. Select + in the server row to start another session.
-Use the + button in the header to add a server.
+Search by project, server name, role or address. Each tab shows how many entries match.
+The search stays in place when you switch tabs. Search reveals matches in collapsed groups.
+Clear the field to restore the previous view.
+
+On the Servers tab, a green terminal icon means a session is already open.
+If several sessions match, choose a number from the list. Select All servers to return to
+the project groups. Use + in the row to start another session or + in the header to add a server.
+Switching to Sessions during a host key check cancels the check.
+
+In a narrow panel, select **SSH servers** or **Open sessions** above the terminal
+to return to the previous tab with the search cleared. A wide panel shows the list
+next to the terminal. Switching tabs keeps sessions open.
 
 Turn on **Agent commands** below the terminal to let agents in all chats request
 commands in the selected session. A shield in the terminal header and the session list marks sessions
@@ -155,9 +154,10 @@ Check the connection and read the full command. The address and buttons stay in 
 as you scroll through the code. Choose **Allow once** (**Allow** on a narrow card)
 or **Deny**. The decision applies to the entire command.
 
-You can insert a line from a reply and add terminal output to a draft. If the selection
-toolbar is visible, close it with the × button to bring the switch back.
-Use the main app to manage files.
+You can insert a line from a reply and add terminal output to a draft.
+If you haven't selected a terminal yet, the panel clears the search and shows all open sessions.
+If there are no open sessions, select a server and sign in.
+If the selection toolbar is visible, close it with the × button to bring the switch back.
 
 ## Result
 
