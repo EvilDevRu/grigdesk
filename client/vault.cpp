@@ -23,6 +23,70 @@ static QByteArray accessVault(const char *input) {
     const auto value = result.toString();
     return value.isEmpty() ? QByteArray("") : value.toLatin1();
 }
+#elif defined(Q_OS_WIN)
+#include <qt_windows.h>
+#include <wincred.h>
+
+/**
+ * Пара ключа и сертификата принадлежит текущему пользователю Credential Manager.
+ * Отличаем отсутствие записи от отказа Windows, чтобы сохранить прежнюю привязку.
+ */
+static QByteArray accessVault(const char *input) {
+    wchar_t target[] = L"com.grigdesk.desktop/device";
+    if (*input) {
+        const auto size = std::strlen(input);
+        if (size > CRED_MAX_CREDENTIAL_BLOB_SIZE) {
+            return {};
+        }
+        CREDENTIALW item{};
+        item.Type = CRED_TYPE_GENERIC;
+        item.TargetName = target;
+        item.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        item.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<char *>(input));
+        item.CredentialBlobSize = DWORD(size);
+        return CredWriteW(&item, 0) ? QByteArray(input) : QByteArray();
+    }
+    PCREDENTIALW item = nullptr;
+    if (!CredReadW(target, CRED_TYPE_GENERIC, 0, &item)) {
+        return GetLastError() == ERROR_NOT_FOUND ? QByteArray("") : QByteArray();
+    }
+    QByteArray value(reinterpret_cast<const char *>(item->CredentialBlob), item->CredentialBlobSize);
+    CredFree(item);
+    return value;
+}
+#elif defined(Q_OS_MACOS)
+#include <Security/Security.h>
+
+/**
+ * Не заменяем ключ при гонке двух окон. Новая запись появляется только
+ * после успешной проверки Keychain, отказ и отсутствие различимы для Go.
+ */
+static QByteArray accessVault(const char *input) {
+    const void *keys[] = {kSecClass, kSecAttrService, kSecAttrAccount,
+                          *input ? kSecValueData : kSecReturnData};
+    CFDataRef data = *input ? CFDataCreate(nullptr, reinterpret_cast<const UInt8 *>(input),
+                                           std::strlen(input)) : nullptr;
+    const void *values[] = {kSecClassGenericPassword, CFSTR("com.grigdesk.desktop"), CFSTR("device"),
+                            data ? CFTypeRef(data) : CFTypeRef(kCFBooleanTrue)};
+    auto query = CFDictionaryCreate(nullptr, keys, values, 4,
+                                    &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFTypeRef result = nullptr;
+    const auto status = *input ? SecItemAdd(query, nullptr) : SecItemCopyMatching(query, &result);
+    CFRelease(query);
+    if (data) {
+        CFRelease(data);
+    }
+    if (status != errSecSuccess) {
+        return !*input && status == errSecItemNotFound ? QByteArray("") : QByteArray();
+    }
+    if (*input) {
+        return QByteArray(input);
+    }
+    const auto stored = static_cast<CFDataRef>(result);
+    QByteArray value(reinterpret_cast<const char *>(CFDataGetBytePtr(stored)), CFDataGetLength(stored));
+    CFRelease(stored);
+    return value;
+}
 #else
 #include <QLibrary>
 

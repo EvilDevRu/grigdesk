@@ -1,0 +1,129 @@
+name: GrigDesk — Windows и macOS
+on:
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: Подпись издателя и нотарификация macOS
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      signed:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Установщик ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            runner: windows-2025
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    environment: ${{ inputs.signed && 'desktop-signing' || 'desktop-check' }}
+    steps:
+      - name: Допуск подписанной сборки
+        if: inputs.signed && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        run: |
+          echo '::error::Подпись доступна только из основной ветки.'
+          exit 1
+      - name: Исходники
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+      - name: Инструменты сборки
+        env:
+          DESKTOP_TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python tools/desktop/provision.py
+          else
+            python3 tools/desktop/provision.py
+          fi
+          npm --prefix server ci --no-fund --no-audit
+          go test ./client/core/platform/desktop
+      - name: Сертификат Windows
+        if: inputs.signed && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'publisher.pfx'
+          try {
+            [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:PFX))
+            $password = ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
+            $store = 'Cert:\CurrentUser\My'
+            $cert = Import-PfxCertificate -FilePath $file -CertStoreLocation $store -Password $password
+            if (!$cert.HasPrivateKey) { throw 'Сертификат Windows не импортирован' }
+            "GRIGDESK_WINDOWS_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          } finally {
+            Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+          }
+      - name: Developer ID и нотарификация
+        if: inputs.signed && runner.os == 'macOS'
+        shell: bash
+        env:
+          P12: ${{ secrets.MAC_SIGNING_P12 }}
+          PASSWORD: ${{ secrets.MAC_SIGNING_PASSWORD }}
+          NOTARY: ${{ secrets.MAC_NOTARY_KEY }}
+          KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          trap 'rm -f publisher.p12 notary.p8' EXIT
+          printf %s "$P12" | base64 -D > publisher.p12
+          printf %s "$NOTARY" | base64 -D > notary.p8
+          unlock=$(openssl rand -hex 32)
+          chain="$RUNNER_TEMP/publisher.keychain-db"
+          security create-keychain -p "$unlock" "$chain"
+          security set-keychain-settings -lut 7200 "$chain"
+          security unlock-keychain -p "$unlock" "$chain"
+          security import publisher.p12 -k "$chain" -P "$PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$unlock" "$chain"
+          security list-keychains -d user -s "$chain" login.keychain-db
+          xcrun notarytool store-credentials grigdesk --key notary.p8 --key-id "$KEY_ID" --issuer "$ISSUER"
+      - name: Собрать, установить и проверить все три режима
+        shell: bash
+        env:
+          GRIGDESK_MAC_IDENTITY: ${{ vars.MAC_SIGNING_IDENTITY }}
+          SIGN: ${{ inputs.signed }}
+        run: |
+          set -euo pipefail
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" -B -m unittest discover -s tools/desktop
+          args=(--qt "$GRIGDESK_QT_PREFIX" --output desktop-output)
+          if [[ "$SIGN" == true ]]; then args+=(--signed); fi
+          "$python" tools/desktop/package.py "${args[@]}"
+      - name: Установщик и отчёт
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: grigdesk-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: desktop-output/
+          if-no-files-found: error
+          compression-level: 0

@@ -133,7 +133,7 @@ QtObject {
         }
         onClosing: event => {
             if (exitDialog.reader && !landing.exitApproved && machines.ownsServer
-                    && Qt.platform.os === "linux") {
+                    && Qt.platform.os !== "android") {
                 event.accepted = false
                 exitDialog.begin()
                 return

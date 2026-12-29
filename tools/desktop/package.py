@@ -1,0 +1,206 @@
+"""Нативные установщики GrigDesk для Windows x64 и двух архитектур Mac."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from backend import ROOT, sign_mac, stage, target
+from verify import verify
+
+
+HERE = Path(__file__).resolve().parent
+MODES = ("local", "remote", "server")
+
+
+def run(*args, **kwargs):
+    subprocess.run(args, check=True, **kwargs)
+
+
+def build_qt(work, qt):
+    """Qt и Go собираются компилятором машины выпуска.
+    Из Qt SDK берём также средства поиска QML-модулей и системных плагинов.
+    """
+    build = work / "qt"
+    os.environ["PATH"] = str(qt / "bin") + os.pathsep + os.environ["PATH"]
+    args = ["cmake", "-S", ROOT / "client", "-B", build, "-G", "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_PREFIX_PATH={qt}", "-DGRIGDESK_KSYNTAX=OFF"]
+    if sys.platform == "win32":
+        args.extend(["-DCMAKE_C_COMPILER=gcc", "-DCMAKE_CXX_COMPILER=g++"])
+    else:
+        args.append("-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0")
+    run(*args)
+    run("cmake", "--build", build, "--target", "grigdesk-qt", "--parallel", "3")
+    return build
+
+
+def sign_windows(file):
+    """Подписываем приложение и установщик сертификатом издателя из личного хранилища.
+    На проверку подписи передаётся готовый файл, без повторной сборки.
+    """
+    store = os.environ.get("GRIGDESK_WINDOWS_THUMBPRINT")
+    if not store:
+        raise ValueError("Сертификат Windows не выбран")
+    kit = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+    tool = sorted(kit.glob("10.*/x64/signtool.exe"))[-1]
+    run(tool, "sign", "/sha1", store, "/fd", "SHA256", "/td", "SHA256",
+        "/tr", "http://timestamp.digicert.com", file)
+    run(tool, "verify", "/pa", file)
+
+
+def windows(work, qt, build, output, version, signed):
+    """Inno Setup собирает один EXE с тремя вариантами установки.
+    Проверяем каждую комбинацию в собственной папке без запуска из меню.
+    """
+    client = work / "client"
+    client.mkdir()
+    exe = client / "GrigDesk.exe"
+    library = client / "libgrigdesk_core.dll"
+    shutil.copyfile(build / exe.name, exe)
+    shutil.copyfile(build / library.name, library)
+    run(qt / "bin/windeployqt.exe", "--qmldir", ROOT / "client/ui", "--release",
+        "--include-plugins", "qoffscreen", "--no-translations", "--compiler-runtime", exe)
+    if signed:
+        sign_windows(library)
+        sign_windows(exe)
+    compiler = shutil.which("ISCC.exe") or "ISCC.exe"
+    run(compiler, "/Qp", f"/DStage={work}", f"/DOutput={output}", f"/DVersion={version}",
+        HERE / "windows.iss")
+    installer = output / f"GrigDesk-{version}-windows-x64-Setup.exe"
+    if signed:
+        sign_windows(installer)
+    for mode in MODES:
+        folder = work / ("install " + mode)
+        run(installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-",
+            f"/DIR={folder}", f"/TYPE={mode}", timeout=180)
+        verify(folder, mode, work / mode / "data")
+    return installer
+
+
+def write_plist(file, values):
+    """Сохраняем системные поля из шаблона Qt и добавляем собственные.
+    В установщике отдельное имя пакета и свой исполняемый файл.
+    """
+    initial = plistlib.loads(file.read_bytes()) if file.exists() else {}
+    file.write_bytes(plistlib.dumps({**initial, **values}))
+
+
+def prepare_mac_client(work, qt, build, identity):
+    """Копируем зависимости до подписи клиента, включая платформу offscreen.
+    Запуск установленной копии не должен зависеть от наличия SDK в PATH.
+    """
+    bundle = build / "GrigDesk.app"
+    contents = bundle / "Contents"
+    plugins = contents / "PlugIns/platforms"
+    plugins.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(qt / "plugins/platforms/libqoffscreen.dylib", plugins)
+    write_plist(contents / "Info.plist", {
+        "NSMicrophoneUsageDescription": "GrigDesk uses the microphone for voice input.",
+        "LSMinimumSystemVersion": "15.0",
+    })
+    flag = "-codesign=-" if identity == "-" else f"-sign-for-notarization={identity}"
+    run(qt / "bin/macdeployqt", bundle, f"-qmldir={ROOT / 'client/ui'}", flag)
+    run("codesign", "--verify", "--deep", "--strict", bundle)
+    return bundle
+
+
+def make_installer(work, bundle, version, identity):
+    """Пакеты раскрываются в профиле пользователя без sudo.
+    ditto сохраняет подписи приложения, ссылки Qt и права помощников сервера.
+    """
+    image = work / "image"
+    contents = image / "Install GrigDesk.app/Contents"
+    resources = contents / "Resources"
+    resources.mkdir(parents=True)
+    executable = contents / "MacOS/Install"
+    executable.parent.mkdir()
+    run("xcrun", "swiftc", "-O", HERE / "install.swift", "-o", executable)
+    write_plist(contents / "Info.plist", {
+        "CFBundleExecutable": "Install", "CFBundleIdentifier": "com.grigdesk.install",
+        "CFBundlePackageType": "APPL", "CFBundleName": "Install GrigDesk",
+        "CFBundleVersion": version, "CFBundleShortVersionString": version,
+        "LSMinimumSystemVersion": "15.0",
+    })
+    run("ditto", "-c", "-k", "--keepParent", bundle, resources / "client.zip")
+    server = work / "server-component"
+    server.mkdir()
+    (work / "backend").rename(server / "backend")
+    launcher = server / "GrigDesk Server.command"
+    launcher.write_text('#!/bin/sh\ncd "$(dirname "$0")/backend" || exit 1\n'
+                        'exec ./runtime/node/bin/node ./server/desktop.cjs\n', encoding="utf-8")
+    launcher.chmod(0o755)
+    run("ditto", "-c", "-k", server, resources / "server.zip")
+    shutil.copyfile(work / "LICENSE", resources / "LICENSE")
+    sign_mac(contents.parent, identity)
+    return image
+
+
+def mac(work, qt, build, output, version, identity):
+    """Испытываем установщик именно с подключённого образа.
+    Нотарификация подписанного DMG выполняется перед его проверкой.
+    """
+    bundle = prepare_mac_client(work, qt, build, identity)
+    image = make_installer(work, bundle, version, identity)
+    arch = "arm64" if target() == "darwin-arm64" else "x64"
+    installer = output / f"GrigDesk-{version}-macos-{arch}.dmg"
+    run("hdiutil", "create", "-format", "UDZO", "-srcfolder", image, "-volname", "GrigDesk", installer)
+    if identity != "-":
+        run("codesign", "--sign", identity, "--timestamp", installer)
+        run("xcrun", "notarytool", "submit", installer, "--keychain-profile", "grigdesk", "--wait")
+        run("xcrun", "stapler", "staple", installer)
+        run("xcrun", "stapler", "validate", installer)
+    mount = work / "mount"
+    run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer)
+    try:
+        program = mount / "Install GrigDesk.app/Contents/MacOS/Install"
+        for mode in MODES:
+            folder = work / ("install " + mode)
+            run(program, "--verify-install", mode, folder, timeout=180)
+            verify(folder, mode, work / mode / "data")
+    finally:
+        run("hdiutil", "detach", mount)
+    return installer
+
+
+def main():
+    """Имя файла и отчёт вычисляются по фактической платформе.
+    При ошибке проверки Actions не выдаёт установщик в качестве артефакта.
+    """
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--qt", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--signed", action="store_true")
+    args = parser.parse_args()
+    if sys.platform not in ("win32", "darwin"):
+        parser.error("Нужна машина Windows или macOS")
+    version = (ROOT / "VERSION").read_text().strip()
+    identity = os.environ["GRIGDESK_MAC_IDENTITY"] if sys.platform == "darwin" and args.signed else "-"
+    if sys.platform == "darwin" and args.signed and not identity.startswith("Developer ID Application:"):
+        parser.error("Нужен Developer ID Application")
+    output = args.output.resolve()
+    output.mkdir()
+    qt = args.qt.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="gd-") as directory:
+        work = Path(directory).resolve()
+        shutil.copyfile(ROOT / "LICENSE", work / "LICENSE")
+        stage(work, work / "archives", identity)
+        build = build_qt(work, qt)
+        if sys.platform == "win32":
+            file = windows(work, qt, build, output, version, args.signed)
+        else:
+            file = mac(work, qt, build, output, version, identity)
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        report = {"version": version, "platform": target(), "commit": commit, "modes": MODES,
+                  "signed": args.signed, "file": file.name, "bytes": file.stat().st_size,
+                  "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+        (output / (file.name + ".json")).write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

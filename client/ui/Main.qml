@@ -795,7 +795,7 @@ ApplicationWindow {
         } else if (returnToPairing) {
             event.accepted = false
             returnToPairing()
-        } else if (exitReader && Qt.platform.os === "linux"
+        } else if (exitReader && Qt.platform.os !== "android"
                 && (!machines || machines.ownsServer || machines.switching)) {
             event.accepted = false
             exitDialog.begin()

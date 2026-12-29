@@ -7,6 +7,38 @@ export interface ParentChannel {
   once(event: 'disconnect', listener: () => void): unknown;
 }
 
+let desktopPipe: ParentChannel | null = null;
+
+/**
+ * Окно открывает односторонний канал при создании процесса. Он передаёт только
+ * EOF, поэтому сервер не разбирает присланный текст и не принимает PID извне.
+ */
+export function bindDesktopPipe(stream: NodeJS.ReadableStream): void {
+  let connected = true;
+  let notify: (() => void) | undefined;
+
+  const close = () => {
+    if (connected) {
+      connected = false;
+      notify?.();
+    }
+  };
+
+  stream.once('end', close);
+  stream.once('error', close);
+  stream.once('close', close);
+  stream.resume();
+
+  desktopPipe = {
+    get connected() {
+      return connected;
+    },
+    once(_event, listener) {
+      notify = listener;
+    },
+  };
+}
+
 export interface DesktopParent {
   readonly connected: boolean;
   bindShutdown(begin: (reason: string) => Promise<void>): void;
@@ -21,8 +53,17 @@ export function attachDesktopParent(input: {
   channel: ParentChannel | null;
   exit: (code: number) => void;
 }): DesktopParent | null {
-  const enabled = input.env[DESKTOP_CHILD_ENV] === '1';
-  const channel = input.channel;
+  const pipe = desktopPipe;
+  const enabled = pipe !== null || input.env[DESKTOP_CHILD_ENV] === '1';
+  const channel = pipe ?? input.channel;
+
+  desktopPipe = null;
+
+  if (pipe && !pipe.connected) {
+    input.exit(0);
+
+    return null;
+  }
 
   delete input.env[DESKTOP_CHILD_ENV];
 

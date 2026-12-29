@@ -479,11 +479,10 @@ const QVariantMap &clientCatalogs() {
 }
 
 /**
- * Обе платформы открывают одни ресурсы. Язык меняет только собственные подписи,
- * а сообщения и заголовки остаются текстом даже при совпадении с ключом каталога.
+ * Регистрация общая для штатного старта и приёмки дистрибутива.
+ * Проверка QML не должна создавать читателей или открывать профиль.
  */
-void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
-                bool forceLanguage, bool demo, const QString &profile) {
+void registerClientTypes() {
     static const int terminal = qmlRegisterType<TerminalView>("GrigDesk.Terminal", 1, 0, "TerminalView");
     Q_UNUSED(terminal)
     static const auto sourceType = qmlRegisterType<SourceDocument>("GrigDesk.Editor", 1, 0,
@@ -500,6 +499,15 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
         "GrigDesk.Notifications", 1, 0, "NotificationEvent",
         QStringLiteral("Доступны только виды уведомлений"));
     Q_UNUSED(notificationType)
+}
+
+/**
+ * Все платформы открывают общие ресурсы. Язык меняет только собственные подписи,
+ * а сообщения и заголовки остаются текстом даже при совпадении с ключом каталога.
+ */
+void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
+                bool forceLanguage, bool demo, const QString &profile) {
+    registerClientTypes();
     QCoreApplication::setOrganizationName("GrigDesk");
     QGuiApplication::setApplicationDisplayName(QStringLiteral(GRIGDESK_APP_NAME));
     const auto &catalogs = clientCatalogs();

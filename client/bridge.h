@@ -97,5 +97,6 @@ private:
 int deviceVault(const char *input, char *output, int capacity);
 const QVariantMap &clientCatalogs();
 
+void registerClientTypes();
 void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
                 bool forceLanguage = false, bool demo = false, const QString &profile = {});

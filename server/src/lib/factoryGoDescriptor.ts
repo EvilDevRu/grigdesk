@@ -3,6 +3,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
+import { isMachOExecutable } from '../../../shared/node/machO.ts';
 import { sha256 } from '../../../shared/node/hash.ts';
 
 export const FACTORY_GO_DESCRIPTOR = 'server/factory-engine.json';
@@ -47,9 +48,7 @@ export function factoryBinaryKind(bytes: Buffer, os: string, arch: string): Fact
     return 'elf';
   }
 
-  if (bytes.length >= 32 && os === 'darwin' && arch === 'arm64'
-    && bytes.readUInt32LE(0) === 0xfeedfacf && bytes.readUInt32LE(4) === 0x0100000c
-    && bytes.readUInt32LE(12) === 2) {
+  if (os === 'darwin' && isMachOExecutable(bytes, arch)) {
     return 'macho';
   }
 

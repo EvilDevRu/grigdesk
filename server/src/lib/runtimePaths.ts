@@ -133,7 +133,7 @@ export function createRuntimePaths(context: RuntimeBuildContext): RuntimePaths {
     mode: context.mode,
     kind: 'packaged',
     root,
-    node: path.join(root, 'runtime/node/bin/node'),
+    node: path.join(root, 'runtime/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
     execPath: context.mode === 'sea'
       ? realpathSync(context.execPath)
       : fileURLToPath(context.helperUrl),

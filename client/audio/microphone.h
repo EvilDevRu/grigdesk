@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QTimer>
 
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 #include "speechPcm.h"
 
 #include <QPointer>
@@ -29,7 +29,7 @@ signals:
 private:
     QTimer limit;
 
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     void openInput();
     void readInput();
     void closeInput();

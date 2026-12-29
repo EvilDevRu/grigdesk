@@ -32,7 +32,7 @@ import devicesModule from './modules/devices/index.ts';
 import mobileModule from './modules/mobile/index.ts';
 import { grigDeskCliPath } from './lib/cliPath.ts';
 import { AuthStore } from './lib/authStore.ts';
-import { registerWindowKeyLifecycle, windowKeyOwnerUid } from './lib/windowKey.ts';
+import { registerWindowKeyLifecycle, windowKeyOwnerUid, windowsWindowKey } from './lib/windowKey.ts';
 import type { WindowAuthState } from './lib/windowKey.ts';
 import { windowKeyPath } from '../../shared/runtime/windowKeyPath.ts';
 import { configureWindowsProcessIdentity } from '../../shared/node/windowsProcessIdentity.ts';
@@ -1114,12 +1114,18 @@ async function build(desktopParent: DesktopParent | null) {
     key: null,
   };
 
-  registerWindowKeyLifecycle(fastify, windowAuth, windowKeyPath({
-    env: process.env,
-    uid: windowKeyOwnerUid(),
-    port: config.port,
-    darwinDataHome: process.platform === 'darwin' ? config.dataHome : undefined,
-  }));
+  if (process.platform === 'win32') {
+    const file = path.join(config.dataHome, 'state/window-auth', 'window-key-' + config.port);
+
+    registerWindowKeyLifecycle(fastify, windowAuth, file, windowsWindowKey(config.factoryBin));
+  } else {
+    registerWindowKeyLifecycle(fastify, windowAuth, windowKeyPath({
+      env: process.env,
+      uid: windowKeyOwnerUid(),
+      port: config.port,
+      darwinDataHome: process.platform === 'darwin' ? config.dataHome : undefined,
+    }));
+  }
 
   // Плагины платформы.
   // Гард закрывает весь /api, включая upgrade вебсокета.

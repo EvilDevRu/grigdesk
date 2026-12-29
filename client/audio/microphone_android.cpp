@@ -47,7 +47,7 @@ Microphone::~Microphone() {
 }
 
 /**
- * Диалог Android асинхронный. Позднее разрешение не должно запускать
+ * Диалог разрешений асинхронный. Позднее разрешение не должно запускать
  * запись после отмены, перехода в другой разговор или новой попытки.
  */
 void Microphone::start() {
@@ -55,6 +55,9 @@ void Microphone::start() {
         return;
     }
     active = true;
+#ifdef Q_OS_WIN
+    openInput();
+#else
     const auto request = ++generation;
     const QMicrophonePermission permission;
     if (qGuiApp->checkPermission(permission) == Qt::PermissionStatus::Granted) {
@@ -72,6 +75,7 @@ void Microphone::start() {
         }
         openInput();
     });
+#endif
 }
 
 /**

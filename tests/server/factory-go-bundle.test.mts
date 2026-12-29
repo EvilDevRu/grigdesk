@@ -6,9 +6,25 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { readFactoryGoDescriptor } from '../../server/src/lib/factoryGoDescriptor.ts';
+import { factoryBinaryKind, readFactoryGoDescriptor } from '../../server/src/lib/factoryGoDescriptor.ts';
 
 const source = fileURLToPath(new URL('../..', import.meta.url));
+
+test('для Mac фабрика должна совпасть с архитектурой установщика', () => {
+  for (const [arch, cpu, other] of [['arm64', 0x0100000c, 'x64'], ['x64', 0x01000007, 'arm64']] as const) {
+    const header = Buffer.alloc(32);
+
+    header.writeUInt32LE(0xfeedfacf);
+    header.writeUInt32LE(cpu, 4);
+    header.writeUInt32LE(2, 12);
+
+    assert.equal(factoryBinaryKind(header, 'darwin', arch), 'macho');
+    assert.throws(() => factoryBinaryKind(header, 'darwin', other));
+
+    header.writeUInt32LE(6, 12);
+    assert.throws(() => factoryBinaryKind(header, 'darwin', arch));
+  }
+});
 
 test('build factory компилирует только движок и публикует bin/factory', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-factory-bundle-'));

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -66,10 +67,16 @@ func DarwinPIDsWithPrefix(ctx context.Context, directory string) ([]int, error) 
 	return pids, nil
 }
 
+// Встроенный помощник обязан иметь ту же архитектуру, что и утилита.
+// Для обеих разновидностей Mac используем одинаковую проверку заголовка.
 func runDarwinHelper(ctx context.Context, argv ...string) ([]byte, int) {
+	cpu := macho.CpuArm64
+	if runtime.GOARCH == "amd64" {
+		cpu = macho.CpuAmd64
+	}
 	if len(darwinHelper) < 32 || len(darwinHelper) > 8<<20 ||
 		binary.LittleEndian.Uint32(darwinHelper) != macho.Magic64 ||
-		binary.LittleEndian.Uint32(darwinHelper[4:]) != uint32(macho.CpuArm64) ||
+		binary.LittleEndian.Uint32(darwinHelper[4:]) != uint32(cpu) ||
 		binary.LittleEndian.Uint32(darwinHelper[12:]) != uint32(macho.TypeExec) {
 		return nil, 74
 	}

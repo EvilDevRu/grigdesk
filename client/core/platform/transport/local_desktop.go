@@ -1,16 +1,14 @@
-//go:build linux && (!android || grigdesk_probe)
+//go:build (linux && (!android || grigdesk_probe)) || darwin || windows
 
 package transport
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -100,7 +98,7 @@ func investigate(ctx context.Context, origin string, cookie *http.Cookie) string
 	}
 
 	res, err := transport.Do(req)
-	if errors.Is(err, syscall.ECONNREFUSED) {
+	if connectionRefused(err) {
 		return "refused"
 	}
 	if err != nil {

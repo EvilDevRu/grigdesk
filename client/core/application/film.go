@@ -3,8 +3,6 @@ package application
 import (
 	"context"
 	"io"
-	"os"
-	"syscall"
 	"time"
 
 	"grigdesk.local/tools/client/core/modules/chats"
@@ -60,12 +58,10 @@ func download(id uint64, port, fd int, write func(context.Context, io.Writer) st
 	if !transport.Valid(port) || fd < 0 {
 		return "invalid"
 	}
-	duplicate, err := syscall.Dup(fd)
+	out, err := duplicateFile(fd, "download")
 	if err != nil {
 		return "incompleteDownload"
 	}
-	syscall.CloseOnExec(duplicate)
-	out := os.NewFile(uintptr(duplicate), "download")
 	defer out.Close()
 	ctx, cancel := context.WithTimeout(value.(request).ctx, 10*time.Minute)
 	defer cancel()

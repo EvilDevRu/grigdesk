@@ -4,11 +4,13 @@ import { EventEmitter, once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
   attachDesktopParent,
+  bindDesktopPipe,
   DESKTOP_CHILD_ENV,
   DESKTOP_RESTART_EXIT_CODE,
 } from '../../server/src/lib/desktopParent.ts';
@@ -47,6 +49,48 @@ function parentHarness(env, connected = true) {
     },
   };
 }
+
+test('DP-14 локальное окно закрывает канал один раз и освобождает его для следующего запуска', async () => {
+  const pipe = new PassThrough();
+  const reasons = [];
+
+  bindDesktopPipe(pipe);
+
+  const fixture = parentHarness({});
+
+  assert.equal(fixture.parent.connected, true);
+  fixture.parent.bindShutdown(async (reason) => reasons.push(reason));
+  pipe.write('перезапуск');
+
+  assert.deepEqual(reasons, []);
+
+  const ended = once(pipe, 'end');
+
+  pipe.end();
+  await ended;
+  pipe.emit('close');
+
+  assert.equal(fixture.parent.connected, false);
+  assert.deepEqual(reasons, ['приложение GrigDesk закрылось']);
+  assert.deepEqual(fixture.exits, []);
+  assert.equal(parentHarness({}).parent, null);
+});
+
+test('DP-15 закрытие окна до старта приложения не оставляет автономный сервер', async () => {
+  const pipe = new PassThrough();
+
+  bindDesktopPipe(pipe);
+
+  const ended = once(pipe, 'end');
+
+  pipe.end();
+  await ended;
+
+  const fixture = parentHarness({});
+
+  assert.equal(fixture.parent, null);
+  assert.deepEqual(fixture.exits, [0]);
+});
 
 test('DP-03 без маркера или подключённого канала режим приложения не включается', () => {
   for (const env of [{}, { [DESKTOP_CHILD_ENV]: '0' }, { [DESKTOP_CHILD_ENV]: undefined }]) {

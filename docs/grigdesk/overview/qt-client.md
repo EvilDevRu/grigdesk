@@ -1,8 +1,23 @@
 # Клиент GrigDesk на Go и Qt Quick
 
-Цель `client/` собирает клиент для Linux x64 и ARM64, Android ARM64 и x86_64.
+Цель `client/` собирает клиент для Linux x64 и ARM64, Android ARM64 и x86_64,
+Windows x64 и macOS ARM64 и x64.
 Пакет Android для разработки — `local.grigdesk.qtpreview`.
 [Публичная поставка Qt Android](../mobile/qt-android-release.md) — `com.grigdesk.app`.
+
+## Окно в Windows и macOS
+
+[Нативные установщики](../server/desktop-installers.md) хранят сервер в `backend`
+рядом с `client/GrigDesk.exe` или `GrigDesk.app`. Пакет Go `platform/desktop`
+вычисляет расположение компонентов от исполняемого файла. Отсутствие сервера
+соответствует Remote. Частично установленный сервер или ссылка вместо его
+исполняемого файла приводят к ошибке установки.
+
+В Local окно сначала проверяет порт 8140 или `GRIGDESK_PORT`. Только явный отказ
+соединения позволяет запустить свой Node. Сессия выдаётся по ключу этого порта.
+Защиту файла проверяет Go-фабрика в Windows и само ядро Qt через дескриптор
+приватного каталога на Mac. Для удалённых подключений клиент использует
+Credential Manager или Keychain. Аудиоввод работает через Qt Multimedia.
 
 ## Окно в установщике Linux
 
@@ -68,7 +83,7 @@ Go и Qt образуют модульный монолит. У Linux и Android
 | `modules/settings` | Настройки машины, профили, устройства, подключения и установка пакетов |
 | `platform/api` | Привязка типизированных команд, срок запроса и чтение ответа |
 | `platform/connection` | Выбор машины, запуск установки, привязка и сохранение профилей |
-| `platform/transport` | Локальная сессия Linux, взаимный TLS на обеих платформах, HTTP и WebSocket |
+| `platform/transport` | Локальная сессия настольного клиента, взаимный TLS на всех платформах, HTTP и WebSocket |
 | `platform/events` | Подписки на общий поток SSE по подключению и префиксу события |
 | `platform/terminal` | Общий канал и демо-консоль для терминала машины, SSH и Docker |
 

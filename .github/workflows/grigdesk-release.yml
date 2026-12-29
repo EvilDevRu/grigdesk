@@ -16,6 +16,10 @@ on:
         description: Собрать Android ARM64 и x86_64
         type: boolean
         default: false
+      desktop:
+        description: Дополнительно собрать Windows и macOS для проверки без публикации
+        type: boolean
+        default: false
       channel:
         description: Канал выпуска
         type: choice
@@ -56,6 +60,10 @@ concurrency:
   cancel-in-progress: false
 run-name: "${{ inputs.channel }}: ${{ inputs.test_mode }} — выпуск #${{ github.run_number }}"
 jobs:
+  desktop:
+    needs: plan
+    if: inputs.desktop
+    uses: ./.github/workflows/grigdesk-desktop.yml
   plan:
     name: План и допуск выпуска
     runs-on: ubuntu-24.04

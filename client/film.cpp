@@ -1,5 +1,6 @@
 #include "bridge.h"
 #include "libgrigdesk_core.h"
+#include "deviceHandle.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -56,13 +57,13 @@ bool saveCopy(const QString &source, const QUrl &destination, const std::atomic_
  * Произвольные имена и адреса от сервера никогда не становятся именами файлов.
  */
 QString transfer(quint64 request, const QString &path, const std::atomic_bool &cancelled,
-                 const std::function<char *(int)> &write) {
+                 const std::function<char *(qintptr)> &write) {
     QSaveFile output(path);
     if (!output.open(QIODevice::WriteOnly | QIODevice::Unbuffered)) {
         GrigdeskCancel(request);
         return writeError;
     }
-    char *raw = write(output.handle());
+    char *raw = write(deviceHandle(output));
     const QString reason = QString::fromUtf8(raw);
     free(raw);
 
@@ -166,7 +167,7 @@ bool PageReader::fetchMedia(Media media, const QString &owner, const QString &fi
     job.setFuture(QtConcurrent::run([=, number = port, token = request, cancelled = mediaCancelled]() {
         QString error;
         if (!reuse) {
-            error = transfer(token, path, *cancelled, [&](int fd) {
+            error = transfer(token, path, *cancelled, [&](qintptr fd) {
                 if (chat) {
                     return GrigdeskChatMedia(token, number, owner.toUtf8().data(), file.toUtf8().data(), fd);
                 }
