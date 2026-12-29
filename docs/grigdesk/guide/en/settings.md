@@ -97,9 +97,15 @@ the confirmation for that agent.
 The circular arrow on the right checks only the quota.
 
 In Agents → Overview, select **Check for updates** to check versions.
-The circular arrow beside it refreshes agent data and models. Select **Install** or
-**Update** in the agent's row. Agents that support manual updates also offer **Update**
-on the Installation tab even without a dot.
+The circular arrow beside it refreshes agent data and models. **Install** appears only
+when the program is missing and the server allows installation. If the agent needs
+you to sign in, the program is already installed. **Update** appears when a new
+version is available and the server allows the update.
+
+Select the version to open the Installation tab. Agents that support manual updates
+offer **Update** here even without a dot. If you use an external copy of
+[Harness](deepseek.md), **Install** on this tab switches DeepSeek, GLM and Qwen
+to the shared npm package.
 
 Review the version, server command and warnings. Installation starts only after you
 confirm. You can cancel before it starts. Once it starts, select **Minimize** to keep

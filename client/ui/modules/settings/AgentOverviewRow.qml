@@ -21,7 +21,9 @@ AbstractButton {
     readonly property bool narrow: width < Skin.limits.form
     readonly property bool full: width >= Skin.limits.split
     readonly property bool update: installer.canUpdate(card)
-    readonly property bool install: !!card.installation?.canInstall
+    // У работающего Harness canInstall разрешает переход на npm.
+    // В обзоре предлагаем только первую установку.
+    readonly property bool install: !card.installed && !!card.installation?.canInstall
     readonly property bool actionable: update || install
     readonly property string name: card.name || card.id
     readonly property string status: agents.status(card)

@@ -5261,11 +5261,17 @@ private slots:
         QTRY_VERIFY(item("settingsAgent-tripo") && item("settingsAgent-tripo")->isVisible());
         QVERIFY(!item("settingsAgentChoice"));
         QVERIFY(item("settingsAgentAction-claude")->isVisible());
+        QCOMPARE(item("settingsAgentAction-claude")->property("text").toString(), "Установить");
         QVERIFY(!item("settingsAgentAction-glm")->isVisible());
         QVERIFY(!item("settingsAgentAction-kimi")->isVisible());
+        fixture.qwenReady = false;
         fixture.moreUpdates = true;
         fixture.server.events->write("event: providers-update\ndata: {}\n\n");
         QTRY_VERIFY(item("settingsAgentAction-kimi")->isVisible());
+        QCOMPARE(item("settingsAgentAction-kimi")->property("text").toString(), "Обновить");
+        QCOMPARE(item("settingsAgent-qwen")->property("status").toString(), "Нужен вход");
+        QVERIFY(!item("settingsAgentAction-qwen")->isVisible());
+        fixture.qwenReady = true;
         fixture.moreUpdates = false;
         fixture.server.events->write("event: providers-update\ndata: {}\n\n");
         QTRY_VERIFY(!item("settingsAgentAction-kimi")->isVisible());
@@ -5273,6 +5279,9 @@ private slots:
         QCOMPARE(fixture.discoveries, 0);
         click("settingsAgentName-glm");
         QTRY_VERIFY(item("settingsAgent-glm")->property("selected").toBool());
+        click("settingsAgentVersion-glm");
+        QTRY_VERIFY(item("agentOperation-install") && item("agentOperation-install")->isEnabled());
+        settingsTab(0);
         click("settingsAgentVersion-codex");
         QTRY_VERIFY(item("agentOperation-update") && item("agentOperation-update")->isEnabled());
         QVERIFY(item("agentOperation-uninstall")->isVisible());

@@ -10,8 +10,8 @@
 class AgentInstallFixture final {
     const QByteArray copy = QByteArray(64, 'c');
 
-    // В списке есть неустановленный клиент, установленный без входа,
-    // доступные модели чата и отдельный исполнитель без поддержки чата.
+    // У GLM и Qwen работает внешняя копия Harness. Сервер разрешает
+    // установить пакет из npm даже при наличии рабочей версии.
     QByteArray agents() const {
         return QByteArray(R"json({"providers":[
             {"id":"claude","name":"Claude","latest":"2.1.358","authLabel":"Не авторизован",
@@ -32,13 +32,14 @@ class AgentInstallFixture final {
              "installation":{"canUpdate":true},"models":[{"id":"v4"},{"id":"flash"}],"mcp":true},
             {"id":"glm","name":"GLM (Z.ai)","version":"0.2.4","available":true,
              "installed":true,"accessProfiles":{"supported":true},"authLabel":"Coding Plan",
-             "installation":{"canUpdate":true},"models":[{"id":"chat"}]},
+             "installation":{"canInstall":true,"lifecycleProtocol":2},"models":[{"id":"chat"}]},
             {"id":"qwen","name":"Qwen","version":"0.2.4","available":%6,
              "installed":true,"authLabel":"Token Plan",
              "browserCredentials":{"origin":"https://account.qwencloud.com","name":"QwenCloud"},
              "credentials":[{"env":"GRIGDESK_QWEN_SERVICE","value":"qwencloud-token"},
                             {"env":"DASHSCOPE_API_KEY","set":true}],
-             "installation":{"canUpdate":true},"models":[{"id":"plus"},{"id":"max"}]},
+             "installation":{"canInstall":true,"lifecycleProtocol":2},
+             "models":[{"id":"plus"},{"id":"max"}]},
             {"id":"tripo","name":"Tripo","installed":true,"type":"3d","available":%7,
              "chatEnabled":false,"models":[]}
         ]})json").replace("%1", finished ? "1.12.0" : "1.11.0")
