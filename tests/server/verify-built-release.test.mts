@@ -8,6 +8,9 @@ import { shellQuote } from '../../shared/lib/shellQuote.ts';
 import { sha256File } from '../../shared/node/hash.ts';
 import { buildStableLinuxZip } from '../../tools/linuxOfflinePackage.mts';
 import { buildDeb } from '../../tools/buildDeb.mts';
+import { buildDesktopRelease } from '../../tools/buildDesktopRelease.mts';
+import { run } from '../../tools/bundle.mts';
+import type { BundleBuildInput } from '../../tools/bundleSteps.mts';
 import { resolveReleaseChecks } from '../../tools/releaseChecks.mts';
 import { installedBuild, loadInstalledModule } from '../helpers/installedBuildFixture.mjs';
 
@@ -20,13 +23,71 @@ interface FixtureBinaryMetadata {
 const root = path.resolve(import.meta.dirname, '../..');
 
 /**
+ * Нативная проверка проходит через опубликованный launcher и maintenance.
+ * Чистый профиль и распаковка AppImage позволяют запустить пробу на машине без FUSE.
+ */
+async function checkInstalledQt(directory: string, home: string, releaseId: string): Promise<void> {
+  const env = {
+    HOME: home,
+    TMPDIR: home,
+    PATH: '/usr/bin:/bin',
+    LANG: 'C.UTF-8',
+    APPIMAGE_EXTRACT_AND_RUN: '1',
+    QT_QPA_PLATFORM: 'offscreen',
+  };
+  const options = {
+    env,
+    cwd: home,
+    encoding: 'utf8' as const,
+    timeout: 60_000,
+  };
+
+  await fs.mkdir(home, { mode: 0o700 });
+  execFileSync('sh', [path.join(directory, 'grigdesk-install'), '--yes', '--mode', 'remote',
+    '--source-dir', directory, '--root', path.join(home, 'program'), '--data-home', path.join(home, 'data'),
+    '--user-data', path.join(home, 'profile')], options);
+
+  const command = path.join(home, '.local/bin/grigdesk');
+  const output = execFileSync(command, ['--grigdesk-release-probe'], options);
+  // Runtime AppImage может допечатать буфер со списком файлов уже после выхода Qt.
+  const records = output.match(/\{"version":"[^"\n]+","releaseId":"[^"\n]+"\}/gu);
+
+  assert.ok(records && records.length === 1);
+  assert.equal(JSON.parse(records[0]!).releaseId, releaseId);
+
+  const usage = execFileSync(command, ['--help'], options);
+
+  assert.match(usage, /--demo\s+Offline example/u);
+  assert.match(usage, /--local <port>/u);
+  assert.match(usage, /--apply-update/u);
+}
+
+/**
  * Компиляторы дают исполняемые программы с настоящими публичными протоколами проб.
  * Подписи, tar, deb, внешний verifier и три установки остаются production-кодом.
  */
 test('VERIFY-BUILT-INSTALLATION: официальный verifier доказывает три завершённые установки', async (t) => {
   const built = await installedBuild(t, 'release', {
     realGoUtilities: true,
-    builderSource: async (name: string, _input: unknown, metadata: FixtureBinaryMetadata) => {
+    builderSource: async (name: string, input: BundleBuildInput, metadata: FixtureBinaryMetadata) => {
+      // На машине с SDK проверяем тем же сценарием настоящий клиент и загрузку QML.
+      // Обычная серверная проверка не скачивает Qt и инструменты AppImage.
+      if (name === 'window' && process.env.GRIGDESK_TEST_QT_RELEASE === '1') {
+        const modules = execFileSync('go', ['env', 'GOMODCACHE'], { encoding: 'utf8' }).trim();
+        const image = await buildDesktopRelease({
+          ...input,
+          env: {
+            ...input.env,
+            GOMODCACHE: modules,
+            GOPROXY: 'off',
+          },
+          root,
+          target: 'linux-x64',
+        }, { run });
+
+        return fs.readFile(image);
+      }
+
       if (['tracker', 'pipeline', 'routes', 'voice', 'relay'].includes(name)) {
         const info = {
           schema: 1,
@@ -120,6 +181,11 @@ test('VERIFY-BUILT-INSTALLATION: официальный verifier доказыв�
 
   const proof = await verifyBuiltRelease(built.directory, built.index.latest.payload.commit);
 
+  if (process.env.GRIGDESK_TEST_QT_RELEASE === '1') {
+    await checkInstalledQt(built.directory, path.join(built.temporary, 'qt-profile'),
+      built.index.latest.payload.releaseId);
+  }
+
   assert.equal(proof.runtime.installation.length, 3);
 
   for (const mode of proof.runtime.installation) {
@@ -176,6 +242,7 @@ test('VERIFY-BUILT-INSTALLATION: официальный verifier доказыв�
   const maintainerScript = path.join(tree, 'DEBIAN/postinst');
 
   await fs.writeFile(maintainerScript, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  await fs.chmod(maintainerScript, 0o755);
   await fs.rm(changed);
   execFileSync('dpkg-deb', ['--build', '--root-owner-group', '-Znone', tree, changed]);
   await fs.copyFile(changed, deb);

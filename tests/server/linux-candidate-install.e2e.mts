@@ -7,7 +7,7 @@ import { syncDirectory } from '../../shared/node/files.ts';
 import { updateProcessAlive } from '../../shared/node/installedServer.ts';
 import { readUpdateProcess } from '../../shared/node/updateProcessOwner.ts';
 import {
-  acceptanceInputs, awaitAcceptance, evaluateWindow, platformFixture, requestCandidateWindowClose,
+  acceptanceInputs, awaitAcceptance, execute, platformFixture,
   verifyAcceptanceModes, verifyAcceptanceVersions, writePlatformAcceptance,
 } from '../helpers/platformReleaseAcceptance.mts';
 
@@ -153,7 +153,16 @@ test('Проверка готового Linux кандидата', { timeout: 3_
     await assert.rejects(box.ctl(['server', 'resume-update', '--json']),
       (error) => /pair_update_required/u.test(String((error as { stderr?: string }).stderr)));
 
-    const endpoint = await box.openWindow();
+    const window = path.join(box.bin, 'grigdesk');
+    const options = {
+      cwd: box.home,
+      env: box.env,
+      timeout: 310_000,
+      maxBuffer: 4 * 1024 * 1024,
+    };
+    const previousWindow = await execute(window, ['--grigdesk-release-probe'], options);
+
+    assert.ok(previousWindow.stdout.includes(`"version":"${versions.previous}"`));
 
     await box.install(input.candidate);
 
@@ -164,10 +173,9 @@ test('Проверка готового Linux кандидата', { timeout: 3_
     assert.equal((await box.api('/api/system/runtime-identity')).body.productVersion, versions.previous);
     assert.equal((await box.api('/api/chat/store/chat/' + original.chat.id)).status, 200);
 
-    await awaitAcceptance(async () => (await evaluateWindow(endpoint,
-      "fetch('/__shell/state').then(r => r.json()).then(s => s.applicationUpdate?.job?.stage)") === 'ready')
-      || null, 'linux_candidate_ready_missing');
-    await requestCandidateWindowClose(endpoint);
+    // Установленная команда запускает клиент предыдущего выпуска. Maintenance
+    // проверит владельца окна, дождётся его выхода и запустит новый AppImage.
+    await execute(window, ['--apply-update'], options);
 
     await awaitAcceptance(async () => {
       const result = await box.state('update/job.json');
@@ -181,16 +189,12 @@ test('Проверка готового Linux кандидата', { timeout: 3_
       }
 
       return result;
-    }, 'linux_candidate_apply_timeout', 260_000).catch(async (error) => {
-      const log = await fs.readFile(path.join(box.homeRoot, 'window.log'), 'utf8').catch(() => '');
-      const failure = /installed-quit-apply-failed\s+([a-z][a-z0-9_]{0,100})/u.exec(log)?.[1];
-
-      throw failure ? new Error(failure, { cause: error }) : error;
-    });
+    }, 'linux_candidate_apply_timeout', 260_000);
 
     const proof = await box.state('update/desktop-boot.json');
 
     assert.equal(proof.version, versions.current);
+    assert.equal(await updateProcessAlive(proof.process), true);
     assert.equal((await box.api('/api/system/runtime-identity')).body.productVersion, versions.current);
     assert.equal((await box.api('/api/chat/store/chat/' + original.chat.id)).status, 200);
     passed.push('LINUX-VERIFY-OFFLINE-UPDATE');

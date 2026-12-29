@@ -457,7 +457,9 @@ jobs:
         run: |
           npm --prefix desktop ci --ignore-scripts
           node desktop/node_modules/esbuild/install.js
-      - name: Закреплённые Electron и инструменты AppImage
+      - name: Qt Quick и Multimedia для Linux x64
+        run: bash tools/ci/prepare-release-qt.sh
+      - name: Инструменты AppImage для Qt
         run: |
           target="$RUNNER_TEMP/appimage-tools"
           bash tools/ci/prepare-release-desktop.sh "$target"
@@ -705,6 +707,8 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo rm -rf -- /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
           bash tools/ci/provision-ubuntu.sh --disposable-environment
+      - name: Qt Quick и Multimedia для Linux x64
+        run: bash tools/ci/prepare-release-qt.sh
       - name: План кандидатов по ID
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -819,7 +823,9 @@ jobs:
       - name: Системные зависимости проверки
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth libfuse2t64 ffmpeg ripgrep iproute2 strace
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libfuse2t64 ffmpeg ripgrep iproute2 strace libopengl0 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-randr0 libxcb-shape0 libxcb-xfixes0
       - name: План кандидатов по ID
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

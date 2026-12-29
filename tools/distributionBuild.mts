@@ -18,7 +18,8 @@ import {
   runStages, decodeRecipe, recipeDigest, recipeImplementationBytes, requireBuildOutcomes,
 } from './releasePipeline.mts';
 import {
-  prepareReleaseToolchain, requireDarwinBuildHost, resolveReleaseGoDirectory, selectDistributionTarget,
+  prepareReleaseToolchain, qtBuildEnvironment, requireDarwinBuildHost, resolveReleaseGoDirectory,
+  selectDistributionTarget,
 } from './releaseEnvironment.mts';
 import { apiContractFingerprint } from './api-version.mjs';
 import { prepareDarwinBuildTools } from './darwinBuildTools.mts';
@@ -367,6 +368,7 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
             group: 'candidate',
             argv: [toolchain.node, 'tools/bundle.mts'],
             env: {
+              ...await qtBuildEnvironment(root),
               GRIGDESK_RELEASE_SIGNING_KEY: path.join(runsDir, created.runId, 'private.pem'),
               GRIGDESK_CTL_BUILD_OBSERVED: '1',
             },

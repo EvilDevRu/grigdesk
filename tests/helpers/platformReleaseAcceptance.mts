@@ -213,7 +213,14 @@ export async function platformFixture(t: TestContext, mode: Mode) {
     const marker = await state('update/desktop-boot.json').catch(() => null);
     const ownedDesktop = marker?.process;
 
-    if (ownedDesktop?.pid && ownedDesktop.executable.startsWith(root + '/generations/')) {
+    // В Linux APPIMAGE_EXTRACT_AND_RUN создаёт каталог окна в личном TMPDIR прогона.
+    // Сверяем путь, PID и время рождения по подтверждению нового поколения.
+    const extracted = process.platform === 'linux' && ownedDesktop?.executable
+      && path.dirname(path.dirname(ownedDesktop.executable)) === env.TMPDIR
+      && /^appimage_extracted_[a-f0-9]{32}$/u.test(path.basename(path.dirname(ownedDesktop.executable)))
+      && path.basename(ownedDesktop.executable) === 'grigdesk';
+
+    if (ownedDesktop?.pid && (extracted || ownedDesktop.executable.startsWith(root + '/generations/'))) {
       if (await updateProcessAlive(ownedDesktop)) {
         process.kill(ownedDesktop.pid, 'SIGTERM');
 

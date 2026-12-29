@@ -134,7 +134,7 @@ export function recipeDigest(recipe: ReleaseRecipe, runnerBytes: Buffer): string
 export async function recipeImplementationBytes(root: string, darwin = false): Promise<Buffer> {
   const files = ['tools/releasePipeline.mts', 'tools/releaseEnvironment.mts',
     'tools/ci/provision-ubuntu.sh', 'tools/ci/run-release-server-tests.sh',
-    'tools/ci/prepare-release-desktop.sh', 'cli/buildProcesses.ts',
+    'tools/ci/prepare-release-desktop.sh', 'tools/buildDesktopRelease.mts', 'cli/buildProcesses.ts',
     'go.mod', 'go.sum', 'tools/build-go-utilities.sh', 'tests/run-go-utilities.sh',
     'tools/goReleaseUtility.mts',
     'tools/installedBundle.mts', 'tools/verifyGoReleaseSize.mts', 'tools/verifyGoReleaseEvidence.mts'];
@@ -147,7 +147,10 @@ export async function recipeImplementationBytes(root: string, darwin = false): P
       'tools/ci/runtime-pin-reporter.mjs', 'tools/ci/run-macos-runtime-pin-tests.mts',
       'tools/ci/Brewfile.macos', 'server/build/node-runtime-darwin-arm64.json',
       'tools/ci/stage-platform-candidate.mts', 'tools/ci/mac-candidate-bootstrap.mts',
-      'tools/buildDesktopRelease.mts', 'tools/verifyInstallation.mts');
+      'tools/verifyInstallation.mts');
+  } else {
+    files.push('tools/ci/build-qt-appimage.sh', 'tools/ci/prepare-release-qt.sh',
+      'client/CMakeLists.txt', 'client/terminal/Terminal.cmake');
   }
 
   for (const file of files) {

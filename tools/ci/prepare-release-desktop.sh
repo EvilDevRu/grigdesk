@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Общая подготовка закреплённых Electron и AppImage tools для Linux x64/ARM64.
+# Инструменты AppImage общие для Linux. Electron нужен только на ARM64.
 # npm ci не запускает native lifecycle: архивы проверяются до распаковки.
 set -euo pipefail
 
@@ -10,11 +10,6 @@ case "$(uname -m)" in
   aarch64 | arm64) arch=arm64 ;;
   *) echo "Неподдерживаемая архитектура Linux: $(uname -m)" >&2; exit 1 ;;
 esac
-electron=desktop/node_modules/electron
-version=$(node -p 'require("./desktop/node_modules/electron/package.json").version')
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-[[ $version == "$(node -p 'require("./desktop/package.json").devDependencies.electron')" ]]
-
 mkdir -p -- "$(dirname -- "$tools")"
 staging=$(mktemp -d "$(dirname -- "$tools")/.release-desktop-XXXXXXXX")
 electron_staging=
@@ -40,7 +35,14 @@ download_asset() {
   fi
 }
 
-if [[ ! -d $electron/dist ]]; then
+if [[ $arch == arm64 ]]; then
+  electron=desktop/node_modules/electron
+  version=$(node -p 'require("./desktop/node_modules/electron/package.json").version')
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  [[ $version == "$(node -p 'require("./desktop/package.json").devDependencies.electron')" ]]
+fi
+
+if [[ $arch == arm64 && ! -d $electron/dist ]]; then
   archive=electron-v$version-linux-$arch.zip
   checksum=$(node -p 'require("./desktop/node_modules/electron/checksums.json")[process.argv[1]]' "$archive")
   [[ $checksum =~ ^[0-9a-f]{64}$ ]]
@@ -59,9 +61,11 @@ if [[ ! -d $electron/dist ]]; then
   mv -T -- "$electron_staging" "$electron/dist"
 fi
 
-[[ -x $electron/dist/electron && $(<"$electron/path.txt") == electron ]]
-installed_version=$(<"$electron/dist/version")
-[[ ${installed_version#v} == "$version" ]]
+if [[ $arch == arm64 ]]; then
+  [[ -x $electron/dist/electron && $(<"$electron/path.txt") == electron ]]
+  installed_version=$(<"$electron/dist/version")
+  [[ ${installed_version#v} == "$version" ]]
+fi
 
 if [[ ! -d $tools ]]; then
   archive=appimage-12.0.1.7z

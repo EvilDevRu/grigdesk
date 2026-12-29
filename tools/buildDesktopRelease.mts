@@ -10,6 +10,7 @@ import { buildMacDesktopTree, MAC_ARCHIVE_OPTIONS, verifyMacDesktopZip }
   from '../shared/node/macosAppArchive.ts';
 import { seaHostTarget, type NodeRuntime } from '../shared/node/nodeRuntime.ts';
 import type { BundleBuildInput } from './bundleSteps.mts';
+import { qtBuildEnvironment } from './releaseEnvironment.mts';
 
 type BuildRun = (file: string, args: string[], input: BundleBuildInput) => Promise<void>;
 
@@ -83,8 +84,8 @@ interface DesktopBuildPorts {
 }
 
 /**
- * Нативная цель выбирает оконный упаковщик. Linux возвращает прежний AppImage,
- * macOS возвращает ZIP проверенного подписанного дерева приложения.
+ * Linux x64 упаковывает Qt в AppImage с прежней точкой входа GrigDesk.
+ * Отдельные цели Linux ARM64 и macOS пока собирают Electron.
  */
 export async function buildDesktopRelease(input: BundleBuildInput & {
   root: string;
@@ -103,9 +104,28 @@ export async function buildDesktopRelease(input: BundleBuildInput & {
       await ports.run('bash', ['tools/ci/prepare-release-desktop.sh', tools], input);
     }
 
-    const distScript = target === 'linux-arm64' ? 'dist:linux-arm64' : 'dist';
+    if (target === 'linux-x64') {
+      const output = path.join(outDir, 'GrigDesk.AppImage');
+      const qt = await qtBuildEnvironment(root);
 
-    await ports.run('npm', [...command, distScript, '--', `--config.directories.output=${outDir}`,
+      await ports.run('bash', ['tools/ci/build-qt-appimage.sh', tools, cacheDir, output], {
+        ...input,
+        env: {
+          ...env,
+          ...qt,
+          GOENV: 'off',
+          GOWORK: 'off',
+          GOTOOLCHAIN: 'local',
+          GOFLAGS: '-modcacherw',
+          GOCACHE: path.join(cacheDir, '..', 'go/build'),
+          GOPATH: path.join(cacheDir, '..', 'go/modules'),
+        },
+      });
+
+      return output;
+    }
+
+    await ports.run('npm', [...command, 'dist:linux-arm64', '--', `--config.directories.output=${outDir}`,
       `--config.extraMetadata.version=${version}`,
       `--config.electronDist=${path.join(root, 'desktop/node_modules/electron/dist')}`], {
       ...input, env: { ...env, APPIMAGE_TOOLS_PATH: tools },

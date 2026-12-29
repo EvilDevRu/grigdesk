@@ -12,9 +12,13 @@
 [Мастер установки на VPS](relay-setup.md) отдельно проверяет glibc 2.28 или новее
 и набор системных библиотек в `server/src/lib/mobile/relayDeployment/preflight.ts`.
 
-Окно `grigdesk-app` собрано как AppImage. Его runtime не связан с libfuse статически,
+В поставке со скриптом Linux x64 окно `desktop/GrigDesk` собрано как AppImage.
+Старшая версия символов glibc для Qt 6.10.2 в проверенном комплекте — `GLIBC_2.34`.
+Системные зависимости Qt для X11, Wayland, OpenGL и звука перечислены в
+`debDependencies` в `tools/buildDeb.mts`. Серверу без окна они не нужны.
+Runtime AppImage не связан с libfuse статически,
 а загружает `libfuse.so.2` через `dlopen` при старте. Без этой библиотеки AppImage
-падает до запуска Electron, и при двойном щелчке человек не видит никакого сообщения.
+завершается до запуска окна, и при двойном щелчке человек не видит никакого сообщения.
 На Ubuntu 22.04 и новее `libfuse2` (на 24.04 — `libfuse2t64`) по умолчанию не стоит.
 Обход без установки пакета — флаг `--appimage-extract-and-run`: runtime распаковывает
 образ во временный каталог и запускает его без FUSE.

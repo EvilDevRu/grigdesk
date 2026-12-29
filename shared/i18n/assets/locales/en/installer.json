@@ -3,6 +3,7 @@
   "needTTY": "Dialog needs a terminal; use --yes and flags.",
   "help": "GrigDesk install: sh ./grigdesk-install [--mode local|remote|server] [--root PATH] …",
   "modePrompt": "Mode: 1 — local (window and server), 2 — window only, 3 — server only? [1]",
+  "modePromptQt": "Mode: 1 — Qt client and server, 2 — Qt client only, 3 — server only? [1]",
   "rootPrompt": "Program folder",
   "dataPrompt": "Data folder",
   "downloadBytes": "Download size",
@@ -11,6 +12,7 @@
   "cancelled": "Installation cancelled.",
   "missingTools": "Missing required command",
   "platform": "Linux x86_64 with glibc >= 2.28 is required.",
+  "platformQt": "The Qt client requires glibc 2.34 or later. A standalone server only needs glibc 2.28.",
   "platformMac": "This candidate requires macOS 15 or newer on Apple Silicon.",
   "sourceRequired": "Pass --source-dir with the absolute path of the downloaded candidate.",
   "space": "Not enough free space for the declared download.",
@@ -26,5 +28,6 @@
   "integrity": "File failed the integrity check; download aborted.",
   "temporaryFailed": "Failed to create a temporary directory.",
   "updatePrepared": "Existing installation handled by the regular update path; finish changes with the regular updater.",
+  "updatePreparedQt": "Update prepared. If you have the Qt client, finish active tasks, close the window and run grigdesk --apply-update. The server will restart. In Electron, apply the update from the window.",
   "complete": "Installation complete."
 }

@@ -47,6 +47,21 @@ export const OFFLINE_DEB_BOOTSTRAP = BOOTSTRAP.replace(installerCommand,
   installerCommand + ' --source-dir /usr/lib/grigdesk');
 export const DEB_DESKTOP_ENTRY = DESKTOP_ENTRY;
 
+/**
+ * Первое открытие deb всегда ставит окно вместе с сервером. В индексе указан
+ * общий минимум сервера, библиотека Qt для x64 требует более новую glibc.
+ */
+export function debDependencies(glibc: string): string {
+  const [major, minor] = glibc.split('.').map(Number);
+  const minimum = major! < 2 || major === 2 && minor! < 34 ? '2.34' : glibc;
+
+  return `libc6 (>= ${minimum}), curl, gzip, coreutils, libfuse2t64 | libfuse2, `
+    + 'libgl1, libegl1, libopengl0, libgbm1, libfontconfig1, libdbus-1-3, libsecret-1-0, libpulse0, '
+    + 'libwayland-client0, libwayland-cursor0, libxkbcommon-x11-0, libx11-xcb1, libxrandr2, '
+    + 'libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-randr0, libxcb-shape0, '
+    + 'libxcb-sync1, libxcb-xfixes0';
+}
+
 type DebBuildInput = {
   root: string;
   artifacts: string;
@@ -96,7 +111,7 @@ export async function buildDeb(input: DebBuildInput): Promise<string> {
     'Section: net',
     'Priority: optional',
     'Architecture: amd64',
-    `Depends: libc6 (>= ${payload.platform.glibc}), curl, gzip, coreutils`,
+    `Depends: ${debDependencies(payload.platform.glibc)}`,
     `Maintainer: EvilDevRu <3668960+EvilDevRu@users.noreply.github.com>`,
     'Description: GrigDesk — рабочее место с локальным сервером',
     input.offline

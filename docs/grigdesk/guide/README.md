@@ -270,7 +270,10 @@ Qt без повторной загрузки и сброс поиска и вы
 Выбор пакета для Linux, Windows, macOS и Android, первый запуск, отдельный клиент Qt
 и доступные на Linux x64 цели меню «Дистрибутив» описаны в
 [RU](ru/installation.md) и [EN](en/installation.md).
-Повтор кандидата, переход на Go и подтверждение AppImage описаны в [RU](ru/updates.md) и [EN](en/updates.md).
+Режимы установки Qt и требования к glibc в Linux x64 описаны в
+[RU](ru/installation.md#установщик-для-linux-x64) и [EN](en/installation.md#linux-x64-installer).
+Команда `grigdesk --apply-update` для локальной пары Qt, переход на Go и подтверждение
+AppImage описаны в [RU](ru/updates.md) и [EN](en/updates.md).
 Подтверждение короткого маршрута при запуске описано в [RU](ru/pipelines.md) и [EN](en/pipelines.md).
 
 Переход из завершённой задачи Qt в редактор ролика описан в [RU](ru/tasks.md) и [EN](en/tasks.md).

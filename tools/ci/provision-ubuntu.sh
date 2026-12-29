@@ -11,7 +11,7 @@ fi
 
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  bubblewrap apparmor ffmpeg ripgrep python3-pil xvfb libfuse2t64 unzip p7zip-full
+  bubblewrap apparmor ffmpeg ripgrep python3-pil xvfb libfuse2t64 libopengl0 unzip p7zip-full
 
 ffmpeg -version
 ffprobe -version

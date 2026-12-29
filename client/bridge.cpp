@@ -497,7 +497,7 @@ const QVariantMap &clientCatalogs() {
  * а сообщения и заголовки остаются текстом даже при совпадении с ключом каталога.
  */
 void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
-                bool forceLanguage, bool demo) {
+                bool forceLanguage, bool demo, const QString &profile) {
     static const int terminal = qmlRegisterType<TerminalView>("GrigDesk.Terminal", 1, 0, "TerminalView");
     Q_UNUSED(terminal)
     static const auto sourceType = qmlRegisterType<SourceDocument>("GrigDesk.Editor", 1, 0,
@@ -623,7 +623,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
 
     options.insert("draftLocation", draftLocation());
     options.insert("exitReader", QVariant::fromValue(new PageReader(0, &engine)));
-    auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8();
+    auto dir = profile.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8()
+                                 : profile.toUtf8();
     GrigdeskConfigure(dir.data(), port, deviceVault);
     engine.setInitialProperties({
         {"options", options},

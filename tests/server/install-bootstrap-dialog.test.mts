@@ -22,12 +22,12 @@ const repository = fileURLToPath(new URL('../../', import.meta.url));
  * Helper заменён stub-ом, записывающим argv в $DIALOG_RECORD: сетевые проверки
  * целостности остаются настоящими, установка не выполняется.
  */
-async function dialogBox(t: TestContext) {
+async function dialogBox(t: TestContext, helperExit = 0) {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'install-dialog-'));
   const signer = signedIndex({ channel: 'release' });
   const record = path.join(temporary, 'argv');
   const helper = Buffer.from(['#!/bin/sh', 'for argument in "$@"; do',
-    '  printf \'%s\\n\' "$argument" >> "$DIALOG_RECORD/argv"', 'done', 'exit 0',
+    '  printf \'%s\\n\' "$argument" >> "$DIALOG_RECORD/argv"', 'done', `exit ${helperExit}`,
     ''].join('\n'));
   const compressed = gzipSync(helper);
   const indexBytes = Buffer.from(canonicalJson({
@@ -105,7 +105,7 @@ for (const language of ['ru', 'en'] as const) {
       cwd: box.temporary,
     });
 
-    await session.wait(language === 'ru' ? /Режим:/u : /Mode:/u, 8000);
+    await session.wait(language === 'ru' ? /Режим: 1 — клиент Qt/u : /Mode: 1 — Qt client/u, 8000);
     session.write('2\r');
     await session.wait(language === 'ru' ? /Папка программы/u : /Program folder/u, 8000);
     session.write(path.join(box.temporary, 'program') + '\r');
@@ -268,6 +268,44 @@ test('DIALOG-NO-TTY: без терминала и без --yes — код 2 до
   assert.equal(result.code, 2);
   assert.match(result.stderr, /terminal|--yes|Dialog/u);
   await assert.rejects(fs.stat(box.record), { code: 'ENOENT' });
+});
+
+test('DIALOG-QT-UPDATE: команда обновления пары предлагается только в local', async (t) => {
+  const box = await dialogBox(t, 10);
+
+  for (const mode of ['local', 'remote', 'server']) {
+    const result = await completed(spawn('sh', [path.join(box.temporary, 'script'),
+      '--yes', '--mode', mode, '--source-dir', path.join(box.temporary, 'files')], {
+      env: dialogEnvironment(box),
+      cwd: box.temporary,
+    }));
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stdout.includes('grigdesk --apply-update'), mode === 'local');
+  }
+});
+
+test('DIALOG-QT-GLIBC: ограничение Qt не мешает серверной установке', async (t) => {
+  const box = await dialogBox(t);
+  const stub = path.join(box.temporary, 'stub-bin');
+
+  await fs.mkdir(stub, { mode: 0o700 });
+  await fs.writeFile(path.join(stub, 'getconf'), '#!/bin/sh\necho glibc 2.28\n', { mode: 0o700 });
+
+  for (const mode of ['local', 'remote', 'server']) {
+    const result = await completed(spawn('sh', [path.join(box.temporary, 'script'),
+      '--yes', '--mode', mode, '--source-dir', path.join(box.temporary, 'files')], {
+      env: { ...dialogEnvironment(box), PATH: `${stub}:${process.env.PATH}` },
+      cwd: box.temporary,
+    }));
+
+    assert.equal(result.code, mode === 'server' ? 0 : 2, result.stderr);
+
+    if (mode !== 'server') {
+      assert.match(result.stderr, /Qt.*2\.34/u);
+      await assert.rejects(fs.stat(box.record), { code: 'ENOENT' });
+    }
+  }
 });
 
 test('DIALOG-UNSUPPORTED-OS: чужая платформа отклоняется до загрузки helper', async (t) => {

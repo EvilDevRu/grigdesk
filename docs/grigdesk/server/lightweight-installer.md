@@ -1,6 +1,6 @@
 # Лёгкий установщик и проверка дистрибутива
 
-Новая поставка Linux x64 (glibc ≥ 2.28) состоит из POSIX shell `grigdesk-install`
+Новая поставка Linux x64 состоит из POSIX shell `grigdesk-install`
 размером до 64 KiB, отдельного `grigdesk-maintenance.gz`, трёх архивов компонентов,
 индекса v3 и installer proof v1. URL API `/api/releases/v1/` сохраняется.
 Helper v3 собран Go, архивы компонентов загружаются отдельно.
@@ -20,7 +20,11 @@ Mutable latest после начала установки не читается.
 JSON metadata не исполняется как shell. Redirects запрещены; curl делает до трёх попыток.
 
 Во всех режимах загружается control. `remote` добавляет desktop, `server` добавляет server,
-`local` добавляет оба компонента.
+`local` добавляет оба компонента. В архиве desktop для Linux x64 лежит один AppImage
+`GrigDesk` с [клиентом Qt](../overview/qt-client.md#окно-в-установщике-linux-x64).
+Для `local` и `remote` скрипт до скачивания проверяет glibc ≥ 2.34.
+Для `server` действует минимум из индекса 2.28. Пакет Debian при первом запуске
+устанавливает `local`, поэтому требует библиотеки окна и glibc ≥ 2.34.
 Системные Node/npm и исходники не нужны. Обязательны curl, gzip и coreutils.
 GUI/FUSE нужны для запуска окна: без `--launch` их отсутствие даёт предупреждение;
 с `--launch` — ранний отказ. Server с `--launch` запрещён. Пакеты системы автоматически
@@ -53,7 +57,10 @@ Sibling install lock сериализует оба входа установки
 после launchers, descriptor и unit. Служба регистрируется без enable/start.
 Повтор завершённого выпуска проверяет опись. Другой выпуск готовит штатное обновление
 компонентов, сохраняя прежний maintenance: автоматической миграции старого helper нет.
-Данные и активные процессы не меняются.
+Данные и активные процессы при подготовке не меняются. Для готовой пары Linux x64 скрипт
+подсказывает команду Qt `grigdesk --apply-update`. Пользователь сначала завершает
+активные задачи и закрывает окно. [Применение и подтверждение](installed-release-updates.md)
+выполняются через maintenance.
 
 Свежая установка macOS закрепляет файлы и пути приватным intent, проверяет
 staging, публикует proof и переносит каталог одной операцией без замены.
@@ -80,8 +87,13 @@ Node/npm берутся из закреплённого SHA архива. HOME/X
 Уборка большого dependency cache под общим барьером не должна блокировать запуск runtime.
 Системную подготовку одноразовой Ubuntu 24.04 выполняет владелец через
 `bash tools/ci/provision-ubuntu.sh --disposable-environment`; doctor ничего не устанавливает.
-Для локальной сборки AppImage он проверяет curl, unzip и 7z. Подготовка Electron
-и инструментов AppImage использует те же закреплённые архивы, что CI.
+Для локальной сборки AppImage он проверяет curl, unzip и 7z. Нужны также CMake,
+Ninja, компилятор C++ и Qt Quick с Qt DBus. Для воспроизведения сборки с Multimedia
+используйте набор из [описания CI](release-workflow-validation.md#подготовка).
+Исходный каталог может содержать обёртку `bin/qt-toolchain/bin/cmake`.
+Явно заданный абсолютный путь `GRIGDESK_QT_CMAKE` имеет приоритет.
+Путь к SDK можно указать в `CMAKE_PREFIX_PATH`. Для стабильного выпуска нужен
+плагин Qt Multimedia с FFmpeg.
 
 Общий `tools/releaseRecipe.json` исполняется `tools/releasePipeline.mts` локально и в Actions.
 Успех обязательных стадий определяется exit code. Ошибка не разрешает bundle;

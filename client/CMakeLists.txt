@@ -178,6 +178,19 @@ else()
         BUILD_RPATH_USE_ORIGIN TRUE
         INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}"
     )
+    # Установленный AppImage сохраняет имя и путь процесса, по которым maintenance
+    # проверяет владельца окна. У отдельной сборки остаётся раскладка bin/ и lib/.
+    if(DEFINED GRIGDESK_RELEASE_VERSION OR DEFINED GRIGDESK_RELEASE_ID)
+        if(NOT GRIGDESK_RELEASE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+(-dev[.][0-9]+)?$"
+           OR NOT GRIGDESK_RELEASE_ID MATCHES "^(release|dev)/[0-9.dev-]+/[0-9a-f]+$")
+            message(FATAL_ERROR "Некорректная идентичность выпуска GrigDesk")
+        endif()
+        target_compile_definitions(grigdesk-qt PRIVATE
+            GRIGDESK_RELEASE_VERSION="${GRIGDESK_RELEASE_VERSION}"
+            GRIGDESK_RELEASE_ID="${GRIGDESK_RELEASE_ID}"
+        )
+        set_target_properties(grigdesk-qt PROPERTIES INSTALL_RPATH "$ORIGIN/${CMAKE_INSTALL_LIBDIR}")
+    endif()
     install(TARGETS grigdesk-qt RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES "${core}" DESTINATION ${CMAKE_INSTALL_LIBDIR})
     qt_generate_deploy_qml_app_script(

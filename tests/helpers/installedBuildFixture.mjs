@@ -149,6 +149,7 @@ export async function installedBuild(t, channel, options = {}) {
         'export async function buildReleaseUtility(name, input) {',
         "  await fs.writeFile(input.output, name === 'grigdesk-maintenance'",
         `    ? ${JSON.stringify(helperSource)} : 'контрольный файл', { mode: 0o555 });`,
+        '  await fs.chmod(input.output, 0o555);',
         '}',
       ].join('\n'),
     };

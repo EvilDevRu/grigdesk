@@ -23,7 +23,7 @@ commits and tags alone do not publish. Finished binaries undergo separate accept
 For a downloaded development candidate, run the next candidate's installer with
 `--source-dir "$PWD"` and the same installation mode and paths. It prepares the update
 from local files. If preparation is interrupted, run the installer again from that
-candidate. Apply the ready pair separately in the window. After an interrupted launch
+candidate. [Apply the ready pair](updates.md#application) using your client. After an interrupted launch
 in a Go installation, resume the saved job with `recover-update` and open the window
 for the selected generation. On a standalone server, run `grigdesk-ctl server start --wait`.
 Use a separate installation folder for each local test build.
@@ -37,6 +37,15 @@ If you still have monthly JSON files, first
 [transfer your history](data-and-backups.md#moving-chat-history-during-an-update).
 
 ## Application
+
+**Linux x64 with the Qt client.** If you installed the client and server together
+(`local`), run the installer for the new release with the same paths. Wait for the
+update to be ready, finish active tasks and close the window. Run `grigdesk --apply-update`
+in a terminal. The command restarts the server and opens the new window.
+Quitting Qt normally leaves the prepared update pending.
+
+This command requires a prepared client and server pair. It is unavailable in `remote` mode.
+The update dialog described below is available in Electron.
 
 1. A yellow dot next to the GrigDesk icon on the left of the top bar means an update is available.
    Click the icon or open updates in settings for the same dialog with versions, channel, components and release notes.

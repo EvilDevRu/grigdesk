@@ -4,12 +4,45 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLocale>
+#ifdef GRIGDESK_RELEASE_ID
+#include "libgrigdesk_core.h"
+
+#include <QDir>
+#include <QQmlComponent>
+#include <QSettings>
+#include <cstdio>
+#include <cstring>
+
+/**
+ * Проба проверяет загрузку платформы и модулей из AppImage до обращения к профилю.
+ * Установщик сверяет версию продукта и выпуск, у самого Qt-клиента своя нумерация.
+ */
+static int releaseProbe(int argc, char **argv) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport QtQuick.Controls\nControl {}", QUrl());
+    if (!component.isReady()) {
+        qWarning() << component.errors();
+        return 1;
+    }
+
+    std::printf("{\"version\":\"%s\",\"releaseId\":\"%s\"}\n", GRIGDESK_RELEASE_VERSION, GRIGDESK_RELEASE_ID);
+    return 0;
+}
+#endif
 
 /**
  * Обычный запуск возвращает последнюю машину или обнаруживает установку.
  * Неверный аргумент завершает запуск до первого обращения к локальному ключу.
  */
 int main(int argc, char **argv) {
+#ifdef GRIGDESK_RELEASE_ID
+    if (argc == 2 && std::strcmp(argv[1], "--grigdesk-release-probe") == 0) {
+        return releaseProbe(argc, argv);
+    }
+#endif
     QGuiApplication app(argc, argv);
     app.setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));
     app.setWindowIcon(QIcon(":/icon.png"));
@@ -26,9 +59,21 @@ int main(int argc, char **argv) {
     parser.addOption({QStringLiteral("demo"), QStringLiteral("Offline example")});
     parser.addOption({QStringLiteral("local"), QStringLiteral("127.0.0.1"), QStringLiteral("port")});
     parser.addOption({QStringLiteral("lang"), QStringLiteral("ru | en"), QStringLiteral("language")});
+#ifdef GRIGDESK_RELEASE_ID
+    const auto texts = clientCatalogs().value(language).toMap();
+    parser.addOption({QStringLiteral("apply-update"), texts.value("applyLocalUpdate").toString()});
+#endif
     parser.addHelpOption();
     parser.addVersionOption();
     parser.process(app);
+#ifdef GRIGDESK_RELEASE_ID
+    if (parser.isSet("apply-update")) {
+        if (argc != 2) {
+            parser.showHelp(2);
+        }
+        return GrigdeskApplyReady();
+    }
+#endif
     demo = parser.isSet("demo");
     if (parser.isSet("local")) {
         port = parser.value("local").toInt();
@@ -48,10 +93,28 @@ int main(int argc, char **argv) {
     // Это имя определяет пути QSettings, черновиков и сохранённых машин.
     // Для окна задаём отдельное видимое имя при загрузке клиента.
     app.setApplicationName("GrigDesk Qt");
+    QString profile;
+#ifdef GRIGDESK_RELEASE_ID
+    // Установщик выбирает профиль через --user-data. Подкаталог qt сохраняет
+    // данные старого окна и отделяет установки друг от друга и от клиента из исходников.
+    const auto userData = qEnvironmentVariable("GRIGDESK_DESKTOP_DATA_DIR");
+    if (!demo && QDir::isAbsolutePath(userData)) {
+        profile = QDir(userData).filePath("qt");
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, profile);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile);
+    }
+#endif
     QQmlApplicationEngine engine;
-    loadClient(engine, port, language, forceLanguage, demo);
+    loadClient(engine, port, language, forceLanguage, demo, profile);
     if (engine.rootObjects().isEmpty()) {
         return 1;
     }
+#ifdef GRIGDESK_RELEASE_ID
+    if (!demo) {
+        QByteArray version(GRIGDESK_RELEASE_VERSION);
+        QByteArray identity(GRIGDESK_RELEASE_ID);
+        GrigdeskWindowReady(version.data(), identity.data());
+    }
+#endif
     return app.exec();
 }

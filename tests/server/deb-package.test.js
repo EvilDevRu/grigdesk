@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
-import { buildDeb } from '../../tools/buildDeb.mts';
+import { buildDeb, debDependencies } from '../../tools/buildDeb.mts';
 import { signedIndex } from '../helpers/releaseV2Fixture.mjs';
 
 const execute = promisify(execFile);
@@ -35,7 +35,7 @@ async function artifactsFixture(t, channel = 'release') {
   return { fixture, directory };
 }
 
-test('DEB-1: сборка пакета с версией и зависимостью из подписанного индекса', async (t) => {
+test('DEB-1: версия выпуска и зависимости режима local с Qt', async (t) => {
   if (!hasDpkg) {
     t.skip('dpkg-deb недоступен');
 
@@ -51,7 +51,8 @@ test('DEB-1: сборка пакета с версией и зависимост
   assert.match(fields, /Package: grigdesk/);
   assert.match(fields, new RegExp(`Version: ${fixture.index.latest.payload.version}`));
   assert.match(fields, /Architecture: amd64/);
-  assert.match(fields, new RegExp(`Depends: libc6 \\(>= ${fixture.index.latest.payload.platform.glibc}\\)`));
+  assert.match(fields, /Depends: libc6 \(>= 2\.34\).*libfuse2t64 \| libfuse2.*libxcb-cursor0/u);
+  assert.match(debDependencies('2.38'), /libc6 \(>= 2\.38\)/u);
 });
 
 test('DEB-2: бутстрап ставит комплект в пределах пользователя и передаёт управление', async (t) => {

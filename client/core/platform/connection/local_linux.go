@@ -192,6 +192,20 @@ func userPath(key, fallback string) string {
 // а чистая установка клиента сразу переходит к добавлению компьютера.
 func detectLocal() installation {
 	broken := installation{failure: "installationBroken"}
+	receipt, err := desktop.WindowRegistration()
+	if err != nil {
+		return broken
+	}
+	if receipt != nil {
+		if receipt.Mode == "remote" {
+			return installation{}
+		}
+		local := runtimeConfig{
+			Version: 5, Root: receipt.Root, Home: receipt.DataHome, InstallationID: receipt.InstallationID,
+		}
+		return local.resolve()
+	}
+
 	data := userPath("XDG_DATA_HOME", ".local/share")
 	config := userPath("XDG_CONFIG_HOME", ".config")
 	if !absolute(data) || !absolute(config) {

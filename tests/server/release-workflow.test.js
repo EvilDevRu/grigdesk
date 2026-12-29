@@ -168,6 +168,12 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   assert.ok(desktopStep >= 0 && desktopStep < bundleStep);
   assert.ok(localBundle.includes(desktopPreparation));
 
+  const qtSetup = 'bash tools/ci/prepare-release-qt.sh';
+  const qtStep = build.steps.findIndex((step) => step.run === qtSetup);
+
+  assert.ok(qtStep >= 0 && qtStep < desktopStep);
+  assert.ok(workflow.jobs.linux_candidate_build.steps.some((step) => step.run === qtSetup));
+
   const provisioning = await fs.readFile(path.join(repository, 'tools/ci/provision-ubuntu.sh'), 'utf8');
 
   for (const job of [server, web]) {

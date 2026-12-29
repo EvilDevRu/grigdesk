@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { readTargetNodeRuntime, seaHostTarget, serverNodeRuntimeManifest }
   from '../../shared/node/nodeRuntime.ts';
 import { buildReleaseIdentity } from '../../shared/runtime/productReleaseVersion.ts';
-import { resolveReleaseGoDirectory } from '../releaseEnvironment.mts';
+import { qtBuildEnvironment, resolveReleaseGoDirectory } from '../releaseEnvironment.mts';
 import { decodeRecipe, requireBuildOutcomes, runStages } from '../releasePipeline.mts';
 import { candidateOrigin } from '../platformCandidate.mts';
 import { prepareDarwinFactoryEnvironment } from '../../server/src/lib/factoryDarwinRuntime.ts';
@@ -51,6 +51,7 @@ const builtIn = [nodeBin, goBin, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
 const env: NodeJS.ProcessEnv = {
   ...tools,
+  ...platform === 'linux-x64' ? await qtBuildEnvironment(root) : {},
   PATH: builtIn.join(':'),
   HOME: home,
   LANG: 'C.UTF-8',

@@ -13,6 +13,27 @@ const execute = promisify(execFile);
 const requiredDiskKiB = 16 * 1024 * 1024;
 
 /**
+ * В изолированной копии нет bin/qt-toolchain. Передаём сборщику окна только
+ * путь к CMake и префикс Qt, сохраняя изоляцию HOME, PATH и переменных подписи.
+ */
+export async function qtBuildEnvironment(
+  root: string, env: NodeJS.ProcessEnv = process.env,
+): Promise<NodeJS.ProcessEnv> {
+  const wrapper = path.join(root, 'bin/qt-toolchain/bin/cmake');
+  const cmake = env.GRIGDESK_QT_CMAKE || await fs.access(wrapper, constants.X_OK)
+    .then(() => wrapper, () => undefined);
+
+  if (cmake && !path.isAbsolute(cmake)) {
+    throw new Error('GRIGDESK_QT_CMAKE должен быть абсолютным путём к CMake.');
+  }
+
+  return {
+    ...cmake ? { GRIGDESK_QT_CMAKE: cmake } : {},
+    ...env.CMAKE_PREFIX_PATH ? { CMAKE_PREFIX_PATH: env.CMAKE_PREFIX_PATH } : {},
+  };
+}
+
+/**
  * Изолированная сборка наследует только каталог уже проверенного Go из среды сборщика.
  * Версия и физический путь берутся одной нативной пробой до очистки PATH.
  */

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 
 import { verifyDistributionArtifacts } from './releaseArtifactVerification.mts';
 import { verifyLinuxPackages } from './verifyLinuxPackages.mts';
+import { debDependencies } from './buildDeb.mts';
 import { verifyInstallation } from './verifyInstallation.mts';
 import { RELEASE_SIGNING_PUBLIC_KEY } from '../shared/runtime/releaseChannelContracts.ts';
 import { decodeReleaseChecks } from './releaseChecks.mts';
@@ -94,7 +95,7 @@ export async function verifyBuiltRelease(directory: string, expectedCommit: stri
     Package: 'grigdesk',
     Version: index.latest.payload.version,
     Architecture: 'amd64',
-    Depends: `libc6 (>= ${index.latest.payload.platform.glibc}), curl, gzip, coreutils`,
+    Depends: debDependencies(index.latest.payload.platform.glibc),
   })) {
     const result = await execute('dpkg-deb', ['--field', deb, field],
       { timeout: 15000, maxBuffer: 65536 });

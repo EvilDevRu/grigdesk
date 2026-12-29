@@ -5,7 +5,7 @@ or the GitHub release page. Available downloads vary by release.
 
 [Linux](installation.md#linux) · [Windows](installation.md#windows) ·
 [macOS](installation.md#macos) · [Android](installation.md#android) ·
-[Separate Qt client](installation.md#grigdesk-qt-client)
+[Qt client](installation.md#grigdesk-qt-client)
 
 ## Linux
 
@@ -15,7 +15,11 @@ the matching archive and installation instructions.
 
 ### Linux x64 installer
 
-You need glibc 2.28 or later. The desktop app also needs a graphical environment and FUSE 2.
+Linux x64 releases with the installer script use Qt for the desktop app.
+Choose `local` for the Qt client and the server, or `remote` for the client alone.
+The client needs glibc 2.34 or later, a graphical environment and FUSE 2.
+In `server` mode, glibc 2.28 is sufficient. The server runs without a window or Qt libraries.
+The offline ZIP and Debian package for the same release include the same client.
 The online script requires internet access, curl, gzip, and coreutils. It reports missing
 dependencies without installing them. GrigDesk itself needs no source checkout, Node.js, or npm.
 
@@ -31,7 +35,7 @@ chmod +x grigdesk-install
 ./grigdesk-install install local
 ```
 
-- **Standalone installer (0.2.0).** The executable includes both components.
+- **Standalone installer (0.2.0).** The executable includes the earlier Electron app and the server.
   Run it directly as shown above. Invoking it with `sh` will fail.
 - **Online script.** Choose separate program and data folders. Review the version, paths,
   and download size. The script downloads the selected components only after you confirm.
@@ -76,6 +80,8 @@ sh ./grigdesk-install --yes --mode server --root /chosen/program --data-home /ch
 `--user-data`, `--bin-dir`, `--applications-dir` and `--unit-dir`. Spaces are supported.
 `--launch` opens the window after local/remote installation and requires GUI/FUSE beforehand.
 Without it, installation over SSH is allowed, with a warning about later window launch requirements.
+If FUSE is unavailable, run `APPIMAGE_EXTRACT_AND_RUN=1 grigdesk` in a graphical session
+after installation. The AppImage will extract into a temporary directory.
 
 The script pins exact hashes and sizes for the index and helper. The helper verifies the signed release
 before installing components. Failed integrity checks prevent execution.
@@ -236,7 +242,10 @@ A clean VM, real window and official Actions candidate require separate owner ac
 
 ## GrigDesk Qt client
 
-This build is distributed separately. Run `bin/grigdesk-qt` from the extracted Linux package.
+After installing with the Linux script, open GrigDesk from the applications menu or run
+`grigdesk`. For the standalone Qt build, run `bin/grigdesk-qt` from the extracted archive.
+The installed client stores settings, drafts and saved computers in the `qt` subfolder of
+the desktop profile. When moving from Electron, you may need to pair remote computers again.
 The `--lang ru|en` option sets the language for the current launch only and leaves the saved profile language intact.
 Install the APK alongside the main app on ARM64 devices with Android 11 or later.
 If you see two GrigDesk icons, choose the lavender swift on a blue and purple background
@@ -258,7 +267,7 @@ Find the Qt technical build number (`0.3.x`) under Settings → About.
 On Linux, run `bin/grigdesk-qt --version` to see the same number. The main app
 and server have their own version numbers.
 
-Open the client normally. On Linux with a local GrigDesk server installed, wait for
+In `remote` mode, add your computer on the connection screen. In `local` mode, wait for
 the startup window to close. On first launch the client connects to this computer
 and starts its server if necessary. Later launches return to your chosen machine.
 

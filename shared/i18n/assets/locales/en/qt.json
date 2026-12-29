@@ -1,4 +1,5 @@
 {
+  "applyLocalUpdate": "Stop the local server and apply the prepared client and server update",
   "resetBankOne": "{count} banked reset",
   "resetBankFew": "{count} banked resets",
   "resetBankMany": "{count} banked resets",

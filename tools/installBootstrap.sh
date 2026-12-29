@@ -219,7 +219,11 @@ if [ "$yes" = 0 ]; then
   fi
   exec 3<>/dev/tty
   if [ -z "$mode" ]; then
-    message modePrompt >&3
+    if [ "$release_platform" = linux-x64 ]; then
+      message modePromptQt >&3
+    else
+      message modePrompt >&3
+    fi
     printf ' ' >&3
     IFS= read -r answer <&3 || die invalid
     case "$answer" in
@@ -282,6 +286,11 @@ for space_probe in "$(dirname "$root")" \
 done
 
 if [ "$release_platform" = linux-x64 ]; then
+  # Самостоятельный сервер поддерживает прежний минимум. У Qt 6.10.2
+  # для Linux x64 есть ссылки на символы GLIBC_2.34.
+  if [ "$mode" != server ] && [ "$glibc_major" -eq 2 ] && [ "$glibc_minor" -lt 34 ]; then
+    die platformQt
+  fi
   display_ready=0
   fuse_ready=0
   [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || display_ready=1
@@ -420,7 +429,15 @@ env -u NODE_OPTIONS -u NODE_PATH -u APPIMAGE -u APPDIR -u ELECTRON_RUN_AS_NODE \
   "$work/helper" "$@" || result=$?
 case "$result" in
   0) ;;
-  10) message updatePrepared; printf '\n'; exit 0 ;;
+  10)
+    if [ "$release_platform" = linux-x64 ] && [ "$mode" = local ]; then
+      message updatePreparedQt
+    else
+      message updatePrepared
+    fi
+    printf '\n'
+    exit 0
+    ;;
   *) exit "$result" ;;
 esac
 

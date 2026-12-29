@@ -5,7 +5,58 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { buildDesktopRelease } from '../../tools/buildDesktopRelease.mts';
+import { qtBuildEnvironment } from '../../tools/releaseEnvironment.mts';
 import { writeStoredMacZip } from '../helpers/macosZipFixture.mjs';
+
+test('RELEASE-LINUX-WINDOW: x64 собирает Qt в отдельном каталоге для AppImage', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gd-qt-builder-'));
+  const outDir = path.join(root, 'out');
+  const cacheDir = path.join(root, 'cache/window');
+  const version = '0.3.0';
+  const releaseId = `release/${version}/${'a'.repeat(40)}`;
+  const env = { GRIGDESK_RELEASE_VERSION: version, GRIGDESK_RELEASE_ID: releaseId };
+  const calls: string[] = [];
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+  const output = await buildDesktopRelease({
+    root,
+    outDir,
+    cacheDir,
+    env,
+    target: 'linux-x64',
+  }, {
+    async run(file, args, input) {
+      assert.equal(file, 'bash');
+      calls.push(args[0]!);
+
+      if (args[0] === 'tools/ci/build-qt-appimage.sh') {
+        assert.deepEqual(args.slice(2), [cacheDir, path.join(outDir, 'GrigDesk.AppImage')]);
+        assert.equal(input.env.GRIGDESK_RELEASE_ID, releaseId);
+        assert.equal(input.env.GOCACHE, path.join(root, 'cache/go/build'));
+      }
+    },
+  });
+
+  assert.equal(output, path.join(outDir, 'GrigDesk.AppImage'));
+  assert.equal(calls.at(-1), 'tools/ci/build-qt-appimage.sh');
+});
+
+test('RELEASE-LINUX-QT: из checkout передаются только пути к CMake и Qt', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gd-qt-sdk-'));
+  const wrapper = path.join(root, 'bin/qt-toolchain/bin/cmake');
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.dirname(wrapper), { recursive: true });
+  await fs.writeFile(wrapper, '', { mode: 0o700 });
+  assert.deepEqual(await qtBuildEnvironment(root, { HOME: root, GRIGDESK_RELEASE_SIGNING_KEY: 'test' }),
+    { GRIGDESK_QT_CMAKE: wrapper });
+
+  const explicit = { GRIGDESK_QT_CMAKE: '/opt/cmake', CMAKE_PREFIX_PATH: '/opt/qt' };
+
+  assert.deepEqual(await qtBuildEnvironment(root, explicit), explicit);
+  await assert.rejects(qtBuildEnvironment(root, { GRIGDESK_QT_CMAKE: 'cmake' }), /абсолютным/u);
+});
 
 test('RELEASE-MAC-WINDOW: оконный сборщик возвращает ZIP после проверки app', async (t) => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'gd-desktop-builder-')));

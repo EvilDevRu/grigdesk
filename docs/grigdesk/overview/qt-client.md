@@ -1,9 +1,27 @@
 # Клиент GrigDesk на Go и Qt Quick
 
-Отдельная цель `client/` собирает Linux x64 и Android ARM64. Она не участвует
-в обычной сборке GrigDesk. Установленные приложения, сервер и их каталоги остаются
-на прежних местах. Пакет Android для разработки — `local.grigdesk.qtpreview`.
+Цель `client/` собирает Linux x64 и Android ARM64. Пакет Android для разработки — `local.grigdesk.qtpreview`.
 [Публичная поставка Qt Android](../mobile/qt-android-release.md) — `com.grigdesk.app`.
+
+## Окно в установщике Linux x64
+
+В [поставке со скриптом](../server/lightweight-installer.md) режимы `local` и `remote`
+используют Qt. Для режима `server` достаточно сервера и утилит управления.
+В `tools/ci/build-qt-appimage.sh` CMake собирает клиент в отдельном каталоге.
+В AppImage входят Go-библиотека, QML, модули Qt и плагины платформ. Точка входа
+`AppRun` ссылается на `grigdesk` в корне образа. Это имя проверяет maintenance.
+
+Клиент сверяет путь запущенного AppImage с активным поколением из `current.json`.
+При первом открытии `local` использует сервер своей установки, а `remote` предлагает
+привязку без поиска постороннего сервера через XDG. Профиль хранится в
+`GRIGDESK_DESKTOP_DATA_DIR/qt`. Автоматического переноса привязок Electron нет.
+Отдельная сборка `bin/grigdesk-qt` сохраняет прежний профиль и поиск сервера через XDG.
+
+В сборке выпуска `--grigdesk-release-probe` проверяет загрузку Qt Quick Controls
+с платформой offscreen и печатает JSON с версией продукта и `releaseId`.
+Для готовой локальной пары `grigdesk --apply-update` передаёт управление maintenance.
+После загрузки корневого QML при обычном запуске клиент может подтвердить
+[запуск нового поколения](../server/installed-release-updates.md).
 
 ## Технические сборки
 

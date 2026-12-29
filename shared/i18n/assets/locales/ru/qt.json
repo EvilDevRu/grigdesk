@@ -1,4 +1,5 @@
 {
+  "applyLocalUpdate": "Остановить местный сервер и применить готовое обновление окна и сервера",
   "resetBankOne": "{count} банка",
   "resetBankFew": "{count} банки",
   "resetBankMany": "{count} банок",
