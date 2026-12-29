@@ -29,6 +29,13 @@ Item {
         clearLabel: caption.labels.clear
     }
 
+    Window {
+        id: switcher
+        transientParent: null
+        width: 100
+        height: 100
+    }
+
     SignalSpy {
         id: changes
         target: caption
@@ -65,6 +72,35 @@ Item {
             compare(changes.count, 0)
             verify(!caption.editing)
             compare(caption.text, "Новая тема")
+        }
+
+        /**
+         * Отдельное окно имитирует системный переключатель раскладки.
+         * После возврата следующий символ заменяет прежнее выделение.
+         */
+        function test_windowDeactivation() {
+            caption.value = "Тема"
+            caption.edit()
+            field.text = "Новая тема"
+            field.select(0, 5)
+
+            try {
+                switcher.show()
+                switcher.requestActivate()
+                tryCompare(caption, "activeFocus", false)
+                verify(caption.editing)
+            } finally {
+                switcher.hide()
+                caption.Window.window.requestActivate()
+            }
+
+            tryCompare(field, "activeFocus", true)
+            compare(field.selectedText, "Новая")
+            keyClick(Qt.Key_A)
+            compare(field.text, "a тема")
+            compare(changes.count, 0)
+            keyClick(Qt.Key_Escape)
+            verify(!caption.editing)
         }
 
         /**

@@ -81,7 +81,9 @@ FocusScope {
     }
 
     onActiveFocusChanged: {
-        if (!activeFocus) {
+        // Системный переключатель раскладки может временно деактивировать окно.
+        // Отменяем ввод при переходе к другому элементу внутри активного окна.
+        if (!activeFocus && Window.active) {
             finish()
         }
     }

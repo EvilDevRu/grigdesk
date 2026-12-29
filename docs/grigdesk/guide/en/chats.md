@@ -374,6 +374,7 @@ A custom name takes priority and stays in place when you change tasks.
 
 In Qt, click the chat title in the header or choose **Rename** from the **…** menu.
 Type a new name in the field that replaces the title, then press Enter or click the checkmark.
+Switching keyboard layouts keeps your text and selection intact.
 To cancel, press Esc or move focus to the message box.
 
 On the web, click the pencil next to the title. In either client, clear the field
