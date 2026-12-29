@@ -50,6 +50,7 @@ highlight a row, dangerous actions stay red, and a thin border surrounds the who
 In the Qt client, a soft glow behind the swift at the top left fades to the right.
 The logo and glow use your [accent color](settings.md). Both disappear when space is tight
 to make room for the controls.
+By default, Chats appears between Board and Sandboxes in the Qt client's left menu.
 Search for tasks, projects and chats just below the list heading.
 In a narrow window, open Sections and Tools at the bottom. In a wide window, expand
 a tool on the right and use the same button to bring it back alongside the chat.
