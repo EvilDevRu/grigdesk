@@ -7,7 +7,7 @@ QtObject {
     readonly property StyleOptions options: StyleOptions {}
     property var appearance: options.defaults
     property real zoom: 1
-    readonly property bool touch: Qt.platform.os === "android"
+    property bool touch: Qt.platform.os === "android"
     readonly property var hints: Qt.styleHints
     readonly property Colors colors: Colors {
         hints: skin.hints

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 # Меняется только номер технической сборки отдельного Qt-клиента.
-set(GRIGDESK_QT_BUILD 21)
+set(GRIGDESK_QT_BUILD 22)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 set(client_name "GrigDesk")
 
@@ -20,6 +20,19 @@ set(go_link "-Wl,-soname,libgrigdesk_core.so")
 if(ANDROID)
     if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
         message(FATAL_ERROR "Прототип поддерживает Android arm64-v8a")
+    endif()
+    # Установка для разработки остаётся рядом с публичной. Выбор канала
+    # не меняет имена Java-классов, которые вызывает мост Qt через JNI.
+    set(GRIGDESK_QT_DISTRIBUTION "preview" CACHE STRING "Канал Android: preview, store или github")
+    if(GRIGDESK_QT_DISTRIBUTION STREQUAL "preview")
+        set(android_id local.grigdesk.qtpreview)
+    elseif(GRIGDESK_QT_DISTRIBUTION MATCHES "^(store|github)$")
+        if(NOT CMAKE_BUILD_TYPE STREQUAL "Release" OR NOT TARGET Qt6::Multimedia)
+            message(FATAL_ERROR "Для публикации нужен Release с Qt Multimedia")
+        endif()
+        set(android_id com.grigdesk.app)
+    else()
+        message(FATAL_ERROR "Неизвестный канал Android")
     endif()
     string(APPEND go_link ",-z,max-page-size=16384")
     get_filename_component(llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
@@ -110,12 +123,18 @@ add_client(grigdesk-qt main.cpp)
 if(ANDROID)
     find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
     target_link_libraries(client_bridge PRIVATE Qt6::CorePrivate)
+    if(GRIGDESK_QT_DISTRIBUTION STREQUAL "github")
+        target_compile_definitions(client_bridge PRIVATE GRIGDESK_GITHUB_APK=1)
+    endif()
     target_sources(client_bridge PRIVATE android/scanPairing.cpp)
     set(android_package "${CMAKE_CURRENT_BINARY_DIR}/package")
+    if(NOT GRIGDESK_QT_DISTRIBUTION STREQUAL "preview")
+        include(android/Notices.cmake)
+    endif()
     configure_file(android/src/local/grigdesk/qtpreview/DeviceVault.java
         "${android_package}/src/local/grigdesk/qtpreview/DeviceVault.java" COPYONLY)
-    configure_file(android/src/local/grigdesk/qtpreview/Notifications.java
-        "${android_package}/src/local/grigdesk/qtpreview/Notifications.java" COPYONLY)
+    configure_file(android/src/local/grigdesk/qtpreview/Notifications.java.in
+        "${android_package}/src/local/grigdesk/qtpreview/Notifications.java" @ONLY)
     configure_file(android/src/local/grigdesk/qtpreview/PairScanner.java
         "${android_package}/src/local/grigdesk/qtpreview/PairScanner.java" COPYONLY)
     # Дополняем шаблон установленного Qt версией сканера из общего Android-набора.
@@ -127,8 +146,11 @@ if(ANDROID)
     file(READ "${gradle_template}" gradle)
     string(APPEND gradle "\ndependencies {\n"
         "    implementation 'com.journeyapps:zxing-android-embedded:${zxing}'\n}\n")
+    # После strip в NDK r27 у libavformat из Qt 6.10.2 один сегмент LOAD
+    # теряет совпадение смещений по модулю 16 КБ. Пакуем готовый ELF как есть.
+    string(APPEND gradle "android.packaging.jniLibs.keepDebugSymbols.add('**/libavformat.so')\n")
     file(CONFIGURE OUTPUT "${android_package}/build.gradle" CONTENT "${gradle}" @ONLY)
-    configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" COPYONLY)
+    configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" @ONLY)
     foreach(icon IN ITEMS
         drawable/ic_swift.xml
         drawable-nodpi/ic_sky.png
@@ -138,7 +160,7 @@ if(ANDROID)
     # До введения счётчика последний APK имел код 4. Новые коды идут с 5 по порядку.
     math(EXPR android_version_code "4 + ${GRIGDESK_QT_BUILD}")
     set_target_properties(grigdesk-qt PROPERTIES
-        QT_ANDROID_PACKAGE_NAME local.grigdesk.qtpreview
+        QT_ANDROID_PACKAGE_NAME "${android_id}"
         QT_ANDROID_VERSION_CODE "${android_version_code}"
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_APP_NAME "${client_name}"

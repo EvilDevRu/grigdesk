@@ -10,6 +10,12 @@ mobile/android/local.properties
 mobile/android/**/*.apk
 mobile/android/**/*.jks
 mobile/android/**/*.keystore
+# Ключи и подписанные пакеты отдельного выпуска Qt хранятся вне репозитория.
+*.p12
+*.jks
+*.keystore
+*.apk
+*.aab
 # Продукты подготовки пробы 3a: jniLibs собираются из NDK, assets/*.zip — build-server-bundle.
 tools/android/probe-apk/jniLibs/**/*.so
 tools/android/probe-apk/assets/*.zip

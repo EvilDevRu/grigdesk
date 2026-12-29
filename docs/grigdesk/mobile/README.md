@@ -1,13 +1,16 @@
 # Приложение на телефоне
 
-Android-приложение использует общий интерфейс в WebView и локальную трубу.
+В `mobile/` Android-приложение использует общий интерфейс в WebView и локальную трубу.
+Отдельный клиент в `client/` использует Go и Qt Quick. У него свои сборки и публикация.
 Привязанные машины доступны через отдельный клиентский TLS-вход напрямую или через
 посредника. Основной HTTP слушает loopback.
 
 Читай перед правкой: `mobile/`, `utilities/relay/`, `server/src/lib/mobile/`,
-`server/src/modules/mobile/`, `tools/mobile`.
+`server/src/modules/mobile/`, `tools/mobile`, `tools/qtAndroid`.
 
 ## Контракты продукта
+
+- [Qt Android — RuStore, GitHub Releases, Google Play и подпись пакетов](qt-android-release.md)
 
 - [Платформа мастера удалённого доступа и сохранение привязки](remote-access-platform.md)
 - [Прогресс установки и отключение ретранслятора в Qt](../overview/qt-client.md#удалённый-доступ-через-vps)

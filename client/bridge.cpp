@@ -585,6 +585,9 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     const bool multimedia = false;
 #endif
     QVariantMap options = {
+#ifdef GRIGDESK_GITHUB_APK
+        {"androidReleases", QStringLiteral("https://github.com/EvilDevRu/grigdesk/releases?q=qt-android-v")},
+#endif
         {"multimedia", multimedia},
         {"sections", sections},
         {"readers", readers},
@@ -594,6 +597,24 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
         {"forceLanguage", forceLanguage},
         {"port", port}
     };
+#ifdef Q_OS_ANDROID
+    // В Android тексты из пакета доступны офлайн. Не подмешиваем к ним
+    // файлы профиля или адреса, полученные от подключённой машины.
+    const QDir notices("assets:/grigdesk/licenses");
+    QVariantList licenses;
+    for (const auto &name : notices.entryList({"*.txt"}, QDir::Files, QDir::Name)) {
+        QFile file(notices.filePath(name));
+        if (file.open(QFile::ReadOnly)) {
+            const auto title = QFileInfo(name).completeBaseName();
+            licenses.append(QVariantMap{
+                {"id", title},
+                {"label", title},
+                {"text", QString::fromUtf8(file.readAll())}
+            });
+        }
+    }
+    options.insert("androidLicenses", licenses);
+#endif
     if (demo) {
         engine.setInitialProperties(options);
         engine.load(QUrl("qrc:/ui/Main.qml"));

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.grigdesk.qtpreview"
+    package="@android_id@"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
 
@@ -18,8 +18,9 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:hardwareAccelerated="true"
         android:allowBackup="false">
+        <meta-data android:name="com.grigdesk.distribution" android:value="@GRIGDESK_QT_DISTRIBUTION@"/>
         <activity
-            android:name=".PairScanner"
+            android:name="local.grigdesk.qtpreview.PairScanner"
             android:exported="false"
             android:theme="@style/zxing_CaptureTheme"/>
         <activity

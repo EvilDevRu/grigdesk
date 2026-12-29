@@ -371,6 +371,92 @@ class ChatTest final : public WindowTest {
 
 private slots:
     /**
+     * На телефоне пример открывается из формы привязки и не наследует
+     * каталог рабочих черновиков. Выход снова даёт доступ к той же форме.
+     */
+    void mobileDemo() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QQmlApplicationEngine engine;
+        startup(engine);
+        auto *root = engine.rootObjects().first();
+        auto *landing = window;
+        const auto workspace = [root]() {
+            return root->property("workspace").value<QQuickWindow *>();
+        };
+        // Мобильная геометрия на Linux. Не записываем параметры в хранилище
+        // профиля и не меняем тему остальных тестовых движков.
+        QQmlExpression mobile(qmlContext(landing), landing,
+            "minimumWidth = minimumWidth; minimumHeight = minimumHeight; "
+            "Skin.touch = true; DeviceProfile.prefs = Object.assign({}, "
+            "DeviceProfile.prefs, {systemFrame: true})");
+        mobile.evaluate();
+        QVERIFY2(!mobile.hasError(), qPrintable(mobile.error().toString()));
+        const QSize phone(432, 768);
+        landing->resize(phone);
+        QTRY_VERIFY(item("tryDemo") && item("tryDemo")->isVisible());
+        QTRY_VERIFY(item("privacyPolicy") && item("privacyPolicy")->isVisible());
+        snapshot("mobile-pairing");
+        click("tryDemo");
+        QTRY_VERIFY(workspace());
+        activate(workspace());
+        QCOMPARE(window->size(), phone);
+        QCOMPARE(window->property("port").toInt(), 0);
+        QVERIFY(!window->property("machines").value<QObject *>());
+        QVERIFY(window->property("draftLocation").toUrl().isEmpty());
+        QVERIFY(window->property("androidReleases").toString().isEmpty());
+        QTRY_VERIFY(item("card-0") && item("card-0")->isVisible());
+        snapshot("mobile-demo");
+        click("card-0");
+        QTRY_VERIFY(item("conversation")->isVisible());
+        QTRY_VERIFY(item("thread")->property("count").toInt() > 0);
+        snapshot("mobile-chat");
+        click("phone-sections");
+        QTRY_VERIFY(item("entry-board"));
+        click("entry-board");
+        QTRY_VERIFY(item("section-list") && item("section-list")->property("count").toInt() > 0);
+        snapshot("mobile-tasks");
+        click("section-row-0");
+        QTRY_VERIFY(item("board-detail-title"));
+        snapshot("mobile-task");
+        click("phone-sections");
+        QTRY_VERIFY(item("entry-pipeline"));
+        click("entry-pipeline");
+        QTRY_VERIFY(item("pipelinePage") && item("section-row-0"));
+        snapshot("mobile-pipeline");
+        click("section-row-0");
+        QTRY_VERIFY(item("pipeline-check-tests"));
+        snapshot("mobile-decision");
+        click("phone-chats");
+        QTRY_VERIFY(item("conversation")->isVisible());
+        click("back");
+        QTRY_VERIFY(item("connectionStatus")->isVisible());
+        const QVariantList licenses{
+            QVariantMap{{"id", "LGPL-3"}, {"label", "LGPL-3"}, {"text", "GNU LGPL"}},
+            QVariantMap{{"id", "Go"}, {"label", "Go"}, {"text", "BSD"}}
+        };
+        QVERIFY(window->setProperty("androidLicenses", licenses));
+        QVERIFY(QMetaObject::invokeMethod(window, "settings", Q_ARG(QVariant, "about")));
+        QTRY_VERIFY(item("showLicenses"));
+        scrollToSetting("showLicenses");
+        click("showLicenses");
+        QTRY_VERIFY(item("licenseText"));
+        QCOMPARE(item("licenseText")->property("text").toString(), "GNU LGPL");
+        scrollToSetting("licensePicker");
+        choose("licensePicker", Qt::Key_End);
+        QTRY_COMPARE(item("licenseText")->property("text").toString(), "BSD");
+        snapshot("mobile-about");
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("connectionStatus");
+        QTRY_VERIFY(!workspace());
+        activate(landing);
+        QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
+        QVERIFY(item("tryDemo")->isEnabled());
+    }
+
+    /**
      * Нет регистрации сервера. Привязка требует явного чтения буфера,
      * затем подтверждения адреса. Отмена не открывает сетевую сессию.
      */

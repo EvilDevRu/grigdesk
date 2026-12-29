@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import "../components"
 import "../state"
 import "../theme"
 
@@ -9,7 +10,9 @@ Flickable {
     id: page
     required property Computers machines
     required property var labels
+    required property string language
     required property url wordmark
+    signal demoRequested()
     objectName: "startupBody"
 
     readonly property bool split: width >= Skin.limits.pairingSplit && width > height
@@ -89,12 +92,30 @@ Flickable {
             machines: page.machines
             labels: page.labels
         }
+        DeskButton {
+            objectName: "tryDemo"
+            Layout.fillWidth: true
+            Layout.topMargin: Skin.space.md
+            Layout.preferredHeight: Skin.sizes.startupAction
+            visible: page.machines.pairing && !page.machines.preview && !page.machines.target
+            enabled: page.machines.canChange && !page.machines.removing
+            text: page.labels.tryDemo
+            flatStyle: true
+            symbol: "play"
+            onClicked: page.demoRequested()
+        }
         StartupProblem {
             visible: !page.machines.pairing
             Layout.fillWidth: true
             mobile: true
             buttonGap: page.actionGap
             machines: page.machines
+            labels: page.labels
+        }
+        PrivacyButton {
+            language: page.language
+            Layout.fillWidth: true
+            Layout.topMargin: Skin.space.sm
             labels: page.labels
         }
     }

@@ -168,6 +168,40 @@ ColumnLayout {
             color: Skin.colors.soft
             wrapMode: Text.Wrap
         }
+        Caption {
+            visible: Skin.touch
+            Layout.fillWidth: true
+            text: view.labels.mobilePrivacy
+            color: Skin.colors.soft
+            wrapMode: Text.Wrap
+        }
+        PrivacyButton {
+            visible: Skin.touch
+            language: view.pane.desk.language
+            Layout.maximumWidth: view.width
+            labels: view.labels
+        }
+        DeskButton {
+            visible: !!view.pane.desk.androidReleases
+            Layout.maximumWidth: view.width
+            text: view.labels.androidReleases
+            flatStyle: true
+            onClicked: {
+                if (!Qt.openUrlExternally(view.pane.desk.androidReleases)) {
+                    view.pane.message = view.pane.desk.androidReleases
+                }
+            }
+        }
+        Loader {
+            active: view.about && view.tab === 0 && !!view.pane.desk.androidLicenses?.length
+            visible: active
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            sourceComponent: AndroidLicenses {
+                labels: view.labels
+                licenses: view.pane.desk.androidLicenses
+            }
+        }
     }
     SettingsCard {
         visible: view.about && view.tab === 1
