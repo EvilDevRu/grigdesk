@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -239,6 +240,40 @@ profile_stage_agent_allow() {
 }
 
 func TestStandOwnership(t *testing.T) {
+	t.Run("only_up_ignores_hook_timeout", func(t *testing.T) {
+		stand, root := standFixture(t, "0")
+		stand.Invocation.Timeout = time.Nanosecond
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		if err := os.WriteFile(filepath.Join(root, "events"), []byte("workspace-ready\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if result := runStandScript(ctx, stand, "up.sh", nil); result.RC != 0 {
+			t.Fatalf("таймаут обычного хука прервал подготовку стенда: %+v", result)
+		}
+		if rc, err := CleanupStand(ctx, stand); rc != 124 || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("снос должен сохранить таймаут хука: rc=%d ошибка=%v", rc, err)
+		}
+	})
+
+	t.Run("cancel_during_up", func(t *testing.T) {
+		stand, root := standFixture(t, "0")
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		stand.EarlyReady = func([]byte) error {
+			cancel()
+			return nil
+		}
+
+		if rc, err := PrepareStand(ctx, stand); rc != 130 || !errors.Is(err, context.Canceled) {
+			t.Fatalf("отмена не остановила подготовку: rc=%d ошибка=%v", rc, err)
+		}
+		if events := string(readHookFixture(t, filepath.Join(root, "events"))); events != "up\n" {
+			t.Fatalf("после отмены подготовка продолжилась: %q", events)
+		}
+	})
+
 	t.Run("workspace_then_stand", func(t *testing.T) {
 		stand, root := standFixture(t, "0")
 		events := filepath.Join(root, "events")

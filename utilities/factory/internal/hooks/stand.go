@@ -209,6 +209,9 @@ func runStandScript(ctx context.Context, req StandRequest, name string, settings
 	env := append(hookEnvironment(invocation.Env), "STATE_DIR="+state, "FACTORY_STATE="+state,
 		"FACTORY_WORKSPACE_MODE=isolated")
 	if name == "up.sh" {
+		// Копирование данных может занять дольше обычного хука.
+		// Подготовку по-прежнему можно прервать отменой контекста запуска.
+		invocation.Timeout = 0
 		env = append(env, "FACTORY_REQUIRE_NEW_SANDBOX=1", "FACTORY_BOOTSTRAP_WORKSPACE_ENV="+req.EarlyFile)
 		env = append(env, settings...)
 	}

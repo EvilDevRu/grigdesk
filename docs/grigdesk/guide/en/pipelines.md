@@ -14,6 +14,10 @@ an empty new run does not replace an existing attempt.
 
 ## What to do
 
+Preparing a large [sandbox](sandboxes.md) can take more than ten minutes.
+The pipeline waits for the setup script to finish without a time limit.
+Check the log for progress. To interrupt setup, select Stop and confirm.
+
 To resume a stopped attempt pinned to a retired factory, choose Rebind runtime and then Resume.
 The Go factory uses the same attempt, route and accepted results.
 
