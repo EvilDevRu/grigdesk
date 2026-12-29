@@ -11,7 +11,8 @@ from zipfile import ZipFile
 
 
 PACKAGE = "com.grigdesk.app"
-ABI = "arm64-v8a"
+ELF_MACHINES = {"arm64-v8a": 183, "x86_64": 62}
+RELEASE_ASSET = "assets/grigdesk/release.json"
 SCANNER = "local.grigdesk.qtpreview.PairScanner"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 PERMISSIONS = {
@@ -48,13 +49,14 @@ def run(*args, env=None):
     return subprocess.check_output([tool, *params], env=env, timeout=180)
 
 
-def verify_library(stream, name):
+def verify_library(stream, name, abi):
     """Проверяем все сегменты LOAD именно из архива, в том числе плагины Qt.
     Выравнивание внутри ELF не следует из выравнивания самого ZIP.
     """
     header = stream.read(64)
     require(len(header) == 64, f"Неполный заголовок ELF: {name}")
-    require(header[:6] == b"\x7fELF\x02\x01" and header[18:20] == b"\xb7\x00", f"Не ARM64: {name}")
+    machine = struct.unpack_from("<H", header, 18)[0]
+    require(header[:6] == b"\x7fELF\x02\x01" and machine == ELF_MACHINES[abi], f"Не {abi}: {name}")
     offset = struct.unpack_from("<Q", header, 32)[0]
     size, count = struct.unpack_from("<HH", header, 54)
     require(64 <= offset <= 65536 and size == 56 and 0 < count <= 1024, f"Неверный ELF: {name}")
@@ -70,23 +72,31 @@ def verify_library(stream, name):
     require(loads, f"Нет сегментов LOAD: {name}")
 
 
-def verify_archive(file, channel):
+def verify_archive(file, channel, abi, release_manifest):
     """Отсекаем другие Android-клиенты даже при верном имени APK.
     У клиента обязательны ядро Go, исполняемая библиотека Qt и мультимедиа.
     """
-    prefix = ("base/" if channel == "play" else "") + f"lib/{ABI}/"
+    base = "base/" if channel == "play" else ""
+    prefix = base + f"lib/{abi}/"
     with ZipFile(file) as archive:
         names = archive.namelist()
         require(len(names) == len(set(names)), "Повторяющиеся записи в пакете")
-        notices = ("base/" if channel == "play" else "") + "assets/grigdesk/licenses/"
+        if release_manifest:
+            expected = release_manifest.read_bytes()
+            require(channel == "github" and RELEASE_ASSET in names
+                    and archive.getinfo(RELEASE_ASSET).file_size == len(expected)
+                    and archive.read(RELEASE_ASSET) == expected, "APK не соответствует плану выпуска")
+        else:
+            require(base + RELEASE_ASSET not in names, "Лишняя опись общего выпуска")
+        notices = base + "assets/grigdesk/licenses/"
         licenses = ("GrigDesk", "Go", "libvterm", "LGPL-3", "GPL-3", "LGPL-2.1", "Apache-2.0")
         files = [f"{name}.txt" for name in licenses] + ["Android-NOTICE", "Android-NOTICE.toolchain"]
         for name in files:
             path = notices + name
             require(path in names and archive.getinfo(path).file_size > 500, f"Нет текста лицензии {name}")
-        for library in ("libgrigdesk_core", "libgrigdesk-qt_arm64-v8a", "libQt6Multimedia_arm64-v8a"):
+        for library in ("libgrigdesk_core", f"libgrigdesk-qt_{abi}", f"libQt6Multimedia_{abi}"):
             require(prefix + library + ".so" in names, f"Нет {library}")
-        main = archive.read(prefix + "libgrigdesk-qt_arm64-v8a.so")
+        main = archive.read(prefix + f"libgrigdesk-qt_{abi}.so")
         # QStringLiteral хранится в UTF-16. Проверяем поставку вместе с её
         # ресурсами, чтобы при повторной сборке отличить перепутанные каталоги.
         link = "github.com/EvilDevRu/grigdesk/releases?q=qt-android-v".encode("utf-16le")
@@ -96,7 +106,7 @@ def verify_archive(file, channel):
         for item in libraries:
             require(item.startswith(prefix), f"Неожиданный ABI: {item}")
             with archive.open(item) as stream:
-                verify_library(stream, item)
+                verify_library(stream, item, abi)
         return len(libraries)
 
 
@@ -106,7 +116,7 @@ def match(pattern, data):
     return result.group(1)
 
 
-def inspect_apk(file, channel):
+def inspect_apk(file, channel, abi):
     """Доверяем объединённому манифесту APK, включая добавленные Gradle разрешения.
     Проверяем также класс сканера, имя которого не зависит от applicationId.
     """
@@ -117,7 +127,7 @@ def inspect_apk(file, channel):
     require("minSdkVersion:'30'" in info and "targetSdkVersion:'36'" in info, "Неверный SDK")
     require("application-debuggable" not in info and "application-testOnly" not in info, "Отладочный APK")
     require("application-label:'GrigDesk'" in info and SCANNER in tree, "Неверное имя или сканер")
-    require("native-code: 'arm64-v8a'" in info, "Нет ARM64")
+    require(re.findall(r"^native-code: (.+)$", info, re.MULTILINE) == [f"'{abi}'"], "Неверный ABI")
     marker = r'android:name[^\n]*="com\.grigdesk\.distribution"[^\n]*\n\s*A: [^\n]*:value[^=]*="([^"]+)"'
     require(match(marker, tree) == channel, "Пакет другого канала")
     permissions = set(re.findall(r"^uses-permission[^:]*: name='([^']+)'", info, re.MULTILINE))
@@ -151,17 +161,18 @@ def inspect_bundle(file):
     return manifest.attrib[ANDROID + "versionName"], int(manifest.attrib[ANDROID + "versionCode"])
 
 
-def inspect(file, channel, expected):
+def inspect(file, channel, expected, abi="arm64-v8a", release_manifest=None):
     """Сверка связывает публичную версию с кодом установленного приложения.
     Опечатка в версии ручного запуска не должна уходить в магазин.
     """
     bundle = channel == "play"
     require(file.suffix == (".aab" if bundle else ".apk"), "Формат файла не соответствует каналу")
-    count = verify_archive(file, channel)
+    require(abi in ELF_MACHINES and (abi == "arm64-v8a" or channel == "github"), "Недопустимый ABI")
+    count = verify_archive(file, channel, abi, release_manifest)
     if bundle:
         version, code = inspect_bundle(file)
     else:
-        version, code = inspect_apk(file, "github" if channel == "github" else "store")
+        version, code = inspect_apk(file, "github" if channel == "github" else "store", abi)
     require(re.fullmatch(r"0\.3\.[1-9][0-9]*", version), "Неизвестная серия Qt")
     require(code == int(version.split(".")[-1]) + 4, "Неверный versionCode")
     require(not expected or expected == version, f"Ожидалась {expected}, в пакете {version}")

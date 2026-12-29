@@ -98,10 +98,12 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
   const { resolveStablePlatformRelease } = await import('../../tools/stablePlatformRelease.mts');
   const { readStableReleasePlan } = await import('../../tools/stableReleasePlan.mts');
   const { collectStableAssets } = await import('../../tools/collectStableAssets.mts');
+  const { androidManifest } = await import('../../tools/ci/androidNative.mts');
   const { installedBuild } = await import('../helpers/installedBuildFixture.mjs');
   const built = await installedBuild(t, 'release');
   const key = createPublicKey(built.signer.publicKeyPem);
   const fingerprint = sha256(key.export({ type: 'spki', format: 'der' }));
+  const androidCertificate = 'a1'.repeat(32);
   const { version, commit } = built.index.latest.payload;
   const runId = '42';
   const planFile = path.join(built.temporary, 'stable-plan.json');
@@ -191,13 +193,16 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
         await fs.writeFile(path.join(directory, name), `${platform}/${name}\n`);
       }
 
+      const manifestDigest = platform === 'linux-arm64' ? 'e'.repeat(64)
+        : (await androidManifest(plan, planDigest, platform)).manifestDigest;
+
       parts.push({
         platform,
         runId,
         planDigest,
         ...plan.current,
-        manifestDigest: 'e'.repeat(64),
-        signerFingerprint: fingerprint,
+        manifestDigest,
+        signerFingerprint: group === 'android' ? androidCertificate : fingerprint,
         files: await fileRecords(directory, names),
       });
     }
@@ -226,6 +231,7 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
     nativeArtifacts: Object.fromEntries(artifacts),
     output,
     publicKeyPem: built.signer.publicKeyPem,
+    androidCertificate,
   };
   const armServer = path.join(nativeRoot, 'linux-arm64/linux-arm64/server.tar.gz');
   const oldServer = await fs.readFile(armServer);
@@ -234,6 +240,22 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
   await assert.rejects(collectStableAssets(input), /stable_asset_bytes_mismatch: server.tar.gz/u);
   await assert.rejects(fs.stat(output), { code: 'ENOENT' });
   await fs.writeFile(armServer, oldServer);
+
+  await assert.rejects(collectStableAssets({ ...input, androidCertificate: fingerprint }),
+    /stable_native_proof_invalid: android-arm64/u);
+  await assert.rejects(collectStableAssets({ ...input, androidCertificate: '' }), /отпечаток/u);
+
+  const androidProof = path.join(nativeRoot, 'android/stable-native-proof.json');
+  const originalProof = await fs.readFile(androidProof);
+  const swapped = JSON.parse(originalProof.toString());
+
+  swapped.parts[1].manifestDigest = swapped.parts[0].manifestDigest;
+  await fs.writeFile(androidProof, JSON.stringify(swapped));
+  input.nativeArtifacts.android.digest = await sha256File(androidProof);
+  await assert.rejects(collectStableAssets(input), /stable_android_manifest_mismatch: android-x86_64/u);
+  await assert.rejects(fs.stat(output), { code: 'ENOENT' });
+  await fs.writeFile(androidProof, originalProof);
+  input.nativeArtifacts.android.digest = sha256(originalProof);
 
   const armApk = path.join(nativeRoot, 'android/android-arm64/grigdesk.apk');
   const x86Apk = path.join(nativeRoot, 'android/android-x86_64/grigdesk.apk');

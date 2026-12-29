@@ -352,7 +352,12 @@ test('reuse: нативные jobs допустимы только пропущ�
   f.tree().tree.push(nativeWorkflow);
   f.source().tree.push(nativeWorkflow);
 
-  for (const name of ['Подготовка всех стабильных загрузок', 'Стабильный пакет Android / Сборка']) {
+  for (const name of [
+    'Подготовка всех стабильных загрузок',
+    'Стабильный пакет Android / Сборка',
+    'Стабильный пакет Linux ARM64 / Подпись APK',
+    'Стабильный пакет Android / Подпись APK',
+  ]) {
     jobs.push({
       name,
       run_id: 42,

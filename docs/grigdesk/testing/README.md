@@ -70,6 +70,9 @@ HTTP, TLS, сигналы и синтетический синтез через 
 явный вход в пример и локаль ссылки на политику. `qt_smoke mobileDemo` проходит на примерах
 чаты, доску, конвейер, чтение лицензий и возврат к привязке. Упаковку и внешние контракты
 проверяют `tools/qtAndroid/release.py check` и `tests/cli/qt-android-release.test.mts`.
+Для общего выпуска используйте `tests/server/stable-native-adapters.test.mts`,
+`tests/server/stable-platform-release.test.mts` и `tests/server/release-workflow.test.js`.
+Они проверяют связь двух APK с планом, сверку сертификата и запрет неполного комплекта.
 См. [проверки выпуска и границы эмуляции](../mobile/qt-android-release.md#проверки).
 Сценарий `qt_smoke disconnectComputer` проверяет возврат к выбору машины, отмену удаления,
 скрытие и повторный вход на местный сервер.

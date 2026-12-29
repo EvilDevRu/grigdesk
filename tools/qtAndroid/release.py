@@ -13,7 +13,7 @@ import sys
 import tempfile
 from zipfile import BadZipFile
 
-from verify import inspect, match, require, run, sha256
+from verify import ELF_MACHINES, inspect, match, require, run, sha256
 
 
 def options():
@@ -21,10 +21,12 @@ def options():
     В CI ограничиваем подпись заранее закреплённым сертификатом и версией.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check", "sign"])
+    parser.add_argument("action", choices=["check", "sign", "verify"])
     parser.add_argument("channel", choices=["rustore", "github", "play"])
     parser.add_argument("file", type=Path)
     parser.add_argument("--version", help="Ожидаемая версия Qt, например 0.3.22")
+    parser.add_argument("--abi", choices=ELF_MACHINES, default="arm64-v8a")
+    parser.add_argument("--release-manifest", type=Path, help="Ожидаемая опись общего выпуска")
     parser.add_argument("--out", type=Path, help="Новая папка для подписанного результата")
     parser.add_argument("--keystore", type=Path)
     parser.add_argument("--alias", default="grigdesk")
@@ -32,6 +34,9 @@ def options():
     parser.add_argument("--certificate", default=os.environ.get("QT_CERT_SHA256", ""))
     args = parser.parse_args()
     require(args.file.is_file(), "Нет файла пакета")
+    if args.action == "verify":
+        require(args.channel == "github" and args.version and args.certificate,
+                "Проверка подписанного APK требует канал GitHub, версию и сертификат")
     if args.action == "sign":
         require(args.out and args.keystore, "Для подписи укажите --keystore и --out")
         require(not args.out.exists(), "Укажите новый каталог результата")
@@ -93,8 +98,16 @@ def sign_apk(args, output, env):
     run("apksigner", "sign", "--ks", args.keystore, "--ks-key-alias", args.alias,
         "--ks-pass", "env:QT_STORE_PASSWORD", "--key-pass", "env:QT_KEY_PASSWORD",
         "--v4-signing-enabled", "false", "--out", output, args.file, env=env)
-    report = run("apksigner", "verify", "--verbose", "--print-certs", output).decode()
-    require("Android Debug" not in report and "Number of signers: 1" in report, "Проверьте подпись APK")
+    return apk_certificate(output)
+
+
+def apk_certificate(file):
+    """Проверяем сами байты APK как при подписи, так и на чистом раннере.
+    Отпечатку стороннего файла с описанием пакета здесь не доверяем.
+    """
+    report = run("apksigner", "verify", "--verbose", "--print-certs", file).decode()
+    require("Android Debug" not in report and "Number of signers: 1" in report.splitlines(),
+            "Проверьте подпись APK")
     return match(r"^Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})$", report)
 
 
@@ -125,7 +138,8 @@ def sign(args, info):
         output = directory / name
         signer = sign_bundle if args.channel == "play" else sign_apk
         require(signer(args, output, env) == fingerprint, "Сертификат подписанного файла не совпадает")
-        require(inspect(output, args.channel, args.version) == info, "Состав пакета изменился")
+        checked = inspect(output, args.channel, args.version, args.abi, args.release_manifest)
+        require(checked == info, "Состав пакета изменился")
         info.update(file=name, sha256=sha256(output), certificateSha256=fingerprint,
                     size=output.stat().st_size)
         (directory / "metadata.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
@@ -140,9 +154,14 @@ def main():
     """
     os.umask(0o077)
     args = options()
-    info = inspect(args.file, args.channel, args.version)
+    info = inspect(args.file, args.channel, args.version, args.abi, args.release_manifest)
     if args.action == "sign":
         sign(args, info)
+    elif args.action == "verify":
+        fingerprint = apk_certificate(args.file)
+        require(fingerprint == args.certificate.replace(":", "").strip().lower(),
+                "Сертификат APK не совпадает с закреплённым")
+        info.update(certificateSha256=fingerprint, sha256=sha256(args.file))
     print(json.dumps(info, indent=2))
 
 

@@ -31,6 +31,8 @@ const STABLE_NATIVE_JOB = [
 ].map((target) => 'Стабильный пакет ' + target);
 const STABLE_SKIPPED = [
   'Подготовка всех стабильных загрузок',
+  'Стабильный пакет Android / Подпись APK',
+  'Стабильный пакет Linux ARM64 / Подпись APK',
   ...STABLE_NATIVE_JOB.flatMap((name) => [name, name + ' / Сборка', name + ' / Проверка']),
 ];
 const ORCHESTRATION = new Set([

@@ -2,11 +2,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { androidNative } from './androidNative.mts';
 import { buildUnixNative, unixStableInputs } from './linuxNative.mts';
 
 const [target, planFile, output, ...extra] = process.argv.slice(2);
 
-if (!output || extra.length) {
+if (!planFile || !output || extra.length) {
   throw new Error('stable_native_build_arguments_invalid');
 }
 
@@ -39,6 +40,8 @@ if (target === 'linux-arm64') {
   } finally {
     await fs.rm(path.dirname(keyFile), { recursive: true, force: true });
   }
+} else if (target === 'android') {
+  await androidNative(planFile, path.resolve(output), { stage: 'build' });
 } else {
   throw new Error(`stable_native_adapter_missing (${target})`);
 }

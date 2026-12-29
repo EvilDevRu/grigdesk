@@ -7,7 +7,7 @@ import test from 'node:test';
 import { sha256File } from '../../shared/node/hash.ts';
 import { prepareGithubRelease } from '../../tools/prepareGithubRelease.mts';
 
-test('GH-STABLE-ASSETS: оператор получает девять конкретных загрузок и проверяет байты', async (t) => {
+test('GH-STABLE-ASSETS: оператор получает шесть конкретных загрузок и проверяет байты', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'publish-assets-'));
 
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
@@ -68,6 +68,9 @@ test('GH-STABLE-ASSETS: оператор получает девять конк�
   assert.ok(prepared.notes.en.indexOf('linux-arm64-offline.zip')
     < prepared.notes.en.indexOf('android-arm64.apk'));
   assert.ok(prepared.assets[2]?.label.includes('Офлайн'));
+  assert.ok(prepared.assets.slice(4).every((item) => item.label.includes('Клиент Qt')));
+  assert.match(prepared.notes.en, /Android x86_64 · Qt client/u);
+  assert.doesNotMatch(prepared.notes.ru, /локальным сервером/u);
   assert.ok(!prepared.notes.en.includes('release-acceptance.json'));
 
   await assert.rejects(prepareGithubRelease(directory, { ...proof, channel: 'dev' },

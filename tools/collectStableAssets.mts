@@ -6,7 +6,9 @@ import { isRecord } from '../shared/lib/objects.ts';
 import { withWorkDirectory } from '../shared/node/files.ts';
 import { sha256 } from '../shared/node/hash.ts';
 import { RELEASE_SIGNING_PUBLIC_KEY } from '../shared/runtime/releaseChannelContracts.ts';
+import { androidManifest } from './ci/androidNative.mts';
 import { offlinePackageFiles, zipStore } from './linuxOfflinePackage.mts';
+import { certificatePin } from './qtAndroid/artifact.mts';
 import { verifyDistributionArtifacts } from './releaseArtifactVerification.mts';
 import { readStableReleasePlan } from './stableReleasePlan.mts';
 import { collectStableAssetProof, stableAssetNames, type StableAssetPart, type StablePlatform }
@@ -30,7 +32,12 @@ interface Artifact {
   digest: string;
 }
 
-interface Collection {
+interface Trust {
+  publicKeyPem: string;
+  androidCertificate: string;
+}
+
+interface Collection extends Trust {
   plan: Plan;
   planDigest: string;
   linuxBuild: string;
@@ -40,7 +47,6 @@ interface Collection {
   nativeRoot: string;
   nativeArtifacts: Record<NativeGroup, Artifact>;
   output: string;
-  publicKeyPem: string;
 }
 
 const sourceFiles = (platform: NativePlatform) => platform.startsWith('android-') ? ['grigdesk.apk']
@@ -103,12 +109,13 @@ async function checkedFiles(directory: string, names: readonly string[],
  * Две Android ABI проходят независимо, результаты одной ABI не заменяют соседнюю.
  */
 async function checkedNativeGroup(directory: string, group: NativeGroup,
-  plan: Plan, planDigest: string, publicKeyPem: string, expectedDigest?: string) {
+  plan: Plan, planDigest: string, trust: Trust, expectedDigest?: string) {
   const { value, digest } = await readProof(directory, nativeProofName);
   const platforms: readonly NativePlatform[] = groups[group];
   const expectedEntries = [...platforms, nativeProofName].sort();
-  const key = createPublicKey(publicKeyPem);
-  const fingerprint = sha256(key.export({ type: 'spki', format: 'der' }));
+  const key = createPublicKey(trust.publicKeyPem);
+  const fingerprint = group === 'android' ? certificatePin(trust.androidCertificate)
+    : sha256(key.export({ type: 'spki', format: 'der' }));
   const parts = [];
 
   if (expectedDigest !== undefined && digest !== expectedDigest
@@ -127,6 +134,14 @@ async function checkedNativeGroup(directory: string, group: NativeGroup,
       || part.runId !== plan.runId || part.planDigest !== planDigest || part.signerFingerprint !== fingerprint
       || typeof part.manifestDigest !== 'string' || !hex.test(part.manifestDigest)) {
       throw new Error(`stable_native_proof_invalid: ${platform}`);
+    }
+
+    if (platform !== 'linux-arm64') {
+      const { manifestDigest } = await androidManifest(plan, planDigest, platform);
+
+      if (part.manifestDigest !== manifestDigest) {
+        throw new Error(`stable_android_manifest_mismatch: ${platform}`);
+      }
     }
 
     const source = path.join(directory, platform);
@@ -150,7 +165,7 @@ async function checkedNativeGroup(directory: string, group: NativeGroup,
 }
 
 /**
- * Собирает одну выдачу из проверенной сборки Linux и пяти нативных verify jobs.
+ * Собирает одну выдачу из проверенных Linux x64, Linux ARM64 и двух APK.
  * Каталог появляется целиком после сверки файлов, отдельно от исходных артефактов.
  */
 export async function collectStableAssets(input: Collection) {
@@ -221,8 +236,7 @@ export async function collectStableAssets(input: Collection) {
       }
 
       const directory = path.join(input.nativeRoot, group);
-      const native = await checkedNativeGroup(directory, group, plan, planDigest,
-        publicKeyPem, artifact.digest);
+      const native = await checkedNativeGroup(directory, group, plan, planDigest, input, artifact.digest);
 
       for (const part of native.parts) {
         const [name] = stableAssetNames(part.platform, version);
@@ -269,7 +283,10 @@ export async function collectStableAssets(input: Collection) {
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const [command, planFile, ...args] = process.argv.slice(2);
   const env = process.env;
-  const publicKeyPem = RELEASE_SIGNING_PUBLIC_KEY;
+  const trust = {
+    publicKeyPem: RELEASE_SIGNING_PUBLIC_KEY,
+    androidCertificate: env.QT_CERT_SHA256 ?? '',
+  };
   const planDigest = env.STABLE_PLAN_SHA256 ?? '';
 
   if (!planFile) {
@@ -289,7 +306,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
       throw new Error('stable_asset_arguments_invalid');
     }
 
-    const result = await checkedNativeGroup(directory, group as NativeGroup, plan, planDigest, publicKeyPem);
+    const result = await checkedNativeGroup(directory, group as NativeGroup, plan, planDigest, trust);
 
     await fs.appendFile(env.GITHUB_OUTPUT, `proof_sha256=${result.digest}\n`);
   } else if (command === 'collect') {
@@ -309,7 +326,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
       nativeRoot,
       nativeArtifacts: JSON.parse(env.STABLE_NATIVE_ARTIFACTS ?? '{}'),
       output,
-      publicKeyPem,
+      ...trust,
     });
 
     process.stdout.write(JSON.stringify(proof, null, 2) + '\n');

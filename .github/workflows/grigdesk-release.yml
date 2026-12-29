@@ -143,12 +143,21 @@ jobs:
         id: stable_plan
         if: ${{ steps.accepted.outputs.platforms == 'stable-all' }}
         env:
+          QT_CERT_SHA256: ${{ vars.QT_CERT_SHA256 }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
           PUBLISH: ${{ inputs.publish }}
           TEST_MODE: ${{ inputs.test_mode }}
           TEST_SKIP_REASON: ${{ inputs.skip_reason }}
           VALIDATION_RUN: ${{ inputs.validation_run }}
         run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo '::error::Подпись APK общего выпуска доступна только из main.'
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import { certificatePin } from './tools/qtAndroid/artifact.mts';
+          certificatePin(process.env.QT_CERT_SHA256);
+          NODE
           mkdir -p release-plan
           node tools/stableReleasePlan.mts write release-plan/stable-plan.json
       - name: План проверок
@@ -713,10 +722,12 @@ jobs:
             sudo apt-get install -y p7zip-full unzip
           fi
       - name: Подготовка файлов стабильного выпуска
+        env:
+          QT_CERT_SHA256: ${{ vars.QT_CERT_SHA256 }}
         run: |
           node tools/collectStableAssets.mts collect release-plan/stable-plan.json \
             stable-input/linux-build stable-input/linux-proof stable-input/native stable-downloads
-      - name: Девять стабильных загрузок
+      - name: Шесть стабильных загрузок и опись
         id: assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

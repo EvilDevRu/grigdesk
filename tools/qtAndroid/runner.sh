@@ -38,4 +38,8 @@ aqt install-qt linux desktop 6.10.2 linux_gcc_64 -O "$QT_PREFIX" \
     --timeout 45 --archives icu qtbase qtdeclarative qtsvg qttools
 aqt install-qt all_os android 6.10.2 android_arm64_v8a -O "$QT_PREFIX" \
     --timeout 45 --modules qtmultimedia
+if [[ "$channel" == stable ]]; then
+    aqt install-qt all_os android 6.10.2 android_x86_64 -O "$QT_PREFIX" \
+        --timeout 45 --modules qtmultimedia
+fi
 echo "QT_ROOT=$QT_PREFIX/6.10.2" >> "$GITHUB_ENV"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Один каталог CMake принадлежит одной поставке. Общая сборка GrigDesk,
-# сервер и ключи подписи в этот процесс не входят.
+# Один каталог CMake принадлежит одной поставке и ABI.
+# Сервер и ключи подписи в этот процесс не входят.
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "$0")/../.." && pwd -P)"
@@ -11,7 +11,13 @@ export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
 export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$sdk/ndk/27.3.13750724}"
 export PATH="${JAVA_HOME:?Укажите JAVA_HOME}/bin:$sdk/cmake/3.22.1/bin:$PATH"
 
-android="${QT_ANDROID_PATH:-${QT_ROOT:?Укажите QT_ROOT}/android_arm64_v8a}"
+abi="${3:-arm64-v8a}"
+case "$target/$abi" in
+    */arm64-v8a) kit=android_arm64_v8a ;;
+    github/x86_64) kit=android_x86_64 ;;
+    *) echo "Недопустимый канал или ABI: $target/$abi" >&2; exit 2 ;;
+esac
+android="${QT_ANDROID_PATH:-${QT_ROOT:?Укажите QT_ROOT}/$kit}"
 host="${QT_HOST_PATH:-${QT_ROOT:?Укажите QT_ROOT}/gcc_64}"
 out="$(realpath -m "$out")"
 build="${QT_ANDROID_BUILD_DIR:-$out/build}"
@@ -29,9 +35,10 @@ build_android() {
     fi
 
     "$android/bin/qt-cmake" -G Ninja -S "$root/client" -B "$dir" \
-        -DQT_HOST_PATH="$host" -DANDROID_PLATFORM=android-30 -DANDROID_ABI=arm64-v8a \
+        -DQT_HOST_PATH="$host" -DANDROID_PLATFORM=android-30 -DANDROID_ABI="$abi" \
         -DANDROID_NDK="$ANDROID_NDK_ROOT" -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
-        -DCMAKE_BUILD_TYPE=Release -DGRIGDESK_KSYNTAX=OFF \
+        -DCMAKE_BUILD_TYPE=Release -DGRIGDESK_KSYNTAX=OFF -DQT_ANDROID_SIGN_APK=OFF \
+        -DGRIGDESK_ANDROID_RELEASE_MANIFEST="${GRIGDESK_ANDROID_RELEASE_MANIFEST:-}" \
         -DGRIGDESK_QT_DISTRIBUTION="$channel" "${options[@]}"
     cmake --build "$dir" --target "$kind" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
 

@@ -126,6 +126,9 @@ and obtain a fresh package from a trusted source.
 
 1. Choose an APK for Android 11 or later. Most recent phones use ARM64.
    A separate build is available for x86_64 devices.
+   In a GrigDesk release, look for a file ending in `-android-arm64.apk` or
+   `-android-x86_64.apk`. The filename includes the GrigDesk release number.
+   Android settings show the Qt client version, so the two numbers can differ.
 2. If building from source on Linux, run `tools/mobile doctor` to check your tools.
    Run `grigdesk-ctl build apk` for ARM64 or `GRIGDESK_ANDROID_ABI=x86_64 grigdesk-ctl build apk`
    for x86_64. The command prints the path to the completed APK.

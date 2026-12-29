@@ -46,8 +46,8 @@ export async function prepareGithubRelease(directory: string, proof: VerifiedSta
     ['Linux x64 · Офлайн-комплект (.zip)', 'Linux x64 · Offline bundle (.zip)'],
     ['Linux x64 · Офлайн-пакет Debian / Ubuntu (.deb)', 'Linux x64 · Debian / Ubuntu offline (.deb)'],
     ['Linux ARM64 · Офлайн-комплект', 'Linux ARM64 · Offline bundle'],
-    ['Android ARM64 · APK с локальным сервером', 'Android ARM64 · APK with local server'],
-    ['Android x86_64 · APK с локальным сервером', 'Android x86_64 · APK with local server'],
+    ['Android ARM64 · Клиент Qt (APK)', 'Android ARM64 · Qt client (APK)'],
+    ['Android x86_64 · Клиент Qt (APK)', 'Android x86_64 · Qt client (APK)'],
   ] as const;
   const tag = `v${version}`;
   const assets: (PublicReleaseFile & { label: string })[] = [];

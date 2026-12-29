@@ -2,12 +2,23 @@ import { appendFileSync, readFileSync } from 'node:fs';
 
 import { check, codeFor, report, rollout, targets } from './artifact.mts';
 
-// Все входы проверяем до загрузки Qt и до запроса секретов окружения.
-// Подпись и отправка требуют точного номера из клиента на основной ветке.
-export function plan(env: NodeJS.ProcessEnv, cmake: string) {
+// APK общего выпуска и магазинов используют один счётчик обновлений Android.
+// Номер выпуска сервера не меняет версию, которую ожидает системный установщик.
+export function qtAndroidVersion(cmake: string) {
   const build = cmake.match(/^set\(GRIGDESK_QT_BUILD ([1-9]\d*)\)$/m)?.[1];
   const version = `0.3.${build}`;
   const versionCode = codeFor(version);
+
+  return {
+    version,
+    versionCode,
+  };
+}
+
+// Все входы проверяем до загрузки Qt и до запроса секретов окружения.
+// Подпись и отправка требуют точного номера из клиента на основной ветке.
+export function plan(env: NodeJS.ProcessEnv, cmake: string) {
+  const { version, versionCode } = qtAndroidVersion(cmake);
   const channels = targets.filter(name => env.TARGET === 'all' || env.TARGET === name);
 
   check(channels.length, 'Выберите канал Qt Android.');

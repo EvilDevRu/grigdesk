@@ -36,6 +36,16 @@ export function codeFor(version: string): number {
   return Number(version.split('.')[2]) + 4;
 }
 
+// Сертификат штатной подписи фиксируется владельцем до сборки.
+// Допускаем запись отпечатка из keytool с разделителями и без них.
+export function certificatePin(certificate: string) {
+  const pin = certificate.trim().replaceAll(':', '').toLowerCase();
+
+  check(/^[0-9a-f]{64}$/.test(pin), 'Проверьте отпечаток сертификата подписи.');
+
+  return pin;
+}
+
 // Повторно связываем байты с версией и сертификатом из защищённого задания.
 // Не доверяем пути из загруженного архива и не выбираем первый попавшийся APK.
 export async function readPackage(
@@ -47,13 +57,13 @@ export async function readPackage(
   const versionCode = codeFor(version);
   const suffix = channel === 'play' ? 'aab' : 'apk';
   const file = `grigdesk-qt-${version}-${channel}.${suffix}`;
-  const pin = certificate.trim().replaceAll(':', '').toLowerCase();
+  const pin = certificatePin(certificate);
   const data = JSON.parse(await readFile(join(root, 'metadata.json'), 'utf8'));
 
   check(data.channel === channel && data.package === packageName, 'Другой пакет или канал.');
   check(data.version === version && data.versionCode === versionCode, 'Версия не совпала.');
   check(data.file === file, 'Неверное имя пакета.');
-  check(/^[0-9a-f]{64}$/.test(pin) && data.certificateSha256 === pin, 'Другой сертификат подписи.');
+  check(data.certificateSha256 === pin, 'Другой сертификат подписи.');
 
   const blob = await openAsBlob(join(root, file));
   const hash = createHash('sha256');

@@ -566,7 +566,7 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   const native = yaml.parse(await fs.readFile(
     path.join(repository, '.github/workflows/grigdesk-stable-native.yml'), 'utf8'));
 
-  assert.deepEqual(native.jobs.verify.needs, ['build']);
+  assert.deepEqual(native.jobs.verify.needs, ['build', 'sign_android']);
   assert.doesNotMatch(JSON.stringify(native.jobs.verify), /secrets\./u);
   assert.match(JSON.stringify(native.jobs.build), /buildStableNative\.mts/u);
   assert.match(JSON.stringify(native.jobs.verify), /verifyStableNative\.mts/u);
@@ -575,7 +575,9 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   const bundle = stable.steps.find((step) => step.id === 'assets');
   const proof = stable.steps.find((step) => step.id === 'proof');
 
-  assert.equal(buildDownload.with['artifact-ids'], '${{ needs.build.outputs.artifact_id }}');
+  assert.equal(buildDownload.with['artifact-ids'], '${{ env.BUILD_ARTIFACT_ID }}');
+  assert.match(native.jobs.verify.env.BUILD_ARTIFACT_ID, /linux-arm64.*needs.build.outputs.artifact_id/u);
+  assert.match(native.jobs.verify.env.BUILD_ARTIFACT_ID, /needs.sign_android.outputs.artifact_id/u);
   assert.match(bundle.with.name, /^grigdesk-stable-downloads-/u);
   assert.equal(proof.with.path, 'stable-downloads/stable-assets-proof.json');
 
@@ -622,5 +624,53 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
     });
 
     assert.equal(bad.status, 1);
+  }
+});
+
+test('RW-APK: компиляция, подпись и приёмка Android разделены по раннерам и правам', async () => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+  const readWorkflow = async (name) => {
+    const file = path.join(repository, `.github/workflows/grigdesk-${name}.yml`);
+
+    return yaml.parse(await fs.readFile(file, 'utf8'));
+  };
+  const full = await readWorkflow('release');
+  const native = await readWorkflow('stable-native');
+  const { build, sign_android: sign, verify } = native.jobs;
+  const pin = '${{ vars.QT_CERT_SHA256 }}';
+  const linuxBuild = build.steps.find((step) => step.env?.RELEASE_SIGNING_KEY);
+  const guard = verify.steps.find((step) => step.name === 'Допуск ID артефактов');
+
+  assert.equal(native.env.QT_CERT_SHA256, pin);
+  assert.equal(full.jobs.plan.steps.find((step) => step.id === 'stable_plan').env.QT_CERT_SHA256, pin);
+  assert.ok(full.jobs.stable_assets.steps.some((step) => step.env?.QT_CERT_SHA256 === pin));
+  assert.ok(build.steps.some((step) => step.run?.includes('runner.sh build stable')));
+  assert.equal(linuxBuild.if, "inputs.target == 'linux-arm64'");
+  assert.doesNotMatch(JSON.stringify(build), /secrets\.QT_|sign-ci/u);
+  assert.equal(sign.needs, 'build');
+  assert.equal(sign.environment, 'qt-android-signing');
+  assert.match(sign.if, /inputs.target == 'android' && github.ref == 'refs\/heads\/main'/u);
+  assert.deepEqual(sign.steps.flatMap((step) => step.with?.['artifact-ids'] ?? []), [
+    '${{ inputs.plan_id }}',
+    '${{ needs.build.outputs.artifact_id }}',
+  ]);
+  assert.ok(sign.steps.some((step) => step.run?.includes('androidNative.mts sign')
+    && step.env.QT_KEYSTORE_BASE64 === '${{ secrets.QT_KEYSTORE_BASE64 }}'));
+  assert.doesNotMatch(JSON.stringify(sign), /RELEASE_SIGNING_KEY|buildStableNative|contents: write/u);
+  assert.match(verify.if, /inputs.target == 'android' && needs.sign_android.result == 'success'/u);
+  assert.match(verify.if, /inputs.target == 'linux-arm64' && needs.sign_android.result == 'skipped'/u);
+  assert.doesNotMatch(JSON.stringify(verify), /secrets\.|sign-ci|QT_KEYSTORE_BASE64/u);
+
+  for (const [id, expected] of [['', 1], ['42', 1], ['43', 1], ['44', 0]]) {
+    const result = spawnSync('/bin/bash', ['-e', '-c', guard.run], {
+      env: {
+        STABLE_NATIVE_TARGET: 'android',
+        STABLE_PLAN_ARTIFACT_ID: '42',
+        ORIGINAL_ID: '43',
+        BUILD_ARTIFACT_ID: id,
+      },
+    });
+
+    assert.equal(result.status, expected);
   }
 });

@@ -26,6 +26,7 @@ env:
   STABLE_NATIVE_TARGET: ${{ inputs.target }}
   STABLE_PLAN_SHA256: ${{ inputs.plan_digest }}
   STABLE_PLAN_ARTIFACT_ID: ${{ inputs.plan_id }}
+  QT_CERT_SHA256: ${{ vars.QT_CERT_SHA256 }}
 jobs:
   build:
     name: Сборка
@@ -83,13 +84,24 @@ jobs:
       - name: Сверка плана
         shell: bash
         run: node tools/stableReleasePlan.mts check release-plan/stable-plan.json
-      - name: Сборка пакета
+      - name: Проверить распознавание ABI, описи и подписи APK
+        if: inputs.target == 'android'
+        run: python3 -B tests/cli/qt-android-verify.py
+      - name: Установить Qt и Android SDK для обеих архитектур
+        if: inputs.target == 'android'
+        run: bash tools/qtAndroid/runner.sh build stable
+      - name: Собрать два APK без подписи
+        if: inputs.target == 'android'
+        run: node tools/ci/buildStableNative.mts android release-plan/stable-plan.json stable-native-build
+      - name: Сборка пакета Linux
+        if: inputs.target == 'linux-arm64'
         shell: bash
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           test -n "$RELEASE_SIGNING_KEY"
-          node tools/ci/buildStableNative.mts "$STABLE_NATIVE_TARGET"             release-plan/stable-plan.json stable-native-build
+          node tools/ci/buildStableNative.mts "$STABLE_NATIVE_TARGET" \
+            release-plan/stable-plan.json stable-native-build
       - name: Сборка для отдельной проверки
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -97,11 +109,71 @@ jobs:
           name: grigdesk-native-build-${{ inputs.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: stable-native-build/
           if-no-files-found: error
+  sign_android:
+    name: Подпись APK
+    needs: build
+    if: inputs.target == 'android' && github.ref == 'refs/heads/main'
+    environment: qt-android-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Версия Node из manifest
+        id: node_runtime
+        run: node -p '"version="+require("./server/build/node-runtime.json").version' >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ steps.node_runtime.outputs.version }}
+      - name: Проверить ID сборки перед подписью
+        env:
+          UNSIGNED_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          [[ "$UNSIGNED_ID" =~ ^[1-9][0-9]*$ && "$UNSIGNED_ID" != "$STABLE_PLAN_ARTIFACT_ID" ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ inputs.plan_id }}
+          path: release-plan
+          merge-multiple: true
+      - run: node tools/stableReleasePlan.mts check release-plan/stable-plan.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: unsigned
+          merge-multiple: true
+      - name: Установить JDK и инструменты подписи
+        run: bash tools/qtAndroid/runner.sh sign github
+      - name: Подписать оба APK сертификатом GrigDesk Qt
+        env:
+          QT_KEYSTORE_BASE64: ${{ secrets.QT_KEYSTORE_BASE64 }}
+          QT_KEY_ALIAS: ${{ vars.QT_KEY_ALIAS }}
+          QT_STORE_PASSWORD: ${{ secrets.QT_STORE_PASSWORD }}
+          QT_KEY_PASSWORD: ${{ secrets.QT_KEY_PASSWORD }}
+        run: node tools/ci/androidNative.mts sign release-plan/stable-plan.json unsigned signed
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: grigdesk-android-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+          compression-level: 0
   verify:
     name: Проверка
-    needs: [build]
+    needs: [build, sign_android]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          ((inputs.target == 'linux-arm64' && needs.sign_android.result == 'skipped') ||
+           (inputs.target == 'android' && needs.sign_android.result == 'success')) }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
+    env:
+      BUILD_ARTIFACT_ID: >-
+        ${{ inputs.target == 'linux-arm64' && needs.build.outputs.artifact_id ||
+            needs.sign_android.outputs.artifact_id }}
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       proof_sha256: ${{ steps.proof.outputs.proof_sha256 }}
@@ -127,14 +199,20 @@ jobs:
         run: |
           bash tools/ci/prepare-release-qt.sh --disposable-environment --runtime-only
           sudo apt-get install -y --no-install-recommends strace
+      - name: Установить JDK и Android Build Tools для независимой проверки
+        if: inputs.target == 'android'
+        run: bash tools/qtAndroid/runner.sh sign github
       - name: Допуск ID артефактов
         shell: bash
         env:
-          BUILD_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ORIGINAL_ID: ${{ needs.build.outputs.artifact_id }}
         run: |
           [[ "$STABLE_PLAN_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$BUILD_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$STABLE_PLAN_ARTIFACT_ID" != "$BUILD_ARTIFACT_ID" ]]
+          if [[ "$STABLE_NATIVE_TARGET" == android ]]; then
+            [[ "$BUILD_ARTIFACT_ID" != "$ORIGINAL_ID" ]]
+          fi
       - name: План выпуска по ID
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -147,18 +225,20 @@ jobs:
       - name: Готовый пакет по ID
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          artifact-ids: ${{ env.BUILD_ARTIFACT_ID }}
           path: stable-native-build
           merge-multiple: true
       - name: Нативная приёмка
         shell: bash
         run: |
-          node tools/ci/verifyStableNative.mts "$STABLE_NATIVE_TARGET"             release-plan/stable-plan.json stable-native-build stable-native-verified
+          node tools/ci/verifyStableNative.mts "$STABLE_NATIVE_TARGET" \
+            release-plan/stable-plan.json stable-native-build stable-native-verified
       - name: Проверка формата выдачи и SHA proof
         id: proof
         shell: bash
         run: |
-          node tools/collectStableAssets.mts check-native release-plan/stable-plan.json             "$STABLE_NATIVE_TARGET" stable-native-verified
+          node tools/collectStableAssets.mts check-native release-plan/stable-plan.json \
+            "$STABLE_NATIVE_TARGET" stable-native-verified
       - name: Проверенный пакет
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

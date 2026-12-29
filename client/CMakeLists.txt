@@ -199,6 +199,17 @@ if(ANDROID)
     if(NOT GRIGDESK_QT_DISTRIBUTION STREQUAL "preview")
         include(android/Notices.cmake)
     endif()
+    # Только общий выпуск включает в подпись APK опись из плана конкретного запуска.
+    # Счётчик обновлений самого клиента Qt остаётся общим с магазинами.
+    set(release_asset "${android_package}/assets/grigdesk/release.json")
+    if(GRIGDESK_ANDROID_RELEASE_MANIFEST)
+        if(NOT GRIGDESK_QT_DISTRIBUTION STREQUAL "github")
+            message(FATAL_ERROR "Опись общего выпуска допустима только для APK GitHub")
+        endif()
+        configure_file("${GRIGDESK_ANDROID_RELEASE_MANIFEST}" "${release_asset}" COPYONLY)
+    else()
+        file(REMOVE "${release_asset}")
+    endif()
     file(MAKE_DIRECTORY "${android_package}/res/drawable-nodpi")
     configure_file(android/src/local/grigdesk/qtpreview/DeviceVault.java
         "${android_package}/src/local/grigdesk/qtpreview/DeviceVault.java" COPYONLY)
