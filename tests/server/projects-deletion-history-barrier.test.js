@@ -23,7 +23,8 @@ test('PD-H0: архив сохраняет содержимое разговор
 
   const history = new ChatHistoryStore({ chatsDir: h.config.chatsDir });
 
-  await history.read();
+  await history.prepareWeb();
+  await history.closeCatalog();
 
   const before = await pdHistoryBytes(h);
 
@@ -74,7 +75,7 @@ test('PD-H0: архив во время записи чата сохраняет
 
   const history = new ChatHistoryStore({ chatsDir, legacyPath });
 
-  assert.deepEqual((await history.read()).sessions, []);
+  assert.deepEqual(await history.webHeads(), []);
   await history.saveOne(pdChat('first'));
   await history.saveOne(pdChat('second'));
 
@@ -86,13 +87,18 @@ test('PD-H0: архив во время записи чата сохраняет
     return { title: 'Изменено во время архивации' };
   });
 
-  const reopened = await new ChatHistoryStore({ chatsDir, legacyPath }).read();
+  await history.closeCatalog();
 
-  assert.deepEqual(reopened.sessions.map((chat) => chat.id).sort(), ['first', 'second']);
-  assert.deepEqual(reopened.sessions.map((chat) => chat.messages[0].text).sort(),
+  const reader = new ChatHistoryStore({ chatsDir, legacyPath });
+  const sessions = await Promise.all([...await reader.storedChatIds()].map((id) => reader.readOne(id)));
+
+  await reader.closeCatalog();
+
+  assert.deepEqual(sessions.map((chat) => chat.id).sort(), ['first', 'second']);
+  assert.deepEqual(sessions.map((chat) => chat.messages[0].text).sort(),
     ['first сообщение 0', 'second сообщение 0']);
-  assert.equal(reopened.sessions.every((chat) => chat.workdir.projectId === PD_CHOICE.projectId), true);
-  assert.equal(reopened.sessions.find((chat) => chat.id === 'second').title, 'Изменено во время архивации');
+  assert.equal(sessions.every((chat) => chat.workdir.projectId === PD_CHOICE.projectId), true);
+  assert.equal(sessions.find((chat) => chat.id === 'second').title, 'Изменено во время архивации');
   assert.equal(await fs.readFile(legacyPath, 'utf8'), legacy);
 
   for (const id of ['first', 'second']) {

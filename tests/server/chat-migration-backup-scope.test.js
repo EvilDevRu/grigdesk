@@ -1,13 +1,12 @@
-// Страховка перед перезаписью истории должна быть размером с риск.
-// Полная копия всех чатов на каждое расхождение раздувала chats/.migration-backups
-// на сотни мегабайт (17 снимков по 7,5 МБ за три недели), не добавляя защиты:
-// нетронутые файлы и так лежат на месте целыми.
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { inspectHistory, migrateFixture } from './helpers/history.mts';
+import { storagePaths } from '../../server/src/lib/chat/storage/paths.ts';
+import { sha256 } from '../../shared/node/hash.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 
 const registry = {
@@ -21,18 +20,26 @@ async function tempChats(t) {
   return path.join(root, 'chats');
 }
 
-// Имя копии начинается с времени, поэтому часы обязаны идти: при застывших часах
-// каталоги различались бы только случайным UUID и сортировались бы в случайном
-// порядке — тест «вторая копия» проходил бы через раз.
-let tick = 0;
-function makeStore(chatsDir) {
-  return new ChatHistoryStore({
-    chatsDir,
-    registryProvider: async () => registry,
-    now: () => Date.UTC(2026, 7, 1) + (tick += 1000),
-  });
+/**
+ * Служебная нормализация поверх активной базы не должна создавать
+ * ещё одну месячную копию. Сравниваем закрытые между запусками состояния.
+ */
+async function prepare(chatsDir) {
+  const store = new ChatHistoryStore({ chatsDir, registryProvider: async () => registry });
+
+  try {
+    await store.prepareWeb();
+
+    return await store.readMetaRaw();
+  } finally {
+    await store.closeCatalog();
+  }
 }
 
+/**
+ * Входным документам задаём известное содержимое и месяц.
+ * Оригиналы сверяем и по байтам, и по номеру файла после rename.
+ */
 async function writeChat(chatsDir, id, extra = {}) {
   const dir = path.join(chatsDir, '2026-08');
   await fs.mkdir(dir, { recursive: true });
@@ -48,127 +55,89 @@ async function writeChat(chatsDir, id, extra = {}) {
   return chat;
 }
 
-async function backupDirs(chatsDir) {
-  try { return (await fs.readdir(path.join(chatsDir, '.migration-backups'))).sort(); }
-  catch { return []; }
-}
+test('повторная нормализация не создаёт лишних копий и не переписывает оригиналы', async (t) => {
+  const dir = await tempChats(t);
 
-async function backupFiles(chatsDir, dirName) {
-  const root = path.join(chatsDir, '.migration-backups', dirName);
-  const out = [];
-  const walk = async (dir) => {
-    for (const item of await fs.readdir(dir, { withFileTypes: true })) {
-      const full = path.join(dir, item.name);
-      if (item.isDirectory()) { await walk(full); continue; }
-      out.push(path.relative(root, full));
-    }
-  };
-  await walk(root);
-  return out.sort();
-}
+  await writeChat(dir, 'chat-a', { model: 'opus' });
+  await writeChat(dir, 'chat-b', { model: 'opus' });
 
-test('в копию попадают только переписываемые чаты, а не вся история', async (t) => {
-  const chatsDir = await tempChats(t);
-  await writeChat(chatsDir, 'chat-a', { model: 'opus' });
-  await writeChat(chatsDir, 'chat-b', { model: 'opus' });
+  const previous = await fs.stat(path.join(dir, '2026-08', 'chat-a.json'));
 
-  // Первый прогон канонизирует обе записи: дальше они уже в целевой форме.
-  await makeStore(chatsDir).read();
-  const first = await backupDirs(chatsDir);
-  assert.equal(first.length, 1, 'первая миграция обязана сделать копию');
+  await migrateFixture(dir);
+  await prepare(dir);
+  await prepare(dir);
 
-  // Появляется ОДИН новый legacy-чат; двум прежним переписывать нечего.
-  await writeChat(chatsDir, 'chat-c', { model: 'opus' });
-  await makeStore(chatsDir).read();
+  const backups = path.join(storagePaths(dir).originals, '2026-08');
 
-  const dirs = await backupDirs(chatsDir);
-  assert.equal(dirs.length, 2, 'вторая миграция сделала свою копию');
-  const files = await backupFiles(chatsDir, dirs[1]);
-
-  assert.deepEqual(
-    files.filter((f) => f.endsWith('.json') && f !== 'manifest.json' && f !== 'meta.json'),
-    [path.join('2026-08', 'chat-c.json')],
-    'скопирован обязан быть ровно переписываемый файл',
-  );
+  assert.deepEqual((await fs.readdir(backups)).sort(), ['chat-a.json', 'chat-b.json']);
+  assert.equal((await fs.stat(path.join(backups, 'chat-a.json'))).ino, previous.ino);
+  await assert.rejects(fs.stat(path.join(dir, '.migration-backups')), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(path.join(dir, '2026-08')), { code: 'ENOENT' });
 });
 
-test('копия хранит ИСХОДНЫЕ байты перезаписываемого файла', async (t) => {
-  const chatsDir = await tempChats(t);
-  await writeChat(chatsDir, 'chat-a', { model: 'opus' });
-  const originalBytes = await fs.readFile(path.join(chatsDir, '2026-08', 'chat-a.json'), 'utf8');
+test('оригинал сохраняет исходные байты, модель меняется только в рабочей БД', async (t) => {
+  const dir = await tempChats(t);
+  const legacy = await writeChat(dir, 'chat-a', { model: 'opus' });
+  const expected = JSON.stringify(legacy, null, 2) + '\n';
+  const file = path.join('2026-08', 'chat-a.json');
 
-  await makeStore(chatsDir).read();
+  await fs.writeFile(path.join(dir, file), expected);
+  await migrateFixture(dir);
+  await prepare(dir);
 
-  const [dir] = await backupDirs(chatsDir);
-  const saved = await fs.readFile(
-    path.join(chatsDir, '.migration-backups', dir, '2026-08', 'chat-a.json'),
-    'utf8',
-  );
-  assert.equal(saved, originalBytes, 'копия обязана быть снимком ДО перезаписи');
-  const live = await fs.readFile(path.join(chatsDir, '2026-08', 'chat-a.json'), 'utf8');
-  assert.notEqual(live, originalBytes, 'живой файл при этом действительно мигрирован');
+  assert.equal(await fs.readFile(path.join(storagePaths(dir).originals, file), 'utf8'), expected);
+
+  const row = inspectHistory(dir, (db) => db.get('SELECT metadata FROM chats'));
+
+  assert.equal(JSON.parse(row.metadata).modelRef.model, 'claude-opus-5');
 });
 
-test('manifest считает реально скопированное, а не размер истории', async (t) => {
-  const chatsDir = await tempChats(t);
-  await writeChat(chatsDir, 'chat-a', { model: 'opus' });
-  await writeChat(chatsDir, 'chat-b', { model: 'opus' });
-  await makeStore(chatsDir).read();
-  await writeChat(chatsDir, 'chat-c', { model: 'opus' });
-  await makeStore(chatsDir).read();
+test('квитанция подтверждает размер, число сообщений и SHA-256 каждого файла', async (t) => {
+  const dir = await tempChats(t);
+  const first = await writeChat(dir, 'chat-a', { model: 'opus' });
 
-  const dirs = await backupDirs(chatsDir);
-  const manifest = JSON.parse(await fs.readFile(
-    path.join(chatsDir, '.migration-backups', dirs[1], 'manifest.json'),
-    'utf8',
-  ));
-  assert.equal(manifest.chats, 1);
-  assert.equal(manifest.schema, 1, 'формат копии остаётся понятен restoreMigrationBackup');
+  await writeChat(dir, 'chat-b');
+  await migrateFixture(dir);
+
+  const rows = inspectHistory(dir, (db) => db.all('SELECT * FROM migrations ORDER BY chat'));
+
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].chat, first.id);
+  assert.equal(rows[0].bytes, Buffer.byteLength(JSON.stringify(first)));
+  assert.equal(rows[0].hash, sha256(JSON.stringify(first)));
+  assert.equal(rows[0].messages, 1);
 });
 
-test('откат возвращает именно перезаписанный файл и не трогает соседний', async (t) => {
-  const chatsDir = await tempChats(t);
-  await writeChat(chatsDir, 'chat-a', { model: 'opus' });
-  const originalA = await fs.readFile(path.join(chatsDir, '2026-08', 'chat-a.json'), 'utf8');
-  await makeStore(chatsDir).read();
+test('устаревший JSON рядом с активной БД блокирует запуск до явного выбора копии', async (t) => {
+  const dir = await tempChats(t);
 
-  await writeChat(chatsDir, 'chat-c', { model: 'opus' });
-  const store = makeStore(chatsDir);
-  await store.read();
-  const liveB = await fs.readFile(path.join(chatsDir, '2026-08', 'chat-c.json'), 'utf8');
+  await writeChat(dir, 'chat-a');
+  await migrateFixture(dir);
+  await prepare(dir);
 
-  const dirs = await backupDirs(chatsDir);
-  const restored = await store.restoreMigrationBackup(
-    path.join(chatsDir, '.migration-backups', dirs[0]),
-  );
-  assert.ok(restored.some((rel) => rel.endsWith('chat-a.json')));
-  assert.equal(
-    await fs.readFile(path.join(chatsDir, '2026-08', 'chat-a.json'), 'utf8'),
-    originalA,
-    'откат вернул исходные байты',
-  );
-  assert.equal(
-    await fs.readFile(path.join(chatsDir, '2026-08', 'chat-c.json'), 'utf8'),
-    liveB,
-    'соседний файл, которого в этой копии нет, остался нетронутым',
-  );
+  const ledger = inspectHistory(dir, (db) => db.all('SELECT * FROM migrations'));
+  const stale = await writeChat(dir, 'chat-b');
+
+  await assert.rejects(prepare(dir), { code: 'history_inconsistent' });
+  await assert.rejects(migrateFixture(dir), { code: 'history_inconsistent' });
+
+  assert.deepEqual(inspectHistory(dir, (db) => db.all('SELECT * FROM migrations')), ledger);
+  assert.equal(await fs.readFile(path.join(dir, '2026-08', 'chat-b.json'), 'utf8'), JSON.stringify(stale));
 });
 
-test('изменение одной только меты не копирует ни одного чата', async (t) => {
-  const chatsDir = await tempChats(t);
-  await writeChat(chatsDir, 'chat-a', { model: 'opus' });
-  await makeStore(chatsDir).read();
+test('нормализация только meta.json сохраняет исходные настройки без копии чата', async (t) => {
+  const dir = await tempChats(t);
+  const source = JSON.stringify({ schema: 2, defModel: 'opus' });
 
-  // Мета в нелегальной для реестра форме: миграция перепишет её и только её.
-  await fs.writeFile(
-    path.join(chatsDir, 'meta.json'),
-    JSON.stringify({ schema: 2, defModel: 'opus' }),
-    { mode: 0o600 },
-  );
-  await makeStore(chatsDir).read();
+  await fs.mkdir(dir);
+  await fs.writeFile(path.join(dir, 'meta.json'), source);
+  await migrateFixture(dir);
 
-  const dirs = await backupDirs(chatsDir);
-  assert.equal(dirs.length, 2);
-  const files = await backupFiles(chatsDir, dirs[1]);
-  assert.deepEqual(files.sort(), ['manifest.json', 'meta.json']);
+  const meta = await prepare(dir);
+  const { originals } = storagePaths(dir);
+
+  assert.deepEqual(await fs.readdir(originals), ['meta.json']);
+  assert.equal(await fs.readFile(path.join(originals, 'meta.json'), 'utf8'), source);
+  assert.equal(meta.defModelRef.model, 'claude-opus-5');
+  assert.equal(inspectHistory(dir, (db) => db.get('SELECT count(*) AS n FROM migrations').n), 0);
 });

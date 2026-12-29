@@ -5,7 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { projectWebChatHead } from '../../shared/chat/chatListProjection.ts';
-import { sha256 } from '../../shared/node/hash.ts';
+import { inspectHistory, migrateFixture } from './helpers/history.mts';
+import { storagePaths } from '../../server/src/lib/chat/storage/paths.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
 
@@ -20,7 +21,7 @@ async function fixture(t) {
 
   t.after(async () => {
     await writer.drain();
-    store.closeCatalog();
+    await store.closeCatalog();
     await fs.rm(chatsDir, { recursive: true, force: true });
   });
 
@@ -51,89 +52,78 @@ async function fixture(t) {
     store,
     writer,
     chat,
-    file: store.fileOf(chat),
+
   };
 }
 
 test('большой чат после записи отдаёт обе карточки без повторного чтения ленты', async (t) => {
-  const { store, writer, chat, file } = await fixture(t);
-  const readFile = fs.readFile;
-  let reads = 0;
-
-  t.mock.method(fs, 'readFile', async (target, ...args) => {
-    if (target === file) {
-      reads += 1;
-    }
-
-    return readFile(target, ...args);
-  });
+  const { store, writer, chat } = await fixture(t);
+  const original = (await store.request('stats')).reads;
 
   await store.webCatalog();
   assert.equal((await store.readHead(chat.id)).preview, 'Ты: вложение');
-  assert.equal(reads, 0);
+  assert.deepEqual((await store.request('stats')).reads, original);
 
   const saved = await writer.patchMeta(chat.id, { title: 'После записи' });
-  const before = reads;
   const head = await writer.readHead(chat.id);
 
   assert.equal(head.title, 'После записи');
   assert.equal(head.version, saved.version);
   assert.equal(head.revision, saved.revision);
   assert.equal((await store.webCatalog())[0].version, saved.version);
-  assert.equal(reads, before);
+  assert.deepEqual((await store.request('stats')).reads, original);
 });
 
-test('внешняя замена большой истории сохраняет ключ ответа и не разбирает весь JSON', async (t) => {
-  const { store, chat, file } = await fixture(t);
-  const json = JSON.stringify({ ...chat, title: 'Замена' }, null, 2);
+test('другой писатель меняет карточку и сохраняет ключ ответа без разбора шагов', async (t) => {
+  const { store, chat } = await fixture(t);
+  const other = new ChatHistoryStore({ chatsDir: store.dir });
+  const writer = new ChatHistoryWriter({ store: other, usageIntervalMs: 0 });
+  const before = (await store.request('stats')).reads;
 
-  await fs.writeFile(file + '.new', json);
-  await fs.rename(file + '.new', file);
+  try {
+    const saved = await writer.patchMeta(chat.id, { title: 'Замена' });
+    const expected = projectWebChatHead({
+      ...chat,
+      title: 'Замена',
+      revision: saved.revision,
+      updatedAt: saved.at,
+    }, saved.version);
+    const head = await store.webHead(chat.id);
 
-  const parse = JSON.parse;
-  let largest = 0;
-
-  t.mock.method(JSON, 'parse', (text, ...params) => {
-    largest = Math.max(largest, text.length);
-
-    return parse(text, ...params);
-  });
-
-  const head = await store.webHead(chat.id);
-
-  assert.deepEqual(head, projectWebChatHead({ ...chat, title: 'Замена' }, sha256(json)));
-  assert.equal((await store.readHead(chat.id)).preview, 'Ты: вложение');
-  assert.ok(largest < 1024 * 1024, 'разбор всей истории');
+    assert.deepEqual(head, expected);
+    assert.equal((await store.readHead(chat.id)).preview, 'Ты: вложение');
+    assert.deepEqual((await store.request('stats')).reads, before);
+  } finally {
+    await other.closeCatalog();
+  }
 });
 
-test('холодный каталог и поиск не теряют данные даже при последующей миграции', async (t) => {
-  const { store, file, chat } = await fixture(t);
+test('холодный каталог и поиск не теряют данные даже при последующей нормализации', async (t) => {
+  const { store, chat } = await fixture(t);
+
+  await store.closeCatalog();
+
   const reopened = new ChatHistoryStore({ chatsDir: store.dir });
 
-  t.after(() => reopened.closeCatalog());
+  try {
+    const [head] = await reopened.webCatalog();
 
-  const [head] = await reopened.webCatalog();
+    assert.equal(head.pendingDelivery, true);
+    assert.equal(head.lastReply.text, 'Ответ 🌍');
+    assert.equal((await reopened.searchWeb('ответ', false))[0].id, chat.id);
+    assert.equal((await reopened.searchWeb('messages', false)).length, 0);
+    assert.equal((await reopened.request('stats')).reads.steps, 0);
+    await reopened.migrateSchema();
 
-  assert.equal(head.pendingDelivery, true);
-  assert.equal(head.lastReply.text, 'Ответ 🌍');
-  assert.equal((await reopened.searchWeb('ответ', false))[0].id, chat.id);
-  assert.equal((await reopened.searchWeb('messages', false)).length, 0);
+    const saved = await reopened.readOne(chat.id);
 
-  const legacy = { ...chat, schema: 0 };
-
-  await fs.writeFile(file, JSON.stringify(legacy));
-
-  const migrated = new ChatHistoryStore({ chatsDir: store.dir });
-
-  t.after(() => migrated.closeCatalog());
-  await migrated.prepareWeb();
-
-  const saved = await migrated.readOne(chat.id);
-
-  assert.equal(saved.schema, chat.schema);
-  assert.equal(saved.messages[2].steps[0].text === chat.messages[2].steps[0].text, true);
-  assert.deepEqual(saved.messages[3].attachments, chat.messages[3].attachments);
-  assert.deepEqual(saved.extra, chat.extra);
+    assert.equal(saved.schema, chat.schema);
+    assert.equal(saved.messages[2].steps[0].text === chat.messages[2].steps[0].text, true);
+    assert.deepEqual(saved.messages[3].attachments, chat.messages[3].attachments);
+    assert.deepEqual(saved.extra, chat.extra);
+  } finally {
+    await reopened.closeCatalog();
+  }
 });
 
 test('обновление карточки на истории в сотни МиБ', {
@@ -145,28 +135,33 @@ test('обновление карточки на истории в сотни М
 
   t.after(async () => {
     await writer.drain();
-    store.closeCatalog();
+    await store.closeCatalog();
     await fs.rm(chatsDir, { recursive: true, force: true });
   });
 
-  await store.prepareWeb();
-
+  const month = path.join(chatsDir, '2026-09');
+  const file = path.join(month, 'scale.json');
+  const chat = { id: 'scale' };
   const payload = 'x'.repeat(1024 * 1024);
-  const { chat } = await store.saveOne({
-    id: 'scale',
-    title: 'Проверка памяти',
-    messages: Array.from({ length: 314 }, (_, i) => ({
+
+  await fs.mkdir(month);
+  await fs.writeFile(file, '{"id":"scale","messages":[');
+
+  for (let i = 0; i < 314; i++) {
+    await fs.appendFile(file, (i ? ',' : '') + JSON.stringify({
       role: 'assistant',
       text: 'Ответ ' + i,
       steps: [{ text: payload }],
-    })),
-  });
+    }));
+  }
 
-  const file = store.fileOf(chat);
-  const stat = await fs.stat(file);
+  await fs.appendFile(file, ']}');
+  await migrateFixture(chatsDir);
+
+  const stat = await fs.stat(path.join(storagePaths(chatsDir).originals, '2026-09', 'scale.json'));
 
   assert.ok(stat.size >= 314 * 1024 * 1024);
-  await fs.utimes(file, stat.atime, new Date(stat.mtimeMs + 1000));
+  await store.prepareWeb();
   assert.equal((await store.webHead(chat.id)).lastReply.text, 'Ответ 313');
 
   const [saved] = await Promise.all([
@@ -179,85 +174,69 @@ test('обновление карточки на истории в сотни М
   assert.equal(head.title, 'После изменения');
   assert.equal(head.version, saved.version);
   assert.equal(head.lastReply.text, 'Ответ 313');
+  assert.equal((await store.request('stats')).reads.steps, 0);
 });
 
-test('при перезапуске карточка со скоростью не сбрасывает кэш каталога', async (t) => {
-  const { store, file, chat } = await fixture(t);
+/**
+ * На холодном запуске даже редкие поля проекции должны быть готовы
+ * без декодирования ленты или повторной индексации её шагов.
+ */
+async function coldHead(store) {
+  await store.closeCatalog();
+
+  const next = new ChatHistoryStore({ chatsDir: store.dir });
+
+  try {
+    const [head] = await next.webCatalog();
+
+    assert.equal((await next.request('stats')).reads.messages, 0);
+
+    return head;
+  } finally {
+    await next.closeCatalog();
+  }
+}
+
+test('карточка после перезапуска сохраняет скорость', async (t) => {
+  const { store, chat } = await fixture(t);
 
   await store.patchExecution(chat.id, () => ({ speed: 'fast' }));
-  await store.webCatalog();
-
-  const reads = t.mock.method(fs, 'readFile');
-  const reopened = new ChatHistoryStore({ chatsDir: store.dir });
-
-  t.after(() => reopened.closeCatalog());
-
-  const [head] = await reopened.webCatalog();
-
-  assert.equal(head.speed, 'fast');
-  assert.equal(reads.mock.calls.some((call) => call.arguments[0] === file), false);
+  assert.equal((await coldHead(store)).speed, 'fast');
 });
 
 for (const [field, title] of [['autoTitle', 'Автотема'], ['manualTitle', 'Ручная тема']]) {
-  test(`при перезапуске карточка с ${field} не сбрасывает кэш каталога`, async (t) => {
+  test(`после перезапуска доступна карточка с ${field}`, async (t) => {
     const chatsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-title-cache-'));
     const store = new ChatHistoryStore({ chatsDir });
 
     t.after(async () => {
-      store.closeCatalog();
+      await store.closeCatalog();
       await fs.rm(chatsDir, { recursive: true, force: true });
     });
 
     await store.prepareWeb();
 
-    const { chat } = await store.saveOne({
+    await store.saveOne({
       id: 'named',
       title: 'Заголовок',
       [field]: title,
       messages: [{ role: 'assistant', text: 'Первый ответ' }],
     });
-    const file = store.fileOf(chat);
-
-    await store.webCatalog();
-
-    const reads = t.mock.method(fs, 'readFile');
-    const reopened = new ChatHistoryStore({ chatsDir });
-
-    t.after(() => reopened.closeCatalog());
-
-    const [head] = await reopened.webCatalog();
-
-    assert.equal(head[field], title);
-    assert.equal(reads.mock.calls.some((call) => call.arguments[0] === file), false);
+    assert.equal((await coldHead(store))[field], title);
   });
 }
 
-test('правка метаданных сохраняет исходный массив без полного разбора и потери шагов', async (t) => {
-  const { writer, file, chat } = await fixture(t);
-  const pretty = JSON.stringify(chat, null, 2);
-  const start = pretty.indexOf('"messages": [\n    {');
-  const end = pretty.indexOf('\n  ]', start) + 4;
-
-  assert.ok(start > 0 && end > start);
-  await fs.writeFile(file, pretty);
-
-  const parse = JSON.parse;
-  let largest = 0;
-  const mock = t.mock.method(JSON, 'parse', (source, ...args) => {
-    largest = Math.max(largest, source.length);
-
-    return parse(source, ...args);
-  });
+test('правка метаданных сохраняет строки сообщений и исходные байты шагов', async (t) => {
+  const { store, writer, chat } = await fixture(t);
+  const rows = () => inspectHistory(store.dir, (db) => ({
+    messages: db.all('SELECT * FROM messages ORDER BY pos'),
+    steps: db.all('SELECT * FROM steps ORDER BY segment,pos'),
+  }));
+  const before = rows();
   const result = await writer.patchMeta(chat.id, { unread: false, title: 'Проверка' });
+  const restored = await store.readOne(chat.id);
 
-  mock.mock.restore();
-  assert.ok(largest < 1024 * 1024);
-
-  const saved = await fs.readFile(file, 'utf8');
-  const restored = JSON.parse(saved);
-
-  assert.ok(saved.includes(pretty.slice(pretty.indexOf('[', start), end)));
-  assert.equal(sha256(saved), result.version);
+  assert.deepEqual(rows(), before);
   assert.equal(restored.title, 'Проверка');
   assert.equal(restored.revision, chat.revision + 1);
   assert.deepEqual(restored.messages, chat.messages);
@@ -266,5 +245,5 @@ test('правка метаданных сохраняет исходный ма
   await assert.rejects(writer.mutateChat(chat.id, () => ({ messages: [] }), {
     metadataOnly: true,
   }), /не может заменить сообщения/);
-  assert.equal(sha256(await fs.readFile(file)), result.version);
+  assert.equal((await store.webHead(chat.id)).version, result.version);
 });

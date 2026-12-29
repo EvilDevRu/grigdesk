@@ -283,8 +283,8 @@ test('инвариант 12: принятое сообщение ждёт отк
   assert.equal(delivered.includes('fixture-message-0002'), false, 'вопрос не принят за ответ');
 
   inTurn.setAvailability('fixture-run-0001', true);
-  await waitUntil(() => delivered.includes('fixture-message-0002'));
-  assert.equal(inTurn.receipt('fixture-chat', 'fixture-message-0002').state, 'forwarded');
+  await waitUntil(() => inTurn.receipt('fixture-chat', 'fixture-message-0002').state === 'forwarded');
+  assert.deepEqual(delivered, ['fixture-message-0001', 'fixture-message-0002']);
 });
 
 test('инвариант 12/закрытие: ожидающее сообщение при «стопе» получает отказ', async () => {

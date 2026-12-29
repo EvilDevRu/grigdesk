@@ -254,8 +254,13 @@ export class TelegramPultAssistant {
     return (response.body || {}) as Payload;
   }
 
+  /**
+   * Пульту нужны настройки исполнителя и привязка. Даже одно сообщение
+   * в окне истории может быть слишком большим для внутреннего HTTP-клиента.
+   */
   async _readRecord(chatKey: string): Promise<Payload> {
-    const body = await this._api('GET', `/api/chat/store/chat/${encodeURIComponent(chatKey)}`);
+    const url = `/api/chat/store/chat/${encodeURIComponent(chatKey)}?metadata=1`;
+    const body = await this._api('GET', url);
     const chat = body.chat as Payload | undefined;
 
     if (!chat || chat.id !== chatKey) throw new Error('Сервер не вернул exact companion-чат.');
@@ -302,7 +307,7 @@ export class TelegramPultAssistant {
 
   async _prepare(lease: AssistantLease, settings: Payload): Promise<Prepared> {
     const owner = this._owner(lease, settings);
-    const ensured = await this._api('POST', '/api/chat/store/ensure', {
+    const ensured = await this._api('POST', '/api/chat/store/ensure?metadata=1', {
       purpose: 'companion',
       taskId: null,
       origin: `telegram-pult:${owner.accountRef}`,

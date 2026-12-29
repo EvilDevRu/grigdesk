@@ -4,21 +4,9 @@ import {
   chatFilterQueryError, chatPageKey, normalizeChatFilters,
 } from '../../../../shared/chat/chatPaging.ts';
 
-import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
-import { compareChatListRows } from '../../../../shared/chat/chatListProjection.ts';
-
 import type { ChatHistoryStore } from './historyStore.ts';
-
 import { ChatHistoryError } from './historyError.ts';
-
-import { ChatListPager } from './listPaging.ts';
-
-import { normalizeModelRef, resolveLegacyModel } from './modelRef.ts';
-
-import type { ModelRegistry } from './modelRef.ts';
-
-// Окна свежести скользящие (решение владельца 13): «сутки» — 24 часа, «месяц» —
-// 30 суток, без календарной арифметики и часовых поясов.
+import type { CatalogRequest, CatalogSelection, Counts } from './storage/catalog.ts';
 
 const FRESH_WINDOWS: Record<string, number> = {
   day: 86400e3,
@@ -26,66 +14,17 @@ const FRESH_WINDOWS: Record<string, number> = {
   month: 30 * 86400e3,
 };
 
-/**
- * Задача фильтра сравнивается строкой: сохранённый taskId бывает числом и строкой.
- * Пустая строка и null означают «без задачи», режимы any/none проверяют наличие.
- */
-
-function headMatchesTask(head: WebChatHead, task: string): boolean {
-  if (!task) {
-    return true;
-  }
-
-  const id = head.taskId === undefined || head.taskId === null ? '' : String(head.taskId).trim();
-
-  if (task === 'any') {
-    return id !== '';
-  }
-
-  if (task === 'none') {
-    return id === '';
-  }
-
-  return id === task;
-}
+type Query = Record<string, string | undefined>;
+type Delta = NonNullable<CatalogRequest['delta']>;
 
 /**
- * Исполнитель берётся из versioned-ссылки, legacy-модель резолвится реестром.
- * Неразрешимая модель не совпадает ни с одним исполнителем, а не с первым попавшимся.
+ * Проверки запроса и авторитетных источников остаются на сервере.
+ * В worker передаём только параметры выборки и подтверждённые проекты.
  */
-
-function headMatchesProvider(head: WebChatHead, provider: string, registry: ModelRegistry): boolean {
-  if (!provider) {
-    return true;
-  }
-
-  const ref = normalizeModelRef(head.modelRef);
-
-  if (ref) {
-    return ref.provider === provider;
-  }
-
-  const resolved = resolveLegacyModel(head.model, registry);
-
-  return resolved.ok && resolved.modelRef.provider === provider;
-}
-
-/**
- * Все ответы каталога используют одну последовательность агрегата на процесс.
- * Снимки страниц содержат только id и не удерживают историю сообщений.
- */
-
 export class ChatCatalogPaging {
-  private pager = new ChatListPager();
   private epoch = randomUUID();
   private sequence = 0;
   private signature = '#';
-  private counts: {
-    heads: WebChatHead[];
-    signature: string;
-    archived: number;
-    unread: number;
-  } | null = null;
   private history: ChatHistoryStore;
   private waiting: () => Set<string>;
   private working: () => Set<string>;
@@ -96,56 +35,35 @@ export class ChatCatalogPaging {
     working: () => Set<string> = () => new Set(),
   ) {
     this.history = history;
-
     this.waiting = waiting;
-
     this.working = working;
   }
 
   /**
-   * Сводка охватывает весь каталог, а не только загруженную группу.
-   * Порядок sequence исключает возврат старой суммы поздним HTTP-ответом.
+   * Сводка едина для страниц и дельты. Выделяем номер до ожидания
+   * проверки задач, чтобы поздний ответ не получил новый номер.
    */
-  summary(heads: WebChatHead[]) {
-    const waiting = this.waiting();
-
-    if (this.counts?.heads !== heads) {
-      this.counts = {
-        heads,
-        signature: heads.map((head) => `${head.id}:${head.version}`).sort().join('|'),
-        archived: heads.filter((head) => head.archived).length,
-        unread: heads.filter((head) => head.unread).length,
-      };
-    }
-
-    const { signature: versions, archived, unread } = this.counts;
-    const signature = versions + '#' + [...waiting].sort().join('|');
+  private summary({ generation, ...counts }: Counts, waiting: string[]) {
+    const signature = generation + '#' + JSON.stringify(waiting.sort());
 
     if (signature !== this.signature) {
       this.signature = signature;
-
-      this.sequence += 1;
+      this.sequence++;
     }
 
     return {
       epoch: this.epoch,
       sequence: this.sequence,
-      active: heads.length - archived,
-      archived,
-      unread,
-      waiting: waiting.size,
+      ...counts,
+      waiting: waiting.length,
     };
   }
 
   /**
-   * Поиск и фильтры сужают один scope до сортировки и снимка курсора.
-   * Top-сверка не выделяет snapshot и не вытесняет курсор читаемого списка.
+   * Только разрешённые фильтры доходят до запроса. Для относительной
+   * свежести и срока жизни курсора часы задаёт сервер, не клиент.
    */
-  async page(
-    query: Record<string, string | undefined>,
-    top = false,
-    snapshot?: WebChatHead[],
-  ) {
+  private async selection(query: Query, top: boolean): Promise<CatalogSelection> {
     const allowed = new Set(['page', 'archived', 'limit', 'q', 'cursor',
       'unread', 'waiting', 'working', 'task', 'provider', 'fresh', 'project']);
 
@@ -160,88 +78,113 @@ export class ChatCatalogPaging {
       throw new ChatHistoryError('bad_chat_page', 'Некорректная страница списка.', { statusCode: 400 });
     }
 
-    const heads = snapshot ?? await this.history.webCatalog();
-
-    const summary = this.summary(heads);
-
     const archived = query.archived === '1';
-
     const filters = normalizeChatFilters(query);
-
-    const q = (query.q || '').trim();
-
-    const matches = q ? new Map((await this.history.searchWeb(q, archived))
-      .map((match) => [match.id, match.snippetSource])) : null;
-
-    const waiting = this.waiting();
-
-    const working = this.working();
-
+    const search = (query.q || '').trim().toLowerCase();
     const registry = filters.provider ? await this.history.registry() : {};
+    const fresh = filters.fresh && FRESH_WINDOWS[filters.fresh];
 
-    const freshWindow = filters.fresh ? FRESH_WINDOWS[filters.fresh] : 0;
+    return {
+      top,
+      limit,
+      cursor: query.cursor || '',
+      scope: chatPageKey(search, archived, filters),
+      archived,
+      search,
+      filters,
+      freshBefore: fresh ? Date.now() - fresh : 0,
+      working: filters.working ? [...this.working()] : [],
+      registry: JSON.parse(JSON.stringify(registry)),
+    };
+  }
 
-    const freshBefore = freshWindow ? Date.now() - freshWindow : 0;
+  /**
+   * Если каталог изменился во время проверки задач, повторяем сверку
+   * без потери курсора. При постоянном движении клиент получит явный 409.
+   */
+  private async collect(selection?: CatalogSelection, delta?: Delta, targetProject?: string) {
+    await this.history.prepareWeb();
 
-    const candidates = heads.filter((head) => {
-      if (!!head.archived !== archived || (matches && !matches.has(head.id))) {
-        return false;
-      }
+    for (let attempt = 0; ; attempt++) {
+      const request: CatalogRequest = {
+        token: randomUUID(),
+        waiting: [...this.waiting()],
+        now: Date.now(),
+        delta,
+        selection,
+        targetProject,
+      };
 
-      if (filters.unread && !head.unread) {
-        return false;
-      }
+      try {
+        let response = await this.history.request('catalog', request);
 
-      if (filters.waiting && !waiting.has(head.id)) {
-        return false;
-      }
+        while ('tasks' in response) {
+          const resolved = await this.history.taskProjects(response.tasks);
 
-      if (filters.working && !working.has(head.id)) {
-        return false;
-      }
+          request.resolved = { generation: response.generation, tasks: [...resolved] };
+          response = await this.history.request('catalog', request);
+        }
 
-      if (!headMatchesTask(head, filters.task)
-        || !headMatchesProvider(head, filters.provider, registry)) {
-        return false;
-      }
+        const summary = this.summary(response.counts, request.waiting);
 
-      if (freshWindow) {
-        const ts = Number(archived ? head.closedAt || head.updatedAt || 0 : head.updatedAt || 0);
+        return { ...response, summary };
+      } catch (error) {
+        await this.history.request('forgetCatalog', request.token).catch(() => {});
 
-        if (ts < freshBefore) {
-          return false;
+        if (!(error instanceof ChatHistoryError) || error.code !== 'catalog_changed' || attempt >= 2) {
+          throw error;
         }
       }
+    }
+  }
 
-      return true;
-    });
-    const scoped = filters.project ? await this.history.catalogHeads(candidates) : candidates;
-    const selected = scoped
-      .filter((head) => !filters.project || (filters.project === '@none'
-        ? head.catalogProjectId == null : head.catalogProjectId === filters.project))
-      .map((head) => ({
-        head,
-        id: head.id,
-        pinned: head.pinned,
-        waiting: waiting.has(head.id),
-        ts: Number((archived ? head.closedAt || head.updatedAt : head.updatedAt) || 0),
-      }))
-      .sort(compareChatListRows)
-      .map(({ head }) => head);
+  /**
+   * Здесь не применяем клиентский псевдоним отсутствующего проекта.
+   * Даже при некорректной сессии каталог не покажет свободные чаты.
+   */
+  async projectTargets(project: string) {
+    if (!project || project === '@none') {
+      return [];
+    }
 
-    const page = top ? { items: selected.slice(0, limit), page: null }
-      : this.pager.page(selected, chatPageKey(q, archived, filters), limit, query.cursor || '');
-    const resolved = filters.project ? page.items : await this.history.catalogHeads(page.items);
-    const items = matches
-      ? resolved.map((head) => ({ ...head, snippetSource: matches.get(head.id) })) : resolved;
+    return (await this.collect(undefined, undefined, project)).targets || [];
+  }
+
+  /**
+   * Полный старый список запрашивается явно без onlyKnown. Новые
+   * клиенты получают только изменённые строки плюс необязательную верхушку.
+   */
+  async changes(known: Record<string, unknown>, onlyKnown: boolean, top?: Query) {
+    const selection = top && onlyKnown ? await this.selection(top, true) : undefined;
+    const { changed, gone, items, summary } = await this.collect(selection, { known, onlyKnown });
+    const combined = selection?.filters.project ? changed : [...changed, ...items];
+    const resolved = await this.history.catalogHeads(combined);
+    const topHeads = selection?.filters.project ? items : resolved.slice(changed.length);
+
+    return {
+      selected: resolved.slice(0, changed.length),
+      gone,
+      summary,
+      ...(selection ? { topHeads } : {}),
+    };
+  }
+
+  /**
+   * Доверенный проект проверяется лишь на возвращаемой странице.
+   * Если он входит в фильтр, проверены все кандидаты до их сортировки.
+   */
+  async page(query: Query) {
+    const selection = await this.selection(query, false);
+    const { items, page, summary } = await this.collect(selection);
+    const selected = selection.filters.project ? items : await this.history.catalogHeads(items);
 
     return {
       listProtocol: 2,
       filtersProtocol: 1,
       projectFiltersProtocol: 1,
-      sessions: archived ? [] : items,
-      archived: archived ? items : [],
-      page: page.page,
+      sessions: selection.archived ? [] : selected,
+      archived: selection.archived ? selected : [],
+      page,
       summary,
     };
   }

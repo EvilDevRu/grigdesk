@@ -95,12 +95,100 @@ function messageRow(message: TimelineMessage, index: number, offset = 0): ChatTi
 }
 
 /**
+ * Метка занимает одну видимую позицию. dropped считает только события.
+ * У старых неполных меток нет доказанной абсолютной нумерации.
+ */
+function snapshotOffset(steps: TimelineStep[]): number | null {
+  const marker = steps[0];
+
+  if (!marker?.truncated) {
+    return 0;
+  }
+
+  return typeof marker.dropped === 'number' && Number.isSafeInteger(marker.dropped)
+    && marker.dropped > 0 ? marker.dropped - 1 : null;
+}
+
+/**
+ * Тексты результатов сравниваются без выделения двух JSON-строк. В
+ * событиях встречаются и списки файлов, и вложенные параметры вызова.
+ * При чрезмерной глубине считаем совпадение недоказанным.
+ */
+function sameStepValue(left: unknown, right: unknown, depth = 0): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object'
+    || Array.isArray(left) !== Array.isArray(right) || depth >= 16) {
+    return false;
+  }
+
+  const keys = Object.keys(left);
+
+  return keys.length === Object.keys(right).length && keys.every((key) => (
+    Object.hasOwn(right, key)
+    && sameStepValue(
+      (left as Record<string, unknown>)[key],
+      (right as Record<string, unknown>)[key],
+      depth + 1,
+    )
+  ));
+}
+
+/**
+ * Граница относится к конкретному блоку, даже когда последний снимок запуска
+ * уже вытеснил начало ленты. Совпадение одних и тех же команд без совпадения
+ * позиций недостаточно. При расхождении оставляем привязку по id или времени.
+ */
+function snapshotEnd(saved: TimelineStep[], tail: TimelineStep[]): number | null {
+  if (saved === tail) {
+    return tail.length;
+  }
+
+  const older = snapshotOffset(saved);
+  const recent = snapshotOffset(tail);
+
+  if (older === null || recent === null || recent < older) {
+    return null;
+  }
+
+  const shift = recent - older;
+  const end = saved.length - shift;
+  const start = tail[0]?.truncated ? 1 : 0;
+
+  if (end > tail.length || !saved.length) {
+    return null;
+  }
+  if (end <= start) {
+    return start;
+  }
+
+  for (let index = start; index < end; index++) {
+    const source = saved[shift + index];
+
+    if (!sameStepValue(source, tail[index])) {
+      return null;
+    }
+  }
+
+  return end;
+}
+
+/**
  * Текстовый шаг с общим id задаёт точное место реплики, даже в старой истории без времени.
  * Серверное время приёма сравниваем с действиями. Счётчик в начале обновляется при вытеснении.
  */
 function messageBoundary(message: TimelineMessage, steps: TimelineStep[]): number | null {
-  if (Array.isArray(message.steps) || message.finalAssistantMessageId) {
+  if (message.finalAssistantMessageId || (message.steps && !isIntermediateReply(message))) {
     return steps.length;
+  }
+
+  const boundary = message.steps ? snapshotEnd(message.steps, steps) : null;
+
+  // При полном вытеснении общих позиций уже нет. Тогда точный id и
+  // время предпочтительнее предположения о границе за первой меткой.
+  if (boundary !== null && !(steps[0]?.truncated && boundary === 1)) {
+    return boundary;
   }
 
   const matched = steps.findIndex((step) => step.k === 'text'
@@ -113,7 +201,7 @@ function messageBoundary(message: TimelineMessage, steps: TimelineStep[]): numbe
   const at = message.receipt?.acceptedAt || message.startedAt;
 
   if (!at) {
-    return null;
+    return boundary;
   }
 
   const later = steps.findIndex((step) => !step.truncated && step.at && step.at > at);
@@ -187,9 +275,15 @@ function turnRows(turn: TimelineTurn): ChatTimelineRow[] {
     }
   };
 
+  let nextBoundary = turn.steps.length;
+
+  for (let index = boundaries.length - 1; index >= 0; index--) {
+    nextBoundary = boundaries[index] ?? nextBoundary;
+    boundaries[index] = nextBoundary;
+  }
+
   for (const [index, row] of messages.entries()) {
-    const nextKnown = boundaries.slice(index).find((boundary) => boundary !== null);
-    const boundary = Math.max(cursor, boundaries[index] ?? nextKnown ?? turn.steps.length);
+    const boundary = Math.max(cursor, boundaries[index]!);
 
     while (cursor < boundary || (cursor === 0 && turn.steps[cursor]?.k === 'start')) {
       appendStep(turn.steps[cursor]!, cursor);
@@ -366,8 +460,20 @@ function projectTimeline(
   const current = turns.get(activeKey || run?.runId || '');
 
   if (current) {
-    if (current.live && !current.steps.length) {
+    // Пока следующий блок ещё открыт, SSE опережает сохранённый снимок.
+    // Короткое начало после переподключения не затирает более полную историю.
+    if (current.live && (!current.steps.length || snapshotEnd(current.steps, steps) !== null)) {
       current.steps = steps;
+    }
+
+    const published = new Map<string, ChatTimelineRow>();
+
+    for (const row of current.messages) {
+      const id = row.message.assistantMessageId;
+
+      if (id && !published.has(id)) {
+        published.set(id, row);
+      }
     }
 
     for (const entry of run?.runId === current.key ? run.entries : []) {
@@ -375,8 +481,7 @@ function projectTimeline(
         continue;
       }
 
-      const known = current.messages.find((row) => row.message.assistantMessageId
-        === entry.assistantMessageId);
+      const known = published.get(entry.assistantMessageId);
 
       if (known) {
         // В историю попадает только законченный блок: сервер и окно переносят лишь complete.
@@ -385,11 +490,14 @@ function projectTimeline(
 
         known.message = { ...meta, ...known.message };
       } else if (current.live && entry.text.trim() && run?.runId === current.key) {
-        current.messages.push(messageRow({
+        const row = messageRow({
           ...entry,
           role: 'assistant',
           kind: 'assistant-block',
-        }, -1));
+        }, -1);
+
+        current.messages.push(row);
+        published.set(entry.assistantMessageId, row);
       }
     }
   }
@@ -500,13 +608,14 @@ export function createChatTimelineProjector() {
         }
 
         const rows = turnRows(turn);
+        const slots = new Map(turn.messages.map((row, index) => [row.index, index]));
 
         cache.set(turn.key, {
           dependencies,
           rows: rows.map((row) => ({
             // Сообщения не удерживаются кэшем: только позиции и участки действий.
             row: row.index < 0 ? row : { ...row, message: { role: row.message.role } },
-            slot: turn.messages.findIndex((message) => message.index === row.index),
+            slot: row.index < 0 ? -1 : slots.get(row.index)!,
           })),
         });
 

@@ -8,8 +8,9 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 
+import { ChatInTurnLedger } from '../../server/src/lib/chat/inTurnLedger.ts';
 import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
-import { decodeInTurnPage } from '../../web/src/shared/chatContracts.ts';
+import { decodeChatWindow, decodeInTurnPage } from '../../web/src/shared/chatContracts.ts';
 import {
   chatAppFixture,
   saveChat,
@@ -181,9 +182,17 @@ test('дубликат, конфликт и негодные поля отвеч
     text: 'Почему выбран первый файл?',
   };
 
-  assert.equal((await app.inject({ method: 'POST', url: '/api/chat/in-turn', payload })).statusCode, 202);
+  assert.equal((await app.inject({
+    method: 'POST',
+    url: '/api/chat/in-turn',
+    payload,
+  })).statusCode, 202);
 
-  const duplicate = await app.inject({ method: 'POST', url: '/api/chat/in-turn', payload });
+  const duplicate = await app.inject({
+    method: 'POST',
+    url: '/api/chat/in-turn',
+    payload,
+  });
 
   assert.equal(duplicate.statusCode, 202);
   assert.equal(duplicate.json().duplicate, true);
@@ -469,7 +478,11 @@ test('картинка уточнения доходит до порта и во
     text: 'Сравни с референсом',
     attachments: [{ file: shot.file, name: 'shot.png' }],
   };
-  const accepted = await app.inject({ method: 'POST', url: '/api/chat/in-turn', payload });
+  const accepted = await app.inject({
+    method: 'POST',
+    url: '/api/chat/in-turn',
+    payload,
+  });
 
   assert.equal(accepted.statusCode, 202, accepted.body);
   assert.deepEqual(accepted.json().attachments, [{
@@ -548,4 +561,321 @@ test('исполнитель без картинок в ходе отказыв�
   assert.equal(refused.json().error, 'in_turn_unavailable');
   assert.equal(refused.json().reason, 'unsupported');
   assert.equal(delivered.length, 0);
+});
+
+/**
+ * Граница публикации 202 и передача в порт происходят отдельно.
+ * Тесты завершения ждут журнал и финал того же запуска, без пауз по таймеру.
+ */
+async function finishRun(fixture, run, turnId) {
+  run.hold.resolve();
+  await waitFor(() => fixture.events.some(({ event, data }) => (
+    event === 'chat-done' && data.turnId === turnId
+  )));
+}
+
+test('повтор уточнения во время другого запуска, после очистки и удаления не пишет в ленту', async (t) => {
+  const { executor, runs, delivered } = inTurnExecutor();
+  const fixture = await chatAppFixture(t, { executor });
+  const { app } = fixture;
+  const chatKey = 'original-owner';
+  const turnId = 'turn-original-receipt';
+  const url = `/api/chat/store/chat/${chatKey}`;
+
+  await startTurn(app, chatKey, turnId);
+
+  const { runId } = await readyRun(app, chatKey);
+  const payload = {
+    chatKey,
+    targetRunId: runId,
+    messageId: 'message-original',
+    text: 'Не передавать другому исполнителю',
+  };
+  /**
+   * Повторяем ровно тот же запрос с прежним идентификатором.
+   * Ответ должен подтверждать приём и при повторной доставке.
+   */
+  const submit = async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/chat/in-turn',
+      payload,
+    });
+
+    assert.equal(response.statusCode, 202, response.body);
+    assert.equal(response.json().parentTurnId, turnId);
+
+    return response.json();
+  };
+  const concurrent = await Promise.all([submit(), submit(), submit()]);
+
+  assert.equal(concurrent.filter((entry) => entry.duplicate).length, 2);
+  assert.deepEqual(concurrent.map((entry) => entry.sequence), [1, 1, 1]);
+  await waitFor(() => delivered.length);
+  await finishRun(fixture, runs[0], turnId);
+
+  const next = 'turn-after-receipt';
+
+  await startTurn(app, chatKey, next);
+  await readyRun(app, chatKey);
+  assert.equal((await submit()).duplicate, true);
+  await finishRun(fixture, runs[1], next);
+
+  const before = (await app.inject(url)).json().chat;
+
+  assert.equal(before.messages.filter((row) => row.messageId === payload.messageId).length, 1);
+
+  const cleared = await app.inject({ method: 'POST', url: url + '/clear' });
+
+  assert.equal(cleared.statusCode, 200, cleared.body);
+  assert.equal((await submit()).duplicate, true);
+
+  const after = (await app.inject(url)).json().chat;
+
+  assert.deepEqual(after.messages, []);
+  assert.equal(after.revision, cleared.json().revision);
+  assert.equal((await app.inject({ method: 'DELETE', url })).json().removed, true);
+  assert.equal((await submit()).duplicate, true);
+  assert.equal((await app.inject(url)).statusCode, 404);
+  assert.equal(delivered.length, 1);
+});
+
+test('после обрыва до отметки о переносе startup сверяет запись и сохраняет старый срок TTL', async (t) => {
+  const { executor, runs, delivered } = inTurnExecutor();
+  const first = await chatAppFixture(t, { executor });
+  const { app, config, root } = first;
+  const chatKey = 'pending-ack';
+  const turnId = 'turn-pending-ack';
+  const messageId = 'message-pending-ack';
+  const url = `/api/chat/store/chat/${chatKey}`;
+  const file = path.join(config.chatsDir, 'in-turn', chatKey, messageId + '.json');
+  const marker = t.mock.method(ChatInTurnLedger.prototype, 'markSavedToHistory', async () => {
+    throw new Error('fsync');
+  });
+
+  await startTurn(app, chatKey, turnId);
+
+  const { runId } = await readyRun(app, chatKey);
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/chat/in-turn',
+    payload: {
+      chatKey,
+      messageId,
+      targetRunId: runId,
+      text: 'Сверить сохранение',
+      sentAt: 12,
+    },
+  });
+
+  assert.equal(response.statusCode, 202, response.body);
+  await waitFor(() => delivered.length);
+  await finishRun(first, runs[0], turnId);
+
+  const before = (await app.inject(url)).json().chat;
+  const beforeWindow = (await app.inject(url + '?window=1')).json();
+  const saved = before.messages.find((message) => message.messageId === messageId);
+
+  assert.equal(saved.sentAt, 12);
+  assert.notEqual(response.json().acceptedAt, saved.sentAt);
+  assert.deepEqual(saved.receipt, { acceptedAt: response.json().acceptedAt });
+  assert.deepEqual(beforeWindow.chat.messages, before.messages);
+  assert.equal(beforeWindow.window.receipts.length, 1);
+
+  const [hint] = beforeWindow.window.receipts;
+
+  assert.deepEqual(hint, {
+    index: before.messages.indexOf(saved),
+    runId,
+    messageId,
+    sequence: response.json().sequence,
+    acceptedAt: response.json().acceptedAt,
+    revision: 3,
+    state: 'forwarded',
+  });
+
+  decodeChatWindow(beforeWindow.window, beforeWindow.chat.messages);
+  assert.equal(beforeWindow.chat.messages[hint.index].receipt.state, 'forwarded');
+  await app.close();
+  marker.mock.restore();
+
+  const read = async () => JSON.parse(await fs.readFile(file, 'utf8'));
+  const entry = await read();
+
+  assert.equal(entry.savedToHistoryAt, undefined);
+  assert.equal(entry.state, 'forwarded');
+  entry.updatedAt -= 8 * 86400000;
+  await fs.writeFile(file, JSON.stringify(entry));
+
+  const second = await chatAppFixture(t, { root, executor });
+  const marked = await read();
+
+  assert.ok(marked.savedToHistoryAt);
+  assert.equal(marked.updatedAt, entry.updatedAt);
+  assert.equal(marked.revision, entry.revision);
+  assert.deepEqual((await second.app.inject(url)).json().chat.messages, before.messages);
+
+  // Первый перезапуск нормализует модель и привязку синтетического
+  // исполнителя. Сравниваем версии по обе стороны самой очистки квитанции.
+  const restored = (await second.app.inject(url + '?window=1')).json();
+
+  assert.deepEqual(restored.window.receipts, [hint]);
+  await second.app.close();
+
+  const third = await chatAppFixture(t, { root, executor });
+
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  assert.deepEqual((await third.app.inject(url)).json().chat.messages, before.messages);
+
+  const expired = (await third.app.inject(url + '?window=1')).json();
+
+  assert.equal(expired.window.receipts, undefined);
+  assert.equal(expired.version, restored.version);
+  assert.equal(expired.window.baseHash, beforeWindow.window.baseHash);
+  assert.deepEqual(expired.chat.messages, before.messages);
+  assert.equal(delivered.length, 1);
+});
+
+test('страницы завершённого запуска читают адресно больше уточнений, чем в кэше', async (t) => {
+  const { executor } = inTurnExecutor();
+  const chatKey = 'paged-receipts';
+  const runId = 'run-many-receipts';
+  const { app, config, root } = await chatAppFixture(t, {
+    executor,
+    /**
+     * Старые квитанции лежат рядом с помесячным чатом. Их число превышает
+     * предел кэша, чтобы первая страница потребовала чтения с диска.
+     */
+    async beforeChat(_, { config }) {
+      const dir = path.join(config.chatsDir, 'in-turn', chatKey);
+
+      await fs.mkdir(dir, { recursive: true });
+
+      const month = path.join(config.chatsDir, '2026-02');
+
+      await fs.mkdir(month);
+      await fs.writeFile(path.join(month, chatKey + '.json'), JSON.stringify({ id: chatKey, messages: [] }));
+
+      for (let sequence = 1; sequence <= 161; sequence++) {
+        const messageId = 'receipt-id-' + sequence;
+
+        await fs.writeFile(path.join(dir, messageId + '.json'), JSON.stringify({
+          chatKey,
+          runId,
+          messageId,
+          sequence,
+          revision: 3,
+          text: 'Вопрос',
+          state: 'failed',
+          fingerprint: messageId,
+          acceptedAt: 1,
+          updatedAt: 2,
+        }));
+      }
+    },
+  });
+  const url = `/api/chat/in-turn?chatKey=${chatKey}&runId=${runId}`;
+  const seen = [];
+  let after = 0;
+
+  do {
+    const result = await app.inject(url + '&afterSequence=' + after);
+    const page = result.json();
+
+    assert.equal(page.throughSequence, 161);
+    assert.ok(page.entries.length <= 50);
+    seen.push(...page.entries.map((entry) => entry.sequence));
+    assert.ok(!page.nextAfterSequence || page.nextAfterSequence > after);
+    after = page.nextAfterSequence;
+  } while (after);
+
+  assert.deepEqual(seen, Array.from({ length: 161 }, (_, i) => i + 1));
+  assert.equal((await app.inject(url.replace(chatKey, 'foreign-chat'))).statusCode, 404);
+  await app.close();
+
+  const dir = path.join(config.chatsDir, 'in-turn', chatKey);
+
+  for (let sequence = 1; sequence <= 80; sequence++) {
+    await fs.rm(path.join(dir, 'receipt-id-' + sequence + '.json'));
+  }
+
+  const next = await chatAppFixture(t, { root, executor });
+  const first = (await next.app.inject(url)).json();
+
+  assert.equal(first.entries[0]?.sequence, 81, 'пропавшие квитанции не вытесняют первую страницу');
+  assert.equal(first.entries.length, 50);
+});
+
+test('окно после импорта сверяет уточнение с исходной квитанцией по данным и владельцу', async (t) => {
+  const { executor } = inTurnExecutor();
+  const chatKey = 'window-migrated';
+  const runId = 'window-old-run';
+  const parentTurnId = 'old-turn-001';
+  const now = Date.now();
+  const rows = [
+    {},
+    { text: 'Другое сообщение' },
+    { runId: 'old-run-mismatch' },
+    { parentTurnId: 'old-turn-mismatch' },
+    { historyClearId: 'old-history-mismatch' },
+    { sequence: 10 },
+    { attachments: [{ name: 'other' }] },
+  ];
+  const { app } = await chatAppFixture(t, {
+    executor,
+    /**
+     * Исходные сообщения без receipt имели только время отправки на устройстве.
+     * Рядом один подтверждённый и несколько несовпадающих журналов.
+     */
+    async beforeChat(_, { config }) {
+      const month = path.join(config.chatsDir, '2026-03');
+      const dir = path.join(config.chatsDir, 'in-turn', chatKey);
+      const messages = [];
+
+      await fs.mkdir(month, { recursive: true });
+      await fs.mkdir(dir, { recursive: true });
+
+      for (const [index, fields] of rows.entries()) {
+        const message = {
+          role: 'user',
+          kind: 'in-turn',
+          messageId: 'old-message-' + index,
+          parentTurnId,
+          runId,
+          sequence: index + 1,
+          sentAt: 5,
+          text: 'Уточнение',
+        };
+
+        messages.push(message);
+        await fs.writeFile(path.join(dir, message.messageId + '.json'), JSON.stringify({
+          ...message,
+          chatKey,
+          revision: 4,
+          savedToHistoryAt: now,
+          updatedAt: now,
+          acceptedAt: now,
+          state: 'consumed',
+          fingerprint: 'fixture',
+          ...fields,
+        }));
+      }
+
+      await fs.writeFile(path.join(month, chatKey + '.json'), JSON.stringify({ id: chatKey, messages }));
+    },
+  });
+  const url = '/api/chat/store/chat/' + chatKey + '?window=1';
+  const last = (await app.inject(url + '&limit=1')).json();
+
+  assert.equal(last.window.receipts, undefined);
+
+  const result = (await app.inject(url + '&before=' + encodeURIComponent(last.window.before))).json();
+
+  assert.equal(result.window.receipts.length, 1);
+  assert.equal(result.window.receipts[0].index, 0);
+  assert.equal(result.chat.messages[0].receipt, undefined);
+  decodeChatWindow(result.window, result.chat.messages);
+  assert.equal(result.chat.messages[0].receipt.acceptedAt, now);
+  assert.equal(result.chat.messages[0].receipt.state, 'consumed');
+  assert.equal(result.chat.messages.filter((row) => row.receipt).length, 1);
 });

@@ -6,6 +6,7 @@ import { IN_TURN_PAGE_LIMIT } from '../../shared/chat/chatInTurnContracts.ts';
 import { readChat, sampleChat, writeChat } from '../server/helpers/chat-list.js';
 import { controlledExecutor, turnBody, waitFor } from '../server/helpers/chat-turns.js';
 import { chatNotifications, setChatVisible } from './helpers/chat-store.js';
+import { protocolWindow } from './helpers/chat-protocol.js';
 import { drain, memoryStorage } from './helpers/chat-load.js';
 import {
   CATALOG,
@@ -471,13 +472,13 @@ for (const state of ['known', 'accepting', 'unknown']) {
 
       const persist = ChatTurnLedger.prototype.persist;
 
-      t.mock.method(ChatTurnLedger.prototype, 'persist', async function (id) {
+      t.mock.method(ChatTurnLedger.prototype, 'persist', async function (id, entry) {
         if (id === turnId) {
           gate.entered = true;
           await gate.promise;
         }
 
-        return persist.call(this, id);
+        return persist.call(this, id, entry);
       });
       accepting = world.app.inject({
         method: 'POST',
@@ -539,23 +540,24 @@ test('RESYNC-LITE: сверка после обрыва шлёт только п
   page.ids = page.ids.filter((id) => id !== 'resync-retired');
   page.overlayIds = page.overlayIds.filter((id) => id !== 'resync-retired');
 
-  const known = await new Promise((resolve) => {
-    const api = view.api;
+  const api = view.api;
 
-    assert.ok(api, 'тестовый мир держит сеть вкладки');
+  assert.ok(api, 'тестовый мир держит сеть вкладки');
 
-    const original = api.post.bind(api);
+  const original = api.post.bind(api);
+  let known;
 
-    api.post = async (url, body) => {
-      if (url === '/api/chat/store/changes') {
-        resolve({ ...(body?.known || {}) });
-      }
+  api.post = async (url, body) => {
+    if (url === '/api/chat/store/changes') {
+      known ??= { ...(body?.known || {}) };
+    }
 
-      return original(url, body);
-    };
+    return original(url, body);
+  };
 
-    void view.chat._resyncStore();
-  });
+  // Дожидаемся ответа сервера до закрытия worker в очистке теста.
+  await view.chat._resyncStore();
+  assert.ok(known);
 
   assert.equal(known['resync-retired'], undefined,
     'версия вне показа не участвует в сверке после обрыва');
@@ -708,4 +710,52 @@ test('HEAD-EVENT-BURST: пачка событий одного чата скле
   const reads = calls.slice(before).filter((call) => call.method === 'GET');
 
   assert.equal(reads.length, 0, 'склейка не порождает чтений с сервера');
+});
+
+test('редактор маршрута запрашивает окно, повторяет отказ и восстанавливает начало истории', async (t) => {
+  const route = sampleChat('profile-chat', {
+    purpose: 'route-editor',
+    logicalIdentity: 'route-editor:test',
+    messages: Array.from({ length: 45 }, (_, index) => ({ role: 'user', text: 'Реплика ' + index })),
+  });
+  let fail = true;
+  const { chat, calls } = await lazyWindow(t, {
+    /**
+     * После временного отказа повтор возвращает только окно переписки.
+     * Маршрут должен восстановить курсор до запуска фоновой сверки.
+     */
+    onCall({ url }) {
+      if (url.startsWith('/api/chat/store/ensure')) {
+        if (fail) {
+          throw new Error('Временный отказ');
+        }
+
+        return { ...protocolWindow(route, url), restored: true };
+      }
+      if (url.includes('/profile-chat?window=1&before=')) {
+        return protocolWindow(route, url);
+      }
+    },
+  });
+
+  await assert.rejects(chat.ensureRouteChat('test'), /Временный отказ/);
+  assert.equal(chat.sessions.some((item) => item.id === route.id), false);
+  fail = false;
+
+  chat.archived.push({
+    ...route,
+    archived: true,
+    messages: [],
+  });
+  assert.equal(await chat.ensureRouteChat('test'), route.id);
+  assert.equal(chat.isArchived(route.id), false);
+
+  const local = chat.sessions.find((item) => item.id === route.id);
+
+  assert.equal(calls.filter(({ url }) => url === '/api/chat/store/ensure?window=1').length, 2);
+  assert.equal(local.messages.length, 40);
+  assert.equal(local.historyWindow.offset, 5);
+  await chat.loadOlderMessages(route.id);
+  assert.equal(local.historyWindow.offset, 0);
+  assert.deepEqual(local.messages.map((item) => item.text), route.messages.map((item) => item.text));
 });

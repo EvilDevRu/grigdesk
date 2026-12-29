@@ -72,7 +72,6 @@ const message = (text, over = {}) => ({
  */
 async function fixture(t, {
   speechRuntime = null,
-  staleSaves = 0,
   providerModel = null,
   chatAutoCompact = true,
   compactWindow = 0,
@@ -102,7 +101,6 @@ async function fixture(t, {
 
   const calls = [];
   const botCalls = [];
-  let remainingStaleSaves = staleSaves;
   let active = initiallyBusy;
   let sseListener = null;
   let record = {
@@ -119,19 +117,31 @@ async function fixture(t, {
     effort: 'high',
     sessionId: 'session-before',
   };
+  const metadata = () => {
+    const { messages: _messages, ...head } = record;
+
+    return structuredClone(head);
+  };
+
+  /**
+   * Проверяем точный адрес запроса пульта, включая режим метаданных.
+   * Копия аргументов позволяет увидеть изменения после каждого вызова.
+   */
   const callApi = async (method, url, payload) => {
     calls.push({ method, url, payload: structuredClone(payload) });
-    if (method === 'POST' && url === '/api/chat/store/ensure') {
-      return { statusCode: 200, body: { chat: structuredClone(record), created: false, restored: false } };
+
+    if (method === 'POST' && url === '/api/chat/store/ensure?metadata=1') {
+      return {
+        statusCode: 200,
+        body: {
+          chat: metadata(),
+          created: false,
+          restored: false,
+        },
+      };
     }
-    if (method === 'GET' && url === `/api/chat/store/chat/${record.id}`) {
-      return { statusCode: 200, body: { chat: structuredClone(record) } };
-    }
-    if (method === 'PUT' && url === '/api/chat/store/chat') {
-      record = { ...structuredClone(payload.chat), revision: record.revision + 1 };
-      const stale = remainingStaleSaves > 0;
-      if (stale) remainingStaleSaves -= 1;
-      return { statusCode: 200, body: { ok: true, stale, revision: record.revision } };
+    if (method === 'GET' && url === `/api/chat/store/chat/${record.id}?metadata=1`) {
+      return { statusCode: 200, body: { chat: metadata() } };
     }
     if (method === 'GET' && url === '/api/providers') {
       return {
@@ -255,7 +265,7 @@ async function fixture(t, {
 test('свободный текст принимает тот же server-owned global companion', async (t) => {
   const f = await fixture(t);
   const { delivery } = await beginTurn(f, message('Проверь, почему встал конвейер'));
-  const ensure = f.calls.find((call) => call.url === '/api/chat/store/ensure')?.payload;
+  const ensure = f.calls.find((call) => call.url === '/api/chat/store/ensure?metadata=1')?.payload;
   f.model.resolve({ statusCode: 200, body: { reply: 'Готово', sessionId: 'session-after' } });
   await delivery;
   await flushAsyncWork();
@@ -717,7 +727,7 @@ test('точная подпись постоянной клавиатуры ра
 test('почти совпавшая подпись остаётся свободным текстом', async (t) => {
   const f = await fixture(t);
   const { delivery } = await beginTurn(f, message('💬 Агент '));
-  const ensured = f.calls.some((call) => call.url === '/api/chat/store/ensure');
+  const ensured = f.calls.some((call) => call.url === '/api/chat/store/ensure?metadata=1');
   f.model.resolve({ statusCode: 200, body: { reply: 'Ответ' } });
   await delivery;
   await flushAsyncWork();
@@ -730,7 +740,7 @@ test('реплай владельца на собственное сообщен
     replyToMessageId: 9,
     replyToFromId: OWNER,
   }));
-  const ensured = f.calls.some((call) => call.url === '/api/chat/store/ensure');
+  const ensured = f.calls.some((call) => call.url === '/api/chat/store/ensure?metadata=1');
   f.model.resolve({ statusCode: 200, body: { reply: 'Продолжаю' } });
   await delivery;
   await flushAsyncWork();
@@ -857,9 +867,10 @@ test('voice распознаётся в том же ходе без отдель
   if (workDir) {
     try { await access(workDir); } catch { tempRemoved = true; }
   }
+
   assert.deepEqual({
     transcriptions: transcriptions.length,
-    ensureCalls: f.calls.filter((call) => call.url === '/api/chat/store/ensure').length,
+    ensureCalls: f.calls.filter((call) => call.url === '/api/chat/store/ensure?metadata=1').length,
     transcriptMessages: f.botCalls.filter((call) => /услышал:/iu.test(String(call.body.text))).length,
     tempRemoved,
   }, {

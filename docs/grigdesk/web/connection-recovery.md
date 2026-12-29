@@ -53,6 +53,11 @@
 начинает паузу заново с двух секунд. Успех и `dispose` завершают повторы. Раньше при живом
 потоке второй hello не приходил, и история оставалась прежней до перезагрузки окна.
 
+Если на другом устройстве появилась первая запись после очистки, скрытый чат
+получает только карточку. [Окно сообщений](../chat/lazy-history.md) загружается
+при открытии. Проверки `PAGE-FIRST` в `chat-pagination.test.js` охватывают
+переподключение, а также события с шапкой и без неё.
+
 Проверки: `shell-store.test.js`, `auth-recovery.test.js`, `sse-access.test.js`,
 `sse-network-return.test.js`, `sse-state.test.js`, `connection-recovery.component.test.js`,
 `no-access.component.test.js`, `app-shell-gate.component.test.js`, `chat-lazy-history.test.js`.

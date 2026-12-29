@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
+import { migrateFixture } from './helpers/history.mts';
 import chatModule from '../../server/src/modules/chat/index.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -20,17 +21,28 @@ function deferred() {
   return { promise, resolve };
 }
 
+/**
+ * В рамках проверки несколько вызовов делят одно хранилище.
+ * Освобождаем владение до удаления временных файлов.
+ */
 async function storeFixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-companion-ensure-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
-  return {
-    root,
-    store: new ChatHistoryStore({
-      chatsDir: path.join(root, 'chats'),
-      now: () => CREATED_AT,
-      registryProvider: async () => ({}),
-    }),
-  };
+  const store = new ChatHistoryStore({
+    chatsDir: path.join(root, 'chats'),
+    now: () => CREATED_AT,
+    registryProvider: async () => ({}),
+  });
+
+  t.after(async () => {
+    await store.closeCatalog();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  return { root, store };
+}
+
+function group(history, archive = false) {
+  return history.webHeads().then((rows) => rows.filter((entry) => Boolean(entry.archived) === archive));
 }
 
 function ordinaryChat(id, extra = {}) {
@@ -66,8 +78,7 @@ test('COMP-ENSURE-01/02: logical-key lock создаёт один случайн
 
   const other = await store.ensureByPurpose({ purpose: 'companion', taskId: '45' });
   assert.notEqual(other.chat.id, task[0].chat.id);
-  const state = await store.read();
-  assert.equal(state.sessions.length, 3, 'каждый logical key представлен одним chat-файлом');
+  assert.equal((await group(store)).length, 3, 'каждый logical key представлен одним чатом');
 
   await assert.rejects(
     () => store.ensureByPurpose({ purpose: 'companion', taskId: '0044' }),
@@ -151,6 +162,7 @@ test('COMP-ENSURE-05: duplicate logical identity даёт явный conflict б
     }));
   }
 
+  await migrateFixture(path.dirname(month));
   await assert.rejects(
     () => store.ensureByPurpose({ purpose: 'companion', taskId: '91' }),
     (error) => {
@@ -160,8 +172,8 @@ test('COMP-ENSURE-05: duplicate logical identity даёт явный conflict б
       return true;
     },
   );
-  assert.equal((await store.read()).sessions.length, 1);
-  assert.equal((await store.read()).archived.length, 1);
+  assert.equal((await group(store)).length, 1);
+  assert.equal((await group(store, true)).length, 1);
 });
 
 test('COMP-ENSURE-05: mismatched taskId не прячет уже объявленный logical key', async (t) => {
@@ -183,12 +195,13 @@ test('COMP-ENSURE-05: mismatched taskId не прячет уже объявле�
     updatedAt: CREATED_AT,
   }));
 
+  await migrateFixture(path.dirname(month));
   await assert.rejects(
     () => store.ensureByPurpose({ purpose: 'companion', taskId: '1' }),
     (error) => error?.code === 'companion_chat_conflict'
       && error.conflicts?.[0]?.id === 'corrupt-identity',
   );
-  assert.equal((await store.read()).sessions.length, 1,
+  assert.equal((await group(store)).length, 1,
     'ensure не создаёт второй файл с уже объявленным logical key');
 });
 
@@ -222,14 +235,16 @@ test('COMP-ENSURE-06: DELETE сериализован с point/full PUT и не 
   const writeStarted = deferred();
   const releaseWrite = deferred();
   let pauseWrite = false;
+
   class PausedHistoryStore extends ChatHistoryStore {
-    async writeAtomic(file, data) {
+    async commit(id, change, now) {
       if (pauseWrite) {
         pauseWrite = false;
         writeStarted.resolve();
         await releaseWrite.promise;
       }
-      return super.writeAtomic(file, data);
+
+      return super.commit(id, change, now);
     }
   }
   const store = new PausedHistoryStore({
@@ -237,6 +252,9 @@ test('COMP-ENSURE-06: DELETE сериализован с point/full PUT и не 
     now: () => CREATED_AT,
     registryProvider: async () => ({}),
   });
+
+  t.after(() => store.closeCatalog());
+
   const ensured = await store.ensureByPurpose({ purpose: 'companion', taskId: '8' });
   const changed = {
     ...ensured.chat,
@@ -438,6 +456,8 @@ test('COMP-ENSURE-05: HTTP conflict возвращает 409 и оба канд�
       updatedAt: CREATED_AT,
     }));
   }
+
+  await migrateFixture(path.dirname(month));
 
   const app = Fastify({ logger: false });
   app.decorate('sse', { broadcast() {} });

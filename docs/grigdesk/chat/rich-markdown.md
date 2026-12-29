@@ -115,9 +115,9 @@ script, foreignObject, внешние href/resources, обработчики с�
 перекрывает только `mdTokensToHtml`. Проверки ссылок используют настоящий lexer
 и parser, сохраняя definitions. Протокольные тесты используют фабрику renderer;
 браузерные — настоящий собранный asset и HTTP-приёмник запрещённых ресурсов.
-Сторож `check-chat-performance.mjs` считает lexer, HTML, подсветку и схемы;
-неизменённые ответы при progress/reorder/waiting/step/duplicate дают ноль вызовов.
-Контрольное дописывание проверяет, что счётчики видят новый текст и закрытие блока.
+Счётчики lexer, HTML, подсветки и схем относились к [прежнему стенду](../web/chat-performance-conflict.md).
+[Проверка построения ленты](../web/chat-performance-checks.md) не запускает
+рендер. Работу подсветки и схем проверяют отдельно в компонентах и в окне.
 
 Связанные контракты: [локальные картинки](assistant-image-links.md),
 [реплики внутри хода](conversation-timeline.md).

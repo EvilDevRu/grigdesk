@@ -23,6 +23,9 @@ test('CHATS-RETURN-01', async (t) => {
       revealRequest: '',
     }),
     actions: {
+      session(id) {
+        return id === this.activeId ? { id, purpose: 'chat' } : undefined;
+      },
       ensure() {
         ensures += 1;
       },
@@ -30,9 +33,12 @@ test('CHATS-RETURN-01', async (t) => {
         this.revealRequest = '';
       },
       registerSurface() {
-        return { update() {}, dispose() {
-          disposed += 1;
-        } };
+        return {
+          update() {},
+          dispose() {
+            disposed += 1;
+          },
+        };
       },
       markRead() {},
     },

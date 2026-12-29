@@ -27,7 +27,7 @@ Node, сервер — настоящим SEA. Проба отдельно до�
 | Устройства | Настоящий TLS1.3-вход отделяет bootstrap; код привязывает сертификат, device-auth открывает API, отзыв даёт403/device_revoked. |
 | Доступный на запись R | factory-route и npm из настоящего PTY, пользовательский Node первым/собственный последним, отсутствие pyc, npm prefix вне R, повторный boot и полный manifest. |
 | Реестры и БД | Все provider/DB adapters перечислены; настоящий ClickHouse-клиент получает42 и посылает KILL QUERY нужному query_id локальному HTTP-сервису. |
-| Ход агента | `/api/chat` запускает синтетический Claude CLI; он выполняет initialize/tools/list/tools/call через настоящий packaged MCP и work IPC. Поддельный project scope и неверный nonce отвергаются. |
+| Ход агента | PATCH создаёт карточку. POST `/api/chat` запускает синтетический Claude CLI из временного каталога. Через MCP и work IPC он выполняет initialize, tools/list и tools/call. Поддельный project scope и неверный nonce отвергаются. В окне истории должен появиться ровно один ответ с тем же `turnId`. |
 | Пользовательский плагин | ESM server.js импортирует соседний модуль, использует lifecycle и dataDir; onClose оставляет проверяемый результат в D. |
 | Helpers и движок | GLB создаётся с fd и преобразованием размера; supervisor завершает свой leader при disconnect, соседний процесс жив; Bash вызывает обе compatibility wrappers. |
 | Desktop IPC | Настоящий SEA выходит75 по restart API; новый SEA того же R выходит0 при disconnect и снимает lock. |

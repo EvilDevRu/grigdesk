@@ -9,7 +9,7 @@ import {
   ensureTestDeepSeekBinary, ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
 } from '../helpers/deepseekBinary.mts';
 import { deepSeekProductionChatFixture } from '../helpers/deepseekChatParity.mjs';
-import { chatAppFixture } from './helpers/chat-turns.js';
+import { chatAppFixture, seedChatFile } from './helpers/chat-turns.js';
 import { ChatSessionBindingStore } from '../../server/src/lib/chat/sessionBindingStore.ts';
 import { sessionJournalDirectory } from '../../server/src/lib/deepseek/journal.ts';
 import { chatHomeFor } from '../../server/src/lib/deepseek/env.ts';
@@ -20,7 +20,7 @@ test('DeepSeek A→B→A сохраняет home, security profile, sessionId и
   skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const { a, b } = await ensureTestDeepSeekBinaryPair();
-  const f = await deepSeekProductionChatFixture(t, undefined, { candidate: a });
+  const f = await deepSeekProductionChatFixture(t, undefined, { candidate: a, outsideTemp: true });
   const profileA = await deepseek.sessionBinding.securityProfile(f.config);
   const first = await f.run({ message: 'continuity-first-on-a' });
 
@@ -61,7 +61,7 @@ test('журнал v99 ротирует настоящую сессию чере
   timeout: 900000,
 }, async (t) => {
   const a = await ensureTestDeepSeekBinary();
-  const runtime = await deepSeekProductionChatFixture(t, undefined, { candidate: a });
+  const runtime = await deepSeekProductionChatFixture(t, undefined, { candidate: a, outsideTemp: true });
   const model = JSON.stringify(['deepseek-official', runtime.flash]);
   let atModel;
   const executor = {
@@ -87,20 +87,13 @@ test('журнал v99 ротирует настоящую сессию чере
 
   const bindings = new ChatSessionBindingStore({ dir: f.config.chatBindingsDir });
   const firstMessage = { role: 'user', text: 'Лента должна остаться' };
-  const saved = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
-      id: 'journal-chat',
-      modelRef: { provider: 'test-provider', model },
-      messages: [firstMessage],
-      revision: 0,
-      // Журнал сессии ищется под workdir проекта; без workdir чат резолвится в home.
-      workdir: { kind: 'path', path: runtime.cwd },
-    } },
-  });
 
-  assert.equal(saved.statusCode, 200, saved.body);
+  await seedChatFile(f.app, {
+    id: 'journal-chat',
+    modelRef: { provider: 'test-provider', model },
+    messages: [firstMessage],
+    workdir: { kind: 'path', path: runtime.cwd },
+  });
 
   const turn = async (message) => {
     const preview = await f.app.inject({
@@ -133,7 +126,12 @@ test('журнал v99 ротирует настоящую сессию чере
     registryProvider: async () => ({ 'test-provider': [{ id: model, efforts: ['off'] }] }),
   });
 
-  await history.patchExecution('journal-chat', () => ({ pendingSeed: 'pending-journal-seed' }));
+  try {
+    await history.patchExecution('journal-chat', () => ({ pendingSeed: 'pending-journal-seed' }));
+  } finally {
+    await history.closeCatalog();
+  }
+
   assert.equal((await f.app.inject('/api/chat/store/chat/journal-chat')).json().chat.pendingSeed,
     'pending-journal-seed');
 

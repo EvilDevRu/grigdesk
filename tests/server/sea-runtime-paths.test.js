@@ -449,13 +449,14 @@ test('SEA-RP-10: library-helper отдаёт файл модуля для имп
   assert.throws(() => helperModuleFor(source, libraries, 'data-home-check'),
     /Helper data-home-check не библиотека/);
 
-  // Настоящий каталог дерева: модуль существует и отдаёт ровно пять имён для профилей.
+  // Сверяем API публикации профиля, включая чтение снимка редактором маршрута.
   const file = helperModule('routes-publish-kit');
   const kit = await import(pathToFileURL(file).href);
 
   assert.equal(file, path.join(ROOT, 'server/src/modules/routes/publishKit.ts'));
   assert.deepEqual(Object.keys(kit).sort(), [
     'RoutesStore',
+    'readRouteAuthoringSnapshot',
     'validateBootstrap',
     'validateCatalog',
     'validatePromptFiles',

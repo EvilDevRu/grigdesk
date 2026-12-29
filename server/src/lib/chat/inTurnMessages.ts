@@ -36,6 +36,7 @@ interface BlockReader {
   byRun: (runId: string) => StreamBlock[];
 }
 
+import { ChatTurnLocks } from './turnLocks.ts';
 import type { ChatInTurnLedger, InTurnRecord } from './inTurnLedger.ts';
 
 export interface InTurnAcceptInput {
@@ -85,6 +86,7 @@ interface RunState {
   chatKey: string;
   runId: string;
   parentTurnId?: string;
+  historyClearId?: string;
   images: boolean;
   availability: InTurnAvailability;
   sequence: number;
@@ -112,19 +114,24 @@ export class InTurnMessages {
   private readonly onChange: ((event: InTurnChangeEvent) => void) | null;
 
   private readonly runs = new Map<string, RunState>();
+  private readonly acceptance = new ChatTurnLocks();
+  private readonly save?: (input: InTurnRecord, duplicate: boolean) => Promise<void>;
 
   constructor({
     ledger,
+    save,
     assistant,
     now = () => Date.now(),
     onChange = null,
   }: {
     ledger: ChatInTurnLedger;
+    save?: (input: InTurnRecord, duplicate: boolean) => Promise<void>;
     assistant: BlockReader;
     now?: () => number;
     onChange?: ((event: InTurnChangeEvent) => void) | null;
   }) {
     this.ledger = ledger;
+    this.save = save;
     this.assistant = assistant;
     this.now = now;
     this.onChange = onChange;
@@ -138,16 +145,19 @@ export class InTurnMessages {
     chatKey: string;
     runId: string;
     parentTurnId?: string;
+    historyClearId?: string;
     images?: boolean;
   }): void {
     if (!IN_TURN_SEGMENT_RE.test(options.chatKey) || !IN_TURN_ID_RE.test(options.runId)) {
       throw new Error('in_turn_bad_run_identity');
     }
 
+    this.ledger.begin(options.runId);
     this.runs.set(options.runId, {
       chatKey: options.chatKey,
       runId: options.runId,
       ...(options.parentTurnId ? { parentTurnId: options.parentTurnId } : {}),
+      historyClearId: options.historyClearId,
       images: options.images === true,
       availability: {
         runId: options.runId,
@@ -268,6 +278,14 @@ export class InTurnMessages {
    * готовность канала и очередь. Устойчивая запись делается до ответа `202`.
    */
   async accept(input: InTurnAcceptInput): Promise<InTurnAcceptResult> {
+    return this.acceptance.run({ chatKey: input.chatKey }, () => this.receive(input));
+  }
+
+  /**
+   * Очередь приёма одного чата закрывает промежуток между проверкой
+   * messageId и первой записью. Она не ожидает сетевого ACK исполнителя.
+   */
+  private async receive(input: InTurnAcceptInput): Promise<InTurnAcceptResult> {
     const text = String(input.text ?? '');
     const attachments = input.attachments || [];
 
@@ -299,12 +317,14 @@ export class InTurnMessages {
       ...(input.context !== undefined ? { context: input.context } : {}),
       files: attachments.map((attachment) => attachment.file),
     });
-    const known = this.ledger.get(input.chatKey, input.messageId);
+    const known = await this.ledger.lookup(input.chatKey, input.messageId, true);
 
     if (known) {
       if (known.fingerprint !== fingerprint || known.runId !== input.runId) {
         return reject(409, 'message_conflict', 'Этот id уже принадлежит другому сообщению.');
       }
+
+      await this.save?.(known, true);
 
       return { ok: true, receipt: this.receiptOf({ ...known, duplicate: true }) };
     }
@@ -340,6 +360,7 @@ export class InTurnMessages {
       messageId: input.messageId,
       runId: input.runId,
       ...(run.parentTurnId ? { parentTurnId: run.parentTurnId } : {}),
+      historyClearId: run.historyClearId,
       state: 'accepted',
       revision: 1,
       sequence,
@@ -351,7 +372,19 @@ export class InTurnMessages {
       ...(Number.isSafeInteger(input.sentAt) && input.sentAt ? { sentAt: input.sentAt } : {}),
     };
 
-    await this.ledger.put(record);
+    try {
+      await this.ledger.put(record);
+      await this.save?.(record, false);
+    } catch (error) {
+      await this.ledger.update(record.chatKey, record.messageId, {
+        state: 'failed',
+        error: 'Ошибка записи уточнения. Сообщение не передано исполнителю.',
+        failedAt: this.now(),
+      }, record.runId).catch(() => {});
+
+      throw error;
+    }
+
     run.revision += 1;
     this.onChange?.({
       kind: 'receipt',
@@ -371,6 +404,12 @@ export class InTurnMessages {
     return record ? this.receiptOf(record) : null;
   }
 
+  async stored(chatKey: string, messageId: string): Promise<InTurnReceipt | null> {
+    const value = await this.ledger.lookup(chatKey, messageId);
+
+    return value ? this.receiptOf(value) : null;
+  }
+
   /**
    * Позднее подтверждение потребления. Приходит после ответа `deliver` или вовсе без него;
    * состояние поднимается только вперёд, revision растёт, повтор ничего не ломает.
@@ -382,7 +421,7 @@ export class InTurnMessages {
       state: event.state,
       ...(event.error ? { error: event.error } : {}),
       ...(event.state === 'consumed' ? { consumedAt: this.now() } : {}),
-    });
+    }, event.runId);
 
     if (!updated) {
       return null;
@@ -418,6 +457,7 @@ export class InTurnMessages {
 
     run.closing = true;
     this.wake(run);
+    await this.acceptance.run({ chatKey: run.chatKey }, async () => {});
 
     for (const entry of this.ledger.byRun(runId)) {
       if (entry.state === 'accepted') {
@@ -439,6 +479,8 @@ export class InTurnMessages {
     run.port?.close?.(reason);
     run.port = null;
     this.wake(run);
+    this.ledger.end(runId);
+    this.runs.delete(runId);
   }
 
   /**
@@ -450,12 +492,15 @@ export class InTurnMessages {
     limit?: number;
     throughSequence?: number;
     textLimit?: number;
-  } = {}, blocks = this.assistant.byRun(runId)): InTurnPage {
+    receipts?: InTurnReceipt[];
+  } = {}, blocks = this.assistant.byRun(runId), lastBlockSequence = 0): InTurnPage {
     const limit = Math.max(1, Math.min(Number(options.limit) || IN_TURN_PAGE_LIMIT, IN_TURN_PAGE_LIMIT));
     const textLimit = Math.max(1024, Number(options.textLimit) || IN_TURN_PAGE_TEXT_LIMIT);
     const after = Math.max(0, Number(options.afterSequence) || 0);
-    const all = this.mergedEntries(runId, blocks);
-    const lastSequence = all.length ? all[all.length - 1]!.sequence : 0;
+    const all = options.receipts
+      ? [...options.receipts, ...blocks].sort((a, b) => a.sequence - b.sequence)
+      : this.mergedEntries(runId, blocks);
+    const lastSequence = Math.max(lastBlockSequence, all.at(-1)?.sequence || 0);
     const requestedThrough = Number.isSafeInteger(options.throughSequence) && options.throughSequence! > 0
       ? options.throughSequence!
       : lastSequence;
@@ -501,7 +546,7 @@ export class InTurnMessages {
     return this.page(runId, {
       limit: IN_TURN_ACTIVE_LIMIT,
       textLimit: IN_TURN_ACTIVE_TEXT_LIMIT,
-    });
+    }, this.assistant.byRun(runId), this.runs.get(runId)?.sequence);
   }
 
   private mergedEntries(

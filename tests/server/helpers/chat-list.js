@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
+import { seedChat, storedChat } from './history.mts';
 import { chatAppFixture, controlledExecutor, TEST_MODEL_REF } from './chat-turns.js';
 import { ChatTurnLedger } from '../../../server/src/lib/chat/turnLedger.ts';
 import { ChatInTurnLedger } from '../../../server/src/lib/chat/inTurnLedger.ts';
@@ -83,8 +84,8 @@ export function sampleChat(id = 'catalog-one', extra = {}) {
 }
 
 /**
- * Выбирает месяц по createdAt так же, как файловое хранилище.
- * Проверки читают тот же файл, который обрабатывает сервер.
+ * Готовим вход старого формата по прежнему правилу выбора месяца.
+ * После активации базы этот путь уже не используется для чтения.
  */
 export function chatPath(fixture, chat) {
 
@@ -94,10 +95,13 @@ export function chatPath(fixture, chat) {
 }
 
 /**
- * Записывает синтетический JSON в каталог отдельной фикстуры.
- * Это также имитирует внешнюю правку без изменения updatedAt.
+ * До запуска сервера создаём v1 для проверки переноса.
+ * После запуска меняем данные только через писателя v2.
  */
 export async function writeChat(fixture, chat) {
+  if (fixture.app) {
+    return seedChat(fixture.config.chatsDir, chat);
+  }
 
   const file = chatPath(fixture, chat);
 
@@ -110,7 +114,7 @@ export async function writeChat(fixture, chat) {
  * Ответ API не заменяет доказательство сохранности истории.
  */
 export async function readChat(fixture, chat) {
-  return JSON.parse(await fs.readFile(chatPath(fixture, chat), 'utf8'));
+  return storedChat(fixture.config.chatsDir, chat.id);
 }
 
 /**

@@ -481,6 +481,27 @@ interface ChatLoadRuntime {
 }
 
 const chatLoads = new WeakMap<object, ChatLoadRuntime>();
+const pendingFirstWindows = new WeakSet<ChatSession>();
+
+/**
+ * Новый или очищенный чат ещё не имеет серверных границ. Пометка живёт
+ * столько же, сколько локальная лента, и не подменяет курсор сервера.
+ */
+function invalidateHistoryWindow(chat: ChatSession): void {
+  if (chat.historyWindow) {
+    chat.historyWindow.stale = true;
+  } else {
+    pendingFirstWindows.add(toRaw(chat));
+  }
+}
+
+/**
+ * Для отправки и прочтения нужен свежий хвост, в том числе после первой
+ * записи с другого устройства до получения локальным чатом своего окна.
+ */
+function staleHistoryWindow(chat?: ChatSession | null): boolean {
+  return !!chat && (!!chat.historyWindow?.stale || pendingFirstWindows.has(toRaw(chat)));
+}
 
 
 /**
@@ -1180,9 +1201,6 @@ function clearSessionContext(session: ChatSession | null, { discardSeed = false 
   }
 }
 
-// Архив сохраняем тем же узким снимком, что и активный чат, плюс момент закрытия.
-// Сам объект в памяти может продолжать получать ответ агента уже после архивирования,
-// но рантайм-поля (sending/error/steps) в файл истории попадать не должны.
 function canRememberPermission(req: ChatRequest) {
   return req?.canRemember !== false && req?.input?.kind !== 'external_url';
 }
@@ -2444,7 +2462,7 @@ export const useChatStore = defineStore('chat', {
         // candidate текущей версии сохраняет положение читателя без лишних повторов.
         const candidate = runtime.candidates.get(id);
 
-        if (!runtime.disposed && this._find(id)?.historyWindow?.stale
+        if (!runtime.disposed && staleHistoryWindow(this._find(id))
           && (jumpToLatest || !candidate || candidate.version !== runtime.versions.get(id))) {
           await this._refreshChatWindow(id, jumpToLatest);
         }
@@ -2488,7 +2506,7 @@ export const useChatStore = defineStore('chat', {
             throw new Error(tr('core.chatHistoryWindowFailed'));
           }
 
-          data.chat.historyWindow = decodeChatWindow(raw.window, data.chat.messages.length);
+          data.chat.historyWindow = decodeChatWindow(raw.window, data.chat.messages);
 
           if (runtime.disposed || !this._find(id) || (runtime.epochs.get(id) || 0) !== epoch) {
             return;
@@ -2501,9 +2519,7 @@ export const useChatStore = defineStore('chat', {
             runtime.candidates.set(id, { chat: data.chat, version: raw.version });
             this.historyPaging[id]!.newer = true;
 
-            if (local.historyWindow) {
-              local.historyWindow.stale = true;
-            }
+            invalidateHistoryWindow(local);
           } else {
             this._acceptHistoryWindow(data.chat, raw.version);
             this.markRead(id);
@@ -2582,7 +2598,7 @@ export const useChatStore = defineStore('chat', {
             throw new Error(tr('core.chatHistoryWindowInvalid'));
           }
 
-          const older = decodeChatWindow(raw.window, data.chat.messages.length);
+          const older = decodeChatWindow(raw.window, data.chat.messages);
 
           if (older.end !== window.offset || runtime.disposed || this._find(id) !== local
             || (runtime.epochs.get(id) || 0) !== epoch) {
@@ -2640,7 +2656,7 @@ export const useChatStore = defineStore('chat', {
 
       for (const chat of [...this.sessions, ...this.archived]) {
         if (this._visible(chat.id) && (!this.pagingEnabled || this.openedChatIds.includes(chat.id))
-          && (!this.isChatMessagesLoaded(chat.id) || chat.historyWindow?.stale)) {
+          && (!this.isChatMessagesLoaded(chat.id) || staleHistoryWindow(chat))) {
           void this.ensureChatMessages(chat.id, { jumpToLatest: true }).catch(() => {});
         }
       }
@@ -2971,7 +2987,7 @@ export const useChatStore = defineStore('chat', {
       const runtime = chatLoadRuntimeFor(this);
       const local = this._find(id);
 
-      if (local?.historyWindow?.stale) {
+      if (staleHistoryWindow(local)) {
         return this._refreshChatWindow(id, options.jumpToLatest === true);
       }
 
@@ -3066,7 +3082,7 @@ export const useChatStore = defineStore('chat', {
 
             if (this.pagingEnabled) {
               raw.chat.historyWindow = {
-                ...decodeChatWindow(raw.window, raw.chat.messages.length),
+                ...decodeChatWindow(raw.window, raw.chat.messages),
                 confirmedKeys: raw.chat.messages.map(messageKey),
               };
               runtime.baseKeys.set(id, raw.chat.messages.map(messageKey));
@@ -4106,7 +4122,7 @@ export const useChatStore = defineStore('chat', {
      * Скрытый, но смонтированный чат не меняет ни тосты, ни unread.
      */
     markRead(id: string) {
-      if (!this._visible(id) || this._find(id)?.historyWindow?.stale) {
+      if (!this._visible(id) || staleHistoryWindow(this._find(id))) {
         return;
       }
 
@@ -5234,12 +5250,10 @@ export const useChatStore = defineStore('chat', {
         return;
       }
 
-      // В новом и только что очищенном чате ещё нет курсора. Для видимой
-      // ленты первый же ответ загружает окно тем же путём, что и следующие.
-      if (this.pagingEnabled && local && (local.historyWindow || this._visible(id))) {
-        if (local.historyWindow) {
-          local.historyWindow.stale = true;
-        }
+      // Скрытая лента ждёт открытия даже при первой записи после очистки.
+      // События без шапки запрашивают только карточку.
+      if (this.pagingEnabled && local) {
+        invalidateHistoryWindow(local);
 
         if (this._visible(id)) {
           await this._refreshChatWindow(id);
@@ -5391,6 +5405,10 @@ export const useChatStore = defineStore('chat', {
       }
 
       const applied = live || next;
+
+      if (next.historyWindow) {
+        pendingFirstWindows.delete(toRaw(applied));
+      }
 
       setHistoryMessageIndices(applied);
       // В чужой копии мог появиться готовый ответ. Берём только последний НОВЫЙ ответ:
@@ -5661,8 +5679,8 @@ export const useChatStore = defineStore('chat', {
               if (!this._applyChatHead(head, notify)) {
                 continue;
               }
-              if (local?.historyWindow && (changed || local.historyWindow.stale)) {
-                local.historyWindow.stale = true;
+              if (local && this.isChatMessagesLoaded(head.id) && (changed || staleHistoryWindow(local))) {
+                invalidateHistoryWindow(local);
 
                 if (this._visible(head.id)) {
                   refresh.add(head.id);
@@ -6194,17 +6212,21 @@ export const useChatStore = defineStore('chat', {
     async ensureRouteChat(profile: string): Promise<string> {
       await this.ensure();
 
-      const result = decodeChatEnvelope(await api.post('/api/chat/store/ensure', {
+      const raw = await api.post(`/api/chat/store/ensure${this.pagingEnabled ? '?window=1' : ''}`, {
         purpose: 'route-editor',
         profile,
-      }));
-      const record = result.chat;
+      });
+      const { chat: record } = decodeChatEnvelope(raw);
 
       if (!record || record.purpose !== 'route-editor'
         || record.logicalIdentity !== `route-editor:${profile}`) {
         throw new Error(tr('core.chatHistoryWindowFailed'));
       }
       if (!this._find(record.id) || this.isArchived(record.id)) {
+        if (this.pagingEnabled && isRecord(raw) && raw.window !== undefined) {
+          record.historyWindow = decodeChatWindow(raw.window, record.messages);
+        }
+
         this._applyRemoteChat(record, false, { notifyReply: false });
       }
 
@@ -6503,7 +6525,7 @@ export const useChatStore = defineStore('chat', {
         const result = decodeChatEnvelope(raw);
 
         if (this.pagingEnabled && result.chat && isRecord(raw)) {
-          result.chat.historyWindow = decodeChatWindow(raw.window, result.chat.messages.length);
+          result.chat.historyWindow = decodeChatWindow(raw.window, result.chat.messages);
         }
 
         const runtime = chatLoadRuntimeFor(this);
@@ -6881,6 +6903,7 @@ export const useChatStore = defineStore('chat', {
         runtime.baseKeys.set(id, []);
         delete this.historyPaging[id];
         delete session.historyWindow;
+        pendingFirstWindows.delete(toRaw(session));
         session.messages = [];
         clearSessionContext(session, { discardSeed: true });
         session.sessionResetFailed = false;
@@ -7111,7 +7134,7 @@ export const useChatStore = defineStore('chat', {
 
       await this.ensureChatMessages(id, { jumpToLatest: true });
 
-      if (!this.isChatMessagesLoaded(id) || this._find(id)?.historyWindow?.stale) {
+      if (!this.isChatMessagesLoaded(id) || staleHistoryWindow(this._find(id))) {
         return false;
       }
 

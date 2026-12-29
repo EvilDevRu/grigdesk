@@ -470,7 +470,8 @@
                 {{ runModelLabel(m) }}<template v-if="!m.actualModel">{{ t('core.chatZaprosheno2') }}</template><template v-if="m.effort"> · {{ m.effort }}</template>
               </span>
             </div>
-            <div v-if="m.kind === 'in-turn'" class="m-delivery" data-role="chat-in-turn-delivery">
+            <div v-if="m.kind === 'in-turn' && (current || m.receipt?.state)"
+                 class="m-delivery" data-role="chat-in-turn-delivery">
               {{ inTurnDeliveryText(m.receipt?.state, m.receipt?.error) }}
             </div>
             <!-- Действия стоят между репликами в порядке хода. После завершения

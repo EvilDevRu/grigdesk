@@ -18,8 +18,11 @@ test('PD-H1: DELETE сохраняет содержимое старого ра�
   const ref = await pdSeedHistory(h, f);
 
   await f.service.archive('demo', 1);
-  await fs.mkdir(path.join(h.config.chatsDir, '1970-01'), { recursive: true });
-  await fs.writeFile(path.join(h.config.chatsDir, '1970-01', 'unrelated.json'), '{битый чужой чат');
+  // Повреждение сохранённого источника не затрагивает активную историю.
+  const legacy = path.join(h.config.chatsDir, '.history-v2', 'legacy', '1970-01');
+
+  await fs.mkdir(legacy, { recursive: true });
+  await fs.writeFile(path.join(legacy, 'unrelated.json'), '{битый чужой чат');
 
   const before = await pdHistoryBytes(h);
   const removed = await h.app.inject({
@@ -105,7 +108,7 @@ test('PD-H-inflight-delete: удаление во время записи лен
     await fs.writeFile(path.join(dir, 'document.md'), '# Старый документ\n');
   }
 
-  // Клиентской записи ленты нет: чаты проекта сеются файлами напрямую.
+  // Стартовое состояние создаётся до контрольной паузы на следующем чате.
   for (const [id, workdir] of [['first', PD_CHOICE], ['second', { ...PD_CHOICE, repoKey: 'extra' }]]) {
     await writeChat(h, {
       ...pdChat(id, workdir),
@@ -122,14 +125,14 @@ test('PD-H-inflight-delete: удаление во время записи лен
 
   const entered = pdDeferred();
   const release = pdDeferred();
-  const writeAtomic = ChatHistoryStore.prototype.writeAtomic;
+  const commit = ChatHistoryStore.prototype.commit;
 
-  // Пауза ставится точно на запись файла нового чата: удаление обязано дождаться
+  // Пауза после записи нового чата. Удаление должно дождаться
   // её конца в общей очереди регистраций, а не рвать сохранение на середине.
-  t.mock.method(ChatHistoryStore.prototype, 'writeAtomic', async function(target, ...args) {
-    const result = await writeAtomic.apply(this, [target, ...args]);
+  t.mock.method(ChatHistoryStore.prototype, 'commit', async function(target, ...args) {
+    const result = await commit.apply(this, [target, ...args]);
 
-    if (String(target).endsWith('third.json')) {
+    if (target === 'third') {
       entered.resolve();
       await release.promise;
     }

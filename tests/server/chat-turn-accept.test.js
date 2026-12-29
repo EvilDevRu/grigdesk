@@ -1,3 +1,4 @@
+import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 // Приём хода чата отдельно от его исполнения. Раньше POST /api/chat держал HTTP-запрос
 // до конца работы агента (и всё время ожидания в очереди чата): несколько параллельных
 // ходов съедали лимит соединений браузера, а оборванный запрос оставлял неясным, был ли
@@ -5,7 +6,8 @@
 // повтор с тем же turnId ничего не запускает второй раз, а итог приходит через pending.
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { inspectHistory, seedChat } from './helpers/history.mts';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -138,19 +140,20 @@ test('архивирование из Qt удерживает приём нов�
   const { app } = await chatAppFixture(t, { executor });
   const id = 'archive-atomic';
   const url = '/api/chat/store/chat/' + id;
-  const { file } = await saveChat(app, id);
+
+  await saveChat(app, id);
   assert.equal((await app.inject(url)).statusCode, 200);
   const ready = Promise.withResolvers();
   const release = Promise.withResolvers();
-  const rename = fs.rename;
+  const commit = ChatHistoryStore.prototype.commit;
 
-  t.mock.method(fs, 'rename', async (source, destination) => {
-    if (destination === file) {
+  t.mock.method(ChatHistoryStore.prototype, 'commit', async function (key, change, now) {
+    if (key === id && change.type === 'edit' && change.patch.archived) {
       ready.resolve();
       await release.promise;
     }
 
-    return rename(source, destination);
+    return commit.call(this, key, change, now);
   });
 
   const archive = app.inject({
@@ -550,6 +553,9 @@ test('после падения сервера незавершённые ход
 
   // Падение: процесс исчез без слива — ни ответа, ни записи в pending.
   const second = controlledExecutor();
+
+  await crashed.app.close();
+
   const restarted = await chatAppFixture(t, { executor: second.executor, root: crashed.root });
   const pending = await waitFor(async () => {
     const list = await pendingOf(restarted.app, 'crash-chat');
@@ -596,10 +602,8 @@ test('перезапуск сохраняет готовый ответ: фин�
     serverCanonical: true,
   });
 
-  const month = new Date(chat.createdAt).toISOString().slice(0, 7);
-  const file = path.join(config.chatsDir, month, `${chatKey}.json`);
-
-  await writeFile(file, JSON.stringify(chat));
+  await seedChat(config.chatsDir, chat);
+  await app.close();
 
   const second = controlledExecutor();
   const restarted = await chatAppFixture(t, { executor: second.executor, root });
@@ -931,19 +935,20 @@ for (const [faultCount, clear] of [[1, false], [2, false], [2, true]]) {
       });
     });
 
-    const { file } = await saveChat(app, chatKey);
+    await saveChat(app, chatKey);
+
     const input = turnBody(chatKey, turnId, 'Вопрос при сбое записи');
     const accepted = await post(app, input);
 
     assert.equal(accepted.statusCode, 202, accepted.body);
 
     const [run] = await waitForRuns(1);
-    const rename = fs.rename;
+    const commit = ChatHistoryStore.prototype.commit;
     const retrying = Promise.withResolvers();
     const releaseRetry = Promise.withResolvers();
     let writes = 0;
-    const mock = t.mock.method(fs, 'rename', async (source, destination) => {
-      if (writes < 2 && destination === file && (await fs.readFile(source, 'utf8')).includes(reply)) {
+    const mock = t.mock.method(ChatHistoryStore.prototype, 'commit', async function (key, change, now) {
+      if (writes < 2 && key === chatKey && change.type === 'final' && change.final.text === reply) {
         writes += 1;
 
         if (writes === 2) {
@@ -951,11 +956,11 @@ for (const [faultCount, clear] of [[1, false], [2, false], [2, true]]) {
           await releaseRetry.promise;
         }
         if (writes <= faultCount) {
-          throw Object.assign(new Error('Отказ rename финала'), { code: 'EIO' });
+          throw Object.assign(new Error('Отказ записи финала'), { code: 'EIO' });
         }
       }
 
-      return rename(source, destination);
+      return commit.call(this, key, change, now);
     });
 
     run.release(reply);
@@ -1028,7 +1033,13 @@ for (const [faultCount, clear] of [[1, false], [2, false], [2, true]]) {
       assert.equal(tape.json().chat.sessionId, null);
       assert.equal(tape.json().chat.unread, false);
     } else {
-      assert.deepEqual(tape.json().chat.messages.at(-1).modelRef, input.modelRef);
+      const chat = tape.json().chat;
+
+      assert.deepEqual(chat.messages.at(-1).modelRef, input.modelRef);
+      assert.equal(chat.sessionId, 'sess-' + chatKey);
+      assert.ok(chat.workdirState.sessionWorkspace.workspaceKey);
+      assert.equal(chat.executionRunId, chat.messages.at(-1).runId);
+      assert.equal(inspectHistory(config.chatsDir, (db) => db.get('SELECT count(*) AS n FROM steps').n), 1);
     }
 
     assert.equal(turns[turnId].outcome, clear ? 'interrupted' : 'reply');

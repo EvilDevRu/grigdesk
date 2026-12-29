@@ -95,7 +95,7 @@ export async function buildRelease(options: BuildArgs) {
       outDir: options.outDir,
       name: `grigdesk-server-${version}-linux-x64`,
       prepare: async (directory) => {
-        const { helpers, dependencies, helpPackages } = await prepareRelease({
+        const { helpers, dependencies, helpPackages, wrapperPaths } = await prepareRelease({
           sourceRoot,
           directory,
           archive,
@@ -138,11 +138,12 @@ export async function buildRelease(options: BuildArgs) {
           'server/package.json', 'server/node_modules/fastify/package.json',
           'server/runtime/esmBridge.cjs', 'licenses/NODE.txt', 'licenses/THIRD-PARTY.json',
           FACTORY_GO_BINARY, FACTORY_GO_DESCRIPTOR, FACTORY_PROFILE_ABI,
-          ...cliFiles, ...helpers.helpers.map(
+          ...cliFiles, ...wrapperPaths, ...helpers.helpers.map(
             (helper) => `server/runtime/helpers/${helper.id}.mjs`,
           )];
         const files = await auditStage(directory, {
           required,
+          allowedSources: wrapperPaths,
           sourceRoot,
           forbiddenRoots: [options.cacheDir, directory],
           executables: ['server/grigdesk-server', 'runtime/node/bin/node', ...cliFiles],

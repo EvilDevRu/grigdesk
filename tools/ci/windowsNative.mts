@@ -133,22 +133,16 @@ export async function assertWindowsMachine(file: string, target: WindowsTarget):
 }
 
 /**
- * Сервер получает ровно ресурсы исходного Node-входа и production-зависимости.
- * Runtime распространяется внутри ZIP, системный Node при установке не нужен.
+ * Автономный комплект должен запускать миграцию даже на компьютере
+ * без checkout. Файлы этого же набора используются в проверке переноса.
  */
-async function stageServer(
-  root: string, target: WindowsTarget, plan: PackageIdentity, env: NodeJS.ProcessEnv, crossNode?: string,
-): Promise<void> {
-  const files = ['server/src', 'server/seed', 'server/build',
+export async function stageWindowsServerSources(root: string): Promise<void> {
+  const files = ['server/src', 'server/seed', 'server/build', 'server/scripts/chatStorage.mts',
     'server/deepseek-runtime-contract.json', 'server/deepseek-host-contract.json',
     'server/deepseek-distribution.json',
     'server/package.json', 'server/package-lock.json', 'shared', 'cli/darwinBuildProcesses.ts',
     'deploy', 'docs/grigdesk/guide',
     'docs/engine', 'docs/README.md', 'server/requirements-media.txt', 'VERSION'];
-  const runtime = path.join(root, 'runtime');
-
-  await fs.mkdir(runtime, { recursive: true });
-  await fs.mkdir(path.join(root, 'bin'));
 
   for (const name of files) {
     const targetPath = path.join(root, name);
@@ -156,6 +150,20 @@ async function stageServer(
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
     await fs.cp(path.join(repository, name), targetPath, { recursive: true, errorOnExist: true });
   }
+}
+
+/**
+ * Сервер получает ровно ресурсы исходного Node-входа и production-зависимости.
+ * Runtime распространяется внутри ZIP, системный Node при установке не нужен.
+ */
+async function stageServer(
+  root: string, target: WindowsTarget, plan: PackageIdentity, env: NodeJS.ProcessEnv, crossNode?: string,
+): Promise<void> {
+  const runtime = path.join(root, 'runtime');
+
+  await fs.mkdir(runtime, { recursive: true });
+  await fs.mkdir(path.join(root, 'bin'));
+  await stageWindowsServerSources(root);
 
   const node = path.join(runtime, 'node.exe');
   const factory = path.join(root, 'bin', 'factory.exe');

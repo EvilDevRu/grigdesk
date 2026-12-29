@@ -19,6 +19,8 @@ export const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const ENTRYPOINTS: readonly string[] = [
     // Установка Harness и проверки путей запускаются отдельно от серверного процесса.
     'server/scripts/dataHomeCheck.mts',
+    'server/scripts/chatStorage.mts',
+    'server/src/lib/chat/storage/worker.ts',
     'server/src/app.js',
     'server/src/lib/chat/permission-mcp.js',
     'server/src/lib/executors/work-mcp.js',

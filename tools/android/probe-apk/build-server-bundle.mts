@@ -23,8 +23,8 @@ const { build }: { build: (options: BuildOptions) => Promise<unknown> } = requir
 const bundle = path.join(runtime, 'server-bundle.cjs');
 
 /**
- * Общий bundle знает корень из __dirname. Helper обработки медиа
- * лежит на четыре уровня глубже, как и его исходный вход.
+ * Корень общего bundle задан через __dirname. Вспомогательные входы
+ * ESM получают тот же путь относительно физического URL каждого файла.
  */
 function probeContext(rootExpression: string): NonNullable<BuildOptions['plugins']>[number] {
   return {
@@ -66,9 +66,14 @@ await build({
   ],
 });
 
-const speechHelpers = ['server/src/lib/media/ingestWorker.ts', 'server/src/lib/packageInstall/commandSupervisor.mjs'];
+const runtimeHelpers = [
+  'server/src/lib/media/ingestWorker.ts',
+  'server/src/lib/packageInstall/commandSupervisor.mjs',
+  'server/src/lib/chat/storage/worker.ts',
+  'server/scripts/chatStorage.mts',
+];
 
-await Promise.all(speechHelpers.map((entry) => build({
+await Promise.all(runtimeHelpers.map((entry) => build({
   absWorkingDir: root,
   entryPoints: [entry],
   outfile: path.join(runtime, entry),
@@ -78,7 +83,7 @@ await Promise.all(speechHelpers.map((entry) => build({
   target: 'node24',
   packages: 'external',
   plugins: [
-    probeContext('fileURLToPath(new URL("../../../../", import.meta.url))'),
+    probeContext(`fileURLToPath(new URL("${'../'.repeat(entry.split('/').length - 1)}", import.meta.url))`),
     createModuleUrlsPlugin({ root, runtimeModule, skip: [path.join(root, entry)] }).plugin,
   ],
 })));

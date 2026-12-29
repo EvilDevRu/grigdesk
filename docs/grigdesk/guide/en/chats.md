@@ -5,15 +5,29 @@ A conversation stores messages and a draft. Its executor runs on the selected se
 ## Keeping a conversation across an update
 
 Wait for running and queued turns to finish. Save important drafts and check that the latest
-replies are visible. Make a [backup](data-and-backups.md). Update the server, web app and Qt
+replies are visible. Make a [backup](data-and-backups.md). If you are upgrading from monthly
+JSON files, have the administrator [transfer and verify the history](data-and-backups.md#moving-chat-history-during-an-update)
+before starting the server. Rolling back after new turns requires a current export.
+Update the server, web app and Qt
 together. Reload open tabs and check that Qt is connected to the intended server. If the app
 reports a compatibility issue, keep your draft and check the versions before sending.
 
 At startup the server checks for replies awaiting storage. After a disconnect, check the
-history to see if the server received your question. Before resuming interrupted work with
+history to see if the server received your question. If the server reports a conflict
+with an older submission after migration, look for that question and reply in the history.
+If the outcome is unclear, ask the administrator to check whether the agent ran.
+For an old undelivered message, use the retry action on that message once you have
+checked the history. This keeps its original ID, time and position in the conversation.
+Before resuming interrupted work with
 a new message, check which actions the agent has already completed. Context depends on
 access to the original executor session. Test it in a separate conversation by asking the
 agent to recall a detail shared before the update without repeating the detail.
+
+If a turn stops because the server could not save the history, check the free disk
+space on the server. Reopen the conversation and compare the saved actions with
+the results in the working folder. The server tries to save the most recent steps
+you saw along with the reply. A command may have run even if its step is missing
+from the history. Check its result before running it again.
 
 ## Resume work after exiting Qt
 
@@ -429,10 +443,9 @@ after that period, select an available model in the conversation header.
 
 Chat cards load in batches of 40 while scrolling. Show more fetches the next batch even when the list fits.
 Archive and search load separately; counts cover all server conversations.
-When saving a long conversation, the server normally updates its card from the history
-already in memory. Refreshing the list then skips reloading the steps.
-When the server first builds the list, it checks the saved conversation files.
-Later starts reuse cached cards. A saved conversation can open before the full list is ready.
+The server stores conversation cards separately from messages. Renaming a conversation
+or marking it as read skips loading the agent’s actions. You can open a saved conversation
+before the full list is ready.
 
 In **GrigDesk Qt**, wait for the list to load when you start the app or switch computers.
 If the server does not respond on the first attempt, the app retries automatically.
@@ -482,10 +495,14 @@ your question was not sent, check the updated history and send the draft if it i
 relevant. If delivery is unconfirmed, wait for the check and review the conversation
 before sending again.
 
-When you delete a conversation, the server checks the filenames of the other chats.
-Even if your archive contains thousands of conversations, it can leave their messages on disk.
+Deleting a conversation leaves other conversations unopened. Uploaded files stay
+on the server because other conversations or drafts may use them. Existing backups
+also retain the original data.
 
-Opening a card loads the last 40 messages. The list highlights the open conversation.
+Opening a card loads up to 40 recent messages. The list highlights the open conversation.
+In the browser and on phones, only the card updates while the chat is hidden.
+If you clear a conversation and resume it on another device, open the chat to
+see the new messages. Your local draft stays in place.
 On desktops and tablets, the colored GrigDesk icon sits near the left edge of the top bar.
 On phones, the logo, the CPU/RAM row, and chat search share the same left alignment.
 On Android phones, the project picker and the New chat button sit at opposite ends of the search row.
@@ -547,6 +564,11 @@ messages keep their place among visible actions. While the turn history syncs,
 messages already shown stay visible even if a later page fails to load.
 When you reload the history, each steering message and reply block appears once.
 If you sent the same text twice, both messages remain in the conversation.
+
+In a browser or on your phone, new steering messages appear between actions
+according to the time the server received them. After the turn ends, the
+delivery status appears while the receipt is available. A missing status
+alone does not indicate a failure. Check the reply before sending again.
 
 If Codex repeats only the beginning of a reply as the turn ends, GrigDesk keeps
 the rest of the text it already received. The full reply stays in the history

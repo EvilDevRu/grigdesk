@@ -487,3 +487,47 @@ test('пропавший запуск сверяется страницей: з�
     assert.equal(entry.complete, true);
     assert.equal(entry.abandoned, undefined);
   });
+
+test('поздняя страница уточнений не добавляет копию финала, уже полученного в окне', () => {
+  const final = {
+    role: 'assistant',
+    text: 'Точный текст финала',
+    runId: RUN,
+    assistantMessageId: 'answer-ready',
+    turnId: TURN,
+    serverCanonical: true,
+    steps: [{ k: 'note', text: 'шаг' }],
+  };
+  const page = {
+    runId: RUN,
+    parentTurnId: TURN,
+    entries: [receipt(1, 'user-missed'), block(2, 'answer-ready')],
+  };
+  const merged = materializeInTurnMessages([...base().messages, final], page);
+
+  assert.deepEqual(merged.map((row) => row.text), [
+    'Сделай два шага', 'уточнение 1', final.text,
+  ]);
+  assert.equal(merged.at(-1), final);
+  assert.equal(materializeInTurnMessages(merged, page), merged);
+});
+
+test('поздняя активная страница не откатывает более новую доставку из окна истории', () => {
+  const entry = receipt(2, 'msg-newer-window', 'accepted', 1);
+  const old = {
+    ...materializeInTurnMessages([], { runId: RUN, entries: [entry] })[0],
+    receipt: {
+      acceptedAt: 102,
+      state: 'forwarded',
+      revision: 3,
+    },
+  };
+  const run = { runId: RUN, entries: [entry] };
+  const [stored] = materializeInTurnMessages([old], run);
+
+  assert.equal(stored.receipt.state, 'forwarded');
+  assert.equal(stored.receipt.revision, 3);
+
+  run.entries = [receipt(2, entry.messageId, 'consumed', 4)];
+  assert.equal(materializeInTurnMessages([old], run)[0].receipt.state, 'consumed');
+});

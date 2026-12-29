@@ -170,21 +170,18 @@ async function fixture(t, {
 
   const chatKey = 'task-chat';
 
-  await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
+  const saved = await app.inject({
+    method: 'PATCH',
+    url: '/api/chat/store/chat/' + chatKey,
     payload: {
-      chat: {
-        id: chatKey,
+      patch: {
         taskId: '44',
         modelRef: { provider: 'claude', model: 'claude-test' },
-        messages: [],
-        createdAt: Date.UTC(2026, 7, 1),
-        updatedAt: Date.UTC(2026, 7, 1),
-        revision: 0,
       },
     },
   });
+
+  assert.equal(saved.statusCode, 200, saved.body);
 
   return {
     async send(task = 44, message = 'что там по задаче?') {

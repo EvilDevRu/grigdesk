@@ -7,7 +7,13 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { writeDurableFile } from '../durableFile.ts';
+import { assertFreeReceipt, readReceipt, receiptDirectory, receiptFiles } from './receiptFiles.ts';
+import type { ReceiptChanges, ReceiptRef } from './storage/receipts.ts';
+import { ChatTurnLocks } from './turnLocks.ts';
+
 import {
+  IN_TURN_ACTIVE_LIMIT,
   IN_TURN_ID_RE,
   IN_TURN_RETENTION_MS,
   IN_TURN_SEGMENT_RE,
@@ -18,6 +24,7 @@ import type { InTurnDeliveryState, InTurnReceipt } from '../../../../shared/chat
 
 export interface InTurnRecord extends InTurnReceipt {
   fingerprint: string;
+  historyClearId?: string;
   consumedAt?: number;
   failedAt?: number;
   savedToHistoryAt?: number;
@@ -33,10 +40,22 @@ const STATES = new Set<string>([
 ]);
 
 const PRUNE_EVERY_PUTS = 200;
+const RECENT_LIMIT = 128;
+
+type Sync = (changes: ReceiptChanges) => Promise<void>;
+
+function ref({ chatKey, runId, messageId, sequence }: InTurnRecord): ReceiptRef {
+  return {
+    chatKey,
+    runId,
+    messageId,
+    sequence,
+  };
+}
 
 /**
- * Запись с диска проверяется целиком: битый или чужой файл не становится уточнением,
- * а значит, не может ни заблокировать повтор, ни получить доставку после рестарта.
+ * Битый или чужой файл не получает доставки после рестарта.
+ * Он сохраняет имя на диске до отдельного решения владельца.
  */
 function isInTurnRecord(value: unknown): value is InTurnRecord {
   const entry = value as Partial<InTurnRecord> | null;
@@ -49,6 +68,7 @@ function isInTurnRecord(value: unknown): value is InTurnRecord {
     && typeof entry.runId === 'string'
     && IN_TURN_ID_RE.test(entry.runId)
     && STATES.has(String(entry.state))
+    && (entry.historyClearId === undefined || typeof entry.historyClearId === 'string')
     && typeof entry.text === 'string'
     && (entry.attachments === undefined || Array.isArray(entry.attachments))
     && Number.isSafeInteger(entry.revision)
@@ -63,88 +83,140 @@ export class ChatInTurnLedger {
 
   private readonly retentionMs: number;
 
-  private readonly entries = new Map<string, InTurnRecord>();
-
-  private readonly writes = new Map<string, Promise<void>>();
-
+  private readonly recent = new Map<string, InTurnRecord>();
+  private readonly live = new Map<string, Map<string, InTurnRecord>>();
+  private readonly writes = new ChatTurnLocks();
+  private readonly sync: Sync;
   private loading: Promise<void> | null = null;
-
   private putsSincePrune = 0;
+  private pruning?: Promise<void>;
 
   constructor({
     dir,
     now = () => Date.now(),
     retentionMs = IN_TURN_RETENTION_MS,
+    sync = async () => {},
   }: {
     dir: string;
     now?: () => number;
     retentionMs?: number;
+    sync?: Sync;
   }) {
     this.dir = dir;
     this.now = now;
     this.retentionMs = retentionMs;
+    this.sync = sync;
   }
 
-  /** Читает каталог один раз за процесс: дальше журнал живёт в памяти и на диске. */
-  load(): Promise<void> {
-    this.loading ||= this.readAll();
+  load() {
+    this.loading ??= this.scan(true);
 
     return this.loading;
   }
 
-  get(chatKey: string, messageId: string): InTurnRecord | null {
-    return this.entries.get(this.keyOf(chatKey, messageId)) || null;
+  begin(runId: string) {
+    this.live.set(runId, new Map());
   }
 
-  /** Все уточнения запуска в порядке появления; sequence назначается один раз и не меняется. */
-  byRun(runId: string): InTurnRecord[] {
-    return [...this.entries.values()]
-      .filter((entry) => entry.runId === runId)
-      .sort((left, right) => left.sequence - right.sequence);
+  end(runId: string) {
+    this.live.delete(runId);
   }
 
   /**
-   * Идентификаторы запусков чата в порядке первого появления: по ним строится проекция
-   * разговора для следующего хода, когда окно уже закрыто.
+   * Только начало активной порции и backlog живут до закрытия запуска.
+   * Остальные квитанции доступны адресно, число недавних ограничено.
    */
-  byChat(chatKey: string): string[] {
-    const first = new Map<string, number>();
+  private remember(record: InTurnRecord) {
+    const key = this.keyOf(record.chatKey, record.messageId);
+    const live = this.live.get(record.runId);
 
-    for (const entry of this.entries.values()) {
-      if (entry.chatKey !== chatKey) {
-        continue;
-      }
-
-      const at = first.get(entry.runId);
-
-      if (at === undefined || entry.acceptedAt < at) {
-        first.set(entry.runId, entry.acceptedAt);
+    if (live) {
+      if (record.sequence <= IN_TURN_ACTIVE_LIMIT + 1 || isPendingDelivery(record.state)) {
+        live.set(key, record);
+      } else {
+        live.delete(key);
       }
     }
 
-    return [...first.entries()].sort((left, right) => left[1] - right[1]).map(([runId]) => runId);
+    this.recent.delete(key);
+    this.recent.set(key, record);
+
+    if (this.recent.size > RECENT_LIMIT) {
+      this.recent.delete(this.recent.keys().next().value!);
+    }
   }
 
-  /** Сколько сообщений запуска ещё не получили исхода: ими ограничен backlog. */
+  /**
+   * Синхронный путь используется доставкой только для живого backlog.
+   * Отсутствие записи в памяти ещё не означает, что id свободен.
+   */
+  get(chatKey: string, messageId: string): InTurnRecord | null {
+    const key = this.keyOf(chatKey, messageId);
+    const cached = this.recent.get(key);
+
+    if (cached) {
+      return cached;
+    }
+
+    for (const live of this.live.values()) {
+      if (live.has(key)) {
+        return live.get(key)!;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Проверка повтора обращается прямо к исходной квитанции по двум
+   * проверенным идентификаторам, в том числе после перезапуска и очистки.
+   */
+  async lookup(chatKey: string, messageId: string, repairIndex = false) {
+    if (!IN_TURN_SEGMENT_RE.test(chatKey) || !IN_TURN_ID_RE.test(messageId)) {
+      return null;
+    }
+
+    const key = this.keyOf(chatKey, messageId);
+
+    return this.writes.run({ chatKey: key }, async () => {
+      const row = this.get(chatKey, messageId) || await this.read(chatKey, messageId);
+
+      if (row && repairIndex) {
+        await this.sync({ add: [ref(row)] });
+      }
+
+      return row;
+    });
+  }
+
+  byRun(runId: string) {
+    const candidates = this.live.get(runId) ?? this.recent;
+
+    return [...candidates.values()].filter((entry) => entry.runId === runId)
+      .sort((left, right) => left.sequence - right.sequence);
+  }
+
   pendingCount(runId: string): number {
     return this.byRun(runId).filter((entry) => isPendingDelivery(entry.state)).length;
   }
 
   /**
-   * Новая запись приёма. В память попадает сразу: повтор, пришедший до конца записи на
-   * диск, уже видит сообщение принятым, а не создаёт вторую доставку.
+   * Публикуем в памяти только устойчивую запись. Идентификаторы
+   * резервируются координатором до чтения с диска и выдачи sequence.
    */
   async put(record: InTurnRecord): Promise<InTurnRecord> {
     this.assertSegments(record.chatKey, record.messageId);
 
-    const stored: InTurnRecord = { ...record };
-    const key = this.keyOf(stored.chatKey, stored.messageId);
+    const stored = { ...record };
+    const chatKey = this.keyOf(stored.chatKey, stored.messageId);
 
-    this.entries.set(key, stored);
-    await this.persist(key);
-    this.putsSincePrune += 1;
+    await this.writes.run({ chatKey }, async () => {
+      await assertFreeReceipt(this.dir, this.fileOf(stored.chatKey, stored.messageId));
+      await this.persist(stored);
+      await this.sync({ add: [ref(stored)] });
+    });
 
-    if (this.putsSincePrune >= PRUNE_EVERY_PUTS) {
+    if (++this.putsSincePrune >= PRUNE_EVERY_PUTS) {
       this.putsSincePrune = 0;
       void this.prune().catch(() => {});
     }
@@ -153,67 +225,68 @@ export class ChatInTurnLedger {
   }
 
   /**
-   * Смена состояния с ростом revision. Владелец записи (чат, id, текст, run) патчем не
-   * меняется; запрещённый переход (например, consumed → forwarded) не применяется вовсе,
-   * поэтому поздний ACK не откатывает уже подтверждённое потребление.
+   * late ACK может прийти одновременно с завершением запуска. Валидация
+   * перехода и публикация нового состояния сериализованы для одной записи.
    */
   async update(
     chatKey: string,
     messageId: string,
-    patch: Partial<InTurnRecord> & { state: InTurnDeliveryState },
+    patch: Pick<InTurnRecord, 'state' | 'consumedAt' | 'failedAt' | 'error'>,
+    expectedRun?: string,
   ): Promise<InTurnRecord | null> {
     const key = this.keyOf(chatKey, messageId);
-    const current = this.entries.get(key);
 
-    if (!current) {
-      return null;
-    }
-    if (!canTransition(current.state, patch.state)) {
-      return current;
-    }
+    return this.writes.run({ chatKey: key }, async () => {
+      const current = this.get(chatKey, messageId) || await this.read(chatKey, messageId);
 
-    const next: InTurnRecord = {
-      ...current,
-      ...patch,
-      chatKey: current.chatKey,
-      messageId: current.messageId,
-      runId: current.runId,
-      text: current.text,
-      sequence: current.sequence,
-      acceptedAt: current.acceptedAt,
-      revision: current.revision + 1,
-      updatedAt: this.now(),
-    };
+      if (!current || (expectedRun && current.runId !== expectedRun)) {
+        return null;
+      }
+      if (!canTransition(current.state, patch.state)) {
+        return current;
+      }
 
-    this.entries.set(key, next);
-    await this.persist(key);
+      const next = {
+        ...current,
+        state: patch.state,
+        ...(patch.error !== undefined ? { error: patch.error } : {}),
+        ...(patch.failedAt !== undefined ? { failedAt: patch.failedAt } : {}),
+        ...(patch.consumedAt !== undefined ? { consumedAt: patch.consumedAt } : {}),
+        revision: current.revision + 1,
+        updatedAt: this.now(),
+      };
 
-    return next;
-  }
+      await this.persist(next);
 
-  /**
-   * Отметка «текст перенесён в историю»: с этого момента запись можно убирать по сроку
-   * хранения, а не держать вечно. Неизвестный id — не ошибка: уборка могла её снять.
-   */
-  async markSavedToHistory(chatKey: string, messageId: string): Promise<void> {
-    await this.update(chatKey, messageId, {
-      state: this.get(chatKey, messageId)?.state || 'accepted',
-      savedToHistoryAt: this.now(),
+      return next;
     });
   }
 
   /**
-   * Восстановление после падения: незавершённые попытки мёртвого запуска получают честный
-   * исход. `accepted` не был передан — `failed/server_restarted`; `delivering` мог дойти до
-   * транспорта — `unknown`. Агент при этом не запускается.
+   * Служебная отметка не меняет ни revision доставки, ни дедлайн TTL.
+   * Внутри очереди перечитываем исход, чтобы не потерять одновременный ACK.
    */
-  async sweepDeadRuns(activeRunIds: ReadonlySet<string>): Promise<InTurnRecord[]> {
-    await this.load();
+  async markSavedToHistory(chatKey: string, messageId: string): Promise<void> {
+    const key = this.keyOf(chatKey, messageId);
 
-    const touched: InTurnRecord[] = [];
+    await this.writes.run({ chatKey: key }, async () => {
+      const current = this.get(chatKey, messageId) || await this.read(chatKey, messageId);
 
-    for (const entry of [...this.entries.values()]) {
-      if (activeRunIds.has(entry.runId) || !isPendingDelivery(entry.state)) {
+      if (current && !current.savedToHistoryAt) {
+        await this.persist({ ...current, savedToHistoryAt: this.now() });
+      }
+    });
+  }
+
+  /**
+   * После аварии не повторяем передачу в транспорт. Неотправленное
+   * остаётся failed, а попытка без подтверждения получает unknown.
+   */
+  async sweepDeadRuns(active: ReadonlySet<string>) {
+    let count = 0;
+
+    for await (const entry of this.records()) {
+      if (active.has(entry.runId) || !isPendingDelivery(entry.state)) {
         continue;
       }
 
@@ -221,172 +294,146 @@ export class ChatInTurnLedger {
       const error = entry.state === 'delivering'
         ? 'Доставка не подтверждена: сервер перезапустился во время передачи.'
         : 'Сообщение не передано: сервер перезапустился.';
-      const updated = await this.update(entry.chatKey, entry.messageId, {
+
+      await this.update(entry.chatKey, entry.messageId, {
         state,
         error,
         ...(state === 'failed' ? { failedAt: this.now() } : {}),
       });
-
-      if (updated) {
-        touched.push(updated);
-      }
+      count++;
     }
 
-    return touched;
+    return count;
   }
 
-  /**
-   * Уборка по сроку хранения. Трогаем только завершённые исходы, чей текст уже перенесён
-   * в историю: недоставленное и неопределённое не удаляется, иначе человек потеряет
-   * единственную копию своего вопроса.
-   */
-  async prune(): Promise<void> {
-    const cutoff = this.now() - this.retentionMs;
-
-    for (const [key, entry] of [...this.entries]) {
-      const finished = !isPendingDelivery(entry.state);
-      const old = (entry.updatedAt || entry.acceptedAt) < cutoff;
-
-      if (!finished || !old || !entry.savedToHistoryAt) {
-        continue;
-      }
-
-      this.entries.delete(key);
-      await this.chain(key, () => this.removeFile(entry.chatKey, entry.messageId));
-    }
-  }
-
-  private keyOf(chatKey: string, messageId: string): string {
+  private keyOf(chatKey: string, messageId: string) {
     return `${chatKey}\u0000${messageId}`;
   }
 
-  /** Сегменты пути проверяются до создания файла: «..» и разделители сюда не попадают. */
-  private assertSegments(chatKey: string, messageId: string): void {
+  private assertSegments(chatKey: string, messageId: string) {
     if (!IN_TURN_SEGMENT_RE.test(chatKey) || !IN_TURN_ID_RE.test(messageId)) {
       throw new Error('in_turn_bad_storage_segment');
     }
   }
 
-  private fileOf(chatKey: string, messageId: string): string {
+  private fileOf(chatKey: string, messageId: string) {
     return path.join(this.dir, chatKey, `${messageId}.json`);
   }
 
   /**
-   * Убрать файл записи и пустой каталог чата. Отсутствие файла — не ошибка: уборка
-   * повторяется, а запись могла быть удалена предыдущим проходом.
+   * Имя файла и имя родительской папки должны совпасть с данными
+   * записи. Чужой messageId не может подтвердить приём текущего.
    */
-  private async removeFile(chatKey: string, messageId: string): Promise<void> {
-    await fs.rm(this.fileOf(chatKey, messageId), { force: true });
-
-    const parent = path.join(this.dir, chatKey);
-
-    try {
-      const rest = await fs.readdir(parent);
-
-      if (!rest.length) {
-        await fs.rmdir(parent);
-      }
-    } catch {
-      // Каталог уже убран или недоступен — уборке это не мешает.
+  private async read(chatKey: string, messageId: string) {
+    if (!await receiptDirectory(this.dir) || !await receiptDirectory(path.join(this.dir, chatKey))) {
+      return null;
     }
+
+    const record = await readReceipt(this.fileOf(chatKey, messageId));
+
+    return isInTurnRecord(record) && record.chatKey === chatKey && record.messageId === messageId
+      ? record : null;
+  }
+
+  private async persist(record: InTurnRecord) {
+    await writeDurableFile(this.fileOf(record.chatKey, record.messageId), JSON.stringify(record));
+    this.remember(record);
   }
 
   /**
-   * Записи одного уточнения идут по очереди, и каждая пишет ТЕКУЩЕЕ состояние из памяти:
-   * поздняя запись `delivering` не может лечь поверх уже записанного `consumed`.
+   * Один и тот же обход нужен сверке старых квитанций и уборке.
+   * Содержимое одного запуска не накапливается в памяти.
    */
-  private persist(key: string): Promise<void> {
-    return this.chain(key, async () => {
-      const entry = this.entries.get(key);
-
-      if (!entry) {
-        return;
-      }
-
-      const file = this.fileOf(entry.chatKey, entry.messageId);
-
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(`${file}.tmp`, JSON.stringify(entry));
-      await fs.rename(`${file}.tmp`, file);
-    });
-  }
-
-  /**
-   * Очередь операций с файлом одного уточнения: следующая ждёт предыдущую, даже упавшую.
-   * Хвост снимается, когда за время работы его никто не продлил, — карта не растёт.
-   */
-  private chain(key: string, job: () => Promise<void>): Promise<void> {
-    const previous = this.writes.get(key) || Promise.resolve();
-    const next = previous.then(job, job);
-    const tail = next.then(() => {}, () => {});
-
-    this.writes.set(key, tail);
-    void tail.then(() => {
-      if (this.writes.get(key) === tail) {
-        this.writes.delete(key);
-      }
-    });
-
-    return next;
-  }
-
-  /**
-   * Полное чтение каталога: битые файлы пропускаются, просроченные завершённые записи
-   * удаляются сразу, а всё остальное поднимается в память как состояние до падения.
-   */
-  private async readAll(): Promise<void> {
-    let chats: string[] = [];
-
-    try {
-      chats = await fs.readdir(this.dir);
-    } catch {
+  async *records(only = ''): AsyncGenerator<InTurnRecord> {
+    if (only && !await receiptDirectory(this.dir)) {
       return;
     }
 
-    const cutoff = this.now() - this.retentionMs;
+    const folders = only ? [only] : receiptFiles(this.dir, true);
 
-    for (const chatKey of chats) {
+    for await (const chatKey of folders) {
       if (!IN_TURN_SEGMENT_RE.test(chatKey)) {
         continue;
       }
 
-      const chatDir = path.join(this.dir, chatKey);
-      let files: string[] = [];
+      for await (const name of receiptFiles(path.join(this.dir, chatKey))) {
+        const id = name.slice(0, -5);
 
-      try {
-        files = await fs.readdir(chatDir);
-      } catch {
-        continue;
-      }
+        if (IN_TURN_ID_RE.test(id)) {
+          const record = await this.read(chatKey, id);
 
-      for (const file of files) {
-        if (!file.endsWith('.json')) {
-          continue;
+          if (record) {
+            yield record;
+          }
         }
-
-        const full = path.join(chatDir, file);
-        let entry: unknown = null;
-
-        try {
-          entry = JSON.parse(await fs.readFile(full, 'utf8'));
-        } catch {
-          continue;
-        }
-
-        if (!isInTurnRecord(entry) || entry.chatKey !== chatKey) {
-          continue;
-        }
-
-        const finished = !isPendingDelivery(entry.state);
-        const old = (entry.updatedAt || entry.acceptedAt) < cutoff;
-
-        if (finished && old && entry.savedToHistoryAt) {
-          await fs.rm(full, { force: true }).catch(() => {});
-          continue;
-        }
-
-        this.entries.set(this.keyOf(entry.chatKey, entry.messageId), entry);
       }
     }
+  }
+
+  private expired(entry: InTurnRecord, cutoff: number) {
+    return !isPendingDelivery(entry.state) && entry.savedToHistoryAt
+      && (entry.updatedAt || entry.acceptedAt) < cutoff;
+  }
+
+  /**
+   * После сбоя между записью файла и обновлением индекса эта же
+   * квитанция будет проиндексирована при следующей сверке.
+   */
+  private async scan(initial: boolean) {
+    const cutoff = this.now() - this.retentionMs;
+    const add: ReceiptRef[] = [];
+
+    if (initial) {
+      await this.sync({ scan: 'start' });
+    }
+
+    for await (const entry of this.records()) {
+      if (this.expired(entry, cutoff)) {
+        await this.removeExpired(entry, cutoff);
+      } else if (initial) {
+        add.push(ref(entry));
+        this.remember(entry);
+
+        if (add.length === 128) {
+          await this.sync({ scan: 'batch', add: add.splice(0) });
+        }
+      }
+    }
+
+    if (initial) {
+      await this.sync({ scan: 'finish', add });
+    }
+  }
+
+  /**
+   * Повторная проверка не удаляет более свежую отметку доставки.
+   * При отказе синхронизации файл остаётся доступен по паре ключей.
+   */
+  private async removeExpired(entry: InTurnRecord, cutoff: number) {
+    const { chatKey, messageId } = entry;
+    const key = this.keyOf(chatKey, messageId);
+
+    await this.writes.run({ chatKey: key }, async () => {
+      const current = await this.read(chatKey, messageId);
+
+      if (current && this.expired(current, cutoff) && !this.live.has(current.runId)) {
+        await this.sync({ remove: [ref(current)] });
+        await fs.rm(this.fileOf(chatKey, messageId), { force: true });
+        this.recent.delete(key);
+      }
+    });
+  }
+
+  prune() {
+    this.pruning ??= this.scan(false).finally(() => {
+      this.pruning = undefined;
+    });
+
+    return this.pruning;
+  }
+
+  async close() {
+    await this.pruning;
+    await this.writes.close();
   }
 }

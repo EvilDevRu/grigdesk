@@ -7,6 +7,7 @@ import {
 } from '../../../../shared/chat/chatWorkdir.ts';
 import type { ChatWorkdir, WorkdirCapability } from '../../../../shared/chat/chatWorkdir.ts';
 import { taskTitleChange } from '../../../../shared/chat/chatTaskTitle.ts';
+import { EMPTY_WORKDIR_MEMORY } from './workdirMemory.ts';
 import { ChatWorkdirError } from './workdir.ts';
 import type { ResolvedWorkdir } from './workdir.ts';
 import type { ChatHistoryStore, StoredChat } from './historyStore.ts';
@@ -63,63 +64,29 @@ interface TransitionPorts {
  * Плашка перехода нужна только разговору: пустому чату переносить нечего, а выбор той же
  * папки без сброса памяти для агента ничего не меняет. Иначе история получает одну строку.
  */
-function withTransitionNote(messages: StoredChat['messages'], note: {
+function transitionNote(conversation: boolean, note: {
   from: string;
   to: string;
   suffix: string;
   reset: boolean;
   operationId: string;
 }) {
-  const list = messages || [];
-  const conversation = list.some((message) => message.role === 'user' || message.role === 'assistant');
-
   if (!conversation || (note.from === note.to && !note.reset)) {
-    return list;
+    return;
   }
 
   const route = note.from === note.to ? note.to : `${note.from} → ${note.to}`;
 
-  return [...list, {
+  return {
     role: 'note',
     text: `Папка: ${route}${note.suffix}`,
     operationId: note.operationId,
-  }];
+  };
 }
 
-/**
- * Прежние версии записывали значок папки прямо в служебную строку перехода.
- * Меняем только представление этой строки, сохраняя исходные объекты истории.
- */
-export function displayWorkdirNotes(chat: StoredChat): StoredChat {
-  if (!chat.messages) {
-    return chat;
-  }
+export { displayWorkdirNotes } from './workdirNotes.ts';
 
-  const messages = chat.messages.map((message) => {
-    if (message?.role === 'note' && message.operationId
-      && typeof message.text === 'string' && message.text.startsWith('📁 Папка: ')) {
-      return { ...message, text: message.text.slice('📁 '.length) };
-    }
-
-    return message;
-  });
-
-  return { ...chat, messages };
-}
-
-export const EMPTY_WORKDIR_MEMORY = {
-  sessionId: null,
-  executionRunId: null,
-  pendingSeed: '',
-  contextTokens: 0,
-  contextWindow: 0,
-  contextMetric: '',
-  contextIsEstimate: false,
-  totalInputTokens: 0,
-  cachedInputTokens: 0,
-  contextCache: null,
-  compactedAt: 0,
-};
+export { EMPTY_WORKDIR_MEMORY } from './workdirMemory.ts';
 
 /**
  * Номер задачи нормализуется независимо от содержимого страницы.
@@ -521,7 +488,7 @@ export class ChatWorkdirTransitions {
     const suffix = transition.transfer === 'reset' ? ' — память агента сброшена'
       : record.workdirState?.seed ? ' — новая сессия с выжимкой' : '';
 
-    return this.patch(id, (current) => ({
+    return this.patch(id, (current, conversation) => ({
       ...(transition.reset ? EMPTY_WORKDIR_MEMORY : {}),
       ...taskTitleChange(current, transition.target.taskId),
       executionRunId: null,
@@ -535,7 +502,7 @@ export class ChatWorkdirTransitions {
         seedClaim: null,
         transition: { ...transition, phase: 'done' },
       },
-      messages: withTransitionNote(current.messages, {
+      historyNote: transitionNote(conversation, {
         from,
         to: transition.target.cwd,
         suffix,
@@ -562,7 +529,7 @@ export class ChatWorkdirTransitions {
   }
 
   private async record(id: string): Promise<StoredChat> {
-    const record = await this.ports.history.readOne(id);
+    const record = await this.ports.history.readMetadata(id);
 
     if (!record) {
       throw new ChatWorkdirError('unknown_chat', 'Чат не найден.', 404);
@@ -571,7 +538,9 @@ export class ChatWorkdirTransitions {
     return record;
   }
 
-  private async patch(id: string, update: (record: StoredChat) => Partial<StoredChat>): Promise<StoredChat> {
+  private async patch(
+    id: string, update: (record: StoredChat, conversation: boolean) => Partial<StoredChat>,
+  ): Promise<StoredChat> {
     const record = await this.ports.history.patchExecution(id, update);
 
     this.ports.notify(id);

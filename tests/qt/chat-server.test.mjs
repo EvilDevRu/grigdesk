@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
+import { storedChat } from '../server/helpers/history.mts';
 import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
 import { DocumentReader } from '../../server/src/lib/documents/reader.ts';
 import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
@@ -237,9 +238,12 @@ async function sharedConversation(t, scenario) {
       what: 'телефон открыл чат и подключился к событиям',
     });
     computer = start(devices[1]);
-    await waitFor(() => results.length || events.some(e => queued
+
+    // chat-queued может опередить вход первого хода в тестовый исполнитель.
+    // Дожидаемся обеих границ, иначе release в finally потеряется до создания runs[0].
+    await waitFor(() => results.length || (control.runs.length > 0 && events.some(e => queued
       ? e.event === 'chat-queued'
-      : e.event === 'chat-in-turn' && e.data.state === 'forwarded'), {
+      : e.event === 'chat-in-turn' && e.data.state === 'forwarded')), {
       timeoutMs: 15000,
       what: queued ? 'постановка в очередь' : 'доставка уточнения',
     });
@@ -749,6 +753,20 @@ for (const [scenario, title] of [
 }
 
 /**
+ * Qt должен увидеть разные ревизии чатов. Доводим их до нужных номеров
+ * реальными изменениями, значение в присланной записи сервер игнорирует.
+ */
+async function saveRevisedChat(app, id, { revision, ...extra }) {
+  for (let index = 1; index < revision; index++) {
+    await saveChat(app, id, { title: `Правка №${index}` });
+  }
+
+  const result = await saveChat(app, id, extra);
+
+  assert.equal(result.revision, revision);
+}
+
+/**
  * Открытый непрочитанный чат Qt отмечает одним PATCH с ревизией показанной истории,
  * затем отправляет сообщение без отказа устаревшей ревизии. Ответ, пришедший пока
  * окно в другом разделе, остаётся непрочитанным до возвращения: вторая запись идёт
@@ -775,7 +793,7 @@ test('Qt читает открытый чат по ревизии ленты и 
     },
   });
 
-  await saveChat(app, 'qt-read', {
+  await saveRevisedChat(app, 'qt-read', {
     revision: 3,
     extra: {
       unread: true,
@@ -956,16 +974,14 @@ test('Qt отмечает и удаляет только выделенные ч
       });
     },
   });
-  const files = [];
+  const ids = ['qt-keep', 'qt-one', 'qt-two'];
 
-  for (const [i, id] of ['qt-keep', 'qt-one', 'qt-two'].entries()) {
-    const { file } = await saveChat(app, id, {
+  for (const [i, id] of ids.entries()) {
+    await saveRevisedChat(app, id, {
       revision: 3 + i,
       updatedAt: Date.UTC(2026, 8, 3 - i),
       extra: { unread: i > 0 },
     });
-
-    files.push(file);
   }
 
   await app.listen({ host: '127.0.0.1', port: 0 });
@@ -981,6 +997,6 @@ test('Qt отмечает и удаляет только выделенные ч
   ]);
   assert.deepEqual(patches.map(p => p.expectedRevision), [4, 5]);
   assert.deepEqual(patches.map(p => p.patch), [{ unread: false }, { unread: false }]);
-  assert.deepEqual(files.map(file => existsSync(file)), [true, false, false]);
+  assert.deepEqual(ids.map(id => !!storedChat(app.chatConfig.chatsDir, id)), [true, false, false]);
   assert.ok(!requests.some(r => r.method === 'GET' && /\/chat\/(qt-one|qt-two)$/.test(r.route)));
 });

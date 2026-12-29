@@ -30,6 +30,12 @@ Use a separate installation folder for each local test build.
 If the owner explicitly skipped the full CI suite, the update description says so.
 Signature, integrity and binary startup checks still run; you decide whether to apply that release.
 
+Before updating the server, make a [full backup](data-and-backups.md).
+The server automatically upgrades an existing SQLite conversation database
+at startup. Rolling back the program leaves the upgraded database in place.
+If you still have monthly JSON files, first
+[transfer your history](data-and-backups.md#moving-chat-history-during-an-update).
+
 ## Application
 
 1. A yellow dot next to the GrigDesk icon on the left of the top bar means an update is available.

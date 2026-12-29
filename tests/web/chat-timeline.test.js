@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { decodeChatWindow } from '../../web/src/shared/chatContracts.ts';
 import { chatTimeline, createChatTimelineProjector, groupChatTimeline }
   from '../../web/src/views/chat/chatTimeline.ts';
 
@@ -742,4 +743,194 @@ test('размышление сохраняет исходное время пр
 
     assert.equal(orphanThought.turnKey, RUN);
     assert.ok(isolated.indexOf(orphanThought) > isolated.findIndex((row) => row.message.text === reply.text));
+});
+
+test('история, прокрутка к началу хода и живой хвост сохраняют порядок накопительных шагов', () => {
+  const block = {
+    ...reply,
+    serverCanonical: true,
+    steps: structuredClone(steps.slice(0, 2)),
+  };
+  const last = [steps[0], steps[1], steps[3]];
+  const final = {
+    ...answer,
+    kind: undefined,
+    finalAssistantMessageId: answer.assistantMessageId,
+    steps: structuredClone(last),
+  };
+  const projector = createChatTimelineProjector();
+  const expected = [
+    parent.text, 'start', 'Чтение файла', reply.text, clarification.text, 'Проверка тестов',
+  ];
+
+  assert.deepEqual(labels(projector.project([final], [], false, null)),
+    ['start', 'Чтение файла', 'Проверка тестов', answer.text]);
+
+  const older = [parent, block, clarification];
+
+  assert.deepEqual(labels(projector.project([...older, final], [], false, null)), [...expected, answer.text]);
+  assert.deepEqual(labels(projector.project(older, last, true, run)), [...expected, 'Работает']);
+});
+
+test('граница снимка учитывает число вытесненных шагов и точное пересечение', () => {
+  const early = {
+    k: 'think',
+    text: 'Раньше',
+    at: 20,
+  };
+  const late = {
+    k: 'think',
+    text: 'Позже',
+    at: 60,
+  };
+  const marker = {
+    k: 'note',
+    truncated: true,
+    dropped: 3,
+    text: 'Скрыто три',
+    at: 200,
+  };
+  const block = {
+    ...reply,
+    serverCanonical: true,
+    steps: [{ ...marker, dropped: 2 }, { k: 'think', at: 10 }, early],
+  };
+  const final = {
+    ...answer,
+    kind: undefined,
+    steps: [marker, { ...early }, late],
+  };
+
+  assert.deepEqual(labels(chatTimeline([block, clarification, final], [], false, null)),
+    [marker.text, early.text, reply.text, clarification.text, late.text, answer.text]);
+
+  const mismatched = {
+    ...block,
+    steps: [{ k: 'note', text: 'Иное' }],
+    startedAt: 30,
+  };
+
+  assert.deepEqual(labels(chatTimeline([mismatched, final], [], false, null)),
+    [marker.text, early.text, reply.text, late.text, answer.text]);
+});
+
+test('полностью вытесненный снимок заканчивается сразу за меткой нового окна', () => {
+  const block = {
+    ...reply,
+    serverCanonical: true,
+    steps: steps.slice(0, 2),
+  };
+  const last = [
+    {
+      k: 'note',
+      truncated: true,
+      dropped: 2,
+      text: 'Скрыто два',
+    },
+    {
+      k: 'think',
+      at: 41,
+      text: 'Новый шаг',
+    },
+  ];
+  const expected = ['Скрыто два', reply.text, 'Новый шаг'];
+
+  assert.deepEqual(labels(chatTimeline([block], last, true, run)), [...expected, 'Работает']);
+  assert.deepEqual(labels(chatTimeline([block, {
+    ...answer,
+    kind: undefined,
+    steps: structuredClone(last),
+  }], [], false, null)), [...expected, answer.text]);
+});
+
+test('порядок полей события не меняет позицию блока, вложенные пути различаются', () => {
+  const event = {
+    k: 'tool',
+    title: 'Проверка',
+    files: ['src/demo.ts'],
+    at: 11,
+  };
+  const block = {
+    ...reply,
+    serverCanonical: true,
+    steps: [{
+      k: 'tool',
+      at: 11,
+      files: [...event.files],
+      title: event.title,
+    }],
+  };
+  const last = [event, {
+    k: 'think',
+    at: 22,
+    text: 'После',
+  }];
+  const final = {
+    ...answer,
+    kind: undefined,
+    steps: last,
+  };
+
+  assert.deepEqual(labels(chatTimeline([block, final], [], false, null)),
+    [event.title, reply.text, 'После', final.text]);
+
+  block.steps[0].files[0] = 'src/incompatible.ts';
+
+  assert.deepEqual(labels(chatTimeline([block, final], [], false, null)),
+    [event.title, 'После', reply.text, final.text]);
+});
+
+test('после импорта место уточнения задаёт только совпавшая квитанция одного окна', () => {
+  const saved = {
+    ...clarification,
+    receipt: undefined,
+    sentAt: 101,
+    serverCanonical: true,
+  };
+  const messages = [parent, reply, saved, {
+    ...answer,
+    finalAssistantMessageId: 'done',
+    steps,
+  }];
+  const hash = 'a'.repeat(64);
+  const row = {
+    runId: RUN,
+    messageId: saved.messageId,
+    index: 2,
+    sequence: 2,
+    state: 'forwarded',
+    revision: 3,
+    acceptedAt: 40,
+  };
+  const window = {
+    offset: 0,
+    end: messages.length,
+    total: messages.length,
+    baseEnd: messages.length,
+    hasOlder: false,
+    before: null,
+    historyEpoch: 0,
+    baseHash: hash,
+    prefixHash: hash,
+  };
+
+  for (const mismatch of [{ index: 1 }, { sequence: 5 }, { messageId: 'other' },
+    { runId: 'another' }, { state: 'other' }, { acceptedAt: -1 }]) {
+    decodeChatWindow({ ...window, receipts: [{ ...row, ...mismatch }] }, messages);
+    assert.equal(messages.some((item) => item.receipt), false);
+  }
+
+  const decoded = decodeChatWindow({ ...window, receipts: [row] }, messages);
+  const projector = createChatTimelineProjector();
+  const timeline = labels(projector.project(messages, [], false, null));
+
+  assert.deepEqual(decoded, window);
+  assert.deepEqual(messages[2].receipt, {
+    state: 'forwarded',
+    revision: 3,
+    acceptedAt: 40,
+  });
+  assert.ok(timeline.indexOf('Проверяю файл') < timeline.indexOf('А тесты?'));
+  assert.ok(timeline.indexOf('А тесты?') < timeline.indexOf('Проверка тестов'));
+  assert.equal(messages[2].sentAt, 101);
 });

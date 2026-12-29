@@ -84,7 +84,7 @@ test('CORE-11: startup-проход переводит мёртвые запус
 
   const touched = await ledger.sweepDeadRuns(new Set(['fixture-run-live']));
 
-  assert.equal(touched.length, 2);
+  assert.equal(touched, 2);
   assert.equal(ledger.get('fixture-chat', 'fixture-message-0001').state, 'failed');
   assert.match(ledger.get('fixture-chat', 'fixture-message-0001').error, /не передано/i);
   assert.equal(ledger.get('fixture-chat', 'fixture-message-0002').state, 'unknown');
@@ -120,4 +120,54 @@ test('CORE-10: небезопасный сегмент пути отклоняе
 
   await assert.rejects(() => ledger.put(record({ chatKey: '..' })), /in_turn_bad_storage_segment/);
   await assert.rejects(() => ledger.put(record({ messageId: 'a/../../etc' })), /in_turn_bad_storage_segment/);
+});
+
+test('сбой индекса после записи файла допускает восстановление на повторе', async (t) => {
+  const dir = await tmpDir();
+  const indexed = [];
+  let failed = false;
+  const ledger = new ChatInTurnLedger({
+    dir,
+    sync: async ({ add }) => {
+      if (add?.length && !failed) {
+        failed = true;
+
+        throw new Error('Нет подтверждения БД');
+      }
+
+      indexed.push(...(add || []));
+    },
+  });
+  const input = record();
+
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await ledger.load();
+  await assert.rejects(ledger.put(input), /Нет подтверждения/);
+  await ledger.update(input.chatKey, input.messageId, { state: 'failed' });
+
+  const previous = await ledger.lookup(input.chatKey, input.messageId, true);
+
+  assert.equal(previous.state, 'failed');
+  assert.equal(indexed.at(-1)?.messageId, input.messageId);
+});
+
+test('некорректная квитанция или подмена каталога не позволяет перезаписать уточнение', async (t) => {
+  const root = await tmpDir();
+  const dir = path.join(root, 'in-turn');
+  const input = record();
+  const target = path.join(root, 'old');
+  const name = input.messageId + '.json';
+  const file = path.join(dir, input.chatKey, name);
+  const ledger = new ChatInTurnLedger({ dir });
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, '{"broken":');
+  await ledger.load();
+  await assert.rejects(ledger.put(input), { code: 'history_receipt_conflict' });
+  assert.equal(await fs.readFile(file, 'utf8'), '{"broken":');
+  await fs.rename(dir, target);
+  await fs.symlink(target, dir);
+  await assert.rejects(ledger.put(record({ messageId: 'message-other' })), { code: 'history_path' });
+  assert.deepEqual(await fs.readdir(path.dirname(file)), [name]);
 });

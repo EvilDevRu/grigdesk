@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  jsonRequest, listFixture, readChat, sampleChat, writeChat,
+  jsonRequest, listFixture, readChat, sampleChat,
 } from './helpers/chat-list.js';
 
 // У каждой записи свой текст и steps: проверка сравнивает всю ленту.
@@ -54,14 +54,20 @@ test('PAGE-HISTORY-APPEND: добавление в конец не инвали�
   const fixture = await listFixture(t, [original]);
   const url = `/api/chat/store/chat/${original.id}?window=1`;
   const first = await jsonRequest(fixture.app, 'GET', url);
-  const current = await readChat(fixture, original);
+  const history = new ChatHistoryStore({ chatsDir: fixture.config.chatsDir });
 
-  current.messages.push({
-    role: 'assistant',
-    text: 'Новый ответ',
-    pid: 'new-reply'
+  await history.commit(original.id, {
+    type: 'final',
+    final: {
+      role: 'assistant',
+      text: 'Новый ответ',
+      turnId: 'new-turn',
+      runId: 'new-run',
+      pid: 'new-reply',
+      at: Date.now(),
+    },
   });
-  await writeChat(fixture, current);
+  await history.closeCatalog();
 
   const older = await jsonRequest(fixture.app, 'GET',
     `${url}&before=${encodeURIComponent(first.window.before)}`);

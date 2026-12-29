@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { migrateFixture } from './helpers/history.mts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { resolveLegacyModel, resolveModelRef } from '../../server/src/lib/chat/modelRef.ts';
 import { getExecutors } from '../../server/src/lib/executors/index.ts';
@@ -369,8 +370,13 @@ test('runtime-каталог исключает снятого исполнит�
     chatsDir,
     registryProvider: () => getModelsRegistry({ modelsPath }, { refresh: true }),
   });
-  const state = await store.read();
-  const chat = state.sessions.find((entry) => entry.id === 'retired-chat');
+
+  await migrateFixture(chatsDir);
+
+  const chat = await store.readOne('retired-chat');
+  const state = await store.readMetaRaw();
+
+  await store.closeCatalog();
 
   assert.deepEqual(chat.modelRef, retiredRef);
   assert.equal(chat.modelRefState.state, 'unknown_provider');

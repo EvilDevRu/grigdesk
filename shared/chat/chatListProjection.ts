@@ -126,6 +126,24 @@ export function projectWebChatHead(chat: Record<string, unknown>, version: strin
 }
 
 /**
+ * Фрагмент одного сообщения одинаков на клиенте и при построчном
+ * серверном поиске. Позиция задаётся строкой в нижнем регистре.
+ */
+export function chatMessageSnippet(text: string, query: string, lowercase?: string): string | null {
+  const index = (lowercase ?? text.toLowerCase()).indexOf(query);
+
+  return index < 0 ? null : (index > 24 ? '…' : '') + text.slice(Math.max(0, index - 24), index + 72);
+}
+
+/**
+ * Заголовок для поиска совпадает в окне и в индексе. При пустом
+ * названии остаётся привязка задачи или прежняя подпись нового разговора.
+ */
+export function chatSearchTitle(chat: Record<string, unknown>) {
+  return String(chat.title || (chat.taskId ? `#${chat.taskId}` : 'Новый чат')).toLowerCase();
+}
+
+/**
  * Поиск проверяет полный текст, возвращая прежнее окно вокруг первого совпадения.
  * Пустой фрагмент означает совпадение только названия, null — отсутствие совпадений.
  */
@@ -134,17 +152,16 @@ export function chatSearchSnippet(
   query: string,
   lowercase?: readonly string[],
 ): string | null {
-  const title = String(chat.title || (chat.taskId ? `#${chat.taskId}` : 'Новый чат'));
   const messages = Array.isArray(chat.messages) ? chat.messages as Message[] : [];
 
   for (const [position, message] of messages.entries()) {
     const text = String(message.text || '');
-    const index = (lowercase?.[position] ?? text.toLowerCase()).indexOf(query);
+    const snippet = chatMessageSnippet(text, query, lowercase?.[position]);
 
-    if (index >= 0) {
-      return (index > 24 ? '…' : '') + text.slice(Math.max(0, index - 24), index + 72);
+    if (snippet !== null) {
+      return snippet;
     }
   }
 
-  return title.toLowerCase().includes(query) ? '' : null;
+  return chatSearchTitle(chat).includes(query) ? '' : null;
 }

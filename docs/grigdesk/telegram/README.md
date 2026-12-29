@@ -16,5 +16,5 @@
 - [Клавиатура и меню команд](keyboard-and-commands.md)
 - [Классификация входящего текста](message-classification.md)
 - [Ключевой принцип: пульт — ещё одно «окно» GrigDesk](control-panel-principle.md)
-- [Разговор с ассистентом (lib/telegram/pult/assistant.ts)](assistant-conversation.md)
+- [Разговор с ассистентом, метаданные компаньона и серверная запись ленты](assistant-conversation.md)
 - [HTTP и хранение: изолированная сеть, сроки и лимиты](http-and-storage.md)

@@ -162,13 +162,8 @@ test('AP12_cli_isolation: занятый основной CLI допускает
     adapter.session = live.session;
     adapter.run = live.run;
     adapter.sessionBinding = live.sessionBinding;
-    await f.request('PUT', '/api/chat/store/chat', {
-      chat: {
-        id: 'access-chat',
-        revision: 0,
-        modelRef: { provider: 'codex', model: 'fixture-model' },
-        messages: [],
-      },
+    await f.request('PATCH', '/api/chat/store/chat/access-chat', {
+      patch: { modelRef: { provider: 'codex', model: 'fixture-model' } },
     });
     await f.request('POST', '/api/chat', {
       chatKey: 'access-chat',

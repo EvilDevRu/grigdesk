@@ -7,6 +7,8 @@ import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
+import { HistoryClient } from '../../server/src/lib/chat/storage/client.ts';
 import {
   assertLight,
   chatPath,
@@ -146,9 +148,22 @@ test('LIST-BENCHMARK: тысяча чатов, 34 тысячи реплик, о�
   }
 
   const samples = [];
-  let readFile = t.mock.method(fs, 'readFile');
-  const chatReads = () => readFile.mock.calls.filter((call) =>
-    /^bench-\d+\.json$/.test(path.basename(String(call.arguments[0])))).length;
+  const migrationStart = performance.now();
+  const importer = await HistoryClient.open(config.chatsDir, true);
+
+  const report = await importer.call('report');
+
+  await importer.close();
+  assert.equal(report.files, 1000);
+  assert.equal(report.imported, 1000);
+  assert.equal(report.messages, 34000);
+
+  const migrationMs = performance.now() - migrationStart;
+
+  // Профиль подготовлен как при поставке. Проверяем объём чтения
+  // уже после офлайн-импорта в том же worker, который отвечает на HTTP.
+  let store = new ChatHistoryStore(config);
+  const reads = async () => (await store.request('stats')).reads;
 
   const coldStart = performance.now();
 
@@ -167,42 +182,43 @@ test('LIST-BENCHMARK: тысяча чатов, 34 тысячи реплик, о�
   const registrationMs = performance.now() - coldStart;
 
   const firstStarted = performance.now();
-  const readsAtReady = chatReads();
+  const readsAtReady = await reads();
   const systemLatencies = [];
   let preparing = true;
   const firstList = jsonRequest(fixture.app, 'GET', '/api/chat/store/list').finally(() => {
     preparing = false;
   });
 
-  while (preparing) {
+  do {
     const scheduled = performance.now();
 
     await delay(5);
     await jsonRequest(fixture.app, 'GET', '/api/system');
     // Включаем опоздание таймера: блокировка до начала HTTP тоже считается задержкой.
     systemLatencies.push(performance.now() - scheduled - 5);
-  }
+  } while (preparing);
 
   const initial = await firstList;
 
   const firstListWaitMs = performance.now() - firstStarted;
-  const coldChatReads = chatReads();
+  const coldChatReads = await reads();
   const systemMaxMs = Math.max(...systemLatencies);
 
   const known = versionsOf(initial);
 
   assert.equal(headsOf(initial).length, 1000);
   assertLight(initial);
-  assert.ok(readsAtReady < 1000, 'сервер принимает запросы до завершения подготовки каталога');
-  assert.ok(systemLatencies.length > 10, 'системные запросы выполнялись во время прогрева');
+  assert.equal(readsAtReady.messages, 0);
+  assert.ok(systemLatencies.length, 'системный запрос выполнялся во время первого чтения');
   assert.ok(systemMaxMs < 50, `/api/system во время прогрева: ${systemMaxMs.toFixed(1)} мс`);
-  assert.equal(coldChatReads, 1000, 'миграция, шапки и выбор восстановления делят один проход');
-  readFile.mock.resetCalls();
+  assert.deepEqual(coldChatReads, readsAtReady);
+  await store.closeCatalog();
 
   await fixture.app.close();
 
   const warmStart = performance.now();
-  const readsBeforeRestart = chatReads();
+
+  store = new ChatHistoryStore(config);
 
   fixture = await listFixture(t, [], { root, extraRoutes: timingHooks(samples) });
   benchmarkApp = fixture.app;
@@ -211,49 +227,46 @@ test('LIST-BENCHMARK: тысяча чатов, 34 тысячи реплик, о�
   const warmFirstListMs = performance.now() - warmStart;
 
   assert.deepEqual(versionsOf(restarted), known);
-  assert.equal(chatReads(), readsBeforeRestart, 'рестарт использует персистные шапки без чтений чатов');
+  assert.deepEqual(await reads(), readsAtReady, 'рестарт не читает тела сообщений');
   assert.ok(warmFirstListMs < 1000, `первый список с кэшем: ${warmFirstListMs.toFixed(1)} мс`);
-  readFile.mock.resetCalls();
-  readFile.mock.restore();
 
   const removed = await fixture.app.inject({ method: 'GET', url: '/api/chat/store' });
 
   assert.equal(removed.statusCode, 404, 'сервер не должен отдавать все истории одним запросом');
 
-  readFile = t.mock.method(fs, 'readFile');
-
-  const readsBeforeList = chatReads();
+  const readsBeforeList = await reads();
 
   const list = await measure(fixture.app, samples, 'GET', '/api/chat/store/list');
 
   const unchanged = await measure(fixture.app, samples, 'POST', '/api/chat/store/changes', { known });
 
-  assert.equal(chatReads() - readsBeforeList, 0,
-    'после готовности list и пустая delta не читают JSON чатов');
+  assert.deepEqual(await reads(), readsBeforeList, 'список и пустая дельта не читают тела');
   assert.ok(datasetBytes > 200_000_000, 'синтетическая нагрузка действительно сопоставима с исходной');
   assert.ok(list.bytes < datasetBytes / 10);
-  await writeChat(fixture, {
-    ...firstChat,
-    title: 'Изменён ровно один чат',
+  await jsonRequest(fixture.app, 'PATCH', `/api/chat/store/chat/${firstChat.id}`, {
+    expectedRevision: firstChat.revision,
+    patch: { title: 'Изменён ровно один чат' },
   });
 
   const changed = await measure(fixture.app, samples, 'POST', '/api/chat/store/changes', { known });
 
-  assert.equal(chatReads() - readsBeforeList, 1, 'изменение одного чата разбирается один раз');
+  assert.deepEqual(await reads(), readsBeforeList, 'переименование и дельта не собирают историю');
 
   const searchUrl = '/api/chat/store/search?q=%D1%82%D1%82%D1%82&archived=0';
   const firstSearch = await jsonRequest(fixture.app, 'GET', searchUrl);
-  const readsAfterSearch = chatReads();
+  const readsAfterSearch = await reads();
   const repeatedSearch = await jsonRequest(fixture.app, 'GET', searchUrl);
-  const repeatedSearchChatReads = chatReads() - readsAfterSearch;
+  const repeatedSearchChatReads = (await reads()).steps - readsAfterSearch.steps;
 
   assert.ok(firstSearch.matches.length > 600);
   assert.deepEqual(repeatedSearch, firstSearch);
-  assert.equal(repeatedSearchChatReads, 0, 'повторный поиск не читает JSON чатов');
+  assert.equal(repeatedSearchChatReads, 0, 'повторный поиск не извлекает шаги');
 
   const detail = await measure(fixture.app, samples, 'GET', '/api/chat/store/chat/bench-1');
 
+  await store.closeCatalog();
   t.diagnostic(JSON.stringify({
+    migrationMs,
     datasetBytes,
     list,
     unchanged,

@@ -412,7 +412,9 @@ test('мета старого полного PUT сохраняет defWorkdir �
   });
   await history.saveMeta({ defMode: 'auto' });
 
-  const read = await history.read();
+  const read = await history.readMetaRaw();
+
+  await history.closeCatalog();
 
   assert.deepEqual(read.defWorkdir, selected);
   assert.equal(read.recentWorkdirs.length, 8);

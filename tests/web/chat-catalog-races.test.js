@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { jsonRequest, sampleChat, writeChat } from '../server/helpers/chat-list.js';
+import { jsonRequest, listFixture, sampleChat, writeChat } from '../server/helpers/chat-list.js';
 import { ensureMessages, serverWorld, windowApi } from './helpers/chat-lazy.js';
 
 /**
@@ -33,6 +33,21 @@ function holdResponse(t, api, method, match) {
   };
 }
 
+/**
+ * После удаления старая база защищена постоянной памяткой. Имитируем
+ * восстановление владельцем из отдельной копии и смену сервера для окна.
+ * Уже сформированный ответ первого экземпляра остаётся на прежнем барьере.
+ */
+async function restoreCatalog(t, world, network, chat) {
+  await assert.rejects(writeChat(world, chat), { code: 'chat_deleted' });
+
+  const restored = await listFixture(t, [chat]);
+
+  Object.assign(network.api, windowApi(restored.app).api);
+
+  return restored.app;
+}
+
 for (const mode of ['page', 'resync']) {
   test(`CATALOG-DELETE: поздний ${mode} не возвращает удаление, новый запрос допускает восстановление`,
     async (t) => {
@@ -59,7 +74,7 @@ for (const mode of ['page', 'resync']) {
       assert.equal(chat._find(original.id), null);
       assert.equal(chat.list('').some((row) => row.id === original.id), false);
 
-      await writeChat(world, {
+      await restoreCatalog(t, world, network, {
         ...original,
         revision: original.revision + 2,
         title: 'Восстановлен новым запросом',
@@ -109,13 +124,14 @@ test('CATALOG-GONE: задержанный gone не удаляет уже во�
   const loading = chat._resyncPagedStore();
 
   await held.entered;
-  await writeChat(world, {
+
+  const restored = await restoreCatalog(t, world, network, {
     ...original,
     revision: original.revision + 1,
     title: 'Восстановлен до ответа',
   });
 
-  const { head } = (await world.app.inject(`/api/chat/store/head/${original.id}`)).json();
+  const { head } = (await restored.inject(`/api/chat/store/head/${original.id}`)).json();
 
   chat._applyChatHead(head);
   held.release();

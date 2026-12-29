@@ -14,6 +14,7 @@ import deepseek, { createDeepSeekAdapter } from '../../server/src/lib/executors/
 import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import providersModule from '../../server/src/modules/providers/index.ts';
 import chatModule from '../../server/src/modules/chat/index.ts';
+import { seedChat } from '../server/helpers/history.mts';
 import authPlugin from '../../server/src/plugins/auth.ts';
 
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -580,21 +581,19 @@ export async function activate(fixture, profile, provider = 'synthetic-access', 
 }
 
 /**
- * История и ход проходят настоящие HTTP-entrypoints чата с проверяемой моделью.
- * Передаваемые пользователем profileId/env остаются недоверенными полями запроса.
+ * Синтетическая запись предшествует запросу с профилем. У клиента
+ * нет права заменять историю, поэтому используем серверную очередь.
  */
 export async function saveChat(fixture, provider = 'synthetic-access', id = 'access-chat') {
-  return fixture.request('PUT', '/api/chat/store/chat', {
-    chat: {
-      id,
-      revision: 0,
-      modelRef: { provider, model: 'fixture-model' },
-      messages: [{
-        role: 'user',
-        text: 'Сохранённая история',
-        at: 1
-      }],
-    },
+  return seedChat(fixture.config.chatsDir, {
+    id,
+    revision: 0,
+    modelRef: { provider, model: 'fixture-model' },
+    messages: [{
+      role: 'user',
+      text: 'Сохранённая история',
+      at: 1,
+    }],
   });
 }
 

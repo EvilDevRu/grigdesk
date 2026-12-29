@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 
-import type { ChatWindowBase } from '../../../../shared/chat/chatPaging.ts';
 import type { StoredChat } from './historyStore.ts';
 import { ChatHistoryError } from './historyError.ts';
 
@@ -40,7 +39,7 @@ export function historyWindowCursor(
 }
 
 /**
- * Одна проверка курсора для полной ленты и файлового индекса. Добавление
+ * Одна проверка курсора для тестовой ленты и записей в базе. Добавление
  * сообщений после верхней границы допустимо, правка в префиксе сбрасывает окно.
  */
 export function historyRange(chat: StoredChat, source: HistorySource, before: string, limit: number) {
@@ -108,8 +107,8 @@ export function historyRange(chat: StoredChat, source: HistorySource, before: st
 }
 
 /**
- * Небольшие записи и ещё не опубликованные снимки уже есть в памяти.
- * Границы у них те же, что при чтении части файла по индексу.
+ * Эталон для прежних курсоров и тестов клиента на истории в памяти.
+ * Сервер получает размеры и отпечатки непосредственно из базы.
  */
 export function historyWindow(chat: StoredChat, before = '', limit = 40) {
   const messages = chat.messages || [];
@@ -126,30 +125,4 @@ export function historyWindow(chat: StoredChat, before = '', limit = 40) {
     },
     window,
   };
-}
-
-/**
- * Проверяется только форма DTO, до входа под общую блокировку записи.
- * Содержимое префикса проверяется заново по свежему файлу внутри saveOne.
- */
-export function decodeWindowBase(value: unknown): ChatWindowBase | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return null;
-  }
-
-  const base = value as Record<string, unknown>;
-
-  if (!Number.isSafeInteger(base.offset) || Number(base.offset) < 0
-    || typeof base.prefixHash !== 'string' || !/^[a-f0-9]{64}$/.test(base.prefixHash)
-    || (base.historyEpoch !== undefined && (!Number.isSafeInteger(base.historyEpoch)
-      || Number(base.historyEpoch) < 0))
-    || (base.baseEnd !== undefined && (!Number.isSafeInteger(base.baseEnd)
-      || Number(base.baseEnd) < Number(base.offset)))
-    || (base.baseHash !== undefined && (typeof base.baseHash !== 'string'
-      || !/^[a-f0-9]{64}$/.test(base.baseHash)))
-    || (base.baseEnd === undefined) !== (base.baseHash === undefined)) {
-    return null;
-  }
-
-  return base as unknown as ChatWindowBase;
 }

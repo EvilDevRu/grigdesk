@@ -437,6 +437,9 @@ test('сохранение меты чата не ждёт пересборку 
     registryProvider: () => getModelsRegistry(f.config),
   });
 
+  // Регистрация модуля уже открыла worker. Измеряем ожидание реестра
+  // при записи, не включая однократное создание базы пустого профиля.
+  await store.ensureDir();
   t.mock.timers.tick(61_000);
 
   const saved = store.saveMeta({ activeId: 'chat-1' });
@@ -446,4 +449,5 @@ test('сохранение меты чата не ждёт пересборку 
 
   await gate.started;
   gate.release();
+  await store.closeCatalog();
 });

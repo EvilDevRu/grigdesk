@@ -181,20 +181,18 @@ export const config = {
   // Пусто → чат использует авторизацию хостового CLI (`claude login` / ANTHROPIC_API_KEY).
   claudeAuthPath: process.env.GRIGDESK_CLAUDE_AUTH_PATH || path.join(dataStateDir, 'claude-auth.json'),
 
-  // История чатов с агентами — каталог chats в папке данных (внутри свой .gitignore):
-  // каждый чат — отдельный файл chats/YYYY-MM/<id>.json, мета — meta.json.
-  // Общая для всех окон/устройств, битый файл одного чата не трогает остальные.
+  // Общая история чатов всех устройств. Рабочая БД внутри .history-v2,
+  // месячные JSON доступны только для явного офлайн-переноса.
   chatsDir,
-  // Server-owned sidecar provider-сессий. Отдельно от chat JSON: браузер не может
-  // назначить resume id stale PUT-ом или поддельным полем sessionId.
+  // Привязка сессии принадлежит серверу. Клиент не может назначить
+  // исполнителю чужую сессию поддельным полем sessionId.
   chatBindingsDir: process.env.GRIGDESK_CHAT_BINDINGS_DIR
     || path.join(chatsDir, '.bindings'),
-  // Старое хранилище одним файлом — только для одноразовой миграции.
+  // Совместимость конфигурации. Чат не открывает старый общий файл.
   chatStoreLegacyPath: process.env.GRIGDESK_CHAT_STORE || path.join(dataStateDir, 'chats.json'),
 
-  // Архив входящих из Telegram — каталог telegram в папке данных (внутри свой .gitignore,
-  // как chats/): NDJSON по месяцам плюс индекс. В дереве проекта, чтобы дамп
-  // делался одной командой, а не собирался по системе.
+  // Архив входящих из Telegram — каталог telegram в папке данных.
+  // Внутри свой .gitignore, NDJSON по месяцам и индекс.
   telegramDir,
   // Токен бота — в strict account-aware .state файле (0600), а НЕ в prefs:
   // prefs целиком уезжают в браузер ответом /api/settings/prefs.
