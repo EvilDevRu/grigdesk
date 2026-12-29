@@ -1,6 +1,7 @@
 import { computed } from 'vue';
 
 import { formatNumber } from '../../../../shared/i18n/formats.ts';
+import type { StorageOperation, StorageRow } from '../../../../shared/runtime/storageCleanup.ts';
 import { t, uiLocale } from '../../ui.ts';
 
 const reasons = computed<Record<string, string>>(() => ({
@@ -69,4 +70,58 @@ export function reasonText(code: string) {
   const label = reasons.value[code];
 
   return label ?? t('core.storageRequestFailed');
+}
+
+export const actionLabels = computed(() => ({
+  remove: t('core.storeRemoveRuns'),
+  temporary: t('core.storeClearTemporary'),
+  cache: t('core.storeClearCache'),
+  pin: t('core.storagePin'),
+  unpin: t('core.storeUnpin'),
+}));
+
+export const actionHints = computed(() => ({
+  remove: t('core.storeRemoveRunsHint'),
+  temporary: t('core.storeClearTemporaryHint'),
+  cache: t('core.storeClearCacheHint'),
+  pin: t('core.storePinHint'),
+  unpin: t('core.storeUnpinHint'),
+}));
+
+/**
+ * Для закрепления и частичной очистки обычная подпись «папка удалена»
+ * неверна. Оба окна хранилища читают один результат из журнала сервера.
+ */
+export function storageResult(operation: StorageOperation) {
+  const count = number(operation.candidates);
+
+  if (operation.action === 'unpin') {
+    return t('core.storeUnpinned', { count });
+  }
+
+  if (operation.action === 'pin' || operation.pins && operation.pins === operation.candidates) {
+    return t('core.storagePinned', { count });
+  }
+
+  return t('core.storageDeleted', { count, size: size(operation.bytes) });
+}
+
+/**
+ * Подпись относится только к завершённому эффекту. Для пропуска и ошибки
+ * интерфейс показывает отдельную причину, а не предполагаемый исход операции.
+ */
+export function storageRowResult(row: StorageRow, operation?: StorageOperation | null) {
+  if (row.status === 'unpinned' || row.status === 'pinned') {
+    return row.status === 'unpinned' ? t('core.storeRowUnpinned') : t('core.storageRowPinned');
+  }
+
+  if (operation?.action === 'temporary' || operation?.action === 'cache') {
+    return operation.action === 'cache' ? t('core.storeCacheCleared') : t('core.storeTmpCleared');
+  }
+
+  if (row.retain && operation?.project) {
+    return t('core.storePartialRow');
+  }
+
+  return row.retain ? t('core.storageRowKept') : t('core.storageRowDeleted');
 }

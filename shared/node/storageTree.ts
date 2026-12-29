@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { constants, type Stats } from 'node:fs';
+import { constants, lstatSync, type Stats } from 'node:fs';
 import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
 export const STORAGE_DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
-const MEDIA = /\.(?:png|jpe?g|gif|webp|wav|mp3|m4a|aac|ogg|oga|opus|flac|webm|vtt|srt)$/iu;
+export const STORAGE_MEDIA = /\.(?:png|jpe?g|gif|webp|wav|mp3|m4a|aac|ogg|oga|opus|flac|webm|vtt|srt)$/iu;
 const IMAGE = /\.(?:png|jpe?g|gif|webp)$/iu;
 
 export type SnapshotRow = {
@@ -33,6 +34,15 @@ export class StorageTreeError extends Error {
  */
 export async function storageMount(handle: FileHandle): Promise<string> {
   const info = await fs.readFile(`/proc/self/fdinfo/${handle.fd}`, 'utf8');
+
+  return mountFromInfo(info);
+}
+
+/**
+ * Чтение по одному дескриптору и быстрый порционный обход сверяют один формат.
+ * Если ядро не сообщило ID монтирования, допуск к удалению закрыт.
+ */
+export function mountFromInfo(info: string): string {
   const mount = /^mnt_id:\s*(\d+)$/mu.exec(info)?.[1];
 
   if (!mount) {
@@ -88,7 +98,18 @@ async function walk(
       return;
     }
 
-    for (const name of (await fs.readdir(base)).sort()) {
+    const names = (await fs.readdir(base)).sort();
+    const batched = !!options.partial && names.length >= 64;
+    let deadline = performance.now() + 8;
+
+    for (const name of names) {
+      // Замер и индекс обходят большие каталоги короткими порциями. В малых
+      // каталогах и при строгой проверке снимка оставляем асинхронный путь.
+      if (batched && performance.now() >= deadline) {
+        await setImmediate();
+        deadline = performance.now() + 8;
+      }
+
       options.signal?.throwIfAborted();
 
       const relative = path.join(prefix, name);
@@ -99,7 +120,7 @@ async function walk(
       }
 
       try {
-        const info = await fs.lstat(child);
+        const info = batched ? lstatSync(child) : await fs.lstat(child);
 
         if (info.isDirectory()) {
           await walk(child, visit, { ...options, mount }, relative, info);
@@ -233,7 +254,7 @@ export async function snapshotStorageTree(
       throw new StorageTreeLimitError('review-limit');
     }
 
-    const media = preserve !== 'project' && !stat.isDirectory() && MEDIA.test(name);
+    const media = preserve !== 'project' && !stat.isDirectory() && STORAGE_MEDIA.test(name);
 
     if (media && !preserve) {
       throw new StorageTreeError('protected-media');

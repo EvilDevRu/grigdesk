@@ -9,6 +9,43 @@ import {
   DAY, ageTree, oldTree, present, retentionFixture, treeSnapshot,
 } from '../helpers/deepseekRetentionFixture.mts';
 
+test('Обычный файл зависимостей внутри темы не закрывает её для уборки', async (t) => {
+  const box = await retentionFixture(t);
+  const old = await oldTree(box.artifacts, 'dependencies');
+  const linked = await oldTree(box.artifacts, 'linked');
+  const reserved = await oldTree(box.artifacts, 'reserved');
+  const worktrees = await oldTree(box.artifacts, 'worktrees');
+  const marker = path.join(worktrees, 'checkout', '.git');
+
+  await fs.mkdir(path.dirname(marker));
+  await fs.writeFile(marker, 'gitdir: ../../repo/.git/worktrees/checkout\n');
+  await fs.writeFile(path.join(worktrees, 'yarn.lock'), 'dependencies');
+  await fs.writeFile(path.join(old, 'yarn.lock'), 'dependencies');
+  await fs.symlink(old, path.join(linked, 'build.lock'));
+  await fs.mkdir(path.join(reserved, '.locks'));
+  await fs.writeFile(path.join(reserved, '.locks', 'unknown.lock'), '');
+
+  for (const dir of [old, linked, reserved, worktrees]) {
+    await ageTree(dir, Date.now() - 8 * DAY);
+  }
+
+  for (const dryRun of [true, false]) {
+    const report = await cleanupArtifacts({
+      root: box.artifacts,
+      scope: 'artifacts',
+      dryRun,
+    });
+    const byName = (name: string) => report.entries.find((row) => row.path === name);
+
+    assert.equal(byName('dependencies')?.status, dryRun ? 'would-delete' : 'deleted');
+    assert.equal(byName('linked')?.reason, 'lock-unknown');
+    assert.equal(byName('reserved')?.reason, 'lock-unknown');
+    assert.equal(byName('worktrees')?.reason, 'current');
+    await fs.access(marker);
+    assert.equal(await present(old), dryRun);
+  }
+});
+
 for (const lockName of ['runtime.select-lock', 'runtime.cutover-lock',
   'lock', 'custom-owner']) {
   for (const owner of ['alive', 'unknown'] as const) {

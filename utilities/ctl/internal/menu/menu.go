@@ -95,30 +95,6 @@ func Run(ctx context.Context, settings service.Settings, termIO service.Terminal
 	return code
 }
 
-// ConfirmCleanup показывает отчёт вместе с подтверждением и оставляет выбор на отмене.
-// PgUp и PgDn позволяют просмотреть все строки перед решением.
-func ConfirmCleanup(
-	ctx context.Context, settings service.Settings, termIO service.Terminal, report []string,
-) (bool, error) {
-	file, ok := termIO.Stdin.(*os.File)
-	if !ok {
-		return false, terminal.Exit(2)
-	}
-	lang := i18n.CLIForEnvironment(settings.Env)
-	input := terminal.Input{Ctx: ctx, FD: int(file.Fd()), Out: termIO.Stdout}
-	screen := termIO.Screen
-	if screen == nil {
-		standalone := terminal.NewScreen(termIO.Stdout, settings.Env)
-		screen = &standalone
-	}
-	choice, err := screen.Choose(input, terminal.Choice{
-		Title: lang.Text("cleanup.question"), Details: report,
-		Options:    []string{lang.Text("cleanup.cancel"), lang.Text("cleanup.delete")},
-		Navigation: lang.Text("navigation"), Paging: lang.Text("cleanup.navigation"),
-	})
-	return choice == 1, err
-}
-
 // rootItems перечисляет доступные команды checkout и запланированные цели.
 // Заблокированные платформы видны в меню, но не получают команду сборки.
 func rootItems() []item {

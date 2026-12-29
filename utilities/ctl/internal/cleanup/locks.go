@@ -1,19 +1,23 @@
 package cleanup
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"grigdesk.local/tools/utilities/internal/processidentity"
 )
 
-var lockSuffixes = []string{".lock", ".install-lock", ".select-lock", ".cutover-lock"}
+func nonce() string {
+	var random [16]byte
+	_, _ = rand.Read(random[:])
+	return hex.EncodeToString(random[:])
+}
 
 type lockOwner struct {
 	PID       int    `json:"pid"`
@@ -47,7 +51,7 @@ func readOwner(directory *os.Root) lockOwner {
 }
 
 // lockStatus различает подтверждённую смерть и закрытую ошибкой проверки блокировку.
-func lockStatus(parent *os.Root, name string, self *lockOwner) string {
+func lockStatus(parent *os.Root, name string) string {
 	stat, err := parent.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return ""
@@ -61,9 +65,6 @@ func lockStatus(parent *os.Root, name string, self *lockOwner) string {
 	}
 	defer directory.Close()
 	owner := readOwner(directory)
-	if self != nil && self.PID > 0 && owner == *self {
-		return ""
-	}
 	return ownerStatus(owner)
 }
 
@@ -79,18 +80,6 @@ func ownerStatus(owner lockOwner) string {
 		return "lock-unknown"
 	}
 	return "locked"
-}
-
-func lockName(name string) bool {
-	if name == "lock" {
-		return true
-	}
-	for _, suffix := range lockSuffixes {
-		if strings.HasSuffix(name, suffix) {
-			return true
-		}
-	}
-	return false
 }
 
 type heldLock struct {
@@ -109,7 +98,7 @@ func acquireLock(parent *os.Root, name string) (*heldLock, string) {
 	for range 2 {
 		err := parent.Mkdir(name, 0o700)
 		if errors.Is(err, os.ErrExist) {
-			status := lockStatus(parent, name, nil)
+			status := lockStatus(parent, name)
 			if status != "" {
 				return nil, status
 			}
@@ -153,7 +142,7 @@ func retireDeadLock(parent *os.Root, name string) bool {
 	if err != nil {
 		return errors.Is(err, os.ErrNotExist)
 	}
-	if lockStatus(parent, name, nil) != "" {
+	if lockStatus(parent, name) != "" {
 		return false
 	}
 	return relocateLock(parent, name, info, ".stale-"+nonce())
@@ -188,23 +177,6 @@ func restore(parent *os.Root, oldName, name string) {
 	if _, err := parent.Lstat(name); errors.Is(err, os.ErrNotExist) {
 		_ = parent.Rename(oldName, name)
 	}
-}
-
-func lockAncestors(root *os.Root, outer *os.Root, rootName, path string, self *lockOwner) string {
-	for path != "." {
-		for _, suffix := range lockSuffixes {
-			if state := lockStatus(root, path+suffix, self); state != "" {
-				return state
-			}
-		}
-		path = filepath.Dir(path)
-	}
-	for _, suffix := range lockSuffixes {
-		if state := lockStatus(outer, rootName+suffix, self); state != "" {
-			return state
-		}
-	}
-	return ""
 }
 
 // HoldArtifact защищает запись одного производителя тем же owner, который читает уборка.

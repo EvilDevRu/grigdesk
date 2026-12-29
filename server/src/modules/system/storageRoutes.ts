@@ -2,7 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import {
-  MAX_STORAGE_GIB, type StorageLimits, type StoragePageView, type StorageProjectChoice, type StorageSelection,
+  MAX_STORAGE_GIB, MAX_STORAGE_SELECTION, STORAGE_RUN_ACTIONS, validStoragePolicy,
+  type StorageLimits, type StoragePageView, type StorageProjectChoice,
+  type StorageSelection, type StorageFolderRequest, type StorageFolderChoice,
 } from '../../../../shared/runtime/storageCleanup.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
 import { StorageCleanupService, StorageRequestError } from '../../lib/storageCleanup.ts';
@@ -34,6 +36,32 @@ const projectParams = {
   required: ['projectId'],
   properties: { projectId: { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,40}$' } },
 };
+const selectionIds = {
+  type: 'array',
+  minItems: 1,
+  maxItems: MAX_STORAGE_SELECTION,
+  items: { type: 'integer', minimum: 1 },
+};
+const folderActions = {
+  type: 'string',
+  enum: STORAGE_RUN_ACTIONS,
+};
+const choiceSchema = {
+  params: projectParams,
+  body: {
+    type: 'object',
+    required: ['previewId', 'mode'],
+    additionalProperties: false,
+    properties: {
+      previewId: id,
+      mode: { type: 'string', enum: ['safe', 'selective', 'full', 'runs'] },
+      fileIds: selectionIds,
+      runIds: selectionIds,
+      action: folderActions,
+      acceptLoss: { type: 'boolean' },
+    },
+  },
+};
 
 interface ProjectRequest {
   Params: { projectId: string };
@@ -48,18 +76,29 @@ interface ProjectConfirm extends ProjectRequest {
  * строка или число не должны превращаться в согласие на удаление оригиналов.
  */
 function exactFields(...fields: string[]) {
-  const numeric = ['revision', 'reserveGiB', 'projectGiB', 'runGiB', 'cacheDays'];
+  const numeric = ['revision', 'reserveGiB', 'projectGiB', 'runGiB', 'cacheDays',
+    'olderThanMs', 'keepGenerations'];
 
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const data = request.body;
 
     if (!isRecord(data) || Object.keys(data).some((key) => !fields.includes(key))
-      || numeric.some((key) => key in data && !Number.isInteger(data[key]))
+      || numeric.some((key) => key in data && !Number.isSafeInteger(data[key]))
+      || data.scope !== undefined && typeof data.scope !== 'string'
+      || data.projectId != null && typeof data.projectId !== 'string'
+      || data.runNames !== undefined && (!Array.isArray(data.runNames)
+        || data.runNames.some((name) => typeof name !== 'string'))
+      || data.previewId !== undefined && typeof data.previewId !== 'string'
+      || data.confirmation !== undefined && typeof data.confirmation !== 'string'
       || data.runDays != null && !Number.isInteger(data.runDays)
       || data.compare !== undefined && typeof data.compare !== 'boolean'
+      || data.policy !== undefined && !validStoragePolicy(data.policy)
+      || data.grouped !== undefined && typeof data.grouped !== 'boolean'
+      || data.mode !== undefined && typeof data.mode !== 'string'
+      || data.action !== undefined && typeof data.action !== 'string'
       || data.acceptLoss !== undefined && typeof data.acceptLoss !== 'boolean'
-      || data.fileIds !== undefined
-        && (!Array.isArray(data.fileIds) || !data.fileIds.every(Number.isInteger))) {
+      || [data.fileIds, data.runIds, data.ids].some((ids) => ids !== undefined
+        && (!Array.isArray(ids) || !ids.every(Number.isSafeInteger)))) {
       return reply.code(400).send({ error: 'invalid-selection' });
     }
   };
@@ -120,11 +159,98 @@ async function respond<T>(reply: FastifyReply, action: () => Promise<T>, status 
 }
 
 /**
+ * Контракт папок использует короткую локальную сессию и тот же слот заданий.
+ * Клиенты передают номера строк своего снимка. Сервер не принимает пути с диска.
+ */
+function registerFolderRoutes(app: FastifyInstance, service: StorageCleanupService) {
+  const base = STORAGE_API + '/folders';
+  const positive = {
+    type: 'integer',
+    minimum: 1,
+    maximum: Number.MAX_SAFE_INTEGER,
+  };
+
+  app.get(base, { onRequest: gate }, (_request, reply) => respond(reply, () => service.folderSources()));
+
+  app.post<{ Body: StorageFolderRequest }>(`${base}/previews`, {
+    onRequest: gate,
+    preValidation: exactFields('scope', 'projectId', 'runNames', 'olderThanMs', 'keepGenerations'),
+    schema: { body: {
+      type: 'object',
+      required: ['scope'],
+      additionalProperties: false,
+      properties: {
+        scope: { type: 'string', enum: ['runs', 'topics'] },
+        projectId: { type: ['string', 'null'], pattern: projectParams.properties.projectId.pattern },
+        runNames: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_STORAGE_SELECTION,
+          items: { type: 'string', maxLength: 70 },
+        },
+        olderThanMs: positive,
+        keepGenerations: positive,
+      },
+    } },
+  }, (request, reply) => respond(reply, async () => ({
+    operationId: await service.previewFolders(request.body, owner(request)),
+  }), 202));
+
+  const fields = ['previewId', 'action', 'ids'];
+  const properties = {
+    previewId: id,
+    action: folderActions,
+    ids: selectionIds,
+  };
+
+  app.post<{ Body: { previewId: string } }>(`${base}/release`, {
+    onRequest: gate,
+    preValidation: exactFields('previewId'),
+    schema: { body: {
+      type: 'object',
+      required: ['previewId'],
+      additionalProperties: false,
+      properties: { previewId: id },
+    } },
+  }, (request, reply) => respond(reply, () =>
+    service.releaseFolders(request.body.previewId, owner(request))));
+
+  app.post<{ Body: StorageFolderChoice }>(`${base}/estimate`, {
+    onRequest: gate,
+    preValidation: exactFields(...fields),
+    schema: { body: {
+      type: 'object',
+      required: fields,
+      additionalProperties: false,
+      properties,
+    } },
+  }, (request, reply) => respond(reply, () => service.estimateSelection(request.body, owner(request))));
+
+  app.post<{ Body: StorageFolderChoice }>(`${base}/cleanups`, {
+    onRequest: gate,
+    preValidation: exactFields(...fields, 'confirmation', 'acceptLoss'),
+    schema: { body: {
+      type: 'object',
+      required: [...fields, 'confirmation'],
+      additionalProperties: false,
+      properties: {
+        ...properties,
+        confirmation: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+        acceptLoss: { type: 'boolean' },
+      },
+    } },
+  }, (request, reply) => respond(reply, async () => ({
+    operationId: await service.confirm(request.body.previewId, owner(request), undefined, request.body),
+  }), 202));
+}
+
+/**
  * Все обходы запускаются явными POST. Подтверждение принимает только ID,
  * а постраничный GET позволяет восстановить состояние при повторном входе.
  */
 export function registerStorageRoutes(app: FastifyInstance, service: StorageCleanupService) {
   app.addHook('onClose', () => service.close());
+  registerFolderRoutes(app, service);
 
   app.get(STORAGE_API, { onRequest: gate }, (request, reply) =>
     respond(reply, () => service.summary(owner(request))));
@@ -161,7 +287,7 @@ export function registerStorageRoutes(app: FastifyInstance, service: StorageClea
 
   app.post<ProjectRequest & { Body: StorageLimits }>(`${projectRoute}/limits`, {
     onRequest: gate,
-    preValidation: exactFields('revision', 'reserveGiB', 'projectGiB', 'runGiB'),
+    preValidation: exactFields('revision', 'reserveGiB', 'projectGiB', 'runGiB', 'policy'),
     schema: {
       params: projectParams,
       body: {
@@ -173,6 +299,7 @@ export function registerStorageRoutes(app: FastifyInstance, service: StorageClea
           reserveGiB: limit,
           projectGiB: limit,
           runGiB: limit,
+          policy: { type: 'object' },
         },
       },
     },
@@ -181,50 +308,73 @@ export function registerStorageRoutes(app: FastifyInstance, service: StorageClea
 
   // Отдельный адрес гарантирует, что старая версия сервера не отбросит
   // незнакомый фильтр и не подменит его глобальной уборкой всех проектов.
-  app.post<ProjectRequest & { Body: { compare?: boolean } }>(`${projectRoute}/previews`, {
+  type Review = ProjectRequest & { Body: { compare?: boolean; grouped?: boolean } };
+
+  app.post<Review>(`${projectRoute}/previews`, {
     onRequest: gate,
-    preValidation: exactFields('compare'),
+    preValidation: exactFields('compare', 'grouped'),
     schema: {
       params: projectParams,
       body: {
         type: 'object',
         additionalProperties: false,
-        properties: { compare: { type: 'boolean' } },
+        properties: { compare: { type: 'boolean' }, grouped: { type: 'boolean' } },
       },
     },
   }, (request, reply) => respond(reply, async () => ({
     operationId: await service.previewJob(
-      { runDays: null }, owner(request), request.params.projectId, request.body.compare,
+      { runDays: null }, owner(request), request.params.projectId,
+      request.body.compare ?? !request.body.grouped, request.body.grouped,
     ),
   }), 202));
 
-  app.post<ProjectConfirm>(`${projectRoute}/cleanups`, {
+  const choiceOptions = {
     onRequest: gate,
-    preValidation: exactFields('previewId', 'mode', 'fileIds', 'acceptLoss'),
+    preValidation: exactFields('previewId', 'mode', 'fileIds', 'runIds', 'action', 'acceptLoss'),
+    schema: choiceSchema,
+  };
+
+  app.post<ProjectConfirm>(`${projectRoute}/estimate`, choiceOptions, (request, reply) =>
+    respond(reply, () => service.estimate(request.body.previewId, owner(request), {
+      projectId: request.params.projectId,
+      choice: request.body,
+    })));
+
+  app.get<ProjectRequest & {
+    Querystring: {
+      previewId: string;
+      run: number;
+      relative?: string;
+      offset?: number;
+    };
+  }>(`${projectRoute}/folder`, {
+    onRequest: gate,
     schema: {
       params: projectParams,
-      body: {
+      querystring: {
         type: 'object',
-        required: ['previewId', 'mode'],
+        required: ['previewId', 'run'],
         additionalProperties: false,
         properties: {
           previewId: id,
-          mode: { type: 'string', enum: ['safe', 'selective', 'full'] },
-          fileIds: {
-            type: 'array',
-            maxItems: 5000,
-            items: { type: 'integer', minimum: 1 },
-          },
-          acceptLoss: { type: 'boolean' },
+          run: { type: 'integer', minimum: 1 },
+          relative: { type: 'string', maxLength: 4096 },
+          offset: { type: 'integer', minimum: 0 },
         },
       },
     },
-  }, (request, reply) => respond(reply, async () => ({
-    operationId: await service.confirm(request.body.previewId, owner(request), {
-      projectId: request.params.projectId,
-      choice: request.body,
-    }),
-  }), 202));
+  }, (request, reply) => respond(reply, () => service.browse(
+    request.query.previewId, owner(request), request.params.projectId, request.query.run,
+    request.query.relative ?? '', request.query.offset ?? 0,
+  )));
+
+  app.post<ProjectConfirm>(`${projectRoute}/cleanups`, choiceOptions, (request, reply) =>
+    respond(reply, async () => ({
+      operationId: await service.confirm(request.body.previewId, owner(request), {
+        projectId: request.params.projectId,
+        choice: request.body,
+      }),
+    }), 202));
 
   app.get<{
     Params: { id: string };

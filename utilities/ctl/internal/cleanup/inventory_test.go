@@ -52,18 +52,15 @@ func inventoryFixture(t *testing.T) string {
 	return root
 }
 
-// runInventoryFixture проходит через публичный вход уборки с опасным по умолчанию режимом.
-// Любое попадание в ветку подтверждения делает тест красным.
+// runInventoryFixture проходит через общий вход без активной службы.
+// Отсутствие сессии не должно мешать автономному чтению размеров.
 func runInventoryFixture(t *testing.T, ctx context.Context, root string,
 	args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	terminal := service.Terminal{Stdin: bytes.NewReader(nil), Stdout: &stdout, Stderr: &stderr}
 	env := map[string]string{"GRIGDESK_ARTIFACTS_DIR": root, "LANG": "en"}
-	code := Run(ctx, env, args, terminal, func(Report) (bool, error) {
-		t.Fatal("инвентаризация предложила удаление")
-		return false, nil
-	})
+	code := Run(ctx, service.Settings{Env: env}, args, terminal)
 	return code, stdout.String(), stderr.String()
 }
 

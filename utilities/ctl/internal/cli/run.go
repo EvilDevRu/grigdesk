@@ -41,8 +41,8 @@ func (command Command) Run(ctx context.Context, argv []string, stdin io.Reader, 
 		_, _ = io.WriteString(stdout, help)
 		return 0
 	}
-	if args.kind == "artifacts-cleanup" {
-		return cleanup.Run(ctx, env, args.tail, terminal, nil)
+	if args.kind == "artifacts-cleanup" && slices.Contains(args.tail, "--inventory") {
+		return cleanup.Run(ctx, service.Settings{Env: env}, args.tail, terminal)
 	}
 	executable, problem := os.Executable()
 	if problem != nil {
@@ -113,6 +113,8 @@ func dispatch(ctx context.Context, args arguments, settings service.Settings, tt
 		return service.Status(ctx, settings, args.kind, args.json, color, terminal)
 	}
 	switch args.kind {
+	case "artifacts-cleanup":
+		return cleanup.Run(ctx, settings, args.tail, terminal)
 	case "open":
 		window := service.OpenWindow(settings, terminal)
 		if service.WindowStartsServer(settings) {
@@ -165,7 +167,7 @@ func dispatch(ctx context.Context, args arguments, settings service.Settings, tt
 				return terminal.Fail("Команда прервёт ход агента или откроет окно из него. Используйте --force.", 1)
 			}
 			if selected.kind == "artifacts-cleanup" {
-				return cleanupMenu(ctx, settings, selected.tail, terminal)
+				return cleanupMenu(ctx, settings, terminal)
 			}
 			if selected.kind == "dist" {
 				return source.Distribution(ctx, settings, selected.tail, terminal)
@@ -179,22 +181,25 @@ func dispatch(ctx context.Context, args arguments, settings service.Settings, tt
 	return terminal.Fail("Команда grigdesk-ctl ещё не перенесена на Go.", 78)
 }
 
-// cleanupMenu возвращает в меню после отказа и показывает итог после удаления.
-// Закрытый ввод завершает сеанс без новой отрисовки.
-func cleanupMenu(ctx context.Context, settings service.Settings, argv []string, terminal service.Terminal) int {
-	next := 0
-	code := cleanup.Run(ctx, settings.Env, argv, terminal, func(report cleanup.Report) (bool, error) {
-		approved, err := menu.ConfirmCleanup(ctx, settings, terminal, cleanup.ReportLines(report, true))
-		switch {
-		case err == ctlterm.EndOfInput:
-			next = menu.End
-		case !approved:
-			next = menu.Back
-		}
-		return approved, err
-	})
-	if code == 0 {
-		return next
+// cleanupMenu передаёт мастеру существующий экран и клавиатуру.
+// Управление внешним меню и завершение сеанса остаются у диспетчера.
+func cleanupMenu(ctx context.Context, settings service.Settings, terminal service.Terminal) int {
+	file, ok := terminal.Stdin.(*os.File)
+	if !ok || terminal.Screen == nil {
+		return menu.Back
 	}
-	return code
+	input := ctlterm.Input{Ctx: ctx, FD: int(file.Fd()), Out: terminal.Stdout}
+	code, err := cleanup.Wizard(ctx, settings, terminal, func(choice ctlterm.Choice) (int, error) {
+		return terminal.Screen.Choose(input, choice)
+	})
+	switch err {
+	case nil:
+		return code
+	case ctlterm.EndOfInput:
+		return menu.End
+	case ctlterm.Exit(130):
+		return 130
+	default:
+		return menu.Back
+	}
 }

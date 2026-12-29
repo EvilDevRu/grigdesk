@@ -4,8 +4,8 @@ import path from 'node:path';
 import { isRecord } from '../../../shared/lib/objects.ts';
 import { measureStorageTree } from '../../../shared/node/storageTree.ts';
 import {
-  MAX_STORAGE_GIB, STORAGE_GIB, storageHeadroom,
-  type StorageCapacity, type StorageLimits, type StorageProjectSettings,
+  DEFAULT_STORAGE_POLICY, MAX_STORAGE_GIB, STORAGE_GIB, storageHeadroom, validStoragePolicy,
+  type StorageCapacity, type StorageLimits, type StoragePolicy, type StorageProjectSettings,
 } from '../../../shared/runtime/storageCleanup.ts';
 import { writeDurableFile } from './durableFile.ts';
 import { PROFILE_RE } from './profiles.ts';
@@ -14,6 +14,7 @@ type Quota = Pick<StorageLimits, 'projectGiB' | 'runGiB'>;
 type Limits = {
   revision: number;
   reserveGiB: number;
+  policy: StoragePolicy;
   projects: Map<string, Quota>;
 };
 
@@ -77,6 +78,7 @@ async function readLimits(file: string): Promise<Limits> {
     return {
       revision: 0,
       reserveGiB: 0,
+      policy: { ...DEFAULT_STORAGE_POLICY },
       projects,
     };
   }
@@ -84,7 +86,8 @@ async function readLimits(file: string): Promise<Limits> {
   const data: unknown = JSON.parse(raw);
 
   if (!isRecord(data) || typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision)
-    || data.revision < 0 || !amount(data.reserveGiB) || !isRecord(data.projects)) {
+    || data.revision < 0 || !amount(data.reserveGiB) || !isRecord(data.projects)
+    || data.policy !== undefined && !validStoragePolicy(data.policy)) {
     throw new StorageBudgetError('budget-unavailable');
   }
 
@@ -99,6 +102,7 @@ async function readLimits(file: string): Promise<Limits> {
   return {
     revision: data.revision,
     reserveGiB: data.reserveGiB,
+    policy: data.policy ?? { ...DEFAULT_STORAGE_POLICY },
     projects,
   };
 }
@@ -189,6 +193,7 @@ export class StorageBudget {
       limits: {
         revision: state.revision,
         reserveGiB: state.reserveGiB,
+        policy: { ...state.policy },
         projectGiB: state.projects.get(id)?.projectGiB ?? 0,
         runGiB: state.projects.get(id)?.runGiB ?? 0,
       },
@@ -202,6 +207,10 @@ export class StorageBudget {
     return this.serialize((state) => this.describe(state, id, title));
   }
 
+  policy() {
+    return this.serialize(async (state) => ({ ...state.policy }));
+  }
+
   /**
    * Записывает новую версию до публикации. Прежняя вкладка не может тихо
    * перезаписать общий резерв, который изменил владелец другого проекта.
@@ -211,7 +220,8 @@ export class StorageBudget {
       const { revision, reserveGiB, projectGiB, runGiB } = input;
 
       if (!PROFILE_RE.test(id) || !amount(reserveGiB) || !amount(projectGiB) || !amount(runGiB)
-        || projectGiB > 0 && runGiB > projectGiB) {
+        || projectGiB > 0 && runGiB > projectGiB
+        || input.policy !== undefined && !validStoragePolicy(input.policy)) {
         throw new StorageBudgetError('invalid-limits');
       }
 
@@ -230,6 +240,7 @@ export class StorageBudget {
       const next = {
         revision: revision + 1,
         reserveGiB,
+        policy: { ...input.policy ?? state.policy },
         projects,
       };
 
@@ -251,8 +262,14 @@ export class StorageBudget {
     const id = projectId ?? '';
 
     return this.serialize(async (state) => {
-      if (!state.reserveGiB && !state.projects.has(id) && !this.leases.size) {
-        return null;
+      if (!state.reserveGiB && !state.projects.has(id) && ![...this.leases].some((item) => item.granted)) {
+        return state.policy.warnGiB ? this.hold(id, directory, {
+          revision: state.revision,
+          runGiB: 0,
+          projectGiB: 0,
+          reserveGiB: 0,
+          policy: state.policy,
+        }) : null;
       }
 
       const bytes = state.projects.get(id)?.projectGiB ? await used(path.dirname(directory), true) : 0;
@@ -322,8 +339,10 @@ export class StorageBudget {
      * Старт наблюдения откладывается до появления контроллера исполнения.
      * Общий флаг допускает одну причину прерывания даже при двух отказах.
      */
-    const watch = (stop: (error: StorageBudgetError) => void) => {
+    const watch = (stop: (error: StorageBudgetError) => void, warn?: (limit: number) => void) => {
       let stopped = false;
+      let warned = false;
+      const threshold = limits.policy?.warnGiB ?? 0;
 
       /**
        * Отсчёт начинается после ответа предыдущего замера. Поздний результат
@@ -363,12 +382,33 @@ export class StorageBudget {
         }, 500);
       }
 
-      if (lease.granted) {
+      if (lease.granted || warn && threshold) {
         void poll(async () => {
-          lease.written = await this.measure(directory);
+          if (!lease.granted && warned) {
+            return null;
+          }
 
-          return lease.written >= lease.granted ? 'run-limit' : null;
-        }, 1000);
+          lease.written = await this.measure(directory).catch((error) => {
+            if (lease.granted) {
+              throw error;
+            }
+
+            return 0;
+          });
+
+          if (warn && !warned && !stopped && this.leases.has(lease)
+            && threshold > 0 && lease.written >= threshold * STORAGE_GIB) {
+            warned = true;
+
+            try {
+              warn(threshold);
+            } catch {
+              // Сбой публикации предупреждения не должен прервать сам ход.
+            }
+          }
+
+          return lease.granted && lease.written >= lease.granted ? 'run-limit' : null;
+        }, lease.granted ? 1000 : 30_000);
       }
 
       if (projectLimit) {
@@ -380,6 +420,10 @@ export class StorageBudget {
       }
     };
 
-    return { release, watch };
+    return {
+      release,
+      watch,
+      bounded: lease.granted > 0,
+    };
   }
 }

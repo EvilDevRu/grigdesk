@@ -1,9 +1,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
+import { MAX_STORAGE_SELECTION } from '../../../../shared/runtime/storageCleanup.ts';
 import type {
   StorageLimits, StorageOperation, StorageOperationPage, StoragePageView, StorageProjectChoice,
-  StorageProjectSettings, StorageProjectUsage, StorageRow, StorageSummary,
+  StorageEstimate, StorageProjectSettings, StorageProjectUsage, StorageRow, StorageRunAction, StorageSummary,
 } from '../../../../shared/runtime/storageCleanup.ts';
 import { t } from '../../ui.ts';
 import { api, ApiError } from '../apiClient.ts';
@@ -35,6 +36,8 @@ export function useProjectStorage(projectId: string, changed: () => void) {
   const failure = ref('');
   const approving = ref('');
   const mode = ref<StorageProjectChoice['mode']>('safe');
+  const action = ref<StorageRunAction>('remove');
+  const estimate = shallowRef<StorageEstimate | null>(null);
   const picked = ref(new Map<number, StorageRow>());
   const acceptLoss = ref(false);
   const working = computed(() => operation.value?.status === 'working');
@@ -71,13 +74,22 @@ export function useProjectStorage(projectId: string, changed: () => void) {
 
     const marked = [...picked.value.values()];
 
+    if (mode.value === 'runs') {
+      return {
+        count: marked.length,
+        bytes: estimate.value?.reclaimable ?? 0,
+        missing: 0,
+      };
+    }
+
     return {
       count: marked.length,
       bytes: marked.reduce((sum, row) => sum + (row.bytes ?? 0), 0),
       missing: marked.filter((row) => !row.file?.copy).length,
     };
   });
-  const risky = computed(() => mode.value === 'full' || selected.value.missing > 0);
+  const risky = computed(() => mode.value === 'runs' ? action.value !== 'pin'
+    : mode.value === 'full' || selected.value.missing > 0);
   const canDelete = computed(() => !pending.value && !failure.value && confirming.value
     && selected.value.count > 0 && (!risky.value || acceptLoss.value));
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -87,8 +99,31 @@ export function useProjectStorage(projectId: string, changed: () => void) {
    * к списку, пользователь заново подтверждает риск даже при прежнем выборе.
    */
   function reviewSelection(show: boolean) {
-    approving.value = show && preview.value ? preview.value.id : '';
+    const id = preview.value?.id;
+
+    estimate.value = null;
+    approving.value = '';
     acceptLoss.value = false;
+
+    if (!show || !id) {
+      return;
+    }
+
+    if (mode.value !== 'runs') {
+      approving.value = id;
+
+      return;
+    }
+
+    return request(async () => {
+      estimate.value = await api.post(root + '/estimate', {
+        previewId: id,
+        mode: 'runs',
+        runIds: [...picked.value.keys()],
+        action: action.value,
+      }, options) as StorageEstimate;
+      approving.value = id;
+    });
   }
 
   /**
@@ -96,14 +131,17 @@ export function useProjectStorage(projectId: string, changed: () => void) {
    * другого списка. Переключение страницы сохраняет выбор по серверным ID.
    */
   function toggle(row: StorageRow, checked: boolean) {
-    if (!row.file || mode.value !== 'selective' || pending.value) {
+    const id = mode.value === 'selective' ? row.file?.id
+      : mode.value === 'runs' && row.run?.actions.includes(action.value) ? row.run.id : null;
+
+    if (!id || pending.value || checked && picked.value.size >= MAX_STORAGE_SELECTION) {
       return;
     }
 
     if (checked) {
-      picked.value.set(row.file.id, row);
+      picked.value.set(id, row);
     } else {
-      picked.value.delete(row.file.id);
+      picked.value.delete(id);
     }
 
     reviewSelection(false);
@@ -112,6 +150,18 @@ export function useProjectStorage(projectId: string, changed: () => void) {
   function choose(value: StorageProjectChoice['mode']) {
     mode.value = value;
     reviewSelection(false);
+  }
+
+  /**
+   * Для другой операции нужен новый список. Выбор временных файлов
+   * не может стать согласием на удаление целого запуска или снятие защиты.
+   */
+  function chooseAction(value: StorageRunAction) {
+    if (value !== action.value && !pending.value) {
+      picked.value.clear();
+      action.value = value;
+      reviewSelection(false);
+    }
   }
 
   /**
@@ -178,7 +228,10 @@ export function useProjectStorage(projectId: string, changed: () => void) {
       usage.value = data.operation.project;
       measuredAt.value = data.operation.freeBefore?.measuredAt;
 
-      if (data.operation.project.compared === false && mode.value === 'safe') {
+      if (data.operation.project.grouped && mode.value !== 'runs') {
+        action.value = 'remove';
+        choose('runs');
+      } else if (data.operation.project.compared === false && mode.value === 'safe') {
         choose('selective');
       }
     }
@@ -289,7 +342,7 @@ export function useProjectStorage(projectId: string, changed: () => void) {
 
   /**
    * В запросе нет путей. Всю область задают ID проекта и предпросмотра,
-   * номера строк передаются исключительно при явном пофайловом выборе.
+   * номера строк передаются только для выбранных файлов или папок одного снимка.
    */
   function confirm() {
     if (!canDelete.value) {
@@ -299,6 +352,7 @@ export function useProjectStorage(projectId: string, changed: () => void) {
     return start('cleanups', {
       previewId: preview.value!.id,
       mode: mode.value,
+      ...(mode.value === 'runs' ? { runIds: [...picked.value.keys()], action: action.value } : {}),
       ...(mode.value === 'selective' ? { fileIds: [...picked.value.keys()] } : {}),
       ...(risky.value ? { acceptLoss: true } : {}),
     });
@@ -330,6 +384,9 @@ export function useProjectStorage(projectId: string, changed: () => void) {
     preview,
     working,
     mode,
+    action,
+    estimate,
+    chooseAction,
     picked,
     selected,
     risky,
@@ -343,6 +400,7 @@ export function useProjectStorage(projectId: string, changed: () => void) {
     load,
     scan: () => start('previews', {}),
     quickScan: () => start('previews', { compare: false }),
+    runScan: () => start('previews', { grouped: true }),
     confirm,
     save,
   };

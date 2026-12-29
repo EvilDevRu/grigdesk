@@ -61,10 +61,16 @@ On Linux, GrigDesk creates `artifacts/chat-runs/projects/<project>/<run>/` in th
 data folder outside Git. Runs without a project go directly into `artifacts/chat-runs/`.
 Links in the conversation keep working after the temporary checkout is removed while the file still exists.
 
-GrigDesk removes run directories in a daily pass once 14 days have elapsed since the turn ended.
-To keep a run, create an empty `.keep` file in its directory or ask the agent to pin the run.
-Placement follows the executor's write permissions. Turns that cannot use a run directory
-continue to use the previous layout.
+New runs give the agent separate locations for results (`results/`), temporary data (`tmp/`)
+and reproducible caches. Compatible runs in the same project can share a cache.
+Keep important files in the results folder and back them up. Executors that cannot use a
+run directory continue to use the previous layout.
+
+By default, GrigDesk clears temporary data and local caches 24 hours after a run finishes.
+After 90 days it can delete the run folder along with its results. Change these periods in
+**Disk protection**. Existing unclassified files remain available for manual review.
+To keep a run, select **Pin** in the run list, create an empty `.keep` file at the top
+of the run folder or ask the agent to pin it.
 
 ## Clean up from Computer resources
 
@@ -86,7 +92,30 @@ In the web interface connected to a Linux server, open **Projects → your proje
 You can also open **GrigDesk storage** and select a name under **Chat artifacts by project**.
 The largest projects appear first.
 
-1. If your disk is filling up, select **Sizes only**. The report groups data by type and
+### By chat and run
+
+1. Select **By run**. Expand a chat. Use **Open folder** to see names and copy the path.
+   This view also works for folders with hundreds of thousands of files.
+2. Choose an action. **Clear temporary files** targets only `tmp/`. **Clear cache** targets
+   run and project caches. **Delete runs** removes entire folders, including results.
+   Chat messages stay in place.
+3. Select up to 5,000 folders. Group selection only marks eligible rows already loaded.
+   Changing the action clears your selection.
+4. Select **Review selection**. Compare disk usage with reclaimable space. For example, when
+   two runs share a file through hard links, its blocks are freed only after the last link
+   is removed. GrigDesk counts these blocks once for the entire selection.
+5. Review the paths. To delete files, acknowledge the risk and select **Delete**. This mode
+   skips copy verification. Check free space and any skipped folders when it finishes.
+
+**Unpin** removes only an empty `.keep` marker at the top of a run folder. The next check
+can delete an expired folder. Manual deletion requires a new preview.
+
+GrigDesk skips folders that contain a working copy of another project or a linked Git
+worktree's `.git` file. A dependency list such as `yarn.lock` by itself does not block cleanup.
+
+### By file
+
+1. Select **Sizes only**. The report groups data by type and
    lists large files first, including files from runs completed today. This option skips
    content comparisons.
 2. If you have moved results to the project, select **Verify copies**. GrigDesk compares
@@ -105,13 +134,13 @@ The largest projects appear first.
 Deletion is permanent. Chat links to deleted files will stop working. Back up important
 results and finish editing before verification. Files in hidden, temporary or inaccessible
 directories may have no reported match. GrigDesk checks matches again before removal.
-Active, unfinished, pinned and unregistered runs are skipped. Files left after partial
-cleanup are protected from automatic expiry and can be reviewed again here. Working copies,
+Active, unfinished, pinned and unregistered runs are skipped. Files left after selective
+file cleanup are protected from automatic expiry and can be reviewed again here. Working copies,
 chat messages, separate attachments and pipeline runs are preserved.
 
 ## Protect the disk during a run
 
-Go to **Artifacts → Disk protection**. All three fields default to zero. Zero disables
+Go to **Artifacts → Disk protection**. The three hard limits default to zero. Zero disables
 that particular limit. Enter whole numbers in GiB.
 
 - **Disk reserve** sets the minimum free space for all projects on this machine.
@@ -120,12 +149,28 @@ that particular limit. Enter whole numbers in GiB.
   counts the unused part of space reserved for concurrent runs.
 
 For example, 12 GiB free with an 8 GiB reserve and no other restrictions leaves 4 GiB.
-A 6 GiB run requires another 2 GiB. Select **Save limits**. The limits apply to new
+A 6 GiB run requires another 2 GiB. Select **Save settings**. The limits apply to new
 turns with artifact folders. If the space check fails, the turn cannot start. If GrigDesk
 fails to prepare the folder, the turn continues without a dedicated artifact folder.
 If a running turn reaches a limit, GrigDesk requests a stop and preserves the generated files.
 Checks are periodic, so fast writes can exceed a limit. Leave headroom for the system,
 pipelines and external processes that operate independently of chat.
+
+## Configure automatic cleanup
+
+On the same tab, find **Retention on this machine · all projects**. Disable automatic
+cleanup or change retention periods here. Zero disables the corresponding expiry.
+GrigDesk checks at startup, hourly and shortly after runs finish.
+
+When eligible temporary files and caches exceed 80 GiB, GrigDesk aims to bring usage
+down to 60 GiB. When free space drops below 50 GiB, it also tries to restore that
+much free space. Least recently used data goes first. These checks can clear temporary
+files and caches early. They preserve results, active runs and pinned folders.
+
+Set both usage thresholds to zero to disable them. Set the free space threshold to zero
+to disable that check. A run that reaches 10 GiB displays a warning in its steps and
+continues running. Adjust the warning or set it to zero separately. Save your settings.
+Find the latest report under **GrigDesk storage**.
 
 ## Find what takes up space
 
@@ -137,30 +182,55 @@ The inventory counts allocated disk blocks. It runs without deleting files or
 filtering by age. If some directories cannot be read, the report shows the measured
 size so far and the read errors. A large scan can take a few minutes. Press Ctrl+C for a partial report.
 
-## Cleaning old artifacts
+## Clean up from the terminal
 
-1. Back up artifacts you need. Cleanup is irreversible and does not check conversation links;
-   images in old replies may disappear when their files are removed.
-2. Run `grigdesk-ctl artifacts-cleanup --dry-run`. Check the root, each directory, sizes and total.
-   `GRIGDESK_ARTIFACTS_DIR` selects another root. A large scan may take minutes. The terminal shows
-   the phase and elapsed time. During verification, the bar shows progress through the entries
-   and the current directory. Ctrl+C cancels the preview in both the command and the menu.
-3. Run `grigdesk-ctl artifacts-cleanup` when the list is correct. Set age with `--older-than 12h`
-   or `--older-than 14d`; whole minutes `m`, hours `h` and days `d` are supported, with a default of 7 days.
-   `--keep-generations 3` sets how many recent test-cache generations to keep; `--json` outputs a script report.
-4. Alternatively, choose Developer → Artifacts cleanup in the terminal menu. Cancel is highlighted below
-   the report. Scroll with PgUp/PgDn or Home/End. Use the arrow keys to select Delete and press Enter.
-   The menu rechecks the listed candidates and skips directories with errors. Esc cancels cleanup.
-5. Check the report. Young or busy directories and core Node cache content are preserved.
-   Cleanup does not block executor startup when it finds only young data.
-   New directory-lock operations wait while removal runs; another cleanup skips directories if its barrier is busy.
-   You can rerun after completion. Reported bytes estimate removed files and may differ from free-space gains.
-   On error, resolve the reason and retry; other directories may already have been removed.
-   Ctrl+C exits with 130 and SIGTERM with 143. Removing the current directory may finish, but later ones are kept.
-   The partial report remains; JSON records cancellation as `interrupted: true`.
+Selecting folders requires a running local GrigDesk server on Linux. Use `--inventory`
+offline. Back up any files you need. Deletion is permanent. The chat stays in your
+history, but links to deleted files will stop working.
 
-Old topics are cleaned manually. DeepSeek tests remove only their known old outputs.
-Restore lost user files from backups; regenerate test builds through normal preparation.
+### Choose folders in the menu
+
+1. Run `grigdesk-ctl` and choose **Artifacts cleanup**.
+2. Choose **Chat runs**, then a project, an action and a chat. Start with **Delete
+   temporary files** to keep results. For builds, choose **Old builds and other folders**.
+3. Press Enter to toggle individual folders. You can select up to 5,000 folders
+   at once. Press V or choose **Review selection**.
+4. Check the action, artifacts folder, paths and space estimate. Scroll through details
+   with PgUp/PgDn. **Cancel** is selected by default. Use the arrow keys to select the
+   action and press Enter to apply it. Press Esc to return to your selection.
+
+### Preview from the command line
+
+In this version, commands without `--apply` only preview the selection. Keep the explicit
+`--dry-run` flag when previewing with an older client. Substitute your project ID below.
+
+```bash
+grigdesk-ctl artifacts-cleanup --chat-runs --project <id> --temporary --dry-run
+grigdesk-ctl artifacts-cleanup --dry-run --older-than 7d --json
+```
+
+- In the first command, `--temporary` selects only `tmp/` in new runs. Replace it with
+  `--cache` for caches, `--pin` to protect runs or `--unpin` to remove the marker.
+  **Omitting the action flag selects entire run folders, including results.**
+  Older runs have no separate temporary folders. You can pin them or delete them in full.
+- Replace the project filter with `--no-project` for unassigned chats. Omit both filters to
+  include all projects and unassigned chats. Use `--run <name>` for a single run or shared
+  cache. Copy the last component of the path, including the `run-` or `cache-` prefix.
+- The second command previews old builds and other folders outside `chat-runs`.
+  To select one folder, use `--artifact <relative path from the report>`. Repeat
+  `--artifact` or `--run` with different names in the corresponding mode to select several.
+- `--older-than` accepts whole minutes `m`, hours `h` or days `d`. The defaults include
+  all finished runs and builds older than 7 days. `--keep-generations 3` keeps the three
+  most recent test cache generations.
+
+To apply your selection, repeat the same command with the same filters and replace
+`--dry-run` with `--apply <code from the report>`. With `--json`, find the code in
+`confirmation`. If the folders have changed, review a new preview.
+
+Check the result and reasons for skipped folders. Busy and pinned folders are protected
+from deletion. Ctrl+C cancels a preview. Once you submit a request, the server can keep
+working even if you close the terminal. Check the last cleanup in **GrigDesk storage**
+before retrying. Free disk space may take time to update.
 
 ## Limits and recovery
 
