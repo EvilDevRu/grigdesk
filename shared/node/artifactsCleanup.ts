@@ -3,14 +3,17 @@ import path from 'node:path';
 import { constants, lstatSync, type Stats } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 
+import { lockName, lockReason, lockSidecar, nestedGuard, type LockReason } from './artifactLocks.ts';
 import { openArtifactDirectory } from './artifactRemoval.ts';
 import { CHAT_ARTIFACT_RUNS } from './chatArtifactLayout.ts';
 import {
   acquireDirectoryLock, DIRECTORY_LOCK_SUFFIXES, directoryCleanupLockPath,
-  directoryLockOwnedBy, directoryLockState,
 } from './directoryLock.ts';
 import type { DirectoryLockReference } from './directoryLock.ts';
-import { removeStorageEntries, snapshotStorageTree, StorageTreeError } from './storageTree.ts';
+import {
+  eraseStorageFolder, folderEstimate, scanStorageFolder, type FolderProof, type FolderSize, type LinkChanges,
+} from './storageFolders.ts';
+import { StorageTreeError } from './storageTree.ts';
 
 export const DEFAULT_ARTIFACT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_KEEP_GENERATIONS = 3;
@@ -46,6 +49,11 @@ export interface CleanupApproval {
   paths: ReadonlySet<string>;
 }
 
+export interface StorageTopic {
+  stamp: string;
+  size: FolderSize;
+}
+
 export interface CleanupProgress {
   phase: 'scan' | 'check' | 'delete';
   path: string;
@@ -71,10 +79,11 @@ export interface CleanupOptions {
   onProgress?: (progress: CleanupProgress) => void;
   approval?: CleanupApproval;
   storage?: {
+    includeTopics?: boolean;
     rootIdentity?: { dev: number; ino: number };
-    approved?: ReadonlyMap<string, string>;
+    approved?: ReadonlyMap<string, StorageTopic>;
     recording?: (path: string) => Promise<void>;
-    candidate?: (path: string, stamp: string) => void;
+    candidate?: (path: string, topic: StorageTopic) => void;
     settled?: (entry: CleanupEntry) => Promise<void>;
   };
 }
@@ -86,6 +95,8 @@ interface TreeSnapshot {
 }
 
 interface Candidate {
+  topic?: StorageTopic;
+  blocked?: CleanupReason | null;
   directory: string;
   stat: Stats;
   bytes: number;
@@ -93,17 +104,6 @@ interface Candidate {
   nestedLock?: LockReason;
   generation?: string;
   theme?: string;
-}
-
-type LockReason = 'locked' | 'lock-unknown' | null;
-
-function lockSidecar(name: string): boolean {
-  return /\.(?:release|stale)-[0-9a-f]{32}$/u.test(name)
-    || /\.(?:lock|install-lock)\.(?:release|stale)-/u.test(name);
-}
-
-function lockName(name: string): boolean {
-  return DIRECTORY_LOCK_SUFFIXES.some((suffix) => name.endsWith(suffix)) || name === 'lock';
 }
 
 function cleanupStaging(name: string): boolean {
@@ -211,22 +211,6 @@ async function measure(
 }
 
 /**
- * Только точный собственный token позволяет не считать lock чужой активной работой.
- * Возраст lock никогда не служит доказательством смерти процесса.
- */
-async function lockReason(directory: string, held: readonly HeldLock[]): Promise<LockReason> {
-  for (const own of held) {
-    if (directory === own.path && await directoryLockOwnedBy(directory, own.owner)) {
-      return null;
-    }
-  }
-
-  const state = await directoryLockState(directory);
-
-  return state === 'alive' ? 'locked' : state === 'unknown' ? 'lock-unknown' : null;
-}
-
-/**
  * Предварительный Linux-обход считает размер, mtime и вложенные lock-и вместе.
  * Открытые fd удерживают физические каталоги; lstat записей не следует по ссылкам.
  */
@@ -279,16 +263,18 @@ async function snapshotTree(
         }
 
         const inspect = checkLocks && !snapshot.nestedLock && !lockSidecar(name);
-        const lock = inspect && (packageLocks || lockName(name));
+        const guard = inspect && nestedGuard(name, info.isFile(), packageLocks);
 
-        if (lock) {
+        if (guard === 'worktree') {
+          snapshot.nestedLock = 'current';
+        } else if (guard === 'lock') {
           snapshot.nestedLock = await lockReason(child, []);
         } else if (inspect && name === '.locks' && !info.isDirectory()) {
           snapshot.nestedLock = 'lock-unknown';
         }
 
         if (info.isDirectory()) {
-          await scan(child, info, inspect && !lock);
+          await scan(child, info, inspect && !guard);
         }
 
         if (++batchSize === 512) {
@@ -348,7 +334,13 @@ async function nestedLocks(
       continue;
     }
 
-    if (lockName(name) || path.basename(directory) === '.locks') {
+    const guard = nestedGuard(name, entry.isFile(), path.basename(directory) === '.locks');
+
+    if (guard === 'worktree') {
+      return 'current';
+    }
+
+    if (guard === 'lock') {
       const reason = await lockReason(child, held);
 
       if (reason) {
@@ -435,6 +427,7 @@ async function candidateLocks(
  */
 export async function artifactTreeBusy(
   root: string, directory: string, held: readonly HeldLock[], signal?: AbortSignal,
+  nestedInSnapshot = false,
 ): Promise<LockReason> {
   const stat = await containedStat(root, directory);
 
@@ -443,7 +436,8 @@ export async function artifactTreeBusy(
     stat,
     bytes: 0,
     newest: 0,
-  }, held, new Map(), signal);
+    nestedLock: null,
+  }, held, new Map(), signal, undefined, nestedInSnapshot);
 }
 
 /**
@@ -561,6 +555,8 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
   const cutoff = (options.now ?? Date.now()) - olderThanMs;
   const protectedPaths = options.protectedPaths ?? [];
   const fastScan = process.platform === 'linux' && options.scope === 'artifacts' && !held.length;
+  const changed: LinkChanges = new Map();
+  const scanSignal = options.signal ?? new AbortController().signal;
   const progress: CleanupProgress = {
     phase: 'scan',
     path: '',
@@ -597,11 +593,45 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
   } : undefined;
 
   /**
+   * Для серверных тем один обход даёт возраст, блокировки и снимок, общий
+   * с запусками чатов. Отпечатки порций нужны только под блокировкой перед удалением.
+   */
+  async function inspectTopic(source: string, stat: Stats, mount: string, proof?: FolderProof) {
+    const snapshot = await scanStorageFolder(source, {
+      expected: stat,
+      managed: false,
+      sharedCache: false,
+      protectMedia: true,
+      mount,
+      proof,
+      changed,
+      signal: scanSignal,
+      progress: (amount) => {
+        progress.visited += amount;
+        publish();
+      },
+    });
+    const { blocked, newest, stamp, parts: { other: size } } = snapshot;
+    const nestedLock: LockReason = blocked === 'locked' || blocked === 'lock-unknown' || blocked === 'current'
+      ? blocked : null;
+    const reason: CleanupReason | null = snapshot.marker ? 'pinned'
+      : blocked === 'preserved' ? 'current' : blocked;
+
+    return {
+      newest,
+      nestedLock,
+      blocked: reason,
+      bytes: folderEstimate([size]).reclaimable,
+      topic: { stamp, size },
+    };
+  }
+
+  /**
    * Кандидат крепится к физическому родителю на весь предварительный обход.
    * Отдельный медленный путь сохраняет совместимость test helper и других платформ.
    */
   async function inventory(directory: string, stat: Stats, checkLocks = true) {
-    if (!fastScan) {
+    if (!fastScan && !options.storage) {
       return measure(root, directory, options.signal, visit);
     }
 
@@ -611,9 +641,14 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
       rootStat: rootStat!,
       stat,
       signal: options.signal,
+      singleMount: !!options.storage,
     });
 
     try {
+      if (options.storage) {
+        return await inspectTopic(anchor.path, stat, anchor.mount!);
+      }
+
       return await snapshotTree(anchor.path, stat, checkLocks, options.signal, visit);
     } finally {
       await anchor.close();
@@ -631,7 +666,7 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
    * Ошибки учитываются отдельно, нормальные защиты не превращаются в отказ команды.
    */
   function append(directory: string, bytes: number | null, reason: CleanupReason): void {
-      const error = reason === 'io-error' || reason === 'partial';
+    const error = reason === 'io-error' || reason === 'partial';
 
     report.entries.push({
       path: path.relative(root, directory),
@@ -674,7 +709,9 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
 
         const childStat = await containedStat(root, child);
 
-        if (options.storage && mode === 'root' && name !== 'deepseek-binary') {
+        const restricted = options.storage && !options.storage.includeTopics;
+
+        if (restricted && mode === 'root' && name !== 'deepseek-binary') {
           continue;
         }
 
@@ -695,9 +732,9 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
             append(child, null, 'protected-cache');
           }
         } else if (mode === 'theme' && ['test-builds', 'explicit-cache'].includes(name)
-          || !options.storage && mode === 'theme' && ['gates', 'build-input-tests'].includes(name)) {
+          || !restricted && mode === 'theme' && ['gates', 'build-input-tests'].includes(name)) {
           await collect(child, 'children');
-        } else if (options.storage && mode === 'theme') {
+        } else if (restricted && mode === 'theme') {
           append(child, null, 'protected-cache');
         } else if (options.scope !== 'deepseek-tests' || mode === 'generations'
           || mode === 'children' && (path.basename(directory) === 'test-builds'
@@ -792,11 +829,15 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
       return 'current';
     }
 
-    const useSnapshot = report.dryRun && fastScan;
+    const useSnapshot = !!options.storage || report.dryRun && fastScan;
     const busy = await candidateLocks(root, candidate, locks, themeLocks, options.signal, visit, useSnapshot);
 
     if (busy) {
       return busy;
+    }
+
+    if (candidate.blocked) {
+      return candidate.blocked;
     }
 
     if (!useSnapshot && remeasure) {
@@ -897,7 +938,7 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
       try {
         let reason = await eligible(candidate, held, !fastScan);
 
-        if (!reason && (!report.dryRun || options.storage)) {
+        if (!reason && !report.dryRun) {
           anchored = await openArtifactDirectory({
             root,
             directory: candidate.directory,
@@ -925,17 +966,23 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
         }
 
         const relative = path.relative(root, candidate.directory);
-        const snapshot = !reason && options.storage && anchored
-          ? await snapshotStorageTree(anchored.path, false, options.signal, anchored.mount) : undefined;
+        let proof: FolderProof | undefined;
 
-        if (snapshot) {
-          candidate.bytes = snapshot.bytes;
-
+        if (!reason && options.storage) {
           if (report.dryRun) {
-            options.storage?.candidate?.(relative, snapshot.stamp);
-          } else if (options.storage?.approved?.get(relative) !== snapshot.stamp
-            || await fs.realpath(anchored!.path) !== candidate.directory) {
-            reason = 'changed';
+            options.storage.candidate?.(relative, candidate.topic!);
+          } else {
+            proof = new Map();
+
+            const current = await inspectTopic(anchored!.path, candidate.stat, anchored!.mount!, proof);
+            const approved = options.storage.approved?.get(relative);
+
+            if (current.blocked) {
+              reason = current.blocked;
+            } else if (current.newest >= cutoff || current.topic.stamp !== approved?.stamp
+              || await fs.realpath(anchored!.path) !== candidate.directory) {
+              reason = 'changed';
+            }
           }
         }
 
@@ -950,9 +997,11 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
           publish(true);
           await options.storage?.recording?.(relative);
           deleting = true;
-          await anchored!.remove(snapshot && ((source) => removeStorageEntries(
-            source, snapshot.entries, anchored!.mount!,
-          )));
+          await anchored!.remove(proof && (async (source) => {
+            candidate.bytes = await eraseStorageFolder(
+              source, candidate.stat, anchored!.mount!, proof, changed,
+            );
+          }));
           deleting = false;
           report.freedBytes += candidate.bytes;
         } else {

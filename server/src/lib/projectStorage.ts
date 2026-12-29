@@ -195,7 +195,9 @@ export class ProjectStorageReview {
   private readonly signal: AbortSignal;
   private readonly source: StorageProject;
 
-  constructor(source: StorageProject, artifacts: string, signal: AbortSignal, compared: boolean) {
+  constructor(
+    source: StorageProject, artifacts: string, signal: AbortSignal, compared: boolean, grouped = false,
+  ) {
     this.source = {
       id: source.id,
       revision: source.revision,
@@ -208,6 +210,7 @@ export class ProjectStorageReview {
       ...usage(source.id),
       title: source.title,
       compared,
+      grouped,
       checkedRoots: 0,
       totalRoots: source.repos.length,
       indexedFiles: 0,
@@ -215,6 +218,10 @@ export class ProjectStorageReview {
       copiedFiles: 0,
       partial: false,
     };
+  }
+
+  get revision() {
+    return this.source.revision;
   }
 
   matches(project: StorageProject) {

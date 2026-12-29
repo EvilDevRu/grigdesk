@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { closeSync, linkSync, openSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -87,8 +88,8 @@ async function fixture(t) {
  * Фиксирует единственный результат операции через тот же интерфейс, которым
  * пользуется окно. Истечение срока теста означает, что слот не освободился.
  */
-async function finished(service, id, owner = 'owner') {
-  for (let attempt = 0; attempt < 250; attempt++) {
+async function finished(service, id, owner = 'owner', attempts = 250) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const result = await service.page(id, 0, owner);
 
     if (result.operation.status !== 'working') {
@@ -874,3 +875,1125 @@ test('HTTP проверяет сессию и принимает все заве
 
   assert.fail('Предпросмотр не завершился');
 });
+
+const grouped = async (service) => finished(service,
+  await service.previewJob({ runDays: null }, 'owner', 'alpha', false, true));
+
+const folderChoice = (page, action, list = page.rows.filter((row) => row.run)) => ({
+  mode: 'runs',
+  action,
+  runIds: list.map((row) => row.run.id),
+  acceptLoss: true,
+});
+
+test('выбор папок объединяет жёсткие ссылки и не вызывает пофайловый снимок', linux, async (t) => {
+  const { runs, service, repo } = await fixture(t);
+  const a = await runs.begin('first', runId(), 'alpha');
+  const b = await runs.begin('first', runId(), 'alpha');
+  const external = path.join(repo, 'outside');
+  const file = path.join(a.directory, 'item');
+
+  await fs.writeFile(external, 'снаружи');
+  await fs.link(external, path.join(b.directory, 'second-name'));
+  await fs.writeFile(file, Buffer.alloc(32768, 1));
+  await fs.link(file, path.join(a.directory, 'duplicate'));
+  await fs.link(file, path.join(b.directory, 'duplicate'));
+  await fs.link(file, path.join(b.directory, 'duplicate2'));
+  await fs.writeFile(path.join(a.directory, 'Cargo.lock'), 'список');
+  await fs.symlink(repo, path.join(a.directory, 'symlink'));
+  await a.finish();
+  await b.finish();
+  t.mock.method(ProjectStorageReview.prototype, 'inspect', () => assert.fail('вызван список файлов'));
+
+  const preview = await grouped(service);
+  const id = preview.operation.id;
+  const choice = folderChoice(preview, 'remove');
+  const estimate = (value) => service.estimate(id, 'owner', { projectId: 'alpha', choice: value });
+  const expected = (await fs.lstat(file)).blocks * 512;
+
+  assert.equal(preview.operation.candidates, 2);
+  assert.equal(preview.rows[0].run.chat, preview.rows[1].run.chat);
+  assert.equal(preview.operation.project.grouped, true);
+  assert.ok(preview.rows.every((row) => row.run.occupied > row.run.reclaimable));
+  await assert.rejects(approve(service, preview, { mode: 'full', acceptLoss: true }),
+    { code: 'invalid-selection' });
+  await assert.rejects(approve(service, preview, { ...choice, acceptLoss: false }), { code: 'confirm-loss' });
+  await assert.rejects(estimate({ ...choice, runIds: [1, 1] }), { code: 'invalid-selection' });
+  await assert.rejects(estimate({ ...choice, runIds: [12345] }), { code: 'invalid-selection' });
+  await assert.rejects(estimate({ ...choice, action: 'cache' }), { code: 'invalid-selection' });
+
+  const total = await estimate(choice);
+  const separate = preview.rows.reduce((sum, row) => sum + row.run.reclaimable, 0);
+
+  assert.equal(total.reclaimable, separate + expected);
+  assert.equal(total.occupied - total.reclaimable, (await fs.lstat(external)).blocks * 512);
+
+  const result = await finished(service, await approve(service, preview, choice));
+
+  assert.equal(result.operation.status, 'done', JSON.stringify(result.rows));
+  assert.equal(preview.operation.scannedFiles, 7);
+  assert.equal(result.operation.scannedFiles, preview.operation.scannedFiles);
+  assert.equal(result.operation.bytes, total.reclaimable);
+  await assert.rejects(fs.access(a.directory), { code: 'ENOENT' });
+  await assert.rejects(fs.access(b.directory), { code: 'ENOENT' });
+  assert.equal(await fs.readFile(external, 'utf8'), 'снаружи');
+});
+
+test('два запуска по 250 100 общих файлов проходят просмотр и удаление без пофайлового лимита', {
+  skip: linux.skip || process.env.GRIGDESK_TEST_LARGE_STORAGE !== '1',
+}, async (t) => {
+  const { runs, service } = await fixture(t);
+  const a = await runs.begin('large', runId(), 'alpha');
+  const b = await runs.begin('large', runId(), 'alpha');
+  const wait = (id) => finished(service, id, 'owner', 15_000);
+
+  for (let group = 0; group < 100; group++) {
+    const first = path.join(a.directory, String(group));
+    const second = path.join(b.directory, String(group));
+
+    await fs.mkdir(first);
+    await fs.mkdir(second);
+
+    for (let index = 0; index < 2501; index++) {
+      const file = path.join(first, String(index));
+
+      closeSync(openSync(file, 'wx'));
+      linkSync(file, path.join(second, String(index)));
+    }
+  }
+
+  await fs.writeFile(path.join(a.directory, '0', '0'), Buffer.alloc(65536, 1));
+  await fs.writeFile(path.join(a.directory, 'yarn.lock'), 'зависимости');
+  await a.finish();
+  await b.finish();
+
+  const start = Date.now();
+  const page = await wait(await service.previewJob({ runDays: null }, 'owner', 'alpha', false, true));
+  const checked = Date.now();
+
+  assert.equal(page.operation.candidates, 2);
+  assert.equal(page.rows.length, 2);
+  assert.equal(page.rows[0].run.files + page.rows[1].run.files, 500201);
+  assert.ok(page.rows.every(({ run }) => run.occupied > run.reclaimable));
+
+  const choice = folderChoice(page, 'remove');
+  const estimate = await service.estimate(page.operation.id, 'owner', { projectId: 'alpha', choice });
+
+  assert.equal(estimate.occupied, estimate.reclaimable);
+
+  const result = await wait(await approve(service, page, choice));
+
+  assert.equal(result.operation.status, 'done');
+  assert.equal(result.operation.candidates, 2);
+  await assert.rejects(fs.access(a.directory), { code: 'ENOENT' });
+  await assert.rejects(fs.access(b.directory), { code: 'ENOENT' });
+  t.diagnostic(JSON.stringify({
+    previewMs: checked - start,
+    selectionAndCleanupMs: Date.now() - checked,
+    peakRSSKiB: process.resourceUsage().maxRSS,
+  }));
+});
+
+test('папки открываются только внутри запуска своего снимка, без перехода по ссылке', linux, async (t) => {
+  const { runs, service, repo } = await fixture(t);
+  const item = await runs.begin('chat', runId(), 'alpha');
+
+  await fs.mkdir(path.join(item.directory, 'sub'));
+  await fs.writeFile(path.join(item.directory, 'sub', 'example.txt'), 'test');
+  await fs.symlink(repo, path.join(item.directory, 'alias'));
+  await item.finish();
+
+  const preview = await grouped(service);
+  const id = preview.operation.id;
+  const run = preview.rows[0].run.id;
+  const browse = (relative, owner = 'owner') => service.browse(id, owner, 'alpha', run, relative, 0);
+  const entries = await browse('sub');
+
+  assert.equal(entries.entries[0].name, 'example.txt');
+  assert.equal(entries.entries[0].directory, false);
+  await assert.rejects(browse('', 'foreign'), { code: 'stale-preview' });
+
+  for (const relative of ['..', '/absolute', 'alias', 'sub/../alias', '.git', '.state']) {
+    await assert.rejects(browse(relative), { code: 'changed' });
+  }
+
+  await fs.writeFile(path.join(item.directory, 'sub', 'example.txt'), 'changed');
+
+  const result = await finished(service, await approve(service, preview, folderChoice(preview, 'remove')));
+
+  assert.equal(result.rows[0].reason, 'changed');
+  await fs.access(item.directory);
+  await assert.rejects(browse('sub'), { code: 'stale-preview' });
+});
+
+test('закрепление, явное снятие и новая метка между просмотром и уборкой', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const run = await runs.begin('chat', runId(), 'alpha');
+  const marker = path.join(run.directory, '.keep');
+
+  await run.finish();
+
+  const before = await grouped(service);
+  const pin = { ...folderChoice(before, 'pin'), acceptLoss: false };
+
+  await finished(service, await approve(service, before, pin));
+  await fs.access(marker);
+
+  const pinned = await grouped(service);
+  const unpin = folderChoice(pinned, 'unpin');
+
+  assert.equal(pinned.rows[0].run.pinned, true);
+  await assert.rejects(approve(service, pinned, folderChoice(pinned, 'remove')),
+    { code: 'invalid-selection' });
+  await finished(service, await approve(service, pinned, unpin));
+  await assert.rejects(fs.access(marker), { code: 'ENOENT' });
+
+  const clean = await grouped(service);
+
+  await fs.writeFile(marker, '');
+
+  const job = await approve(service, clean, folderChoice(clean, 'remove'));
+
+  assert.equal((await finished(service, job)).rows[0].reason, 'pinned');
+  await fs.access(marker);
+});
+
+test('метка, появившаяся после снимка при закреплении, даёт причину pinned без ошибки', linux,
+  async (t) => {
+    const { runs, service } = await fixture(t);
+    const run = await runs.begin('chat', runId(), 'alpha');
+
+    await run.finish();
+
+    const preview = await grouped(service);
+    const open = fs.open;
+
+    // Внешний процесс создаёт метку между повторным снимком и эффектом закрепления.
+    t.mock.method(fs, 'open', async (file, flags, mode) => {
+      if (flags === 'wx' && String(file).endsWith('/.keep')) {
+        await fs.writeFile(path.join(run.directory, '.keep'), '');
+
+        throw Object.assign(new Error('метка уже существует'), { code: 'EEXIST' });
+      }
+
+      return open(file, flags, mode);
+    });
+
+    const choice = { ...folderChoice(preview, 'pin'), acceptLoss: false };
+    const result = await finished(service, await approve(service, preview, choice));
+
+    assert.equal(result.rows[0].reason, 'pinned');
+    assert.equal(result.rows[0].status, 'skipped');
+    assert.equal(result.operation.errors, 0);
+    assert.equal(result.operation.skipped, 1);
+    await fs.access(path.join(run.directory, '.keep'));
+    await fs.access(run.directory);
+  });
+
+test('поточный просмотр сохраняет вложенные блокировки и ручные метки', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const item = await runs.begin('chat', runId(), 'alpha');
+  const nested = path.join(item.directory, 'nested');
+
+  await fs.mkdir(nested);
+  await item.finish();
+
+  const lock = await acquireDirectoryLock(path.join(nested, 'active.lock'), { waitMs: 0 });
+
+  try {
+    assert.equal((await grouped(service)).rows[0].reason, 'locked');
+  } finally {
+    await lock.release();
+  }
+
+  await fs.mkdir(path.join(nested, 'uncertain.lock'));
+  assert.equal((await grouped(service)).rows[0].reason, 'lock-unknown');
+  await fs.writeFile(path.join(nested, '.keep'), '');
+  assert.equal((await grouped(service)).rows[0].reason, 'pinned');
+  await fs.access(nested);
+});
+
+const managed = { environment: 'linux-test' };
+const day = 86_400_000;
+
+test('файл связанного ворктри защищает запуск и от ручной, и от автоматической уборки', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const run = await runs.begin('worktree', runId(), 'alpha', managed);
+  const checkout = path.join(run.directory, 'tmp', 'checkout');
+  const marker = path.join(checkout, '.git');
+  const now = Date.now();
+
+  await fs.mkdir(checkout);
+  await fs.writeFile(marker, 'gitdir: ../../repository/.git/worktrees/checkout\n');
+  await fs.writeFile(path.join(checkout, 'yarn.lock'), 'зависимости');
+  await run.finish(now - 100 * day);
+  await setPolicy(service, {});
+  assert.equal(await runs.sweep(now), 0);
+  await fs.access(marker);
+
+  const page = await grouped(service);
+
+  assert.equal(page.rows.find((row) => row.path.endsWith(path.basename(run.directory))).reason, 'current');
+  assert.equal((await review(service)).operation.candidates, 0);
+  await fs.access(marker);
+});
+
+/**
+ * Все пороги теста заданы явно. Свободное место на разделе разработчика
+ * не должно менять результат проверки срока хранения.
+ */
+async function setPolicy(service, fields) {
+  const { limits } = await service.projectSettings('alpha');
+
+  return service.projectSettings('alpha', {
+    ...limits,
+    policy: {
+      ...limits.policy,
+      freeGiB: 0,
+      ...fields,
+    },
+  });
+}
+
+test('повторное использование кэша требует совместимости и эксклюзивного доступа', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const a = await runs.begin('A', runId(), 'alpha', managed);
+  const b = await runs.begin('B', runId(), 'alpha', managed);
+  const file = path.join(a.cache, 'shared');
+
+  assert.notEqual(a.cache, path.join(a.directory, 'cache'));
+  assert.equal(b.cache, path.join(b.directory, 'cache'));
+  await fs.writeFile(file, 'кэш');
+  await a.finish();
+  await b.finish();
+
+  const c = await runs.begin('C', runId(), 'alpha', managed);
+  const d = await runs.begin('D', runId(), 'alpha', { environment: 'other' });
+  const e = await runs.begin('E', runId(), 'beta', managed);
+
+  assert.equal(c.cache, a.cache);
+  assert.notEqual(d.cache, c.cache);
+  assert.notEqual(e.cache, c.cache);
+  assert.equal(await fs.readFile(file, 'utf8'), 'кэш');
+  assert.equal((await runs.roots('C')).some((item) => item.path === a.cache), false);
+  assert.equal((await grouped(service)).rows.some((item) => item.run?.sharedCache), false);
+  await c.finish();
+  await d.finish();
+  await e.finish();
+
+  const before = await grouped(service);
+  const caches = before.rows.filter((item) => item.run?.sharedCache);
+
+  assert.equal(caches.length, 2);
+  await assert.rejects(approve(service, before, folderChoice(before, 'remove', caches)), {
+    code: 'invalid-selection',
+  });
+
+  const live = await runs.begin('F', runId(), 'alpha', managed);
+  const choice = folderChoice(before, 'cache', caches);
+  const cleanup = await finished(service, await approve(service, before, choice));
+
+  assert.equal(cleanup.operation.skipped, 1);
+  await fs.access(file);
+  await live.finish();
+});
+
+test('выбор tmp и cache не захватывает соседей и старые папки с тем же именем', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const run = await runs.begin('chat', runId(), 'alpha', managed);
+  const old = await runs.begin('chat', runId(), 'alpha');
+  const result = path.join(run.directory, 'results', 'data');
+  const tmp = path.join(run.directory, 'tmp');
+  const legacy = path.join(old.directory, 'tmp');
+
+  await fs.mkdir(legacy);
+  await fs.writeFile(path.join(legacy, 'document'), 'вручную');
+  await fs.writeFile(result, 'результат');
+  await fs.link(result, path.join(tmp, 'shared'));
+  await fs.writeFile(path.join(tmp, 'work'), 'удалить');
+  await fs.writeFile(path.join(run.cache, 'module'), 'пересоздать');
+  await run.finish();
+  await old.finish();
+  runs.chatCatalog = async () => [{ id: 'chat', title: 'Пробный чат' }];
+
+  const before = await grouped(service);
+  const active = before.rows.find((row) => row.run.managed);
+
+  assert.equal(active.run.title, 'Пробный чат');
+  assert.equal(before.rows.find((row) => !row.run.managed && !row.run.sharedCache).run.title, 'Пробный чат');
+  assert.equal(active.run.parts.temporary.files, 2);
+  assert.ok(active.run.parts.temporary.reclaimable < active.run.parts.temporary.occupied);
+  await assert.rejects(approve(service, before, folderChoice(before, 'temporary')), {
+    code: 'invalid-selection',
+  });
+
+  const temporary = folderChoice(before, 'temporary', [active]);
+  const first = await finished(service, await approve(service, before, temporary));
+
+  assert.equal(first.operation.bytes, active.run.parts.temporary.reclaimable);
+  await assert.rejects(fs.access(tmp), { code: 'ENOENT' });
+  await fs.access(path.join(run.cache, 'module'));
+
+  const after = await grouped(service);
+  const caches = after.rows.filter((row) => row.run.sharedCache);
+
+  await finished(service, await approve(service, after, folderChoice(after, 'cache', caches)));
+  await assert.rejects(fs.access(run.cache), { code: 'ENOENT' });
+  await fs.access(legacy);
+  assert.equal(await fs.readFile(result, 'utf8'), 'результат');
+});
+
+test('ротация по срокам разделяет готовые, временные и неразмеченные файлы', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const now = Date.now();
+  const run = await runs.begin('chat', runId(), 'alpha', managed);
+  const result = path.join(run.directory, 'results', 'data');
+  const tmp = path.join(run.directory, 'tmp', 'tmp');
+  const legacy = await runs.begin('chat', runId(), 'alpha');
+  const other = await runs.begin('chat', runId(), 'alpha', managed);
+  const oldFile = path.join(legacy.directory, 'tmp');
+  const loose = path.join(other.directory, 'unclassified');
+
+  await setPolicy(service, { enabled: true });
+  await fs.writeFile(result, 'сохранить');
+  await fs.writeFile(tmp, 'удалить');
+  await fs.writeFile(oldFile, 'старый');
+  await fs.writeFile(loose, 'вне категорий');
+  await fs.writeFile(path.join(run.cache, 'reusable'), 'кэш');
+  await run.finish(now);
+  await other.finish(now);
+  await legacy.finish(now);
+  assert.equal(await runs.sweep(now + day - 1), 0);
+  await fs.access(tmp);
+  assert.equal(await runs.sweep(now + day), 0);
+  await assert.rejects(fs.access(tmp), { code: 'ENOENT' });
+  await assert.rejects(fs.access(path.join(run.directory, 'cache')), { code: 'ENOENT' });
+  await fs.access(result);
+  await fs.access(path.join(run.cache, 'reusable'));
+  assert.equal((await service.summary('owner')).maintenance.cleaned, 2);
+  await setPolicy(service, { enabled: false });
+  await runs.sweep(now + 90 * day);
+  await fs.access(result);
+  await setPolicy(service, { enabled: true, resultDays: 0 });
+  await runs.sweep(now + 91 * day);
+  await fs.access(result);
+  await setPolicy(service, { resultDays: 90 });
+  assert.equal(await runs.sweep(now + 91 * day), 0);
+  await assert.rejects(fs.access(run.directory), { code: 'ENOENT' });
+  await fs.access(oldFile);
+  await fs.access(loose);
+});
+
+test('нехватка места удаляет старый кэш и останавливается после достижения порога', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const now = Date.now();
+  const a = await runs.begin('chat', runId(), 'alpha', managed);
+  const b = await runs.begin('chat', runId(), 'alpha', { environment: 'newer' });
+  const live = await runs.begin('chat', runId(), 'alpha', { environment: 'live' });
+  const result = path.join(a.directory, 'results', 'saved');
+
+  await fs.writeFile(result, 'готовый');
+  await fs.writeFile(path.join(a.cache, 'first'), 'давний');
+  await fs.writeFile(path.join(b.cache, 'second'), 'свежий');
+  await a.finish(now - 3 * day);
+  await b.finish(now - 2 * day);
+  await setPolicy(service, { freeGiB: 50 });
+
+  const disk = await fs.statfs(a.directory);
+
+  t.mock.method(fs, 'statfs', async () => ({
+    ...disk,
+    bavail: await fs.access(a.cache).then(() => 0, () => 99 * 1024 ** 3 / disk.bsize),
+  }));
+  assert.equal(await runs.sweep(now), 0);
+  assert.equal(runs.maintenance.pressure, true);
+  await assert.rejects(fs.access(a.cache), { code: 'ENOENT' });
+  await fs.access(result);
+  await fs.access(b.cache);
+  await fs.access(live.cache);
+  await fs.access(path.join(live.directory, 'tmp'));
+  await live.finish(now);
+});
+
+test('метка, опубликованная ссылка, работающий процесс и подмена не допускают автоочистку', linux,
+  async (t) => {
+    const { runs, service } = await fixture(t);
+    const now = Date.now();
+    const pinned = await runs.begin('chat', runId(), 'alpha', managed);
+    const linked = await runs.begin('chat', runId(), 'alpha', managed);
+    const busy = await runs.begin('chat', runId(), 'alpha', managed);
+    const moved = await runs.begin('chat', runId(), 'alpha', managed);
+
+    await setPolicy(service, { freeGiB: 0 });
+    await fs.writeFile(path.join(pinned.directory, '.keep'), '');
+    linked.protectLinks(`[отчёт](${linked.directory}/tmp/download)`);
+    await fs.rename(path.join(moved.directory, 'tmp'), path.join(moved.directory, 'old'));
+    await fs.mkdir(path.join(moved.directory, 'tmp'));
+
+    const lock = await acquireDirectoryLock(path.join(busy.directory, 'tmp', 'held.lock'), { waitMs: 0 });
+
+    t.after(() => lock.release());
+
+    for (const item of [pinned, linked, busy, moved]) {
+      await fs.writeFile(path.join(item.directory, 'tmp', 'download'), 'файл');
+      await item.finish(now);
+    }
+
+    assert.equal(await runs.sweep(now + 100 * day), 0);
+
+    for (const item of [pinned, linked, busy, moved]) {
+      await fs.access(path.join(item.directory, 'tmp', 'download'));
+    }
+  });
+
+test('HTTP привязывает оценку, просмотр и удаление папок к сессии, проекту и версии', linux, async (t) => {
+  const { service, runs } = await fixture(t);
+  const app = fastify();
+  const url = STORAGE_API + '/projects/alpha';
+  const session = { cookie: 'grigdesk_sid=owner' };
+  const foreign = { cookie: 'grigdesk_sid=foreign' };
+  const owner = sha256('session:owner');
+  const post = (name, payload, headers = session) => app.inject({
+    method: 'POST',
+    url: url + '/' + name,
+    headers,
+    payload,
+  });
+
+  app.addHook('onRequest', async (request) => {
+    request.authKind = request.headers.cookie ? 'session' : 'cli';
+  });
+  registerStorageRoutes(app, service);
+  t.after(() => app.close());
+
+  const run = await runs.begin('chat', runId(), 'alpha', managed);
+
+  await fs.writeFile(path.join(run.directory, 'tmp', 'list.txt'), 'текст');
+  await run.finish();
+
+  const { limits } = await service.projectSettings('alpha');
+  const policy = limits.policy;
+
+  assert.equal(policy.temporaryHours, 24);
+  assert.equal(policy.resultDays, 90);
+  assert.equal(policy.warnGiB, 10);
+
+  for (const fields of [
+    { enabled: 'true' }, { highGiB: 60 }, { resultDays: 2.5 }, { unknown: 9 }, { freeGiB: -1 },
+  ]) {
+    const invalid = await post('limits', { ...limits, policy: { ...policy, ...fields } });
+
+    assert.equal(invalid.statusCode, 400, invalid.body);
+  }
+
+  const saved = await post('limits', { ...limits, policy: { ...policy, resultDays: 60 } });
+
+  assert.equal(saved.json().limits.policy.resultDays, 60);
+  assert.equal((await post('previews', { grouped: 'true' })).statusCode, 400);
+  assert.equal((await post('previews', { compare: true, grouped: true })).statusCode, 400);
+
+  const preview = await post('previews', { grouped: true });
+  const page = await finished(service, preview.json().operationId, owner);
+  const item = page.rows.find((row) => row.run.managed);
+  const selection = {
+    previewId: page.operation.id,
+    mode: 'runs',
+    action: 'temporary',
+    runIds: [item.run.id],
+  };
+  const folderUrl = url + '/folder?previewId=' + selection.previewId
+    + '&run=' + item.run.id + '&relative=tmp';
+
+  assert.equal((await app.inject(folderUrl)).statusCode, 403);
+  assert.equal((await app.inject({ url: folderUrl, headers: foreign })).statusCode, 409);
+  assert.equal((await app.inject({ url: folderUrl, headers: session })).json().entries[0].name, 'list.txt');
+  assert.equal((await post('estimate', selection, foreign)).statusCode, 409);
+  assert.equal((await post('estimate', selection)).json().files, 1);
+  assert.equal((await post('estimate', { ...selection, runIds: ['1'] })).statusCode, 400);
+  assert.equal((await post('cleanups', selection)).statusCode, 409);
+  assert.equal((await post('cleanups', { ...selection, fileIds: [1] })).statusCode, 400);
+  assert.equal((await post('cleanups', { ...selection, acceptLoss: 'true' })).statusCode, 400);
+
+  const confirmed = await post('cleanups', { ...selection, acceptLoss: true });
+  const result = await finished(service, confirmed.json().operationId, owner);
+
+  assert.equal(result.operation.action, 'temporary');
+  assert.equal(result.operation.status, 'done');
+  assert.equal((await post('estimate', selection)).statusCode, 409);
+  assert.equal((await app.inject({ url: folderUrl, headers: session })).statusCode, 409);
+});
+
+test('оценка и удаление общих временных файлов не зависят от отложенного выделения блоков', linux,
+  async (t) => {
+    const { runs, service } = await fixture(t);
+    const first = await runs.begin('same', runId(), 'alpha', managed);
+    const other = await runs.begin('same', runId(), 'alpha', managed);
+    const source = path.join(first.directory, 'tmp', 'first');
+    const linked = path.join(other.directory, 'tmp', 'second');
+
+    await fs.writeFile(source, Buffer.alloc(2 * 1024 ** 2, 1));
+    await fs.link(source, linked);
+    await first.finish();
+    await other.finish();
+
+    const page = await grouped(service);
+    const entries = page.rows.filter((row) => row.run.managed);
+    const choice = folderChoice(page, 'temporary', entries);
+    const total = await service.estimate(page.operation.id, 'owner', { projectId: 'alpha', choice });
+    const handle = await fs.open(source);
+
+    await handle.sync();
+    await handle.close();
+    assert.equal(total.occupied, total.reclaimable);
+    // На tmpfs у каталогов нулевые блоки, поэтому сравнение не строгое.
+    assert.ok(total.occupied >= 2 * 1024 ** 2);
+    assert.ok(total.occupied < 4 * 1024 ** 2);
+    assert.equal(entries[0].run.chatBytes, entries[1].run.chatBytes);
+    assert.equal(entries[0].run.chatRuns, 2);
+
+    const result = await finished(service, await approve(service, page, choice));
+
+    assert.equal(result.operation.status, 'done');
+    assert.equal(result.operation.candidates, 2);
+    await assert.rejects(fs.access(source), { code: 'ENOENT' });
+    await assert.rejects(fs.access(linked), { code: 'ENOENT' });
+  });
+
+test('ротация уступает открытому предпросмотру и не присваивает заново созданную папку', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const now = Date.now();
+  const run = await runs.begin('chat', runId(), 'alpha', managed);
+  const temporary = path.join(run.directory, 'tmp');
+
+  await setPolicy(service, {});
+  await fs.writeFile(path.join(temporary, 'generated'), 'файл');
+  await run.finish(now);
+
+  const first = await grouped(service);
+
+  assert.equal(await runs.sweep(now + 2 * day), 0);
+  await fs.access(path.join(temporary, 'generated'));
+
+  const item = first.rows.find((row) => row.run.managed);
+  const choice = folderChoice(first, 'temporary', [item]);
+
+  await finished(service, await approve(service, first, choice));
+  await fs.mkdir(temporary);
+  await fs.writeFile(path.join(temporary, 'my.txt'), 'пользовательский файл');
+  assert.equal(await runs.sweep(now + 100 * day), 0);
+  await fs.access(path.join(temporary, 'my.txt'));
+
+  const next = await grouped(service);
+  const inspected = next.rows.find((row) => row.run.managed);
+
+  assert.equal(inspected.run.parts.other.files, 1);
+  assert.equal(inspected.run.actions.includes('temporary'), false);
+  assert.equal(inspected.run.actions.includes('remove'), true);
+});
+
+test('порог 80 ГиБ чистит самые старые общие кэши до 60 ГиБ и сохраняет результаты', linux, async (t) => {
+  const { runs, service } = await fixture(t);
+  const now = Date.now();
+  const records = [];
+  const gib = 1024 ** 3;
+
+  await setPolicy(service, { temporaryHours: 0 });
+
+  for (const index of [2, 0, 1]) {
+    const run = await runs.begin('chat', runId(), 'alpha', { environment: String(index) });
+
+    await fs.writeFile(path.join(run.cache, 'generated'), String(index));
+    await fs.writeFile(path.join(run.directory, 'results', 'important'), 'защищён');
+    await run.finish(now - index * day);
+    records[index] = run;
+  }
+
+  // Увеличиваем только численную оценку занятого места. Реальное удаление
+  // проходит по полному пути со сверкой, блокировкой и карантином в фикстуре.
+  const preview = runs.previewStorage.bind(runs);
+  const apply = runs.applyStorage.bind(runs);
+
+  t.mock.method(runs, 'previewStorage', (input, publish) => preview(input, (row) => {
+    if (row.run?.sharedCache) {
+      row.plan.folder.snapshot.parts.cache.bytes = 29 * gib;
+    }
+
+    publish(row);
+  }));
+  t.mock.method(runs, 'applyStorage', async (...args) => {
+    const result = await apply(...args);
+
+    if (args[1].folder.row.sharedCache && !result.reason) {
+      result.bytes = 29 * gib;
+    }
+
+    return result;
+  });
+
+  assert.equal(await runs.sweep(now), 0);
+  assert.equal(runs.maintenance.pressure, true);
+  assert.ok(runs.maintenance.eligibleBytes >= 87 * gib);
+  assert.ok(runs.maintenance.removedBytes >= 29 * gib);
+  assert.ok(runs.maintenance.remainingBytes >= 58 * gib && runs.maintenance.remainingBytes <= 60 * gib);
+  assert.equal(runs.maintenance.shortfall, false);
+  await assert.rejects(fs.access(records[2].cache), { code: 'ENOENT' });
+  await fs.access(records[1].cache);
+  await fs.access(records[0].cache);
+
+  for (const run of records) {
+    await fs.access(path.join(run.directory, 'results', 'important'));
+  }
+});
+
+test('рабочая копия другого проекта блокирует просмотр и удаление даже при поздней регистрации',
+  linux, async (t) => {
+    const { runs, service, options, project, repo } = await fixture(t);
+    const run = await runs.begin('chat', runId(), 'alpha');
+    const actual = path.join(run.directory, 'nested');
+    const alias = path.join(repo, 'alias');
+
+    await fs.mkdir(actual);
+    await fs.writeFile(path.join(actual, 'work'), 'сохранить');
+    await fs.symlink(actual, alias);
+    await run.finish();
+
+    const before = await grouped(service);
+    const selected = folderChoice(before, 'remove');
+    const id = before.operation.id;
+
+    options.projects = async () => [project, { id: 'another', repos: [{ dir: alias }] }];
+    await assert.rejects(service.browse(id, 'owner', 'alpha', selected.runIds[0], '', 0),
+      { code: 'changed' });
+    await assert.rejects(approve(service, before, selected), { code: 'changed' });
+
+    const after = await grouped(service);
+
+    assert.equal(after.rows[0].reason, 'current');
+    assert.equal(after.operation.candidates, 0);
+    assert.equal((await review(service)).operation.candidates, 0);
+    assert.equal(await fs.readFile(path.join(actual, 'work'), 'utf8'), 'сохранить');
+  });
+
+test('запись рабочей копии после подтверждения сохраняет файлы при повторной сверке', linux, async (t) => {
+  const { runs, options, project, service } = await fixture(t);
+  const run = await runs.begin('chat', runId(), 'alpha');
+  const work = path.join(run.directory, 'working');
+
+  await fs.writeFile(work, 'проект');
+  await run.finish();
+
+  const page = await grouped(service);
+  const original = runs.applyStorage.bind(runs);
+
+  t.mock.method(runs, 'applyStorage', async (...args) => {
+    options.projects = async () => [project, { id: 'later', repos: [{ dir: run.directory }] }];
+
+    return original(...args);
+  });
+
+  const result = await finished(service, await approve(service, page, folderChoice(page, 'remove')));
+
+  assert.equal(result.rows[0].reason, 'changed');
+  assert.equal(await fs.readFile(work, 'utf8'), 'проект');
+});
+
+test('защита рабочей копии другого проекта и остановка при смене политики', linux, async (t) => {
+  const { runs, service, options } = await fixture(t);
+  const now = Date.now();
+  const run = await runs.begin('chat', runId(), 'alpha', managed);
+  const file = path.join(run.directory, 'tmp', 'working');
+
+  await setPolicy(service, {});
+  await fs.writeFile(file, 'сохранить');
+  await run.finish(now);
+  options.projects = async () => [{ id: 'another', repos: [{ dir: path.dirname(file) }] }];
+  assert.equal(await runs.sweep(now + day), 0);
+  await fs.access(file);
+
+  const original = runs.applyStorage.bind(runs);
+
+  options.projects = async () => [];
+  t.mock.method(runs, 'applyStorage', async (...args) => {
+    await setPolicy(service, { enabled: false });
+
+    return original(...args);
+  });
+  assert.equal(await runs.sweep(now + day), 0);
+  await fs.access(file);
+});
+
+/**
+ * Новый потребитель того же сервиса входит с обычной локальной сессией.
+ * Фикстура проверяет HTTP без реального каталога, окна и запущенной службы.
+ */
+async function folderApi(t) {
+  const box = await fixture(t);
+  const { service } = box;
+  const app = fastify();
+  const base = STORAGE_API + '/folders';
+  const owner = sha256('session:terminal');
+
+  app.addHook('onRequest', async (request) => {
+    request.authKind = request.headers.cookie ? 'session' : 'cli';
+  });
+  registerStorageRoutes(app, service);
+  t.after(() => app.close());
+
+  const request = (name, payload, session = 'terminal') => app.inject({
+    method: payload ? 'POST' : 'GET',
+    url: base + name,
+    headers: session ? { cookie: 'grigdesk_sid=' + session } : {},
+    payload,
+  });
+
+  /**
+   * После приёма идентификатора опрашиваем общую операцию, не полагаясь
+   * на мгновенное завершение сканирования или на порядок элементов на диске.
+   */
+  async function job(name, payload) {
+    const response = await request(name, payload);
+
+    assert.equal(response.statusCode, 202, response.body);
+
+    return finished(service, response.json().operationId, owner);
+  }
+
+  return {
+    ...box,
+    app,
+    owner,
+    request,
+    job,
+  };
+}
+
+test('сервис папок проверяет параметры до создания снимка и копирует список имён',
+  linux, async (t) => {
+    const { runs, service } = await fixture(t);
+    const first = await runs.begin('work', runId(), 'alpha');
+    const second = await runs.begin('work', runId(), 'alpha');
+
+    await first.finish();
+    await second.finish();
+
+    const original = path.basename(first.directory);
+    const runNames = [original];
+    const request = {
+      scope: 'runs',
+      projectId: 'alpha',
+      runNames,
+    };
+    const started = service.previewFolders(request, 'owner');
+
+    runNames[0] = path.basename(second.directory);
+    request.projectId = null;
+
+    const id = await started;
+    const page = await finished(service, id);
+
+    assert.deepEqual(page.rows.map((item) => item.path), ['chat-runs/projects/alpha/' + original]);
+
+    for (const bad of [
+      { scope: 'topics', olderThanMs: 0 },
+      { scope: 'topics', keepGenerations: -1 },
+      { scope: 'runs', olderThanMs: Number.NaN },
+      { scope: 'runs', runNames: null },
+      { scope: 'runs', runNames: [original, original] },
+    ]) {
+      await assert.rejects(service.previewFolders(bad, 'other'), { code: 'invalid-selection' });
+    }
+
+    await service.releaseFolders(id, 'owner');
+    await fs.access(first.directory);
+    await fs.access(second.directory);
+  });
+
+test('CTL хранит на сервере выбор запусков с проектом и без проекта, сверяет код и владельца',
+  linux, async (t) => {
+    const { runs, job, request, owner, service, artifacts } = await folderApi(t);
+
+    assert.equal((await request('', undefined, '')).statusCode, 403);
+
+    const info = (await request('')).json();
+
+    assert.equal(info.artifacts, artifacts);
+    assert.deepEqual(info.projects, [{ id: 'alpha', title: 'Первый проект' }]);
+    assert.equal(info.format, 1);
+
+    const a = await runs.begin('work', runId(), 'alpha', managed);
+    const b = await runs.begin('work', runId(), null, managed);
+    const temp = path.join(a.directory, 'tmp', 'test');
+
+    runs.chatCatalog = async () => [{ id: 'work', title: 'Сборка' }];
+    await fs.writeFile(temp, Buffer.alloc(8192, 1));
+    await fs.link(temp, path.join(b.directory, 'tmp', 'other'));
+    await a.finish();
+    await b.finish();
+
+    const view = await job('/previews', { scope: 'runs' });
+    const previewId = view.operation.id;
+    const entries = view.rows.filter((row) => row.run?.managed);
+
+    assert.equal(entries.length, 2);
+    assert.equal(view.operation.scope, 'runs');
+    assert.ok(entries.every((item) => item.run.title === 'Сборка'));
+    assert.equal(new Set(entries.map((item) => item.run.chat)).size, 2);
+    assert.equal(new Set(entries.map((item) => item.run.id)).size, 2);
+    assert.equal(entries.filter((item) => item.run.projectId === 'alpha').length, 1);
+    await assert.rejects(service.confirm(previewId, owner), { code: 'stale-preview' });
+
+    const ids = entries.map((item) => item.run.id);
+    const choice = {
+      previewId,
+      action: 'temporary',
+      ids,
+    };
+    const plan = (await request('/estimate', choice)).json();
+
+    assert.equal(plan.occupied, plan.reclaimable);
+    assert.ok(plan.reclaimable >= 8192);
+    assert.match(plan.confirmation, /^[a-f0-9]{64}$/u);
+    assert.equal((await request('/estimate', choice, 'foreign')).statusCode, 409);
+
+    const approval = {
+      ...choice,
+      confirmation: plan.confirmation,
+      acceptLoss: true,
+    };
+
+    for (const change of [{ action: 'remove' }, { ids: [ids[0]] }, { acceptLoss: false }]) {
+      assert.equal((await request('/cleanups', { ...approval, ...change })).statusCode, 409);
+    }
+
+    await fs.access(temp);
+
+    const result = await job('/cleanups', approval);
+
+    assert.equal(result.operation.status, 'done');
+    assert.equal(result.operation.bytes, plan.reclaimable);
+    assert.equal((await request('/cleanups', approval)).json().operationId, result.operation.id);
+    await assert.rejects(fs.access(temp), { code: 'ENOENT' });
+    await fs.access(path.join(a.directory, 'results'));
+    await fs.access(path.join(b.directory, 'results'));
+  });
+
+test('CTL ограничивает запуск паспортом, сроком или областью без проекта и отвергает лишние поля',
+  linux, async (t) => {
+    const { runs, job, request, project, owner, service } = await folderApi(t);
+    const first = await runs.begin('x', runId(), 'alpha');
+    const second = await runs.begin('x', runId(), null);
+
+    await first.finish(Date.now() - 3 * day);
+    await second.finish();
+
+    for (const payload of [
+      {}, { scope: 'all' }, { scope: 'topics', projectId: 'alpha' },
+      { scope: 'runs', projectId: '../../alpha' }, { scope: 'runs', keepGenerations: 2 },
+      { scope: 'runs', olderThanMs: '1' }, { scope: 'runs', olderThanMs: null },
+      { scope: 'runs', runNames: [] }, { scope: 'runs', runNames: [1] },
+      { scope: 'runs', runNames: ['../victim'] }, { scope: 'runs', runNames: runId() },
+      { scope: 'runs', runNames: Array(2).fill(runId()) }, { scope: 'topics', runNames: [runId()] },
+      { scope: 'topics', keepGenerations: -1 }, { scope: 'topics', extra: 'x' },
+    ]) {
+      assert.equal((await request('/previews', payload)).statusCode, 400, JSON.stringify(payload));
+    }
+
+    const alone = await job('/previews', { scope: 'runs', projectId: null });
+
+    assert.equal(alone.rows.length, 1);
+    assert.equal(alone.rows[0].path, 'chat-runs/' + path.basename(second.directory));
+
+    const aged = await job('/previews', { scope: 'runs', olderThanMs: day });
+
+    assert.equal(aged.operation.candidates, 1);
+    assert.equal(aged.rows[1].reason, 'young');
+
+    await fs.writeFile(path.join(first.directory, 'unrelated'), 'test');
+
+    const runNames = [path.basename(second.directory)];
+    const exact = await job('/previews', { scope: 'runs', runNames });
+
+    assert.equal(exact.rows.length, 1);
+    assert.equal(exact.rows[0].path, alone.rows[0].path);
+    assert.equal(exact.operation.scannedFiles, 0);
+
+    const page = await job('/previews', { scope: 'runs', projectId: 'alpha' });
+
+    assert.equal(page.rows.length, 1);
+
+    const previewId = page.operation.id;
+    const ids = [page.rows[0].run.id];
+    const choice = {
+      previewId,
+      action: 'pin',
+      ids,
+    };
+    const plan = (await request('/estimate', choice)).json();
+
+    for (const fields of [
+      { ids: ['1'] }, { ids: [] }, { ids: [0] }, { ids: [1, 1] }, { ids: [999] },
+      { ids: ids[0] }, { path: 'victim' }, { action: 'typo' }, { action: 'temporary' },
+    ]) {
+      assert.equal((await request('/estimate', { ...choice, ...fields })).statusCode, 400);
+    }
+
+    await assert.rejects(service.confirm(previewId, owner, {
+      projectId: 'alpha',
+      choice: {
+        mode: 'runs',
+        action: 'pin',
+        runIds: ids,
+      },
+    }), { code: 'stale-preview' });
+    project.revision++;
+
+    const response = await request('/cleanups', { ...choice, confirmation: plan.confirmation });
+
+    assert.equal(response.statusCode, 409);
+    await assert.rejects(fs.access(path.join(first.directory, '.keep')), { code: 'ENOENT' });
+  });
+
+test('CTL старые темы проходят общую проверку и удаляются только по выбору из свежего снимка',
+  linux, async (t) => {
+    const { artifacts, job, request, service, owner, project } = await folderApi(t);
+    const a = await oldTree(artifacts, 'build-one', 'yarn.lock');
+    const b = await oldTree(artifacts, 'build-two');
+    const keep = await oldTree(artifacts, 'saved', '.keep');
+    const busy = await oldTree(artifacts, 'working', '.git');
+    const projectRoot = await oldTree(artifacts, 'repository');
+    const chat = await oldTree(artifacts, 'chat-runs');
+
+    project.repos.push({
+      key: 'other',
+      dir: projectRoot,
+      exists: true,
+    });
+
+    /**
+     * Повторный запуск получает новый идентификатор просмотра. Код выбранной
+     * папки можно сравнивать между запусками независимо от порядка строк.
+     */
+    const review = async () => {
+      const view = await job('/previews', {
+        scope: 'topics',
+        olderThanMs: day,
+        keepGenerations: 3,
+      });
+
+      assert.equal(view.operation.scope, 'topics');
+      assert.equal(view.operation.candidates, 2);
+
+      for (const dir of [keep, busy, projectRoot, chat]) {
+        assert.equal(view.rows.find((row) => row.path === path.basename(dir))?.status, 'skipped');
+      }
+
+      const first = view.rows.find((row) => row.path === 'build-one');
+      const choice = {
+        previewId: view.operation.id,
+        action: 'remove',
+        ids: [first.topicId],
+      };
+
+      await assert.rejects(service.confirm(view.operation.id, owner), { code: 'stale-preview' });
+      assert.equal((await request('/estimate', { ...choice, action: 'cache' })).statusCode, 400);
+
+      const estimate = (await request('/estimate', choice)).json();
+
+      assert.match(estimate.confirmation, /^[0-9a-f]{64}$/u);
+
+      return {
+        ...choice,
+        confirmation: estimate.confirmation,
+        acceptLoss: true,
+      };
+    };
+    const initial = await review();
+    const stable = await review();
+
+    assert.equal(initial.confirmation, stable.confirmation);
+    await fs.writeFile(path.join(a, 'yarn.lock'), 'новый файл');
+    await fs.utimes(path.join(a, 'yarn.lock'), old, old);
+
+    const changed = await review();
+
+    assert.notEqual(changed.confirmation, initial.confirmation);
+    assert.equal((await request('/cleanups', {
+      ...changed, confirmation: initial.confirmation,
+    })).statusCode, 409);
+
+    const result = await job('/cleanups', changed);
+
+    assert.equal(result.operation.status, 'done');
+    assert.equal(result.operation.candidates, 1);
+    await assert.rejects(fs.access(a), { code: 'ENOENT' });
+
+    for (const dir of [b, keep, busy, projectRoot, chat]) {
+      await fs.access(dir);
+    }
+  });
+
+test('CTL освобождает свой просмотр при отмене и возобновляет обслуживание', linux, async (t) => {
+  const { job, runs, request, artifacts, service, owner } = await folderApi(t);
+  const target = await oldTree(artifacts, 'preserve');
+  const view = await job('/previews', { scope: 'topics' });
+  const previewId = view.operation.id;
+
+  assert.equal((await runs.maintenanceGuard())(target), true);
+  assert.equal((await request('/release', { previewId }, 'foreign')).statusCode, 409);
+  assert.equal((await request('/release', { previewId })).statusCode, 200);
+  assert.equal((await runs.maintenanceGuard())(target), false);
+  await assert.rejects(service.page(previewId, 0, owner), { code: 'not-found' });
+  await fs.access(target);
+
+  const web = await service.previewJob({ cacheDays: 7 }, owner);
+
+  await finished(service, web, owner);
+  assert.equal((await request('/release', { previewId: web })).statusCode, 409);
+  assert.equal((await runs.maintenanceGuard())(target), true);
+});
+
+test('CTL считает общие блоки старых сборок один раз и сохраняет внешнюю жёсткую ссылку',
+  linux, async (t) => {
+    const { artifacts, job, request, repo } = await folderApi(t);
+    const a = await oldTree(artifacts, 'build-a');
+    const b = await oldTree(artifacts, 'build-b');
+    const duplicate = path.join(a, 'payload');
+    const external = path.join(repo, 'outside');
+
+    await fs.writeFile(duplicate, Buffer.alloc(65536, 1));
+    await fs.link(duplicate, path.join(b, 'duplicate'));
+    await fs.link(duplicate, path.join(a, 'duplicate'));
+    await fs.link(path.join(b, 'payload'), external);
+    await fs.utimes(duplicate, old, old);
+    await fs.utimes(a, old, old);
+    await fs.utimes(b, old, old);
+    await oldTree(artifacts, 'saved', 'output.png');
+
+    const view = await job('/previews', { scope: 'topics' });
+    const previewId = view.operation.id;
+    const ids = view.rows.filter((row) => row.topicId).map((row) => row.topicId);
+    const choice = {
+      previewId,
+      action: 'remove',
+      ids,
+    };
+    const plan = (await request('/estimate', choice)).json();
+    const single = (await request('/estimate', { ...choice, ids: ids.slice(0, 1) })).json();
+
+    assert.equal(view.rows.find((row) => row.path === 'saved').reason, 'protected-media');
+    assert.equal(ids.length, 2);
+    assert.ok(plan.reclaimable >= single.reclaimable + 65536);
+    assert.equal(view.operation.bytes, plan.reclaimable);
+
+    const result = await job('/cleanups', {
+      ...choice,
+      confirmation: plan.confirmation,
+      acceptLoss: true,
+    });
+
+    assert.equal(result.operation.status, 'done');
+    assert.equal(result.operation.bytes, plan.reclaimable);
+    assert.equal(await fs.readFile(external, 'utf8'), 'payload');
+    await assert.rejects(fs.access(a), { code: 'ENOENT' });
+    await assert.rejects(fs.access(b), { code: 'ENOENT' });
+  });

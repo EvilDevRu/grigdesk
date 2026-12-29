@@ -9,6 +9,26 @@
         <strong>{{ summary.machine }}</strong>
         <div>{{ t('core.storageDataPath') }} <code>{{ summary.dataHome }}</code></div>
         <div>{{ t('core.storageArtifactPath') }} <code>{{ summary.artifacts }}</code></div>
+        <div v-if="summary.maintenance" class="storage-muted" data-maintenance>
+          {{ t('core.storeMaintenance', {
+            time: time(summary.maintenance.at),
+            count: number(summary.maintenance.cleaned),
+            size: size(summary.maintenance.removedBytes),
+          }) }}
+          {{ t('core.storageIssues', {
+            skipped: number(summary.maintenance.skipped),
+            errors: number(summary.maintenance.errors),
+          }) }}
+          <div v-if="summary.maintenance.pressure">
+            {{ t('core.storePressure', {
+              before: size(summary.maintenance.eligibleBytes),
+              after: size(summary.maintenance.remainingBytes),
+            }) }}
+          </div>
+          <UiInlineMessage v-if="summary.maintenance.shortfall" tone="warning">
+            {{ t('core.storeShortfall') }}
+          </UiInlineMessage>
+        </div>
         <div v-if="summary.inventory?.dataDisk && !summary.inventory.stale" class="storage-muted">
           {{ t('core.storageDataFree', { size: size(summary.inventory.dataDisk.freeBytes) }) }}
         </div>
@@ -80,9 +100,7 @@
           <p v-else-if="showConfirm">{{ t('core.storageEmpty') }}</p>
           <p v-else>
             {{ statusLabels[operation.status] }}
-            {{ operation.pins && operation.pins === operation.candidates
-              ? t('core.storagePinned', { count: number(operation.pins) })
-              : t('core.storageDeleted', { count: number(operation.candidates), size: size(operation.bytes) }) }}
+            {{ storageResult(operation) }}
           </p>
           <p v-if="operation.images">
             {{ t('core.storageImages', { count: number(operation.images) }) }}
@@ -148,7 +166,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 
-import { number, reasonText, size, time } from './storageLabels.ts';
+import { number, reasonText, size, storageResult, storageRowResult, time } from './storageLabels.ts';
 import { projectStorageAction } from './projectStorageAction.ts';
 import type {
   StorageOperation, StorageOperationPage, StorageRow, StorageSelection, StorageSummary,
@@ -196,7 +214,8 @@ const isPinOnlyPreview = computed(() => showConfirm.value && !!operation.value?.
 const otherRows = computed(() => rows.value.filter((row) =>
   row.status === 'error' || row.status === 'skipped'));
 const visibleRows = computed(() => showSkipped.value ? rows.value : rows.value.filter((row) =>
-  row.status === 'candidate' || row.status === 'deleted' || row.status === 'pinned'));
+  row.status === 'candidate' || row.status === 'deleted' || row.status === 'pinned'
+  || row.status === 'unpinned'));
 const canPreview = computed(() => !!summary.value && !isWorking.value && !pending.value
   && (runs.value || caches.value) && (!runs.value || allRuns.value || validDays(runDays.value))
   && (!caches.value || validDays(cacheDays.value)));
@@ -237,16 +256,12 @@ function rowText(row: StorageRow) {
     return reasonText(row.reason);
   }
 
-  if (row.pinOnly) {
-    return row.status === 'pinned' ? t('core.storageRowPinned') : t('core.storageRowPin');
+  if (row.status !== 'candidate') {
+    return storageRowResult(row, operation.value);
   }
 
-  if (row.status === 'deleted') {
-    if (row.retain && operation.value?.project) {
-      return t('core.storePartialRow');
-    }
-
-    return row.retain ? t('core.storageRowKept') : t('core.storageRowDeleted');
+  if (row.pinOnly) {
+    return t('core.storageRowPin');
   }
 
   return row.retain ? t('core.storageRowRetain') : t('core.storageRowRemove');

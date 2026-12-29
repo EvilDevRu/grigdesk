@@ -40,7 +40,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Getting started, the swift logo and title bar glow, navigation and menus](getting-started.md)
 - [Installing the application](installation.md)
 - [Updates and rollback](updates.md)
-- [Data, data folder layout, backups and cleanup without blocking young data](data-and-backups.md)
+- [Data, backups, retention and chat run cleanup in the app and terminal](data-and-backups.md)
 - [Conversations with agents: updating, clearing a chat and recovering replies](chats.md)
 - [Conversation memory and context](chat-context.md)
 - [Conversation working folder and worktree selection in Qt](chat-workdir.md)

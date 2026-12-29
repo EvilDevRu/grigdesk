@@ -840,7 +840,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const stopRotation = new AbortController();
     let rotation: Promise<void> | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
+    let pending: ReturnType<typeof setTimeout> | undefined;
     const rotate = () => {
+      if (stopRotation.signal.aborted) {
+        return;
+      }
+
       rotation ??= artifactRuns.sweep(Date.now(), stopRotation.signal).then((errors) => {
         if (errors) {
           fastify.log.warn({ errors }, 'чат: часть просроченных артефактов осталась до следующей ротации');
@@ -854,17 +859,25 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       });
     };
 
-    // Первая ротация — сразу (в фоне, не в onReady: тестовые приложения могут
-    // не вызывать ready до первого запроса), дальше — суточный тик.
-    setImmediate(() => rotate());
+    // Серия коротких ходов требует одного замера. Плановая проверка сроков
+    // нужна и машине, на которой давно не открывали чат.
+    artifactRuns.onManagedFinish = () => {
+      pending ??= setTimeout(() => {
+        pending = undefined;
+        rotate();
+      }, 5 * 60 * 1000).unref();
+    };
+    setImmediate(rotate);
 
     fastify.addHook('onReady', async () => {
       rotate();
-      timer = setInterval(rotate, 24 * 60 * 60 * 1000);
+      timer = setInterval(rotate, 60 * 60 * 1000);
       timer.unref();
     });
     fastify.addHook('onClose', async () => {
       clearInterval(timer);
+      clearTimeout(pending);
+      artifactRuns.onManagedFinish = undefined;
       stopRotation.abort();
       await rotation;
     });
@@ -929,6 +942,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   });
 
   fastify.addHook('onClose', async () => history.closeCatalog());
+
+  if (artifactRuns) {
+    // Названия берём из текущего каталога лишь для ручного просмотра.
+    // В реестре запуска остаётся прежняя обезличенная привязка к чату.
+    artifactRuns.chatCatalog = () => history.webCatalog();
+  }
 
   const projectWorkspaces = new ChatProjectWorkspaces(config.chatsDir);
   const chatBrowserOwners = createChatBrowserOwnerSource({ history, trustedProject: trustedWorkProject });
@@ -4097,9 +4116,30 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const runId = `run-${randomUUID()}`;
     const workProjectId = await trustedWorkProject(id, target.record?.workdir);
 
+    const normalizedMode = executor?.normalizePermissionMode?.(wantMode);
+
+    if (normalizedMode && !normalizedMode.ok) {
+      return channel.refuse(400, {
+        error: 'invalid_permission_mode',
+        message: normalizedMode.message,
+      });
+    }
+
+    const permissionMode = normalizedMode?.ok
+      ? normalizedMode.mode : await allowedMode(executor, wantMode);
+
+    if (modeSelection !== undefined && !isChatModeSelection(modeSelection)) {
+      return channel.refuse(400, {
+        error: 'invalid_permission_mode',
+        message: 'Некорректный маркер выбора режима.',
+      });
+    }
+
     if (!plan && !slash && artifactsReady) {
       try {
-        artifactRun = await artifactRuns?.begin(chatKey || '', runId, workProjectId) ?? null;
+        const environment = JSON.stringify([workspace.workspaceKey, target.provider, permissionMode]);
+
+        artifactRun = await artifactRuns?.begin(chatKey || '', runId, workProjectId, { environment }) ?? null;
       } catch (error) {
         if (error instanceof StorageBudgetError) {
           return channel.refuse(507, { error: error.code, message: error.message });
@@ -4150,6 +4190,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           ),
           outputDir,
           !!artifactRun,
+          artifactRun?.cache,
         ),
         wantsTitle,
       );
@@ -4157,25 +4198,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     // authorization surface и не даёт ни cwd, ни fallback permission mode.
     if (!plan && !slash && opts.help) {
       fullMessage = withHelpHint(fullMessage ?? '');
-    }
-
-    const normalizedMode = executor?.normalizePermissionMode?.(wantMode);
-
-    if (normalizedMode && !normalizedMode.ok) {
-      return channel.refuse(400, {
-        error: 'invalid_permission_mode',
-        message: normalizedMode.message,
-      });
-    }
-
-    const permissionMode = normalizedMode?.ok
-      ? normalizedMode.mode : await allowedMode(executor, wantMode);
-
-    if (modeSelection !== undefined && !isChatModeSelection(modeSelection)) {
-      return channel.refuse(400, {
-        error: 'invalid_permission_mode',
-        message: 'Некорректный маркер выбора режима.',
-      });
     }
 
     if (!executor) {
@@ -4664,13 +4686,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         }, { once: true });
       }
 
-      artifactRun?.watch?.((problem) => {
-        if (!ac.signal.aborted) {
-          storageStop.problem = problem;
-          ac.abort();
-        }
-      });
-
       // Живой показ шага: служебный маркер заголовка не виден ни в ленте, ни после F5,
       // копия в activeRuns нужна окну, открытому ПОСРЕДИ хода. Окно скользящее, как у
       // sink: раньше здесь копились первые 400 шагов, и после F5 длинный ход показывал
@@ -4694,6 +4709,17 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           step: visibleStep,
         });
       };
+
+      artifactRun?.watch?.((problem) => {
+        if (!ac.signal.aborted) {
+          storageStop.problem = problem;
+          ac.abort();
+        }
+      }, (limit) => publishStep({
+        k: 'note',
+        text: `Артефакты запуска достигли ${limit} ГиБ. Проверь место в хранилище проекта.`,
+        at: Date.now(),
+      }));
 
       if (!plan && !slash && chatKey) {
         // Сервер сам вклеивает выжимку в prompt и потребляет pendingSeed: лента
@@ -4931,7 +4957,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
               return port.deliver({
                 ...input,
-                text: withChatImageHint(text, outputDir, !!artifactRun),
+                text: withChatImageHint(text, outputDir, !!artifactRun, artifactRun?.cache),
                 ...(images.length ? { images } : {}),
               });
             },
@@ -5346,6 +5372,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // сливается в запись блока по assistantMessageId, дубля не возникает.
       assistantOutputSealed = true;
 
+      artifactRun?.protectLinks(String(out.reply ?? ''));
+
       const explicitFinalId = String((out as Record<string, unknown>).assistantMessageId || '');
       const finalBlock = explicitFinalId
         ? assistantPublisher.get(runId, explicitFinalId)
@@ -5624,6 +5652,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // для всех исполнителей сразу, иначе окно держало бы «Пишет…» до перезагрузки.
       // До finish(): слив остановки сразу после него сверяет activeRuns, лишнее ожидание
       // между ними выдало бы законченный ход за зависший.
+      if (artifactRun) {
+        for (const block of assistantPublisher.byRun(runId)) {
+          artifactRun.protectLinks(block.text);
+        }
+      }
+
       await assistantPublisher.settleRun(runId).catch(() => {});
       await artifactRun?.finish().catch(() => {
         fastify.log.warn('чат: срок хранения артефактов запуска не начался после ошибки записи');

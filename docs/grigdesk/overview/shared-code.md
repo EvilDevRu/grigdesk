@@ -172,6 +172,10 @@
 | `qwen/tokenLimits.ts` | `qwenRequestBudget` задаёт [бюджет Harness] по лимитам модели, усилию и конвейеру |
 | `server/src/lib/chat/visionModel.ts` | Выбор vision-модели из живого каталога провайдера по `inputModalities`: первая чат-пригодная запись, без модели в UI |
 | `server/src/lib/chat/visionRoots.ts:chatVisionRoots` | Корни vision-инструмента: рабочая область разговора, вложения и только собственные артефакты запусков; общая папка артефактов прав чтения не даёт |
+| `shared/runtime/storageCleanup.ts` | Контракты [хранилища проекта](../server/project-storage.md), действия, предел выбора, пороги и расчёт свободного места для хода |
+| `shared/node/storageFolders.ts` | Проверка и удаление тем и запусков по дескрипторам, учёт общих inode при выборе через окно, ctl и автоочистке |
+| `shared/node/artifactLocks.ts` | Блокировки сборок, проверка владельцев, исключения для файлов зависимостей и защита связанных ворктри |
+| `server/src/lib/storageCleanup.ts` | [Общий сервис окна и ctl](../server/storage-cleanup.md), снимки, расчёт, проверка подтверждения, исполнение и журнал |
 | `server/src/lib/qwen/workspace.ts:resolveQwenWorkspace` | Общая для адаптера и runtime проверка физических рабочих корней Qwen, сортировка и удаление повторов, отказ корня внутри скрываемых `.env`/`.qwen` |
 | `server/src/lib/qwen/steps.ts:createQwenSteps`, `createQwenTextSteps` | Раздельные буферы участников, parent инструментов, id смыслового блока и однократный flush при границе/выходе; общий `foldChatSteps` отображает legacy-дельты по capability адаптера |
 | `browser/browserTabs.ts`, `browser/browserProtocol.ts`, `browser/pageSnapshot.ts` | Общие эпохи доступа, таймер простоя, изолированный мир страницы и DOM-команды Chromium и Electron |

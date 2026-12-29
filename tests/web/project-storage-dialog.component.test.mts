@@ -3,6 +3,7 @@ process.env.NODE_ENV = 'test';
 import assert from 'node:assert/strict';
 import { after, test, type TestContext } from 'node:test';
 
+import { DEFAULT_STORAGE_POLICY } from '../../shared/runtime/storageCleanup.ts';
 import { compileVue, webFile } from './helpers/compile-vue.js';
 import { createUiBrowser } from './helpers/ui-components.js';
 
@@ -29,8 +30,11 @@ after(async () => browser.close());
  * Двойник HTTP отделяет просмотр от удаления. Серверный номер файла
  * намеренно не совпадает с его индексом на текущей странице.
  */
-function apiFixture() {
+function apiFixture(grouped = false) {
   const calls: Array<{ url: string; data: Record<string, unknown> }> = [];
+  let temporaryUnavailable = true;
+  let deepDelay: Promise<void> | undefined;
+  let releaseDeep: (() => void) | undefined;
   const settings = {
     id: 'demo',
     title: 'Демо',
@@ -38,6 +42,7 @@ function apiFixture() {
     reservedBytes: gib,
     projectReservedBytes: 0,
     limits: {
+      ...grouped ? { policy: { ...DEFAULT_STORAGE_POLICY } } : {},
       revision: 3,
       reserveGiB: 6,
       projectGiB: 12,
@@ -50,6 +55,7 @@ function apiFixture() {
     bytes: 11 * gib,
     folders: 3,
     compared: true,
+    grouped: false,
     indexedFiles: 12,
     copiedFiles: 1,
     copiedBytes: 2 * gib,
@@ -90,11 +96,49 @@ function apiFixture() {
       copy: { name: 'saved.blend', repo: 'app' },
     },
   };
+  const folders = [76, 31].map((id) => {
+    const part = {
+      files: 1,
+      occupied: 3 * gib,
+      reclaimable: gib,
+    };
+
+    return {
+      status: 'candidate',
+      path: 'run-' + id,
+      run: {
+        id,
+        ...part,
+        actions: ['remove', 'pin', 'temporary'],
+        managed: true,
+        title: 'Визуализация',
+        chat: 2,
+        chatBytes: 4 * gib,
+        chatRuns: 2,
+        finishedAt: Date.now(),
+        parts: {
+          results: part,
+          temporary: part,
+          cache: part,
+          other: part,
+        },
+      },
+    };
+  });
 
   return {
     calls,
     settings,
     operation,
+    delayNextDeep() {
+      deepDelay = new Promise((resolve) => {
+        releaseDeep = resolve;
+      });
+    },
+    releaseDeep() {
+      releaseDeep?.();
+      releaseDeep = undefined;
+    },
     /**
      * Фильтр применяется до нарезки страниц. Ответ после удаления возвращается
      * на тот же экран вместе с фактическим результатом серверной операции.
@@ -106,6 +150,53 @@ function apiFixture() {
 
       if (url === project) {
         return settings;
+      }
+
+      if (url.startsWith(project + '/folder?')) {
+        const query = new URL(url, 'http://localhost').searchParams;
+        const relative = query.get('relative');
+
+        assert.equal(query.get('previewId'), operation.id);
+        assert.equal(query.get('run'), '76');
+
+        if (relative === 'tmp') {
+          if (temporaryUnavailable) {
+            temporaryUnavailable = false;
+
+            throw new Error('Временная ошибка чтения папки');
+          }
+
+          return {
+            path: '/demo/run-76/tmp',
+            entries: [{ name: 'deep', directory: true }],
+            next: null,
+          };
+        }
+
+        if (relative === 'tmp/deep') {
+          if (deepDelay) {
+            const gate = deepDelay;
+
+            deepDelay = undefined;
+            await gate;
+          }
+
+          return {
+            path: '/demo/run-76/tmp/deep',
+            entries: [{
+              name: 'file.bin',
+              directory: false,
+              bytes: 1024,
+            }],
+            next: null,
+          };
+        }
+
+        return {
+          path: '/demo/run-76',
+          entries: [{ name: 'tmp', directory: true }],
+          next: null,
+        };
       }
 
       if (url.startsWith(root + '/operations/cleanup-1?')) {
@@ -121,6 +212,14 @@ function apiFixture() {
       }
 
       assert.ok(url.startsWith(root + '/operations/preview-1?'));
+
+      if (usage.grouped) {
+        return {
+          operation,
+          rows: folders,
+          next: null,
+        };
+      }
 
       const { searchParams } = new URL(url, 'http://localhost');
       const view = searchParams.get('view');
@@ -141,9 +240,18 @@ function apiFixture() {
       calls.push({ url, data });
 
       if (url === project + '/previews') {
-        usage.compared = data.compare !== false;
+        usage.grouped = !!data.grouped;
+        usage.compared = data.compare !== false && !usage.grouped;
         usage.copiedFiles = usage.compared ? 1 : 0;
         usage.copiedBytes = usage.compared ? 2 * gib : 0;
+      }
+
+      if (url === project + '/estimate') {
+        return {
+          files: 2,
+          occupied: 4 * gib,
+          reclaimable: data.action === 'pin' ? 0 : 4 * gib,
+        };
       }
 
       if (url === project + '/limits') {
@@ -159,8 +267,8 @@ function apiFixture() {
  * Диалог переносится в body как в приложении. Используются реальные кнопки,
  * поля, переключатели и события формы, подменены только HTTP-ответы.
  */
-async function setup(t: TestContext) {
-  const server = apiFixture();
+async function setup(t: TestContext, grouped = false) {
+  const server = apiFixture(grouped);
 
   Object.assign(globalThis, { __storageTest: server });
   browser.document.body.innerHTML = '<div id="mount"></div>';
@@ -197,6 +305,7 @@ async function setup(t: TestContext) {
     dialog,
     get,
     click,
+    server,
     calls: server.calls,
   };
 }
@@ -331,4 +440,121 @@ test('защита показывает дефицит квоты и сохра�
   assert.match(dialog.textContent, /Лимиты сохранены/u);
   await change('0');
   assert.doesNotMatch(dialog.textContent, /Лимиты сохранены/u);
+});
+
+test('группа чата открывает папку, согласует общие блоки и подтверждает только выбранную категорию',
+  async (t) => {
+    const { click, calls, dialog, get } = await setup(t, true);
+
+    await click('[data-runs]');
+    assert.deepEqual(calls[0], { url: project + '/previews', data: { grouped: true } });
+    assert.equal(dialog.querySelectorAll('[data-chat]').length, 1);
+    assert.match(dialog.textContent, /Визуализация/u);
+    assert.equal(get('[data-mode="full"]'), null);
+    await click('[data-browse="76"]');
+    assert.match(get('[data-run-browser]').textContent, /demo\/run-76/u);
+    await click('[data-all-shown]');
+    assert.equal(get('[data-next]').disabled, false);
+    await click('[data-action="temporary"]');
+    assert.equal(get('[data-next]').disabled, true);
+    await click('[data-mark-group="2"]');
+    await click('[data-next]');
+
+    const expected = {
+      mode: 'runs',
+      action: 'temporary',
+      runIds: [76, 31],
+      previewId: 'preview-1',
+    };
+
+    assert.deepEqual(calls[1], { url: project + '/estimate', data: expected });
+    assert.match(get('[data-run-estimate]').textContent, /Освободится около 4 ГиБ/u);
+    assert.equal(get('[data-delete]').disabled, true);
+    await click('[data-accept-loss]');
+    await click('[data-delete]');
+    assert.deepEqual(calls[2], {
+      url: project + '/cleanups',
+      data: { ...expected, acceptLoss: true },
+    });
+  });
+
+test('после ошибки просмотр повторяет запрос нужной подпапки и разрешает вернуться', async (t) => {
+  const { click, get } = await setup(t, true);
+
+  await click('[data-runs]');
+  await click('[data-browse="76"]');
+  await click('[data-folder="tmp"]');
+  await click('[data-folder-retry]');
+  assert.match(get('[data-run-browser]').textContent, /demo\/run-76\/tmp/u);
+  await click('[data-up]');
+  assert.ok(get('[data-folder="tmp"]'));
+});
+
+test('поздний ответ вложенной папки не подменяет переход на уровень выше', async (t) => {
+  const { click, get, server } = await setup(t, true);
+
+  await click('[data-runs]');
+  await click('[data-browse="76"]');
+  await click('[data-folder="tmp"]');
+  await click('[data-folder-retry]');
+  server.delayNextDeep();
+
+  // Двойная активация в одном такте: перерисовка ещё не скрыла кнопки,
+  // оба запроса уходят одновременно, и ответ вложенной папки приходит позже.
+  get('[data-folder="deep"]').click();
+  get('[data-up]').click();
+  await flushPromises();
+  server.releaseDeep();
+  await flushPromises();
+
+  assert.equal(get('.folder-name').textContent, '/demo/run-76');
+  assert.doesNotMatch(get('[data-run-browser]').textContent, /file\.bin/u);
+  assert.ok(get('[data-folder="tmp"]'));
+});
+
+test('закрепление использует ID запуска и не требует согласия на потерю данных', async (t) => {
+  const { click, calls, get } = await setup(t, true);
+
+  await click('[data-runs]');
+  await click('[data-action="cache"]');
+  assert.equal(get('[data-run="31"]').disabled, true);
+  await click('[data-action="pin"]');
+  await click('[data-run="31"]');
+  await click('[data-next]');
+  assert.equal(get('[data-accept-loss]'), null);
+  assert.match(get('[data-delete]').textContent, /Закрепить/u);
+  await click('[data-delete]');
+  assert.deepEqual(calls[2]?.data, {
+    previewId: 'preview-1',
+    mode: 'runs',
+    action: 'pin',
+    runIds: [31],
+  });
+});
+
+test('порог очистки требует более низкой цели и сохраняется с версией', async (t) => {
+  const { click, calls, get, dialog } = await setup(t, true);
+
+  await click('[data-protection]');
+
+  const low = get('[data-limit="lowGiB"]');
+
+  low.value = '80';
+  low.dispatchEvent(new Event('input', { bubbles: true }));
+  await flushPromises();
+  assert.equal(get('[data-save-limits]').disabled, true);
+  assert.match(dialog.textContent, /ниже порога/u);
+  low.value = '55';
+  low.dispatchEvent(new Event('input', { bubbles: true }));
+  await flushPromises();
+  await click('[data-automatic]');
+  assert.equal(get('[data-limit="resultDays"]').disabled, true);
+  assert.equal(get('[data-limit="warnGiB"]').disabled, false);
+  await click('[data-save-limits]');
+  assert.equal(calls[0]?.data.revision, 3);
+  assert.deepEqual(calls[0]?.data.policy, {
+    ...DEFAULT_STORAGE_POLICY,
+    lowGiB: 55,
+    enabled: false,
+  });
 });

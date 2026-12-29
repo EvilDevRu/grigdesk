@@ -4,6 +4,22 @@
 
 Веб-тесты на happy-dom, Playwright и ловушки, из-за которых тест врёт.
 
+Для [хранилища запусков](../server/project-storage.md#проверки) используйте изолированные
+фикстуры `tests/server/storage-cleanup.test.js`, `tests/server/chat-artifact-runs.test.js`
+и `tests/web/project-storage-dialog.component.test.mts`. Они проверяют выбор папок,
+повторную сверку, закрепление и сроки. Порог объёма и нехватка места моделируются
+на небольших временных файлах. Обычные вложенные файлы `*.lock`, заблокированные каталоги
+и защиту связанного ворктри проверяют `tests/cli/artifacts-cleanup-safety.test.mts`
+и серверные сценарии общей уборки.
+
+На Linux есть отдельный сценарий с 500 201 именем в двух запусках. Он создаёт около
+250 тысяч временных файлов и столько же жёстких ссылок. По умолчанию сценарий пропускается.
+
+```bash
+GRIGDESK_TEST_LARGE_STORAGE=1 NODE_TEST_MAX_RSS_MB=4096 \
+  bash tests/run-node-tests-safe.sh --test tests/server/storage-cleanup.test.js
+```
+
 Читай перед правкой: `tests`.
 
 `bash tests/run-go-utilities.sh` собирает CLI во временном каталоге и прогоняет

@@ -832,3 +832,50 @@ test('ARTIFACT-RUN: общее хранилище проекта и чтение
   assert.equal(resolved.ref.source, `chat:${id}:${active.runId}`);
   assert.equal((await reader.read(resolved.ref)).content, '# Отчёт\n');
 });
+
+test('предупреждение о крупном ходе не останавливает его, жёсткая квота включает кэш', linux, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'storage-warning-'));
+  const runs = new ChatArtifactRuns(path.join(root, 'index'), path.join(root, 'artifacts'));
+  const lstat = fs.lstat;
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.mock.method(fs, 'statfs', async () => ({
+    blocks: 40,
+    bavail: 30,
+    bsize: 1024 ** 3,
+  }));
+  t.mock.method(fs, 'lstat', async (file, options) => {
+    const stat = await lstat(file, options);
+
+    if (String(file).endsWith('/large.bin')) {
+      stat.blocks = 10 * 1024 ** 3 / 512;
+    }
+
+    return stat;
+  });
+
+  const context = { environment: 'node' };
+  const run = await runs.begin('chat', runId(), 'alpha', context);
+  const warnings = [];
+  const problems = [];
+
+  await fs.writeFile(path.join(run.directory, 'tmp', 'large.bin'), 'временные данные');
+  run.watch((problem) => problems.push(problem), (limit) => warnings.push(limit));
+  await waitFor(() => warnings.length > 0);
+  assert.deepEqual(warnings, [10]);
+  assert.deepEqual(problems, []);
+  await run.finish();
+
+  const { limits } = await runs.budget.settings('alpha', 'Проект');
+
+  await runs.budget.save('alpha', 'Проект', { ...limits, runGiB: 1 });
+
+  const limited = await runs.begin('chat', runId(), 'alpha', context);
+
+  assert.equal(limited.cache, path.join(limited.directory, 'cache'));
+  await fs.writeFile(path.join(limited.cache, 'large.bin'), 'кэш');
+  limited.watch((problem) => problems.push(problem));
+  await waitFor(() => problems.length > 0);
+  assert.equal(problems[0].code, 'run-limit');
+  await limited.finish();
+});

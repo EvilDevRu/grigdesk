@@ -4,7 +4,7 @@
  * Собирает подсказку с папкой артефактов: новые картинки и временные файлы агент кладёт туда,
  * а не в `.state/` дерева кода. Сервер открывает эту папку ходу на запись и для показа.
  */
-export function chatImageHint(artifactsDir: string, managedRun = false): string {
+export function chatImageHint(artifactsDir: string, managedRun = false, cacheDir?: string): string {
   const target = artifactsDir
     ? `${artifactsDir}/${managedRun ? '' : '<тема>/'}`
     : 'папку артефактов GrigDesk';
@@ -14,16 +14,23 @@ export function chatImageHint(artifactsDir: string, managedRun = false): string 
     'Чтобы показать картинку, вставь Markdown ![подпись](путь).',
     'Поддержаны PNG, JPEG, GIF и WebP до 10 МБ из рабочей папки разговора и папки артефактов.',
     'Относительный путь считается от основной папки; абсолютный — также из дополнительных папок.',
-    `Новые картинки, снимки и временные файлы сохраняй в ${target}.`,
+    managedRun ? `Папка запуска — ${target}.`
+      : `Новые картинки, снимки и временные файлы сохраняй в ${target}.`,
     ...managedRun ? [
       'В ответе используй абсолютные пути к файлам этой папки.',
+      `Готовые файлы, картинки, аудио и видео для ответа сохраняй в ${target}results/.`,
+      `Временные файлы, распаковки и промежуточные сборки сохраняй в ${target}tmp/.`,
+      `Для воспроизводимых кэшей используй ${cacheDir ?? target + 'cache'}/.`,
+      'Разделяй кэши по инструменту и версии. Для Go используй GOCACHE, для npm — npm_config_cache.',
+      'Временные файлы и кэши могут удаляться автоматически. Не публикуй ссылки на них.',
+      'Храни в кэше только пересоздаваемые данные без секретов, настроек и ключей.',
       'Чтобы закрепить запуск по просьбе пользователя, создай в его папке пустой файл .keep.',
     ] : [],
     'В .state/ папки кода не пиши. Нет доступа к папке артефактов — скажи об этом человеку.',
     'Файл вне этих папок сначала скопируй в папку артефактов. SVG не поддержан.',
     'Для пути с пробелами используй ![подпись](<путь с пробелами.png>).',
     managedRun
-      ? 'Аудио и видео для Qt сохраняй в папку этого запуска.'
+      ? 'Аудио и видео для Qt сохраняй в папку этого запуска внутри results/.'
       : 'Для аудио и видео в Qt используй файлы из доступной рабочей папки разговора.',
     'Видео — [Смотреть](<путь>) · [Скачать](<путь>), аудио — [Прослушать](<путь>) · [Скачать](<путь>).',
     'Подставь путь к реальному файлу на машине GrigDesk. Если файл недоступен, сообщи об этом.',
@@ -35,6 +42,8 @@ export function chatImageHint(artifactsDir: string, managedRun = false): string 
  * Дополняет исходную просьбу фиксированным описанием изображений в ответе.
  * Exactly-once задаётся точкой вызова, а не поиском маркера в недоверенном тексте.
  */
-export function withChatImageHint(message: string, artifactsDir: string, managedRun = false): string {
-  return `${message}\n\n${chatImageHint(artifactsDir, managedRun)}`;
+export function withChatImageHint(
+  message: string, artifactsDir: string, managedRun = false, cacheDir?: string,
+): string {
+  return `${message}\n\n${chatImageHint(artifactsDir, managedRun, cacheDir)}`;
 }

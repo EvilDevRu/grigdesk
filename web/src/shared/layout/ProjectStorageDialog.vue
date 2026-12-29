@@ -30,28 +30,36 @@
       <ProjectStorageLimits v-if="settings" v-show="limitsOpen" :key="settings.limits.revision" ref="form"
                             :settings="settings" :project-bytes="usage?.bytes" :disabled="disabled" />
       <div v-if="settings && confirming" class="storage-block" data-confirmation>
-        <h3>{{ t('core.storeConfirmTitle', { project: settings.title }) }}</h3>
+        <h3 v-if="byRun">{{ actionLabels[action] }} · {{ settings.title }}</h3>
+        <h3 v-else>{{ t('core.storeConfirmTitle', { project: settings.title }) }}</h3>
         <p>{{ mode === 'selective' ? t('core.storeSelectionScope') : modeHint }}</p>
-        <div class="storage-info storage-intro">
+        <div v-if="byRun && estimate" class="storage-info storage-intro" data-run-estimate>
+          <strong>{{ t('core.storeOccupied', { size: size(estimate.occupied) }) }}</strong>
+          <strong v-if="!marker">{{ t('core.storeReclaim', { size: size(estimate.reclaimable) }) }}</strong>
+          <span>{{ t('core.storeRunFiles', { count: number(estimate.files) }) }}</span>
+        </div>
+        <div v-else class="storage-info storage-intro">
           <strong>{{ t('core.storeSelectedCopies', { count: number(selected.count - selected.missing) }) }}</strong>
           <strong>{{ t('core.storeSelectedMissing', { count: number(selected.missing) }) }}</strong>
         </div>
-        <ul v-if="mode === 'selective'" class="storage-files">
-          <li v-for="row in selectionRows" :key="row.file!.id">
+        <ul v-if="mode === 'selective' || byRun" class="storage-files">
+          <li v-for="row in selectionRows" :key="row.file?.id ?? row.path">
             <div class="storage-file">
-              <strong>{{ row.file!.name || t('core.storeEmptyRun') }}</strong>
-              <span class="storage-meta">{{ row.path }}</span>
+              <strong v-if="row.run">{{ row.run.title || time(row.run.finishedAt!) }}</strong>
+              <strong v-else>{{ row.file?.name || t('core.storeEmptyRun') }}</strong>
+              <span class="storage-meta">{{ selectedPath(row) }}</span>
             </div>
-            <b class="storage-size">{{ size(row.bytes) }}</b>
+            <b v-if="!byRun" class="storage-size">{{ size(row.bytes) }}</b>
           </li>
           <li v-if="picked.size > selectionRows.length">
             {{ t('core.storeOthersSelected', { count: number(picked.size - selectionRows.length) }) }}
           </li>
         </ul>
-        <p>{{ t('core.storeProtected') }}</p>
-        <UiInlineMessage tone="warning">{{ t('core.storeWarning') }}</UiInlineMessage>
+        <p v-if="!marker">{{ t('core.storeProtected') }}</p>
+        <UiInlineMessage v-if="!marker" tone="warning">{{ t('core.storeWarning') }}</UiInlineMessage>
         <UiCheckbox v-if="risky" v-model="acceptLoss" :disabled="disabled" data-accept-loss>
-          {{ mode === 'full' ? t('core.storeFullAck', { project: settings.title })
+          {{ marker ? t('core.storeUnpinAck')
+            : mode === 'full' ? t('core.storeFullAck', { project: settings.title })
             : t('core.storeConfirmLoss') }}
         </UiCheckbox>
       </div>
@@ -62,6 +70,9 @@
           <UiLoadingState :label="operation?.kind === 'cleanup' ? t('core.storageOperation_cleanup')
                           : t('core.storeScanning')" variant="rows" />
           <span>{{ t('core.storageProgress', { count: number(operation?.processed ?? 0) }) }}</span>
+          <span v-if="operation?.scannedFiles" class="storage-meta">
+            {{ t('core.storeExamined', { count: number(operation.scannedFiles) }) }}
+          </span>
           <span v-if="operation?.kind === 'preview' && operation.project?.compared" class="storage-meta">
             {{ t('core.storeReviewProgress', {
               count: number(operation.project.indexedFiles),
@@ -73,6 +84,10 @@
           <p>{{ t('core.storeBackground') }}</p>
         </div>
 
+        <ProjectStorageRuns v-else-if="preview && byRun" :key="preview.id"
+                            :project-id="projectId" :preview-id="preview.id" :rows="rows"
+                            :picked="picked" :action="action" :disabled="disabled"
+                            @action="chooseAction" @toggle="toggle" />
         <template v-else-if="preview && preview.project">
           <div class="storage-info">
             <span>{{ quick ? t('core.storeQuickSummary') : copySummary }}</span>
@@ -117,7 +132,7 @@
         <template v-else>
           <UiInlineMessage v-if="operation?.kind === 'cleanup'" :tone="resultTone">
             <strong>{{ resultLabel }}</strong>
-            {{ t('core.storageDeleted', { count: number(operation.candidates), size: size(operation.bytes) }) }}
+            {{ storageResult(operation) }}
             {{ t('core.storageIssues', { skipped: number(operation.skipped), errors: number(operation.errors) }) }}
           </UiInlineMessage>
           <UiInlineMessage v-if="operation?.status === 'error'" tone="danger">
@@ -125,12 +140,13 @@
           </UiInlineMessage>
           <div v-if="operation?.kind !== 'cleanup'" class="storage-block storage-intro">
             <h3>{{ t('core.storeScope', { project: settings.title }) }}</h3>
+            <p v-if="settings.limits.policy">{{ t('core.storeRunsHint') }}</p>
             <p>{{ t('core.storePreviewHint') }}</p>
             <p>{{ t('core.storeProtected') }}</p>
           </div>
         </template>
 
-        <ul v-if="!working && rows.length" class="storage-files">
+        <ul v-if="!working && !byRun && rows.length" class="storage-files">
           <li v-for="row in rows" :key="row.file?.id ?? row.path"
               :class="{ 'storage-selected': included(row) }">
             <UiCheckbox v-if="preview && mode === 'selective' && row.file"
@@ -147,7 +163,7 @@
               </span>
               <span v-else-if="row.file" class="storage-meta">{{ t('core.storeNotVerified') }}</span>
               <span v-else-if="row.reason" class="storage-meta">{{ reasonText(row.reason) }}</span>
-              <span v-else>{{ row.retain ? t('core.storePartialRow') : t('core.storageRowDeleted') }}</span>
+              <span v-else>{{ storageRowResult(row, operation) }}</span>
             </div>
             <div class="storage-size">
               <b>{{ size(row.bytes) }}</b>
@@ -166,28 +182,36 @@
         <strong>{{ selectionText }}</strong>
         <span v-if="budgetText">{{ budgetText }}</span>
       </div>
-      <span v-else-if="limitsOpen && saved && !form?.dirty">{{ t('core.storeSaved') }}</span>
+      <span v-else-if="limitsOpen && saved && !form?.dirty">
+        {{ settings?.limits.policy ? t('core.storeSavedPolicy') : t('core.storeSaved') }}
+      </span>
     </template>
     <template #footer>
       <UiButton v-if="confirming" :disabled="pending" data-back @click="reviewSelection(false)">
         {{ t('core.storageBack') }}
       </UiButton>
       <UiButton v-else @click="emit('close')">{{ t('core.close') }}</UiButton>
-      <UiButton v-if="confirming" tone="danger" variant="solid" :disabled="disabled || !canDelete"
+      <UiButton v-if="confirming" :tone="marker ? 'accent' : 'danger'" variant="solid"
+                :disabled="disabled || !canDelete"
                 data-delete @click="confirm">
-        {{ t('core.storeDelete', { size: size(selected.bytes) }) }}
+        {{ marker ? actionLabels[action] : t('core.storeDelete', { size: size(selected.bytes) }) }}
       </UiButton>
       <UiButton v-else-if="limitsOpen" variant="solid" tone="accent" :disabled="disabled || !form?.canSave"
                 data-save-limits @click="applyLimits">
-        {{ t('core.storeSave') }}
+        {{ settings?.limits.policy ? t('core.storeSavePolicy') : t('core.storeSave') }}
       </UiButton>
       <template v-else-if="!working && settings">
-        <UiButton v-if="!preview" data-quick :disabled="disabled" @click="quickScan">
+        <UiButton v-if="!preview || byRun" data-quick :disabled="disabled" @click="quickScan">
           {{ t('core.storeQuick') }}
         </UiButton>
-        <UiButton :variant="preview ? 'outline' : 'solid'" :tone="preview ? 'neutral' : 'accent'"
+        <UiButton :variant="preview || settings.limits.policy ? 'outline' : 'solid'"
+                  :tone="preview || settings.limits.policy ? 'neutral' : 'accent'"
                   :disabled="disabled" data-scan @click="scan">
           {{ preview && !quick ? t('core.storageRecalculate') : t('core.storeCompare') }}
+        </UiButton>
+        <UiButton v-if="settings.limits.policy" :disabled="disabled" data-runs @click="runScan"
+                  :variant="preview ? 'outline' : 'solid'" :tone="preview ? 'neutral' : 'accent'">
+          {{ byRun ? t('core.storageRecalculate') : t('core.storeByRun') }}
         </UiButton>
         <UiButton v-if="preview?.candidates" tone="accent" variant="solid"
                   :disabled="disabled || !selected.count || !!failure" data-next @click="reviewSelection(true)">
@@ -201,11 +225,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 
-import { storageHeadroom, type StorageRow } from '../../../../shared/runtime/storageCleanup.ts';
+import {
+  MAX_STORAGE_SELECTION, storageHeadroom, type StorageRow,
+} from '../../../../shared/runtime/storageCleanup.ts';
 import { t, UiButton, UiCheckbox, UiDialog, UiInlineMessage, UiLoadingState, vTooltip } from '../../ui.ts';
 import ProjectStorageLimits from './ProjectStorageLimits.vue';
+import ProjectStorageRuns from './ProjectStorageRuns.vue';
 import ProjectStorageUsage from './ProjectStorageUsage.vue';
-import { number, reasonText, size, time } from './storageLabels.ts';
+import {
+  actionHints, actionLabels, number, reasonText, size, storageResult, storageRowResult, time,
+} from './storageLabels.ts';
 import { useProjectStorage } from './useProjectStorage.ts';
 
 const props = defineProps<{
@@ -219,9 +248,9 @@ const emit = defineEmits<{
 
 const {
   settings, machine, usage, measuredAt, operation, rows, next, view, pending, failure, preview,
-  working, mode, picked,
+  working, mode, picked, action, estimate, chooseAction,
   selected, risky, confirming, reviewSelection, acceptLoss, canDelete, toggle, choose, open, load,
-  scan, quickScan, confirm, save,
+  scan, quickScan, runScan, confirm, save,
 } = useProjectStorage(props.projectId, () => emit('changed'));
 const body = ref<HTMLElement | null>(null);
 const limitsOpen = ref(false);
@@ -233,6 +262,8 @@ const workspace = computed(() => !limitsOpen.value && !confirming.value && !work
   && (!!preview.value || rows.value.length > 0));
 const selectionRows = computed(() => [...picked.value.values()].slice(0, 10));
 const quick = computed(() => preview.value?.project?.compared === false);
+const byRun = computed(() => mode.value === 'runs');
+const marker = computed(() => byRun.value && (action.value === 'pin' || action.value === 'unpin'));
 
 watch([limitsOpen, confirming, working], () => {
   if (body.value) {
@@ -246,6 +277,7 @@ const modes = computed(() => [
   { id: 'full', title: t('core.storeFull') },
 ] as const);
 const modeHint = computed(() => ({
+  runs: actionHints.value[action.value],
   safe: t('core.storeSafeHint'),
   selective: t('core.storeSelectiveHint'),
   full: t('core.storeFullHint'),
@@ -270,7 +302,8 @@ const scopeSummary = computed(() => t('core.storageIssues', {
   skipped: number(operation.value?.skipped ?? 0),
   errors: number(operation.value?.errors ?? 0),
 }));
-const selectionText = computed(() => t('core.storeSelection', {
+const selectionText = computed(() => byRun.value && (!estimate.value || marker.value)
+  ? t('core.storeMarkedRuns', { count: number(selected.value.count) }) : t('core.storeSelection', {
   count: number(selected.value.count),
   size: size(selected.value.bytes),
 }));
@@ -286,7 +319,7 @@ const budgetText = computed(() => {
   const config = settings.value;
   const bytes = usage.value?.bytes;
 
-  if (!config || bytes === undefined) {
+  if (!config || bytes === undefined || marker.value || byRun.value && !estimate.value) {
     return '';
   }
 
@@ -306,7 +339,20 @@ const budgetText = computed(() => {
 
   return lack > 0 ? t('core.storeStillNeeded', { size: size(lack) }) : t('core.storeEnough');
 });
-const capped = (row: StorageRow) => picked.value.size >= 5000 && !picked.value.has(row.file!.id);
+const capped = (row: StorageRow) =>
+  picked.value.size >= MAX_STORAGE_SELECTION && !picked.value.has(row.file!.id);
+
+/**
+ * На подтверждении указываем именно ту папку, которая уйдёт с диска.
+ * Общий кэш расположен рядом с запусками, поэтому его путь уже полный.
+ */
+function selectedPath(row: StorageRow) {
+  if (!row.run?.managed) {
+    return row.path;
+  }
+
+  return row.path + (action.value === 'temporary' ? '/tmp' : action.value === 'cache' ? '/cache' : '');
+}
 
 /**
  * Выделение отражает план всего снимка, включая невидимые страницы.

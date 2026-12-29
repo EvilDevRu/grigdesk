@@ -3,15 +3,25 @@ import type { Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { cleanupArtifacts, type CleanupEntry } from '../../../shared/node/artifactsCleanup.ts';
-import { measureStorageTree } from '../../../shared/node/storageTree.ts';
+import {
+  cleanupArtifacts, DEFAULT_ARTIFACT_RETENTION_MS, DEFAULT_KEEP_GENERATIONS,
+  type CleanupEntry, type StorageTopic,
+} from '../../../shared/node/artifactsCleanup.ts';
+import { CHAT_ARTIFACT_CACHE_ID, CHAT_ARTIFACT_RUN_ID, CHAT_ARTIFACT_RUNS }
+  from '../../../shared/node/chatArtifactLayout.ts';
+import { sha256 } from '../../../shared/node/hash.ts';
+import { measureStorageTree, StorageTreeError } from '../../../shared/node/storageTree.ts';
+import { MAX_STORAGE_SELECTION, STORAGE_RUN_ACTIONS } from '../../../shared/runtime/storageCleanup.ts';
 import type {
   StorageInventory, StorageLimits, StorageOperation, StoragePageView, StorageProjectChoice, StorageRow,
-  StorageSelection,
+  StorageSelection, StorageFolderRequest, StorageFolderChoice,
 } from '../../../shared/runtime/storageCleanup.ts';
 import type {
   ArtifactRunStorageEntry, ArtifactRunStoragePlan, ChatArtifactRuns,
 } from './chat/artifactRuns.ts';
+import { browseStorageFolder, canChooseFolder, estimateFolders, summarizeChats }
+  from './chat/artifactFolders.ts';
+import { folderEstimate, type LinkChanges } from '../../../shared/node/storageFolders.ts';
 import { writeDurableFile } from './durableFile.ts';
 import { PROFILE_RE } from './profiles.ts';
 import { ProjectStorageReview, projectInventory, type StorageProject } from './projectStorage.ts';
@@ -25,9 +35,12 @@ interface Roots {
   directory: string;
   stat: Stats;
   protectedPaths: string[];
+  repositories?: string[];
+  topics?: boolean;
 }
 
 interface Job {
+  cancel?: AbortController;
   state: StorageOperation;
   rows: StorageRow[];
   owner: string;
@@ -35,14 +48,18 @@ interface Job {
 }
 
 interface Preview {
+  signal: AbortSignal;
+  folders?: StorageFolderRequest;
   job: Job;
   roots: Roots;
   selection: StorageSelection;
   now: number;
   runs: Map<string, ArtifactRunStoragePlan>;
-  caches: Map<string, string>;
+  caches: Map<string, StorageTopic>;
   project?: ProjectStorageReview;
 }
+
+type ListedProject = Pick<StorageProject, 'id' | 'title'> & Partial<Pick<StorageProject, 'repos'>>;
 
 interface Options {
   machine: string;
@@ -53,7 +70,7 @@ interface Options {
   areas: Record<StorageInventory['areas'][number]['kind'], readonly string[]>;
   protectedPaths: readonly string[];
   project?: (id: string) => Promise<StorageProject>;
-  projects?: () => Promise<Array<Pick<StorageProject, 'id' | 'title'>>>;
+  projects?: () => Promise<ListedProject[]>;
   applicationRoot?: string;
 }
 
@@ -99,12 +116,12 @@ function addRow(job: Job, row: StorageRow) {
   job.rows.push(row);
   job.state.processed++;
 
-  if (row.status === 'candidate' || row.status === 'deleted' || row.status === 'pinned') {
+  if (['candidate', 'deleted', 'pinned', 'unpinned'].includes(row.status)) {
     job.state.candidates++;
     job.state.bytes += row.bytes ?? 0;
     job.state.images += row.images ?? 0;
 
-    if (row.pinOnly) {
+    if (row.pinOnly && row.status !== 'unpinned') {
       job.state.pins = (job.state.pins ?? 0) + 1;
     }
   } else if (row.status === 'skipped') {
@@ -133,11 +150,15 @@ function addUnknownOutcome(job: Job) {
  * Результат из реестра использует ту же проекцию, что и кэши. В ответе
  * присутствует только относительный путь, без ключа чата и файла реестра.
  */
-function runRow(entry: ArtifactRunStorageEntry, preview: boolean): StorageRow {
+function runRow(
+  entry: ArtifactRunStorageEntry, preview: boolean, action?: StorageOperation['action'],
+): StorageRow {
   const error = entry.reason === 'io-error' || entry.reason === 'partial';
-  const success = preview ? 'candidate' : entry.pinOnly ? 'pinned' : 'deleted';
+  const success = preview ? 'candidate' : action === 'unpin' ? 'unpinned'
+    : entry.pinOnly ? 'pinned' : 'deleted';
 
   return {
+    run: entry.run,
     path: entry.path,
     bytes: entry.bytes,
     images: entry.images,
@@ -161,11 +182,16 @@ function cacheRow(entry: CleanupEntry): StorageRow {
  * всю операцию, а не превращается в выбор по умолчанию или пустой фильтр.
  */
 function chooseProjectFiles(preview: Preview, choice: StorageProjectChoice) {
+  if (preview.project?.summary.grouped) {
+    return chooseFolders(preview, choice, true);
+  }
+
   const { mode, fileIds, acceptLoss } = choice;
   const selected = new Set(fileIds);
   const runs = new Map<string, ArtifactRunStoragePlan>();
 
-  if (!['safe', 'selective', 'full'].includes(mode)
+  if (choice.runIds !== undefined || choice.action !== undefined
+    || !['safe', 'selective', 'full'].includes(mode)
     || (mode === 'selective' ? !selected.size || selected.size !== fileIds?.length : fileIds !== undefined)) {
     throw new StorageRequestError('invalid-selection', 400);
   }
@@ -198,6 +224,118 @@ function chooseProjectFiles(preview: Preview, choice: StorageProjectChoice) {
   return { ...preview, runs };
 }
 
+/**
+ * Номера папок относятся только к текущему снимку. Выбор из другой вкладки,
+ * подмена режима и смешение со списком файлов отклоняются до первого эффекта.
+ */
+function chooseFolders(preview: Preview, choice: StorageProjectChoice, commit: boolean) {
+  const { action, runIds } = choice;
+  const selected = new Set(runIds);
+
+  if ((!preview.project?.summary.grouped && preview.folders?.scope !== 'runs')
+    || choice.mode !== 'runs' || choice.fileIds !== undefined
+    || !action || !STORAGE_RUN_ACTIONS.includes(action)
+    || !selected.size || selected.size !== runIds?.length || selected.size > MAX_STORAGE_SELECTION) {
+    throw new StorageRequestError('invalid-selection', 400);
+  }
+
+  if (commit && action !== 'pin' && choice.acceptLoss !== true) {
+    throw new StorageRequestError('confirm-loss', 409);
+  }
+
+  const changed: LinkChanges = new Map();
+  const runs = new Map<string, ArtifactRunStoragePlan>();
+
+  for (const [directory, plan] of preview.runs) {
+    const folder = plan.folder;
+
+    if (folder && selected.has(folder.row.id) && canChooseFolder(folder, action)) {
+      selected.delete(folder.row.id);
+      runs.set(directory, {
+        ...plan,
+        folder: {
+          ...folder,
+          action,
+          changed,
+        },
+      });
+    }
+  }
+
+  if (selected.size) {
+    throw new StorageRequestError('invalid-selection', 400);
+  }
+
+  return { ...preview, runs };
+}
+
+/**
+ * Номера обычных тем существуют только в текущем просмотре. Путь до каталога
+ * и отпечаток для карантина всегда берутся из серверной карты кандидатов.
+ */
+function chooseTopics(preview: Preview, choice: StorageFolderChoice) {
+  const selected = new Set(choice.ids);
+  const caches = new Map<string, StorageTopic>();
+
+  if (choice.action !== 'remove' || !selected.size || selected.size !== choice.ids.length
+    || selected.size > MAX_STORAGE_SELECTION) {
+    throw new StorageRequestError('invalid-selection', 400);
+  }
+
+  for (const row of preview.job.rows) {
+    const topic = preview.caches.get(row.path);
+
+    if (row.topicId && topic && selected.delete(row.topicId)) {
+      caches.set(row.path, topic);
+    }
+  }
+
+  if (selected.size) {
+    throw new StorageRequestError('invalid-selection', 400);
+  }
+
+  const estimate = folderEstimate(Array.from(caches.values(), (topic) => topic.size));
+
+  return { approved: { ...preview, caches }, estimate };
+}
+
+/**
+ * Окно и терминал используют одну проверку доступных действий и один расчёт
+ * общих блоков. Терминал дополнительно сверяет состав выбора между двумя вызовами.
+ */
+function selectFolders(preview: Preview, choice: StorageFolderChoice) {
+  if (preview.folders?.scope === 'topics') {
+    return chooseTopics(preview, choice);
+  }
+
+  const approved = chooseFolders(preview, {
+    mode: 'runs',
+    runIds: choice.ids,
+    action: choice.action,
+  }, false);
+
+  return { approved, estimate: estimateFolders(approved.runs.values(), choice.action) };
+}
+
+/**
+ * Привязка к стабильным путям, действию и состоянию папок позволяет повторить
+ * расчёт в новой короткой сессии без сохранения cookie. Сам код не даёт прав доступа.
+ */
+function selectionCode(approved: Preview, action: StorageFolderChoice['action']) {
+  const { roots, folders, project, runs, caches } = approved;
+  const items = [
+    ...Array.from(runs, ([name, plan]) => [name, plan.stamp, plan.entry.record]),
+    ...Array.from(caches, ([name, topic]) => [name, topic.stamp]),
+  ];
+
+  items.sort(([a], [b]) => String(a) < String(b) ? -1 : String(a) === String(b) ? 0 : 1);
+
+  return sha256(JSON.stringify([
+    roots.directory, roots.stat.dev, roots.stat.ino, folders?.scope, folders?.projectId !== undefined,
+    folders?.projectId, project?.revision, folders?.olderThanMs, folders?.keepGenerations, action, items,
+  ]));
+}
+
 export class StorageCleanupService {
   private inventory: StorageInventory | null = null;
   private active: Job | null = null;
@@ -223,6 +361,22 @@ export class StorageCleanupService {
     this.options = options;
     this.journal = path.join(options.dataStateDir, 'storage-cleanup', 'latest.jsonl');
     this.recovery = this.restore();
+    options.runs.onMaintenance = () => {
+      if (this.inventory) {
+        this.inventory = { ...this.inventory, stale: true };
+      }
+    };
+    options.runs.maintenanceGuard = async () => {
+      if (this.active || this.preview || this.stop.signal.aborted) {
+        return () => true;
+      }
+
+      const { protectedPaths, repositories } = await this.roots(true);
+      const protectedRuns = [...protectedPaths, ...(repositories ?? [])];
+
+      return (directory) => !!this.active || !!this.preview || this.stop.signal.aborted
+        || protectedRuns.some((root) => within(root, directory) || within(directory, root));
+    };
   }
 
   /**
@@ -236,12 +390,13 @@ export class StorageCleanupService {
 
     return {
       machine: this.options.machine,
+      maintenance: this.options.runs.maintenance,
       dataHome: this.options.dataHome,
       artifacts: this.options.artifacts,
       inventory: this.inventory,
       active: active?.state.kind === 'preview' && active.owner !== owner ? null : active?.state ?? null,
       latestCleanup: this.latest?.state ?? null,
-      projectPreview: this.preview?.project && this.preview.job.owner === owner
+      projectPreview: this.preview?.project && !this.preview.folders && this.preview.job.owner === owner
         ? this.preview.job.state : undefined,
     };
   }
@@ -325,29 +480,143 @@ export class StorageCleanupService {
   }
 
   /**
+   * Клиент узнаёт настроенный корень и доступные паспорта до запуска сканирования.
+   * Проекты без файлов также доступны, абсолютные пути рабочих копий не передаются.
+   */
+  async folderSources() {
+    const { machine, dataHome, artifacts, projects } = this.options;
+
+    return {
+      format: 1,
+      machine,
+      dataHome,
+      artifacts,
+      projects: (await projects?.() ?? []).map(({ id, title }) => ({ id, title })),
+    };
+  }
+
+  /**
+   * В одном снимке либо завершённые запуски, либо темы вне chat-runs.
+   * Пропущенный проект разрешает все группы, явный null выбирает только запуски без проекта.
+   */
+  async previewFolders(input: StorageFolderRequest, owner: string) {
+    for (const value of [input.olderThanMs, input.keepGenerations]) {
+      if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
+        throw new StorageRequestError('invalid-selection', 400);
+      }
+    }
+
+    if (input.scope === 'runs') {
+      const { runNames } = input;
+
+      if (input.keepGenerations !== undefined || runNames !== undefined && (!Array.isArray(runNames)
+        || !runNames.length || runNames.length > MAX_STORAGE_SELECTION
+        || new Set(runNames).size !== runNames.length
+        || runNames.some((name) => !CHAT_ARTIFACT_RUN_ID.test(name) && !CHAT_ARTIFACT_CACHE_ID.test(name)))) {
+        throw new StorageRequestError('invalid-selection', 400);
+      }
+
+      return this.startPreview({ runDays: null }, owner, {
+        projectId: input.projectId ?? undefined,
+        grouped: true,
+        compare: false,
+        folders: { ...input, runNames: runNames?.slice() },
+      });
+    }
+
+    if (input.scope !== 'topics' || input.projectId !== undefined || input.runNames !== undefined) {
+      throw new StorageRequestError('invalid-selection', 400);
+    }
+
+    const olderThanMs = input.olderThanMs ?? DEFAULT_ARTIFACT_RETENTION_MS;
+    const keepGenerations = input.keepGenerations ?? DEFAULT_KEEP_GENERATIONS;
+
+    return this.startPreview({ cacheDays: olderThanMs / DAY }, owner, {
+      folders: {
+        scope: 'topics',
+        olderThanMs,
+        keepGenerations,
+      },
+    });
+  }
+
+  /**
+   * После закрытия терминала снимок больше некому подтверждать. Отмена
+   * освобождает память и снимает паузу обслуживания, не прерывая принятую уборку.
+   */
+  async releaseFolders(id: string, owner: string) {
+    const job = this.lastPreview;
+
+    if (!job?.cancel || job.state.id !== id || job.owner !== owner || this.admitting?.previewId === id) {
+      throw new StorageRequestError('stale-preview', 409);
+    }
+
+    job.cancel.abort();
+    clearTimeout(this.expiry);
+    this.preview = null;
+    this.lastPreview = null;
+
+    return { released: true };
+  }
+
+  /**
    * Общая уборка читает метаданные. Только явная проверка проекта сопоставляет
    * содержимое с рабочими копиями и формирует пофайловый снимок без изменений на диске.
    */
-  async previewJob(selection: StorageSelection, owner: string, projectId?: string, compare = true) {
+  async previewJob(
+    selection: StorageSelection, owner: string, projectId?: string, compare = true, grouped = false,
+  ) {
+    return this.startPreview(selection, owner, {
+      projectId,
+      compare,
+      grouped,
+    });
+  }
+
+  /**
+   * Расчёт из окна и расчёт для выбранных папок занимают один слот.
+   * Параметры терминального клиента попадают сюда только через проверку previewFolders.
+   */
+  private async startPreview(selection: StorageSelection, owner: string, options: {
+    projectId?: string;
+    compare?: boolean;
+    grouped?: boolean;
+    folders?: StorageFolderRequest;
+  }) {
+    const { projectId, compare = false, grouped = false, folders } = options;
+
     await this.recovery;
 
     const source = projectId === undefined ? null : await this.project(projectId);
 
-    if (source && (selection.cacheDays !== undefined || selection.runDays !== null)) {
+    if (grouped && (!source && folders?.scope !== 'runs' || compare)
+      || source && (selection.cacheDays !== undefined || selection.runDays !== null)) {
       throw new StorageRequestError('invalid-selection', 400);
     }
 
     const job = this.start('preview', owner);
+
+    if (folders) {
+      job.state.scope = folders.scope;
+      job.state.olderThanMs = folders.olderThanMs;
+      job.state.keepGenerations = folders.keepGenerations;
+      job.cancel = new AbortController();
+    }
+
+    const signal = job.cancel ? AbortSignal.any([this.stop.signal, job.cancel.signal]) : this.stop.signal;
 
     clearTimeout(this.expiry);
     this.preview = null;
     this.lastPreview = job;
 
     this.run(job, async () => {
-      const roots = await this.roots();
+      const checkRepos = selection.runDays !== undefined || !!folders;
+      const roots = await this.roots(checkRepos, folders?.scope === 'topics');
       const project = source
-        ? new ProjectStorageReview(source, roots.directory, this.stop.signal, compare) : undefined;
+        ? new ProjectStorageReview(source, roots.directory, signal, compare, grouped) : undefined;
       const preview: Preview = {
+        signal,
+        folders,
         job,
         roots,
         selection,
@@ -356,6 +625,8 @@ export class StorageCleanupService {
         caches: new Map(),
         project,
       };
+
+      signal.throwIfAborted();
 
       if (project) {
         job.state.project = project.summary;
@@ -383,22 +654,43 @@ export class StorageCleanupService {
           }
         });
         project?.releaseIndex();
+
+        if (grouped) {
+          summarizeChats(preview.runs.values());
+        }
       }
 
       if (selection.cacheDays !== undefined) {
         const report = await cleanupArtifacts(this.cacheOptions(preview, job, true));
+        const previousBytes = job.state.bytes;
+
+        let sequence = 0;
 
         for (const entry of report.entries) {
-          addRow(job, cacheRow(entry));
+          const row = cacheRow(entry);
+
+          if (folders && row.status === 'candidate') {
+            row.topicId = ++sequence;
+          }
+
+          addRow(job, row);
         }
+
+        const sizes = Array.from(preview.caches.values(), (topic) => topic.size);
+
+        job.state.bytes = previousBytes + folderEstimate(sizes).reclaimable;
       }
 
-      this.stop.signal.throwIfAborted();
+      signal.throwIfAborted();
 
       job.rows.sort((left, right) =>
         Number(right.status === 'candidate') - Number(left.status === 'candidate')
-        || (project ? (right.bytes ?? 0) - (left.bytes ?? 0) : 0));
+        || (right.run?.chatBytes ?? 0) - (left.run?.chatBytes ?? 0)
+        || (left.run?.chat ?? 0) - (right.run?.chat ?? 0)
+        || (project || folders ? (right.run?.occupied ?? right.bytes ?? 0)
+          - (left.run?.occupied ?? left.bytes ?? 0) : 0));
       job.state.freeBefore = await capacity(roots.directory);
+      signal.throwIfAborted();
       job.state.expiresAt = Date.now() + PREVIEW_LIFETIME;
       this.preview = preview;
       this.expiry = setTimeout(() => {
@@ -413,10 +705,74 @@ export class StorageCleanupService {
   }
 
   /**
+   * Для оценки и просмотра папки действуют тот же срок и тот же владелец,
+   * что и для удаления. Снятый с публикации или чужой снимок недоступен.
+   */
+  private folderPreview(id: string, owner: string, projectId: string) {
+    const preview = this.preview;
+
+    if (preview?.folders || !preview?.project?.summary.grouped || preview.job.state.id !== id
+      || preview.job.owner !== owner
+      || preview.project.summary.id !== projectId || (preview.job.state.expiresAt ?? 0) <= Date.now()) {
+      throw new StorageRequestError('stale-preview', 409);
+    }
+
+    return preview;
+  }
+
+  /**
+   * Групповая оценка считается на сервере из уже проверенных метаданных.
+   * Карта inode не передаётся по сети, повторного обхода диска нет.
+   */
+  async estimate(id: string, owner: string, project: ProjectApproval) {
+    const preview = this.folderPreview(id, owner, project.projectId);
+    const { runs } = chooseFolders(preview, project.choice, false);
+
+    return estimateFolders(runs.values(), project.choice.action!);
+  }
+
+  /**
+   * Проверка выбора не блокирует папки и не записывает журнал. Чужой снимок,
+   * истёкший срок и другой режим требуют нового просмотра.
+   */
+  async estimateSelection(choice: StorageFolderChoice, owner: string) {
+    const preview = this.preview;
+
+    if (!preview?.folders || preview.job.state.id !== choice.previewId || preview.job.owner !== owner
+      || (preview.job.state.expiresAt ?? 0) <= Date.now()) {
+      throw new StorageRequestError('stale-preview', 409);
+    }
+
+    const { approved, estimate } = selectFolders(preview, choice);
+
+    return { ...estimate, confirmation: selectionCode(approved, choice.action) };
+  }
+
+  /**
+   * Путь ограничен папкой запуска из снимка. Смена проекта или его
+   * рабочих папок отменяет разрешение на просмотр до нового расчёта.
+   */
+  async browse(id: string, owner: string, projectId: string, run: number, relative: string, offset: number) {
+    const preview = this.folderPreview(id, owner, projectId);
+    const plan = [...preview.runs.values()].find((item) => item.folder?.row.id === run);
+
+    if (!plan || !preview.project?.matches(await this.project(projectId))) {
+      throw new StorageRequestError('changed', 409);
+    }
+
+    await this.validateRoot(preview.roots);
+
+    return browseStorageFolder(plan, relative, offset, preview.roots.directory, preview.roots.stat)
+      .catch(() => {
+        throw new StorageRequestError('changed', 409);
+      });
+  }
+
+  /**
    * Повтор подтверждения возвращает идентификатор той же операции. Запись
    * журнала принимается до запуска файловых эффектов и ответа клиенту.
    */
-  async confirm(id: string, owner: string, project?: ProjectApproval) {
+  async confirm(id: string, owner: string, project?: ProjectApproval, choice?: StorageFolderChoice) {
     await this.recovery;
 
     const retry = this.confirmed(id, owner);
@@ -432,15 +788,25 @@ export class StorageCleanupService {
       throw new StorageRequestError('stale-preview', 409);
     }
 
-    if (preview.project?.summary.id !== project?.projectId) {
+    if (!!preview.folders !== !!choice || choice && (project || choice.previewId !== id)
+      || !choice && preview.project?.summary.id !== project?.projectId) {
       throw new StorageRequestError('stale-preview', 409);
     }
 
-    if (project && !preview.project?.matches(await this.project(project.projectId))) {
+    if (preview.project && !preview.project.matches(await this.project(preview.project.summary.id))) {
       throw new StorageRequestError('changed', 409);
     }
 
-    const approved = project ? chooseProjectFiles(preview, project.choice) : preview;
+    const approved = choice ? selectFolders(preview, choice).approved
+      : project ? chooseProjectFiles(preview, project.choice) : preview;
+
+    if (choice && choice.action !== 'pin' && choice.acceptLoss !== true) {
+      throw new StorageRequestError('confirm-loss', 409);
+    }
+
+    if (choice && selectionCode(approved, choice.action) !== choice.confirmation) {
+      throw new StorageRequestError('changed', 409);
+    }
 
     await this.validateRoot(preview.roots);
 
@@ -456,9 +822,16 @@ export class StorageCleanupService {
 
     const job = this.start('cleanup', owner);
 
-    if (project) {
+    if (choice) {
+      job.state.scope = preview.folders!.scope;
+      job.state.olderThanMs = preview.folders!.olderThanMs;
+      job.state.keepGenerations = preview.folders!.keepGenerations;
+      job.state.action = choice.action;
+      job.state.project = preview.project?.summary;
+    } else if (project) {
       job.state.project = preview.project!.summary;
       job.state.mode = project.choice.mode;
+      job.state.action = project.choice.action;
     }
 
     const header: JournalEvent = {
@@ -603,7 +976,7 @@ export class StorageCleanupService {
    * Эффективный корень берётся из настроек процесса. Пересечение с путями
    * данных проверяется и по заданным именам, и по разрешённым физическим путям.
    */
-  private async roots(): Promise<Roots> {
+  private async roots(checkRuns: boolean, topics = false): Promise<Roots> {
     if (!path.isAbsolute(this.options.artifacts)) {
       throw new StorageRequestError('unsafe-root', 409);
     }
@@ -628,18 +1001,47 @@ export class StorageCleanupService {
       directory,
       stat,
       protectedPaths: protectedPaths.flat(),
+      topics,
+      repositories: checkRuns ? await this.runRepositories(directory, topics) : undefined,
     };
+  }
+
+  /**
+   * Рабочую копию любого проекта могли разместить внутри чужого запуска.
+   * Посторонние пути не влияют на срок жизни снимка и на индекс копий проекта.
+   */
+  private async runRepositories(directory: string, topics = false) {
+    const runs = topics ? directory : path.join(directory, CHAT_ARTIFACT_RUNS);
+    const paths = new Set<string>();
+
+    for (const project of await this.options.projects?.() ?? []) {
+      const source = project.repos ? project : await this.options.project?.(project.id);
+
+      for (const repo of source?.repos ?? []) {
+        const root = path.resolve(repo.dir);
+        const real = await fs.realpath(root).catch(() => root);
+
+        for (const item of [root, real]) {
+          if (within(runs, item) || within(item, runs)) {
+            paths.add(item);
+          }
+        }
+      }
+    }
+
+    return [...paths].sort();
   }
 
   /**
    * Сравнение inode защищает подтверждение от переезда или замены корня.
    * Та же проверка повторяется перед каждой секцией файлового эффекта.
    */
-  private async validateRoot(expected: Roots) {
-    const current = await this.roots();
+  private async validateRoot(expected: Roots, checkRuns = expected.repositories !== undefined) {
+    const current = await this.roots(checkRuns, expected.topics);
 
     if (current.directory !== expected.directory || current.stat.dev !== expected.stat.dev
       || current.stat.ino !== expected.stat.ino
+      || checkRuns && JSON.stringify(current.repositories) !== JSON.stringify(expected.repositories)
       || JSON.stringify(current.protectedPaths) !== JSON.stringify(expected.protectedPaths)) {
       throw new StorageRequestError('changed', 409);
     }
@@ -733,16 +1135,27 @@ export class StorageCleanupService {
    * Возраст запуска определяется временем завершения из реестра. Порог
    * закреплён на момент предпросмотра и не сдвигается с ожиданием человека.
    */
-  private runInput(preview: Preview) {
+  private runInput(preview: Preview, job = preview.job) {
+    const protectedRuns = [...preview.roots.protectedPaths, ...(preview.roots.repositories ?? [])];
+
     return {
+      grouped: preview.project?.summary.grouped || preview.folders?.scope === 'runs',
+      unassigned: preview.folders?.projectId === null,
+      onlyRuns: job === preview.job && preview.folders?.runNames
+        ? new Set(preview.folders.runNames) : undefined,
+      progress: (amount: number) => {
+        const state = job.state;
+
+        state.scannedFiles = (state.scannedFiles ?? 0) + amount;
+      },
       project: preview.project,
       root: preview.roots.directory,
       rootStat: preview.roots.stat,
       now: preview.now,
-      cutoff: preview.now - (preview.selection.runDays ?? 0) * DAY,
-      signal: this.stop.signal,
+      cutoff: preview.now - (preview.folders?.olderThanMs ?? (preview.selection.runDays ?? 0) * DAY),
+      signal: preview.signal,
       protected: (dir: string) => !!preview.project?.protects(dir)
-        || preview.roots.protectedPaths.some((root) => within(root, dir) || within(dir, root)),
+        || protectedRuns.some((root) => within(root, dir) || within(dir, root)),
     };
   }
 
@@ -756,16 +1169,19 @@ export class StorageCleanupService {
       scope: 'artifacts',
       now: preview.now,
       dryRun,
-      olderThanMs: preview.selection.cacheDays! * DAY,
-      protectedPaths: preview.roots.protectedPaths,
-      signal: this.stop.signal,
+      olderThanMs: preview.folders?.olderThanMs ?? preview.selection.cacheDays! * DAY,
+      keepGenerations: preview.folders?.keepGenerations,
+      protectedPaths: [...preview.roots.protectedPaths, ...(preview.roots.repositories ?? [])],
+      signal: preview.signal,
       approval: dryRun ? undefined : { root: preview.roots.directory, paths: new Set(preview.caches.keys()) },
       onProgress: (progress) => {
         job.state.current = progress.path;
+        job.state.scannedFiles = progress.visited;
       },
       storage: {
+        includeTopics: preview.folders?.scope === 'topics',
         rootIdentity: preview.roots.stat,
-        candidate: (directory, stamp) => preview.caches.set(directory, stamp),
+        candidate: (directory, topic) => preview.caches.set(directory, topic),
         approved: dryRun ? undefined : preview.caches,
         recording: dryRun ? undefined : async (pending) => {
           await this.validateRoot(preview.roots);
@@ -789,14 +1205,21 @@ export class StorageCleanupService {
 
     for (const [directory, plan] of preview.runs) {
       this.stop.signal.throwIfAborted();
-      await this.validateRoot(preview.roots);
+      await this.validateRoot(preview.roots, false);
       job.state.current = directory;
 
-      const result = await this.options.runs.applyStorage(this.runInput(preview), plan, () => {
+      const result = await this.options.runs.applyStorage(this.runInput(preview, job), plan, async () => {
+        const repositories = await this.runRepositories(preview.roots.directory);
+        const target = path.join(plan.entry.record.base, plan.entry.id);
+
+        if (repositories.some((root) => within(root, target) || within(target, root))) {
+          throw new StorageTreeError('changed');
+        }
+
         return this.beginEffect(job, directory);
       });
 
-      await this.record(job, runRow(result, false));
+      await this.record(job, runRow(result, false, job.state.action));
     }
 
     if (preview.project) {
