@@ -6,7 +6,7 @@ one computer. You only need the client to connect to another computer.
 ## Windows and macOS
 
 Test builds for Windows x64 and macOS 15 or later are available as artifacts of a
-successful “GrigDesk — Windows и macOS” run in GitHub Actions. Extract the downloaded
+successful `grigdesk-desktop.yml` run in GitHub Actions. Extract the downloaded
 archive. Use a build from a trusted source. The operating system may block test
 installers without a publisher signature.
 
