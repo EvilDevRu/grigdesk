@@ -23,6 +23,10 @@
 | `bin/qt-client/` | [Сборка Qt](qt-client.md#linux), включая `grigdesk-qt` и `libgrigdesk_core.so` |
 | `bin/grigdesk.png` | иконка ярлыка и окна, создаваемая `client/brand/generate.py` |
 
+В рабочих копиях после перехода на Qt могут остаться результаты прежних сборок,
+включая `bin/grigdesk-app` и локальные настройки Android. Git продолжает игнорировать
+их по точным путям. Сборка Qt и команда `open` не используют прежнее окно.
+
 В папке исходников `bin/utilities/ctl build [all|server|qt|window|factory|apk]`
 собирает выбранную цель. На Linux `all` запускает цепочки сервера, Qt
 и Go-утилит. `window` означает `qt`. Отдельная цель `apk` собирает тот же клиент для Android.

@@ -1,4 +1,22 @@
 node_modules/
+
+# В старых рабочих копиях остаются локальные настройки и результаты прежних сборок.
+# Игнорируем только выходные каталоги и файлы, чтобы новые исходники были видны Git.
+/.vite/
+/tests/web/fixtures/*/.vite/
+/web/.generated/markdown/
+/web/dist/
+/web/dist.grigdesk-backup-*/
+/desktop/dist/
+/desktop/.dist-staging-*/
+/desktop/release/
+/bin/grigdesk-app
+/bin/.grigdesk-app.*
+/mobile/android/.gradle/
+/mobile/android/**/build/
+/mobile/android/local.properties
+/mobile/android/client/src/main/assets/ui/
+
 relay/*.env
 # Ключи и подписанные пакеты отдельного выпуска Qt хранятся вне репозитория.
 *.p12
