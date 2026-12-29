@@ -3,7 +3,6 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { chatImageHint, withChatImageHint } from '../../server/src/lib/chat/imageHint.ts';
-import { withChatTitleHook } from '../../server/src/lib/chat/titleHook.ts';
 import {
   chatAppFixture, controlledExecutor, saveChat, TEST_MODEL_REF, turnBody, waitFor,
 } from './helpers/chat-turns.js';
@@ -45,7 +44,7 @@ test('CHAT-HINT-02: пользовательский маркер не пода�
   assert.equal(withChatImageHint(original, '/data/artifacts'), original + '\n\n' + FIXED_HINT);
 });
 
-test('CHAT-HINT-03: обычный ход получает одну подсказку перед title hook', async (t) => {
+test('CHAT-HINT-03: обычный ход получает одну подсказку без инструкции о названии', async (t) => {
   const control = controlledExecutor();
   const { app, root } = await chatAppFixture(t, { executor: control.executor });
 
@@ -61,9 +60,9 @@ test('CHAT-HINT-03: обычный ход получает одну подска
 
   const [run] = await control.waitForRuns(1);
 
-  assert.equal(run.message, withChatTitleHook('Покажи картинку\n\n' + liveHint(root), true));
+  assert.equal(run.message, 'Покажи картинку\n\n' + liveHint(root));
   assert.equal(run.message.split('[Подсказка GrigDesk: картинки в ответе]').length - 1, 1);
-  assert.equal(run.message.endsWith('[/Служебный хук GrigDesk]'), true);
+  assert.equal(run.message.endsWith('[/Подсказка]'), true);
   run.release('Готово');
 });
 

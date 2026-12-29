@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ARBITER_DEFAULTS, normalizeArbiterSettings } from './factoryArbiter.ts';
 import { SPEECH_DEFAULTS, normalizeSpeechSettings } from './speechSettings.ts';
+import { readTitleSettings, TITLE_DEFAULTS, updateTitleSettings } from './chat/titleSettings.ts';
 
 const DEFAULTS = {
   browserAgentMode: 'legacy',
@@ -35,6 +36,7 @@ const DEFAULTS = {
   // переполнение контекста, политика, отклонённый запрос) не повторяются: до их
   // сброса повтор не поможет, а исходный запрос не отправляется заново никогда.
   chatAutoContinue: true,
+  chatTitle: TITLE_DEFAULTS,
   // Порог автокомпакта чата (токены контекста). CLI обычно сжимает разговор только у
   // потолка окна модели; ранний управляемый порог удерживает размер и задержку хода
   // предсказуемыми и оставляет запас до окна. Это не тарифная граница провайдера.
@@ -195,6 +197,7 @@ export class PrefsStore {
       // частичный объект затрёт новые поля defaults целиком.
       speech: normalizeSpeechSettings(loaded.speech),
       arbiter: normalizeArbiterSettings(loaded.arbiter),
+      chatTitle: readTitleSettings(loaded.chatTitle),
       // Реестру служебных данных нужна своя копия умолчаний: consumers правят
       // надгробия на месте, а общий объект DEFAULTS живёт до перезапуска процесса.
       projectsMeta: {
@@ -244,8 +247,13 @@ export class PrefsStore {
       if (patch && k in patch) {
         // Форму настройки арбитра нормализуем на записи: она уходит в аргументы CLI,
         // и произвольный объект из тела запроса храниться здесь не должен.
-        if (k === 'arbiter') next[k] = normalizeArbiterSettings(patch[k]);
-        else next[k] = patch[k];
+        if (k === 'arbiter') {
+          next[k] = normalizeArbiterSettings(patch[k]);
+        } else if (k === 'chatTitle') {
+          next[k] = updateTitleSettings(readTitleSettings(next[k]), patch[k]);
+        } else {
+          next[k] = patch[k];
+        }
       }
     }
 

@@ -9,23 +9,31 @@ import {
   shouldRequestChatTitle,
 } from '../../web/src/shared/chatTitle.ts';
 
-test('первый запрос даёт название из трёх значимых слов', () => {
+test('первый запрос даёт связный отрывок до 60 символов', () => {
   assert.equal(
     chatTitleFromMessage('Пожалуйста, добавь автоматическое название чата по первому запросу'),
-    'Автоматическое название чата',
+    'Пожалуйста, добавь автоматическое название чата по первому…',
   );
   assert.equal(
     chatTitleFromMessage('Please implement OAuth callback race protection'),
-    'OAuth callback race',
+    'Please implement OAuth callback race protection',
   );
 });
 
 test('технологии и имена файлов не разваливаются на несколько слов', () => {
   assert.equal(
     chatTitleFromMessage('Исправь C++ parser в web/src/parser.cpp'),
-    'C++ parser web/src/parser.cpp',
+    'Исправь C++ parser в web/src/parser.cpp',
   );
   assert.equal(chatTitleFromMessage('Docker compose'), 'Docker compose');
+});
+
+test('предварительный заголовок сохраняет глагол, подписи ссылок и символы Unicode', () => {
+  const text = '## Проверь **импорт**\n\n- [отчёта](https://example.test/a) в `app.ts`';
+
+  assert.equal(chatTitleFromMessage(text), 'Проверь импорт отчёта в app.ts');
+  assert.equal(chatTitleFromMessage('🚀'.repeat(60)), '🚀'.repeat(60));
+  assert.equal(chatTitleFromMessage('🚀'.repeat(61)), '🚀'.repeat(59) + '…');
 });
 
 test('автоназвание не перетирает ручное имя или уже начатый чат', () => {

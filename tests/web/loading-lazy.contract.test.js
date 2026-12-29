@@ -20,6 +20,7 @@ const keys = [
     'interface.notifications',
     'interface.shortcuts',
     'automation.chats',
+    'automation.titles',
     'automation.context',
     'automation.launch',
     'automation.monitoring',

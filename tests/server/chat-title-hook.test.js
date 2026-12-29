@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  finishChatTitleHook,
-  normalizeChatTitle,
-  visibleChatTitleStep,
-  withChatTitleHook,
-} from '../../server/src/lib/chat/titleHook.ts';
-
+import { parseGeneratedTitle, titlePrompt } from '../../server/src/lib/chat/titlePrompt.ts';
+import { createChatTitles } from '../../server/src/lib/chat/titleGeneration.ts';
 import {
   chatAppFixture,
   controlledExecutor,
@@ -17,199 +12,356 @@ import {
   waitFor,
 } from './helpers/chat-turns.js';
 
-test('хук добавляется только к первому ходу, не создавая отдельного запроса', () => {
-  assert.equal(withChatTitleHook('Проверь авторизацию', false), 'Проверь авторизацию');
-  const prompt = withChatTitleHook('Проверь авторизацию', true);
-  assert.match(prompt, /GRIGDESK_CHAT_TITLE/);
-  assert.match(prompt, /два или три слова/i);
-  assert.match(prompt, /^Проверь авторизацию/);
-  assert.match(prompt, /\[\/Служебный хук GrigDesk\]$/);
+const query = 'Полностью пересобери, обнови и проверь мою локальную установку GrigDesk из ветки dev';
+const title = 'Пересобери и проверь GrigDesk';
+const reply = JSON.stringify({ title });
+
+test('JSON названия сохраняет действие, четыре слова и номер задачи', () => {
+  assert.equal(parseGeneratedTitle(reply), title);
+  assert.equal(parseGeneratedTitle('{"title":"  «Проверь   экспорт #123». "}'), 'Проверь экспорт #123');
+  assert.equal(parseGeneratedTitle('{"title":"Fix APP-25: C++ parser!"}'), 'Fix APP-25: C++ parser');
+  assert.equal(parseGeneratedTitle(JSON.stringify({ title: '𝔛'.repeat(50) })), '𝔛'.repeat(36));
+
+  for (const text of ['Ответ', '{"title":42}', '{"title":""}', '{"title":"<b>HTML</b>"}',
+    '{"title":"Сделай", "other":1}', '{"title":"\\u202eСкрытый текст"}']) {
+    assert.equal(parseGeneratedTitle(text), '');
+  }
+
+  assert.equal(JSON.parse(titlePrompt(query).split('\n').at(-1)), query);
 });
 
-test('семантическое название извлекается, а служебный маркер исчезает из ответа и шагов', () => {
-  const result = finishChatTitleHook({
-    reply: 'Авторизация исправлена.\n\n[[GRIGDESK_CHAT_TITLE|Исправление Ошибки Авторизации]]',
-    steps: [
-      { k: 'think', text: 'Проверяю код.' },
-      { k: 'text', text: 'Готово.\n[[GRIGDESK_CHAT_TITLE|Исправление Ошибки Авторизации]]' },
-    ],
-  }, true);
+test('в лимит запроса входят инструкция, экранирование и целые символы Unicode', () => {
+  for (const point of ['a', 'я', '🚀', '"', '\\', '\n', '\u0001']) {
+    const prompt = titlePrompt('Начало' + point.repeat(3000) + 'хвост');
+    const request = JSON.parse(prompt.split('\n').at(-1));
+    const bytes = Buffer.byteLength(prompt);
 
-  assert.equal(result.title, 'Исправление Ошибки Авторизации');
-  assert.equal(result.reply, 'Авторизация исправлена.');
-  assert.deepEqual(result.steps, [
-    { k: 'think', text: 'Проверяю код.' },
-    { k: 'text', text: 'Готово.' },
-  ]);
-  assert.doesNotMatch(JSON.stringify(result), /GRIGDESK_CHAT_TITLE/);
+    assert.ok(bytes <= 960 && bytes > 960 - (Buffer.byteLength(JSON.stringify(point)) - 2));
+    assert.ok(request.startsWith('Начало'));
+    assert.ok(Array.from(request.slice(6)).every((character) => character === point));
+  }
 });
 
-test('в протокол проходит только безопасное название из двух или трёх слов', () => {
-  assert.equal(normalizeChatTitle('вход OAuth'), 'Вход OAuth');
-  assert.equal(normalizeChatTitle('Вход'), '');
-  assert.equal(normalizeChatTitle('Ремонт OAuth callback'), 'Ремонт OAuth callback');
-  assert.equal(normalizeChatTitle('слишком много слов в названии'), '');
-  assert.equal(normalizeChatTitle('<b>Опасная HTML вставка</b>'), '');
-
-  const invalid = finishChatTitleHook({
-    reply: 'Обычный ответ.\n[[GRIGDESK_CHAT_TITLE|Слишком Длинное Имя Чата]]',
-    steps: [],
-  }, true);
-  assert.equal(invalid.reply, 'Обычный ответ.');
-  assert.equal(invalid.title, undefined);
-});
-
-test('маркер без пользовательского текста не создаёт пустой шаг', () => {
-  assert.equal(visibleChatTitleStep({
-    k: 'text',
-    text: '[[GRIGDESK_CHAT_TITLE|Краткое Имя Чата]]',
-  }, true), null);
-});
-
-test('в обычных ходах похожий текст не считается служебным протоколом', () => {
-  const result = finishChatTitleHook({
-    reply: 'Пример: [[GRIGDESK_CHAT_TITLE|Краткое Имя Чата]]',
-    steps: [],
-  }, false);
-  assert.match(result.reply, /GRIGDESK_CHAT_TITLE/);
-  assert.equal(result.title, undefined);
-});
-
-test('маркер названия очищается из SSE и ленты блока до переноса финала', async (t) => {
-  const { executor, waitForRuns } = controlledExecutor();
-  const { app, events } = await chatAppFixture(t, { executor });
-  const chatKey = 'chat-title-fixture';
-  const assistantMessageId = 'assistant-title-final';
-  const reply = 'Документы проверены.\n[[GRIGDESK_CHAT_TITLE|Проверка Трёх Документов]]';
-
-  await saveChat(app, chatKey, { extra: { title: '' } });
-
-  const started = await app.inject({
-    method: 'POST',
-    url: '/api/chat',
-    payload: turnBody(chatKey, 'turn-title-fixture', 'Проверь документы.', { requestTitle: true }),
-  });
-
-  assert.equal(started.statusCode, 202, started.body);
-
-  const [run] = await waitForRuns(1);
-
-  await run.options.onAssistantMessage({
-    assistantMessageId,
-    text: reply,
-    sourceRevision: 1,
-    complete: true,
-  });
-
-  const published = events.find((event) => event.event === 'assistant-block');
-
-  assert.equal(published.data.text, 'Документы проверены.');
-  assert.equal(published.data.complete, true);
-
-  const page = await app.inject({
-    method: 'GET',
-    url: `/api/chat/in-turn?chatKey=${chatKey}&runId=${published.data.runId}`,
-  });
-
-  assert.equal(page.statusCode, 200, page.body);
-  assert.equal(page.json().entries[0].text, 'Документы проверены.');
-
-  run.release(reply, { assistantMessageId });
-
-  // Финал — запись ленты: сервер сам дописал итог и слил его с показанным блоком.
-  const final = await waitFor(async () => {
-    const response = await app.inject({ method: 'GET', url: `/api/chat/store/chat/${chatKey}` });
-    const messages = response.json()?.chat?.messages || [];
-
-    return messages.find((item) => item.turnId === 'turn-title-fixture'
-      && item.role === 'assistant');
-  }, { what: 'финал с очищенным названием в ленте' });
-
-  assert.equal(final.text, 'Документы проверены.');
-  assert.equal(final.assistantMessageId, assistantMessageId);
-
-  const head = await app.inject({ method: 'GET', url: `/api/chat/store/head/${chatKey}` });
-
-  assert.equal(head.json().head.title, 'Проверка Трёх Документов');
-});
-
-for (const rename of [false, true]) {
-  test(`автоназвание заменяет только временное имя, переименование=${rename}`, async (t) => {
-    const { executor, waitForRuns } = controlledExecutor();
-    const { app, events } = await chatAppFixture(t, { executor });
-    const chatKey = 'chat-title-rename';
-    const url = '/api/chat/store/chat/' + chatKey;
-
-    await saveChat(app, chatKey, { title: 'Документы' });
-
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/chat',
-      payload: turnBody(chatKey, 'turn-title-rename', 'Документы', {
-        requestTitle: true,
-        provisionalTitle: 'Документы',
-      }),
-    });
-
-    assert.equal(response.statusCode, 202);
-
-    const [run] = await waitForRuns(1);
-
-    if (rename) {
-      const saved = await app.inject({
-        method: 'PATCH',
-        url,
-        payload: { patch: { title: 'Моё название' } },
-      });
-
-      assert.equal(saved.statusCode, 200);
-    }
-
-    run.release('Готово.\n[[GRIGDESK_CHAT_TITLE|Проверка Трёх Документов]]');
-    await waitFor(() => events.some(({ event }) => event === 'chat-done'));
-    assert.equal((await app.inject(url)).json().chat.title,
-      rename ? 'Моё название' : 'Проверка Трёх Документов');
-  });
-}
-
-test('первый запрос Qt без флага даёт тему сразу, модель уточняет её один раз', async (t) => {
-  const { executor, waitForRuns } = controlledExecutor();
-  const { app, events } = await chatAppFixture(t, { executor });
-  const chatKey = 'title-qt-first';
+/**
+ * Два транспорта завершаются независимо. Оба используют один фиктивный каталог,
+ * внешняя модель и настоящие настройки машины в проверке не участвуют.
+ */
+async function setup(t, settings, extra = {}, efforts = ['low', 'high']) {
+  const calls = [];
+  const answer = Promise.withResolvers();
+  const control = controlledExecutor();
+  const prefs = { chatTitle: settings };
+  const chatKey = 'chat-title-test';
   const url = '/api/chat/store/chat/' + chatKey;
+
+  Object.assign(control.executor, {
+    untrustedInput: { text: true },
+    runUntrusted(input) {
+      calls.push(input);
+
+      return answer.promise;
+    },
+  });
+
+  const { app, events } = await chatAppFixture(t, {
+    executor: control.executor,
+    prefs,
+    modelsRegistry: async () => ({
+      [TEST_MODEL_REF.provider]: [{ id: TEST_MODEL_REF.model, efforts }],
+    }),
+  });
   const create = await app.inject({
     method: 'PATCH',
     url,
     payload: {
-      patch: { title: 'Новый чат', modelRef: TEST_MODEL_REF },
+      patch: {
+        title: 'Новый чат',
+        modelRef: TEST_MODEL_REF,
+        ...extra,
+      },
       expectedRevision: 0,
     },
   });
 
   assert.equal(create.statusCode, 200, create.body);
-  assert.equal(create.json().head.title, '');
 
+  const read = async () => (await app.inject(url)).json().chat;
   const post = (turn, text) => app.inject({
     method: 'POST',
     url: '/api/chat',
-    payload: turnBody(chatKey, turn, text),
+    payload: turnBody(chatKey, turn, text, { context: { page: 'Контекст страницы', path: '/chats' } }),
   });
 
-  assert.equal((await post('turn-qt-title-1', 'Проверь поиск задач')).statusCode, 202);
+  return {
+    app,
+    events,
+    answer,
+    calls,
+    control,
+    post,
+    read,
+    prefs,
+    url,
+  };
+}
 
-  const [first] = await waitForRuns(1);
+test('Qt без флага сразу получает отрывок и отдельное название до первого ответа', async (t) => {
+  const { events, answer, calls, control, post, read } = await setup(t);
 
-  assert.match(first.message, /GRIGDESK_CHAT_TITLE/);
-  assert.equal((await app.inject(url)).json().chat.title, 'Поиск задач');
+  assert.equal((await post('turn-qt-title-1', query)).statusCode, 202);
+
+  const [first] = await control.waitForRuns(1);
+  const started = await read();
+  const input = await waitFor(() => calls[0]);
+
+  assert.equal(started.title, Array.from(query).slice(0, 59).join('').trimEnd() + '…');
+  assert.doesNotMatch(first.message, /GRIGDESK_CHAT_TITLE/);
+  assert.equal(input.model, TEST_MODEL_REF.model);
+  assert.equal(input.effort, 'low');
+  assert.equal(input.message, titlePrompt(query));
+  assert.equal(input.outputSchema.properties.title.maxLength, 36);
+
+  for (const field of ['cwd', 'sessionId', 'images', 'tools', 'attachments', 'workspaceAccess']) {
+    assert.equal(Object.hasOwn(input, field), false);
+  }
+
+  answer.resolve({ reply });
+  await waitFor(() => events.some(({ event, data }) => event === 'chat-store' && data.head?.title === title));
+
+  const named = await read();
+
+  assert.equal(named.title, title);
+  assert.equal(named.updatedAt, started.updatedAt);
+  assert.equal(named.unread, started.unread);
+  assert.equal(named.messages.filter((row) => row.role === 'user').length, 1);
+
+  assert.equal((await post('turn-qt-title-1', query)).statusCode, 202);
   assert.equal((await post('turn-qt-title-2', 'Другая тема')).statusCode, 202);
-  first.release('Готово.\n[[GRIGDESK_CHAT_TITLE|Поиск карточек]]');
+  first.release('Готово.');
 
-  const [, second] = await waitForRuns(2);
+  const [, second] = await control.waitForRuns(2);
 
-  assert.doesNotMatch(second.message, /GRIGDESK_CHAT_TITLE/);
   second.release('Готово.');
   await waitFor(() => events.filter(({ event }) => event === 'chat-done').length === 2);
-  assert.equal((await app.inject(url)).json().chat.title, 'Поиск карточек');
+  assert.equal(calls.length, 1);
+  assert.equal((await read()).title, title);
+});
+
+test('основной ответ не ждёт заголовка и не заменяет его своими метаданными', async (t) => {
+  const { events, answer, control, post, read } = await setup(t);
+
+  await post('turn-title-late', 'Проверь документы');
+
+  const [run] = await control.waitForRuns(1);
+
+  run.release('Готово', { title: 'Постороннее название' });
+  await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+  assert.equal((await read()).title, 'Проверь документы');
+
+  answer.resolve({ reply: '{"title":"Проверь документацию"}' });
+  await waitFor(async () => (await read()).title === 'Проверь документацию');
+
+  const saved = await read();
+
+  assert.equal(saved.messages.at(-1).text, 'Готово');
+  assert.equal(saved.unread, true);
+});
+
+test('ручное имя отменяет генерацию и защищено от опоздавшего ответа', async (t) => {
+  const { app, url, answer, calls, control, post, read, events } = await setup(t);
+
+  await post('turn-title-rename', query);
+
+  const [run] = await control.waitForRuns(1);
+  const input = await waitFor(() => calls[0]);
+  const saved = await app.inject({
+    method: 'PATCH',
+    url,
+    payload: { patch: { title: 'Моё название' } },
+  });
+
+  assert.equal(saved.statusCode, 200);
+  assert.equal(input.signal.aborted, true);
+  answer.resolve({ reply });
+  run.release('Готово.');
+  await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+  assert.equal((await read()).title, 'Моё название');
+});
+
+for (const action of ['clear', 'delete']) {
+  test('запоздавшее название не восстанавливает прежнюю историю после ' + action, async (t) => {
+    const { app, url, answer, calls, control, post, read, events } = await setup(t);
+
+    await post('turn-title-' + action, query);
+
+    const [run] = await control.waitForRuns(1);
+    const input = await waitFor(() => calls[0]);
+
+    run.release('Готово.');
+    await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+
+    const response = await waitFor(async () => {
+      const request = action === 'clear'
+        ? { method: 'POST', url: url + '/clear' } : { method: 'DELETE', url };
+      const result = await app.inject(request);
+
+      return result.statusCode === 409 ? null : result;
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(input.signal.aborted, true);
+    answer.resolve({ reply });
+    await new Promise(setImmediate);
+    assert.ok(!events.some(({ event, data }) => event === 'chat-store' && data.head?.title === title));
+
+    if (action === 'clear') {
+      const chat = await read();
+
+      assert.equal(chat.messages.length, 0);
+      assert.notEqual(chat.title, title);
+    } else {
+      assert.equal((await app.inject(url)).statusCode, 404);
+    }
+  });
+}
+
+test('если low недоступен, модель использует штатный уровень, а отключение защищает имя', async (t) => {
+  const { prefs, answer, calls, control, post, read, events } = await setup(t, undefined, {}, ['medium']);
+
+  await post('turn-title-disable-in-flight', 'Проверь документы');
+
+  const [run] = await control.waitForRuns(1);
+  const input = await waitFor(() => calls[0]);
+
+  assert.equal(input.effort, undefined);
+  assert.deepEqual(input.providerSettings, {});
+  prefs.chatTitle = { enabled: false };
+  answer.resolve({ reply });
+  run.release('Готово.');
+  await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+  assert.equal((await read()).title, 'Проверь документы');
+});
+
+test('ошибка вспомогательной модели сохраняет отрывок и успешный ответ', async (t) => {
+  const { answer, calls, control, post, read, events } = await setup(t);
+
+  await post('turn-title-transport-failure', 'Проверь документы');
+
+  const [run] = await control.waitForRuns(1);
+
+  await waitFor(() => calls[0]);
+  answer.reject(new Error('Ошибка исполнителя'));
+  run.release('Готово.');
+  await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+
+  const chat = await read();
+
+  assert.equal(chat.title, 'Проверь документы');
+  assert.equal(chat.messages.at(-1).text, 'Готово.');
+});
+
+for (const [label, settings, extra] of [
+  ['выключен', { enabled: false }, {}],
+  ['ручное имя', undefined, { title: 'Ручное имя' }],
+  ['нет выбранной модели', { modelRef: { provider: 'lost', model: 'missing' } }, {}],
+]) {
+  test('дополнительный запуск пропускается, если ' + label, async (t) => {
+    const { control, calls, post, events, read } = await setup(t, settings, extra);
+
+    await post('turn-title-disabled', 'Проверь документы');
+
+    const [run] = await control.waitForRuns(1);
+
+    assert.doesNotMatch(run.message, /GRIGDESK_CHAT_TITLE/);
+    run.release('Готово.');
+    await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+    assert.equal(calls.length, 0);
+    assert.equal((await read()).title, extra.title || 'Проверь документы');
+  });
+}
+
+test('независимая модель получает выбранные параметры, а недоступная скорость не подменяется', async () => {
+  const calls = [];
+  const ref = { provider: 'other', model: 'team/a:b' };
+  const settings = {
+    modelRef: ref,
+    effort: 'medium',
+    speed: 'fast',
+  };
+  const model = {
+    id: ref.model,
+    efforts: ['medium'],
+    chatSpeedModes: ['standard', 'fast'],
+  };
+  const saved = [];
+  const skipped = [];
+  const executor = {
+    untrustedInput: { text: true },
+    chatSpeed: {
+      modes: ['standard', 'fast'],
+      apply: (options, speed) => ({ ...options, chatSpeedMode: speed }),
+    },
+    async runUntrusted(options) {
+      calls.push(options);
+
+      return { reply };
+    },
+  };
+  const service = createChatTitles({
+    writer: {
+      /**
+       * Проигрываем один и тот же ответ на разных снимках истории.
+       * Писать допустимо только в неизменившийся безымянный чат.
+       */
+      async mutateChat(id, update) {
+        const original = { autoTitle: query, title: query };
+
+        saved.push(update(original, true));
+        skipped.push(
+          update({ ...original, manualTitle: true }, true),
+          update({ ...original, taskId: '42' }, true),
+          update({ ...original, historyClearId: 'new' }, true),
+          update({ ...original, title: 'Переименован' }, true),
+          update(original, false),
+        );
+      },
+    },
+    config: {},
+    settings: () => settings,
+    modelsRegistry: async () => ({ [ref.provider]: [model] }),
+    executorResolver: async (id) => id === ref.provider ? executor : null,
+    warn() {},
+  });
+  const job = {
+    chatKey: 'chat',
+    message: query,
+    provisional: query,
+    generation: '',
+    modelRef: TEST_MODEL_REF,
+  };
+
+  service.start(job);
+  await waitFor(() => saved.length === 1);
+  assert.deepEqual(saved[0], { title, autoTitle: title });
+  assert.deepEqual(skipped, [null, null, null, null, null]);
+  assert.equal(calls[0].model, ref.model);
+  assert.equal(calls[0].effort, 'medium');
+  assert.deepEqual(calls[0].providerSettings, { chatSpeedMode: 'fast' });
+
+  model.chatSpeedModes = ['standard'];
+  service.start(job);
+  await new Promise(setImmediate);
+  settings.speed = 'standard';
+  settings.effort = 'high';
+  service.start(job);
+  await new Promise(setImmediate);
+  settings.effort = 'medium';
+  executor.untrustedInput.text = false;
+  service.start(job);
+  await new Promise(setImmediate);
+  service.start({ ...job, message: '' });
+  service.close();
+  assert.equal(calls.length, 1);
 });
 
 test('прежняя заглушка Qt заменяется в каталоге и в окне без первой реплики', async (t) => {
@@ -228,8 +380,8 @@ test('прежняя заглушка Qt заменяется в каталог�
   const head = await app.inject('/api/chat/store/head/' + chatKey);
   const window = await app.inject(url + '?window=1&limit=1');
 
-  assert.equal(head.json().head.title, 'Экспорт отчёта');
-  assert.equal(window.json().chat.title, 'Экспорт отчёта');
+  assert.equal(head.json().head.title, 'Исправь экспорт отчёта');
+  assert.equal(window.json().chat.title, 'Исправь экспорт отчёта');
 
   for (const title of ['Новый чат', '']) {
     const saved = await app.inject({
@@ -239,6 +391,6 @@ test('прежняя заглушка Qt заменяется в каталог�
     });
 
     assert.equal(saved.statusCode, 200, saved.body);
-    assert.equal((await app.inject(url)).json().chat.title, title || 'Экспорт отчёта');
+    assert.equal((await app.inject(url)).json().chat.title, title || 'Исправь экспорт отчёта');
   }
 });

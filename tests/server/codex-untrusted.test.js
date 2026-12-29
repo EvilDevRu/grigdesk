@@ -8,6 +8,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 import codex from '../../server/src/lib/executors/codex.ts';
+import { parseGeneratedTitle, titlePrompt, titleSchema } from '../../server/src/lib/chat/titlePrompt.ts';
 import {
   assertCodexUntrustedThread,
   buildCodexUntrustedInput,
@@ -111,9 +112,34 @@ test('Codex возвращает финальный ответ, выбранно
   await assert.rejects(access(records[0].cwd));
   const turn = records.find((entry) => entry.method === 'turn/start').params;
   assert.equal(turn.effort, 'high');
+  assert.equal(Object.hasOwn(turn, 'serviceTierForTurn'), false);
+  assert.equal(Object.hasOwn(turn, 'outputSchema'), false);
   assert.deepEqual(turn.environments, []);
   assert.equal(turn.input[1].url, `data:image/png;base64,${PNG}`);
   assert.equal(records.some((entry) => entry.method === 'thread/resume'), false);
+});
+
+test('запрос названия передаёт схему и скорость только на свой ход Codex', async (t) => {
+  const { bin, capture } = await fakeCli(t, `
+    send({method:'item/completed',params:{threadId:'isolated',
+      item:{id:'reply',type:'agentMessage',text:'{"title":"Проверь поиск"}'}}});
+    send({method:'turn/completed',params:{threadId:'isolated',turn:{status:'completed'}}});
+  `);
+  const outputSchema = { type: 'object', required: ['title'] };
+
+  await runCodexUntrusted({
+    config: { codexBin: bin },
+    message: 'Запрос',
+    model: 'test-model',
+    providerSettings: { chatSpeedMode: 'fast' },
+    outputSchema,
+  });
+
+  const records = (await readFile(capture, 'utf8')).trim().split('\n').map(JSON.parse);
+  const turn = records.find((entry) => entry.method === 'turn/start').params;
+
+  assert.equal(turn.serviceTierForTurn, 'priority');
+  assert.deepEqual(turn.outputSchema, outputSchema);
 });
 
 for (const [name, behavior, code] of [
@@ -175,12 +201,18 @@ test('установленный Codex изолирует сценарий и к
       body += chunk;
     }
     captures.push(JSON.parse(body));
+
+    const text = captures.length === 3 ? '{"title":"Проверь отчёт"}' : '{"verified":true}';
     const item = captures.length === 1
       ? { type: 'custom_tool_call', id: 'tool-call', call_id: 'probe', name: 'exec', namespace: 'functions',
         input: 'text({emptyTools:ALL_TOOLS.length===0,'
           + 'shell:typeof tools.exec_command,fs:typeof tools.apply_patch});' }
-      : { type: 'message', id: 'answer', role: 'assistant',
-        content: [{ type: 'output_text', text: '{"verified":true}' }] };
+      : {
+        type: 'message',
+        id: 'answer',
+        role: 'assistant',
+        content: [{ type: 'output_text', text }],
+      };
     const events = [
       { type: 'response.output_item.done', output_index: 0, item },
       { type: 'response.completed', response: { id: 'response', output: [item],
@@ -260,6 +292,26 @@ child.on('close', code => process.exit(code ?? 1));
     part.type === 'input_image' && part.image_url.startsWith('data:image/png;')
   )));
   assert.doesNotMatch(JSON.stringify(content), /\/tmp|environment_context|AGENTS.md/u);
+
+  // Тот же CLI должен доставить схему названия и параметры отдельного хода
+  // до локального приёмника. В предыдущем запросе этих переопределений не было.
+  const named = await runCodexUntrusted({
+    config: { codexBin: bin },
+    env: { CODEX_HOME: state },
+    message: titlePrompt('Проверь мой отчёт.'),
+    outputSchema: titleSchema,
+    model: 'gpt-6-astra',
+    effort: 'low',
+    providerSettings: { chatSpeedMode: 'fast' },
+    timeoutMs: 20_000,
+  });
+
+  assert.equal(parseGeneratedTitle(named.reply), 'Проверь отчёт');
+  assert.equal(captures.length, 3);
+  assert.equal(captures[2].reasoning?.effort, 'low');
+  assert.equal(captures[2].service_tier, 'priority');
+  assert.deepEqual(captures[2].text?.format?.schema, titleSchema);
+  assert.doesNotMatch(JSON.stringify(captures[2]), new RegExp(poison));
   await assert.rejects(access(marker));
   await assert.rejects(access(path.join(state, 'sessions')));
 });

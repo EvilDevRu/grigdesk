@@ -164,6 +164,25 @@ more battery and works without notification permission. In the experimental APK,
 service runs local work. A remote machine keeps running its own work. Force-stopping GrigDesk
 in Android ends local work.
 
+## Configure chat titles
+
+In Qt, open **Settings → Automation → Chat titles**.
+On the web, open **Settings → Chats and pipeline → Chat titles**.
+
+**Generate chat titles with AI** is on by default. Each new chat without a linked task
+or a custom name uses one additional request against your provider's quota. The model
+receives the beginning of your first message without attachments or project
+context. If you select a different provider, that provider receives the text.
+
+1. Turn the switch off to keep the opening words of your message as the title.
+   Your model and its settings are saved.
+2. Leave **Chat model** selected to use the model of each conversation. GrigDesk uses
+   low effort when available and the model's default otherwise.
+3. Pick a specific model to adjust effort and speed independently. Only supported
+   settings appear. Switching models resets them. Faster modes may use more quota.
+4. Click **Apply**. The setting is shared across devices connected to this server.
+   Existing titles stay unchanged.
+
 ## Result
 
 Confirmed settings are saved. Closing with unapplied changes offers an explicit choice.

@@ -44,7 +44,19 @@ Item {
             control.height + Skin.space.lg)
     Layout.fillWidth: true
     Layout.minimumWidth: 0
-    visible: resource === "device" || session.ready(resource)
+    visible: (resource === "device" || session.ready(resource)) && hasOptions()
+
+    // Не предлагаем скорость, если у модели только стандартный режим.
+    // Прежний выбор при исчезновении режима оставляем доступным для сброса.
+    function hasOptions() {
+        if (resource !== "prefs" || value) {
+            return true
+        }
+        if (key === "chatTitleSpeed") {
+            return pane.book.choices(field).length > 2
+        }
+        return key !== "chatTitleEffort" || pane.book.choices(field).length > 1
+    }
 
     // Зависимые поля остаются видимыми с текущим значением. Их отключение
     // не меняет ни профиль, ни уже введённые значения в соседних вкладках.
@@ -71,6 +83,9 @@ Item {
         }
         if (resource === "prefs" && key === "arbiterEffort") {
             return pane.book.choices(field).length > 1
+        }
+        if (resource === "prefs" && ["chatTitleModel", "chatTitleSpeed", "chatTitleEffort"].includes(key)) {
+            return !!session.value("prefs", "chatTitleEnabled")
         }
         return true
     }
@@ -109,8 +124,10 @@ Item {
                 }
             }
         }
-        if (key === "arbiterModel" && next !== value) {
-            session.put(pane.book.field("arbiterEffort", "prefs"), "")
+        if (resource === "prefs" && next !== value) {
+            for (const dependent of session.modelParameters(key)) {
+                session.put(pane.book.field(dependent, "prefs"), "")
+            }
         }
         session.put(field, next, invalid)
     }

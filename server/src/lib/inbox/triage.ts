@@ -7,6 +7,7 @@ import path from 'node:path';
 import { trimmedText } from '../../../../shared/lib/text.ts';
 
 import { resolveModelRef } from '../chat/modelRef.ts';
+import type { ExecutorAdapter } from '../executors/index.ts';
 import { boundedText, exactKeys, jsonCandidates } from '../modelJson.ts';
 import { getExecutor } from '../executors/index.ts';
 import { getModelsRegistry } from '../modelsRegistry.ts';
@@ -17,6 +18,8 @@ import { inboxTranscript, visibleInboxMessages, INBOX_DRAFT_LIMITS } from './dra
 // с оригиналом при первой же его правке.
 interface ResolvedTriageModel {
   id?: string;
+  nonChat?: boolean;
+  chatSpeedModes?: string[];
   efforts?: string[];
   inputModalities?: string[];
 }
@@ -31,6 +34,7 @@ interface ResolvedModelRef {
 // Исполнитель недоверенного ввода. Обычного `run` мало: разбор кормит модель текстом
 // из чужого канала, и это отдельная возможность адаптера с отдельным объявлением.
 interface UntrustedExecutor {
+  chatSpeed?: ExecutorAdapter['chatSpeed'];
   runUntrusted?: (options: Record<string, unknown>) => Promise<{ reply?: unknown }>;
   untrustedInput?: {
     text?: boolean;

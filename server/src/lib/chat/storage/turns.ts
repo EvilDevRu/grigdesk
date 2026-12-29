@@ -452,12 +452,6 @@ export function appendFinal(
     finishWorkspace(chat, final.turnId, final.runId, final.workdir);
   }
 
-  const title = final.generatedTitle;
-
-  if (title && !chat.manualTitle && !chat.taskId && (!chat.title || chat.title === title.provisional)) {
-    chat.title = title.text;
-    chat.autoTitle = title.text;
-  }
   if (completed) {
     chat.unread = true;
   }

@@ -156,8 +156,8 @@ test('UI00: общий модал на изолированном браузер
 
   for (const pageId of [
     'interface.behavior', 'interface.notifications', 'interface.shortcuts', 'agents.models',
-    'automation.chats', 'automation.context', 'automation.launch', 'automation.monitoring',
-    'automation.arbiter', 'system.diagnostics',
+    'automation.chats', 'automation.titles', 'automation.context', 'automation.launch',
+    'automation.monitoring', 'automation.arbiter', 'system.diagnostics',
     'speech.dictation',
   ]) {
     await fixture.page.evaluate((id) => window.settingsFixture.settings.selectPage(id), pageId);

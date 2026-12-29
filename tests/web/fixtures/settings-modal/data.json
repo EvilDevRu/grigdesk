@@ -1,5 +1,11 @@
 {
   "prefs": {
+    "chatTitle": {
+      "enabled": true,
+      "modelRef": null,
+      "effort": "",
+      "speed": ""
+    },
     "gitRefreshBeforeRun": true,
     "chatLiveSessions": true,
     "chatAutoContinue": true,

@@ -24,6 +24,7 @@ export const SETTINGS_PAGE_COMPONENTS: Record<string, Component> = {
   ),
   'interface.shortcuts': asyncView(() => import('./pages/InterfacePage.vue'), loading('interface.shortcuts')),
   'automation.chats': asyncView(() => import('./pages/PreferencesPage.vue'), loading('automation.chats')),
+  'automation.titles': asyncView(() => import('./pages/PreferencesPage.vue'), loading('automation.titles')),
   'automation.context': asyncView(() => import('./pages/PreferencesPage.vue'), loading('automation.context')),
   'automation.launch': asyncView(() => import('./pages/PreferencesPage.vue'), loading('automation.launch')),
   'automation.monitoring': asyncView(

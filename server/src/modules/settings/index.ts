@@ -4,6 +4,7 @@
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { FactoryDebugInputError } from '../../lib/factoryDebug.ts';
+import { TitleSettingsError } from '../../lib/chat/titleSettings.ts';
 import { DiagnosticLoggingPolicy } from '../../lib/diagnosticLogging.ts';
 import { ModelJobError } from '../../lib/speech/modelJobs.ts';
 import {
@@ -218,6 +219,10 @@ async function settingsModule(
 
       return publicPrefsView(next);
     } catch (err) {
+      if (err instanceof TitleSettingsError) {
+        return reply.code(400).send({ error: 'bad_preference', message: err.message });
+      }
+
       // Файл настроек не читается — запись отклонена целиком, и человеку нужен не
       // «внутренний сбой», а понятная причина: иначе порча выглядит как сбой GrigDesk.
       if (err instanceof PrefsCorruptedError) {

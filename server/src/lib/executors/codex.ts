@@ -28,6 +28,7 @@ import { contextCacheStatus, reportedContextCache } from '../chat/contextCache.t
 import { createCodexStepNormalizer } from './_codexSteps.ts';
 import { createCodexToolImages } from './_codexToolImages.ts';
 import { CODEX_UNTRUSTED_INPUT, runCodexUntrusted } from './_codexUntrusted.ts';
+import { CODEX_SERVICE_TIER_BY_SPEED } from './_codexSpeed.ts';
 import type { PreparedExecutorRuntime, PreparedNativeSettings } from '../executorSettings/types.ts';
 import { codexNativeSettings } from '../executorSettings/codex.ts';
 import { nativeSettingsTomlArgs, settingsTomlArgs } from '../executorSettings/toml.ts';
@@ -69,14 +70,6 @@ import {
 } from './_codexQuestions.ts';
 
 const APP_SERVER_TIMEOUT_MS = 15_000;
-
-// Публичные скорости чата отличаются от native id Codex: Fast объявлен как priority.
-// Одна таблица связывает допуск из каталога и значение, отправляемое в turn/start.
-const CODEX_SERVICE_TIER_BY_SPEED: Readonly<Record<ChatSpeed, string>> = {
-  standard: 'default',
-  fast: 'priority',
-  ultrafast: 'ultrafast',
-};
 
 // Человекочитаемые имена native id скорости Codex для заметок ленты.
 const CODEX_SPEED_LABEL_BY_TIER: Readonly<Record<string, string>> = {

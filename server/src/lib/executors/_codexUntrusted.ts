@@ -2,8 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import { withAccessHome } from '../accessProfiles/runtime.ts';
 import { spawn } from '../providerInstall/externalCliProcess.ts';
+import { CODEX_SERVICE_TIER_BY_SPEED } from './_codexSpeed.ts';
 
 const TIMEOUT_MS = 5 * 60_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -30,6 +32,8 @@ interface RunOptions {
   images?: readonly UntrustedImage[];
   model?: string;
   effort?: string;
+  providerSettings?: { chatSpeedMode?: ChatSpeed };
+  outputSchema?: Record<string, unknown>;
   signal?: AbortSignal;
   timeoutMs?: number;
 }
@@ -198,8 +202,10 @@ export function assertCodexUntrustedThread(
  * весь дочерний процесс до удаления его временных файлов.
  */
 export async function runCodexUntrusted({
-  config, env, message, images = [], model, effort, signal, timeoutMs = TIMEOUT_MS,
+  config, env, message, images = [], model, effort, providerSettings, outputSchema,
+  signal, timeoutMs = TIMEOUT_MS,
 }: RunOptions): Promise<ModelResult> {
+  const speed = providerSettings?.chatSpeedMode;
   const input = buildCodexUntrustedInput(message, images);
   // Некоторые версии CLI повторяют user content в started/completed. Кадры не
   // должны расходовать лимит текста ответа; общий поток всё равно ограничен.
@@ -330,6 +336,8 @@ export async function runCodexUntrusted({
             input,
             environments: [],
             ...(effort ? { effort } : {}),
+            ...(speed ? { serviceTierForTurn: CODEX_SERVICE_TIER_BY_SPEED[speed] } : {}),
+            ...(outputSchema ? { outputSchema } : {}),
           });
           return;
         }

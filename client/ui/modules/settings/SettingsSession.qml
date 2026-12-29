@@ -229,20 +229,29 @@ QtObject {
         error = ""
     }
 
-    // Возвращаем последнее известное значение сервера. Усилие в черновике
-    // относится к выбранной модели арбитра и отменяется вместе с ней.
+    // Возвращаем последнее известное значение сервера. Параметры в черновике
+    // относятся к выбранной модели и отменяются вместе с ней.
     function undo(item) {
         if (saving) {
             return
         }
-        const model = item.resource === "prefs" && item.key === "arbiterModel"
+        const dependent = item.resource === "prefs" ? modelParameters(item.key) : []
         edits = edits.filter(other => !matches(other, item)
-            && !(model && other.resource === "prefs" && other.key === "arbiterEffort"))
+            && !(other.resource === "prefs" && dependent.includes(other.key)))
         discardDisabledBoard(item)
         if (item.resource === "device") {
             draft = Object.assign({}, draft, {[item.key]: profile.prefs[item.key]})
         }
         error = ""
+    }
+
+    // Зависимые поля сбрасываются одной группой при выборе другой модели.
+    // Отмена модели возвращает вместе с ней прежние параметры.
+    function modelParameters(key) {
+        if (key === "chatTitleModel") {
+            return ["chatTitleEffort", "chatTitleSpeed"]
+        }
+        return key === "arbiterModel" ? ["arbiterEffort"] : []
     }
 
     // После явного решения принимаем текущий снимок за исходную точку.

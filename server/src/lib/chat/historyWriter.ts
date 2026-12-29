@@ -83,7 +83,6 @@ export interface TurnFinal {
     sessionId?: string | null;
     executionRunId?: string;
   };
-  generatedTitle?: { text: string; provisional: string };
   role: 'assistant' | 'error' | 'note';
   runId: RunId;
   turnId: TurnId;

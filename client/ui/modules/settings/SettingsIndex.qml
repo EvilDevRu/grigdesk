@@ -25,7 +25,7 @@ QtObject {
         ["agents", "agents", "spark", ["prefOverview", "prefAccess", "prefModels",
             "prefLimits", "prefInstall", "prefOptions", "MCP"]],
         ["automation", "prefAuto", "pipeline", ["prefStart", "prefContext", "prefArbiter",
-            "prefControl", "prefTasks"]],
+            "prefControl", "prefTasks", "prefChatTitles"]],
         ["integrations", "prefIntegrations", "integrate",
             ["prefTrackers", "github", "telegram", "ssh", "db"]],
         ["tools", "tools", "terminal", ["browser", "docker", "prefGit", "showcase"]],
@@ -141,6 +141,12 @@ QtObject {
         ]),
         group("automation", 3, "prefs", [
             ["runSilenceWindow", "prefSilence", "number", "prefSilenceHint"]
+        ]),
+        group("automation", 5, "prefs", [
+            ["chatTitleEnabled", "prefTitleEnabled", "toggle", "prefTitleHint"],
+            ["chatTitleModel", "prefTitleModel", "choice", "prefTitleModelHint"],
+            ["chatTitleEffort", "effort", "choice", "prefTitleEffortHint"],
+            ["chatTitleSpeed", "speed", "choice", "prefTitleSpeedHint"]
         ]),
         group("integrations", 0, "trackers", [["default", "prefDefaultBoard", "choice"]]),
         group("speech", 0, "speech", [
@@ -351,13 +357,29 @@ QtObject {
         }))
     }
 
-    function modelItems() {
-        return [{id: "", label: labels.defaults}].concat(desk.catalog.choices)
+    // У одноразового запроса нет доступа к инструментам обычного чата.
+    // При пустой паре модель выбирает сервер для каждого разговора отдельно.
+    function modelItems(restricted = false, empty = labels.defaults) {
+        const catalog = desk.catalog
+        const items = restricted ? catalog.choices.filter(entry =>
+            catalog.modelByKey(entry.id)?.untrustedText) : catalog.choices
+
+        return [{id: "", label: empty}].concat(items)
     }
 
-    function levels(model) {
+    function levels(model, empty = labels.defaults) {
         const values = [""].concat(Array.from(model?.efforts || []))
-        return options(values, values.map(v => v ? labels[v] || v : labels.defaults))
+        return options(values, values.map(v => v ? labels[v] || v : empty))
+    }
+
+    function speeds(model) {
+        const modes = Array.from(model?.chatSpeedModes || [])
+        return options([""].concat(modes), [labels.defaults].concat(modes.map(k => labels[k] || k)))
+    }
+
+    function titleModel() {
+        const model = desk.catalog.modelByKey(session.value("prefs", "chatTitleModel"))
+        return model?.untrustedText ? model : null
     }
 
     /**
@@ -395,8 +417,13 @@ QtObject {
                     label: desk.localMode ? m.label : l[m.id] || m.id
                 })))
         case "preferredSpeed":
-            return options([""].concat(Array.from(selected?.chatSpeedModes || [])),
-                [l.defaults].concat(Array.from(selected?.chatSpeedModes || []).map(k => l[k] || k)))
+            return speeds(selected)
+        case "chatTitleModel":
+            return modelItems(true, l.prefTitleCurrent)
+        case "chatTitleEffort":
+            return levels(titleModel(), l.auto)
+        case "chatTitleSpeed":
+            return speeds(titleModel())
         case "measure":
             return options([620, 780, 960, 0], ["620", "780", "960", l.fullWidth])
         case "size":

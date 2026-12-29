@@ -588,7 +588,7 @@ test('первый запрос связанного чата хранит те�
 
   assert.equal(receipt.provisionalTitle, undefined);
   assert.equal(head.title, '');
-  assert.equal(head.autoTitle, 'Импорт данных');
+  assert.equal(head.autoTitle, 'Проверь импорт данных');
 });
 
 test('20 закрытых блоков возвращают 2100 позиций из 200 сохранённых действий', async (t) => {

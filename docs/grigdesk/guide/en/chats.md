@@ -377,9 +377,14 @@ it can only be changed explicitly as **Save for after unlinking**.
 
 ### How chat titles work
 
-An empty conversation shows “New chat”. Your first request gives it a short title.
-The agent can refine it to two or three words in its first reply. Older conversations
-still labelled “New chat” get a title from their first request.
+An empty conversation shows “New chat”. As soon as you send your first message,
+its opening words appear as the title. For chats without a linked task or a custom
+name, GrigDesk asks the model for a short title such as “Rebuild and verify GrigDesk”.
+It can arrive before or after the reply. If generation fails, the opening words stay
+in place. An attachment without text gets a generic label.
+
+You can turn generation off or choose a separate model in [Settings](settings.md).
+Older conversations still labelled “New chat” use the first message without a model request.
 
 When you link a task, the list and header show its number and title. Only the number
 appears while the board loads. Unlinking the task restores the conversation topic.

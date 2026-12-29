@@ -7169,12 +7169,12 @@ export const useChatStore = defineStore('chat', {
         }
       }
       // Служебный ход провайдерской слэш-команды (меню «/»): исполняется CLI локально,
-      // автоназвание по её тексту не нужно — ни серверный хук, ни provisional-заголовок.
+      // текст команды не становится названием чата.
       const slashCommand = typeof opts.slashCommand === 'string' && opts.slashCommand.startsWith('/')
         ? opts.slashCommand
         : '';
-      // GrigDesk просит семантическое имя только в первом ходе безымянного чата.
-      // Пока агент работает, мгновенно показываем локальный запасной вариант.
+      // Сразу показываем локальную подпись. Флаг передаём для совместимости,
+      // решение о фоновом запросе принимает сервер при записи первой реплики.
       const requestTitle = slashCommand ? false : shouldRequestChatTitle(s);
       const autoTitle = slashCommand ? '' : firstMessageTitle(s, text, attachments);
 

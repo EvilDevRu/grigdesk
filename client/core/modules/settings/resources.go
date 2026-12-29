@@ -49,6 +49,10 @@ var prefRules = map[string]rule{
 	"pipelineAutoStart":        boolean,
 	"chatLiveSessions":         boolean,
 	"chatAutoContinue":         boolean,
+	"chatTitleEnabled":         boolean,
+	"chatTitleModel":           modelKey,
+	"chatTitleEffort":          text(32),
+	"chatTitleSpeed":           oneOf("", "standard", "fast", "ultrafast"),
 	"showAllModels":            boolean,
 	"httpCompression":          boolean,
 	"chatAutoCompactWindow":    number(0, 2147483647),
@@ -85,29 +89,54 @@ func project(data fields, rules map[string]rule) Reply {
 	return Reply{Values: selected}
 }
 
-// Настройки арбитра на сервере образуют один объект. Держим три поля
-// раздельно, чтобы можно было отменить изменение одного из них.
+// Незаполненный выбор возвращает автоматический режим. Разделяем только
+// исполнителя и модель, не разбивая непрозрачный идентификатор самой модели.
+func preferenceModel(ref any) (string, bool) {
+	if ref == nil {
+		return "", true
+	}
+	value, ok := ref.(map[string]any)
+	if !ok || !validModel(value) {
+		return "", false
+	}
+	return value["provider"].(string) + "/" + value["model"].(string), true
+}
+
+func preferenceRef(value any) any {
+	key, _ := value.(string)
+	if provider, name, ok := strings.Cut(key, "/"); ok {
+		return fields{"provider": provider, "model": name}
+	}
+	return nil
+}
+
+// На сервере модели арбитра и названий чатов хранятся во вложенных объектах.
+// В черновике устройства у каждого параметра отдельное значение и адрес.
 func preferences(raw []byte) Reply {
 	var data fields
 	if json.Unmarshal(raw, &data) != nil || data == nil {
 		return failure("invalid")
 	}
 	arbiter, ok := data["arbiter"].(map[string]any)
-	for _, key := range []string{"arbiterAuto", "arbiterEffort", "arbiterModel"} {
+	for _, key := range []string{"arbiterAuto", "arbiterEffort", "arbiterModel",
+		"chatTitleEnabled", "chatTitleModel", "chatTitleEffort", "chatTitleSpeed"} {
 		delete(data, key)
 	}
 	if ok && boolean(arbiter["auto"]) && text(32)(arbiter["effort"]) {
 		ref, exists := arbiter["modelRef"]
-		key := ""
-		if value, valid := ref.(map[string]any); valid {
-			provider, _ := value["provider"].(string)
-			model, _ := value["model"].(string)
-			key = provider + "/" + model
-		}
-		if exists && (ref == nil || key != "" && modelKey(key)) {
+		if key, valid := preferenceModel(ref); exists && valid {
 			data["arbiterAuto"] = arbiter["auto"]
 			data["arbiterEffort"] = arbiter["effort"]
 			data["arbiterModel"] = key
+		}
+	}
+	if title, ok := data["chatTitle"].(map[string]any); ok {
+		ref, exists := title["modelRef"]
+		if key, valid := preferenceModel(ref); exists && valid {
+			data["chatTitleEnabled"] = title["enabled"]
+			data["chatTitleModel"] = key
+			data["chatTitleEffort"] = title["effort"]
+			data["chatTitleSpeed"] = title["speed"]
 		}
 	}
 	return project(data, prefRules)
@@ -118,21 +147,36 @@ func preferences(raw []byte) Reply {
 func preferencesPatch(before, patch fields) fields {
 	all := merged(before, patch)
 	result := fields{}
+	title := fields{}
 	for key, value := range patch {
+		switch key {
+		case "chatTitleEnabled":
+			title["enabled"] = value
+			continue
+		case "chatTitleModel":
+			title["modelRef"] = preferenceRef(value)
+			title["effort"] = all["chatTitleEffort"]
+			title["speed"] = all["chatTitleSpeed"]
+			continue
+		case "chatTitleEffort":
+			title["effort"] = value
+			continue
+		case "chatTitleSpeed":
+			title["speed"] = value
+			continue
+		}
 		if !strings.HasPrefix(key, "arbiter") {
 			result[key] = value
 			continue
 		}
-		var ref any
-		model, _ := all["arbiterModel"].(string)
-		if provider, name, ok := strings.Cut(model, "/"); ok {
-			ref = fields{"provider": provider, "model": name}
-		}
 		result["arbiter"] = fields{
 			"auto":     all["arbiterAuto"],
-			"modelRef": ref,
+			"modelRef": preferenceRef(all["arbiterModel"]),
 			"effort":   all["arbiterEffort"],
 		}
+	}
+	if len(title) > 0 {
+		result["chatTitle"] = title
 	}
 	return result
 }

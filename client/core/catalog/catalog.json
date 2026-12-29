@@ -55,6 +55,7 @@
   "models": [
     {
       "id": "GPT-5.3",
+      "untrustedText": true,
       "provider": "Codex",
       "name": "GPT-5.3",
       "efforts": [
@@ -105,6 +106,7 @@
     },
     {
       "id": "Qwen Max",
+      "untrustedText": true,
       "provider": "Qwen",
       "name": "Qwen Max",
       "efforts": [
@@ -129,6 +131,7 @@
     },
     {
       "id": "Mini",
+      "untrustedText": true,
       "provider": "Codex",
       "name": "GPT Mini",
       "efforts": [

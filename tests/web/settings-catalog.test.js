@@ -15,7 +15,9 @@ import {
 const EXPECTED_PAGES = [
   ['interface', ['behavior', 'notifications', 'shortcuts', 'usageForecast']],
   ['agents', ['providers', 'models']],
-  ['automation', ['chats', 'context', 'launch', 'monitoring', 'arbiter', 'analysis', 'shelf', 'inbox']],
+  ['automation', [
+    'chats', 'titles', 'context', 'launch', 'monitoring', 'arbiter', 'analysis', 'shelf', 'inbox',
+  ]],
   ['speech', ['dictation', 'videoTasks']],
   ['connections', ['devices', 'ssh', 'db', 'telegram', 'github']],
   ['tools', ['code', 'docker', 'showcase', 'browser']],

@@ -14,7 +14,7 @@ process.env.NODE_ENV = 'test';
 const pages = [
   'interface.behavior', 'interface.notifications', 'interface.shortcuts',
   'automation.chats', 'automation.context', 'automation.launch', 'automation.monitoring',
-  'automation.arbiter', 'agents.models', 'connections.devices',
+  'automation.arbiter', 'automation.titles', 'agents.models', 'connections.devices',
   'connections.ssh',
   'connections.db',
   'connections.telegram',

@@ -153,12 +153,7 @@ import {
   resolveModelRef,
   sameModelRef,
 } from '../../lib/chat/modelRef.ts';
-import {
-  finishChatTitleHook,
-  readChatTitle,
-  visibleChatTitleStep,
-  withChatTitleHook,
-} from '../../lib/chat/titleHook.ts';
+import { createChatTitles } from '../../lib/chat/titleGeneration.ts';
 import { normalizeChatWorkdir, sameChatWorkdir } from '../../../../shared/chat/chatWorkdir.ts';
 import {
   projectRepoWorktrees, resolveChatWorkdir, resolveWorkdirCapability, resolveWorkdirSource, ChatWorkdirError,
@@ -1035,6 +1030,15 @@ async function registerChat(
   // Единственный автор ленты: все изменения разговора (реплики, блоки, шаги, финалы,
   // метаданные) проходят через writer; нижний слой — атомарная запись historyStore.
   const historyWriter = new ChatHistoryWriter({ store: history, log: fastify.log });
+  const chatTitles = createChatTitles({
+    writer: historyWriter,
+    config,
+    settings: () => prefs.read().chatTitle,
+    modelsRegistry: () => modelsRegistry(config),
+    executorResolver,
+    warn: () => fastify.log.warn('чат: не удалось уточнить название, оставлена исходная подпись'),
+  });
+
   // Проекция разговора для модели читает ленту writer — один источник (контракт §2).
   const inTurnHistory = new InTurnHistory({
     writer: historyWriter,
@@ -1049,6 +1053,7 @@ async function registerChat(
     void broadcastChatStore(event.id, { version: event.version }, event.head);
   });
   fastify.addHook('onClose', async () => {
+    chatTitles.close();
     await historyWriter.drain();
     await turnLedger.close();
     await inTurnLedger.close();
@@ -2914,7 +2919,6 @@ async function registerChat(
         'чат: барьер usage перед финалом не выполнен');
     });
 
-    const title = updateChatMeta ? String(result.title || '').trim().slice(0, 200) : '';
     const contextCache = normalizeContextCache(result.contextCache);
     const sessionId = result.sessionId === undefined && workdir
       ? active?.sessionId || null : result.sessionId;
@@ -2932,12 +2936,6 @@ async function registerChat(
         : activeRunId === runId ? active?.historyClearId : undefined,
       workdir: updateChatMeta ? workdir : undefined,
       card,
-      ...(title ? {
-        generatedTitle: {
-          text: title,
-          provisional: String(result.provisionalTitle || ''),
-        },
-      } : {}),
       role: result.role === 'error' ? 'error' : result.role === 'note' ? 'note' : 'assistant',
       runId,
       turnId,
@@ -3697,6 +3695,8 @@ async function registerChat(
       // Пока не сохранены журнал и реплика, подтверждать приём нельзя.
       const historyClearId = prepared.target.record?.historyClearId;
       const sentAt = known?.retryAt || userSentAt || Date.now();
+      let provisionalTitle: string | undefined;
+
       const entry = await turnLedger.put({
         turnId,
         chatKey,
@@ -3722,8 +3722,7 @@ async function registerChat(
           ...(prepared.attachments.length ? { attachments: prepared.attachments } : {}),
         }, historyClearId || '');
 
-        opts.requestTitle = receipt.provisionalTitle !== undefined;
-        opts.provisionalTitle = receipt.provisionalTitle;
+        provisionalTitle = receipt.provisionalTitle;
       });
 
       continueGate.notifyQueued(chatKey);
@@ -3733,6 +3732,16 @@ async function registerChat(
 
       launchAcceptedTurn(entry, opts, prepared, queued, releaseAcceptedTurn);
       launched = true;
+
+      if (provisionalTitle !== undefined) {
+        chatTitles.start({
+          chatKey,
+          generation: historyClearId || '',
+          provisional: provisionalTitle,
+          message: opts.message || '',
+          modelRef: turnModelRef(prepared.target),
+        });
+      }
 
       if (queued) {
         fastify.log.info({ chatKey, turnId }, 'чат: ход принят в очередь');
@@ -4068,15 +4077,11 @@ async function registerChat(
    */
   async function executeChatTurn(channel: TurnChannel, {
     id, message, model, effort, mode: wantMode, modeSelection, sessionId, context, attachments,
-    chatKey, queued, requestTitle, provisionalTitle, compact, slashCommand, userCommand, target,
+    chatKey, queued, compact, slashCommand, userCommand, target,
     summaryWorkspace, workspaceKey,
     scheduledOwner,
   }: ChatTurnExecutionInput) {
     const modelRef = turnModelRef(target);
-
-    // У старых клиентов нет временного имени в запросе. Берём снимок до
-    // повторного чтения цели из очереди, чтобы позднее переименование сохранилось.
-    const initialTitle = provisionalTitle ?? String(target.record?.title || '');
 
     // Сообщение ждало в очереди — его sessionId устарел: пока оно стояло, предыдущий ход
     // мог завести новый id, и запуск со старым потерял бы контекст разговора. Пустой
@@ -4185,7 +4190,7 @@ async function registerChat(
     // Служебный слэш-ход провайдерской команды (меню «/» в чате). Признак принимаем
     // строго: команда обязана быть в списке commands() исполнителя с run:'prompt', а
     // текст хода — ей самой (с необязательными аргументами через пробел). Иначе полем
-    // можно было бы обойти титул-хук и договорённости о повторах для обычного текста.
+    // можно было бы обойти договорённости о повторах для обычного текста.
     let slash = null;
 
     if (!compact && !routeProfile && slashCommand != null) {
@@ -4210,9 +4215,6 @@ async function registerChat(
         });
       }
     }
-    // Служебному ходу титул-хук не приклеиваем: склейка превратила бы точную команду
-    // в обычный промпт (kimi матчит ACP-команды побуквенно — гейт §3.2).
-    const wantsTitle = requestTitle === true && !slash && !routeProfile;
     // Native CLI раскрывает /навык только в начале prompt. Каталог отличает навык
     // от обычного текста; контекст и служебные подсказки остаются частью того же хода.
     const skillName = !compact && !slash && !routeProfile
@@ -4229,7 +4231,7 @@ async function registerChat(
       entry?.cmd === skillName && entry.kind === 'skill' && entry.run === 'prompt');
 
     // Сжатие контекста (кнопка на кольце) — служебный ход, а не сообщение человека: ни
-    // контекст страницы, ни вложения, ни хук заголовка ему не нужны. План берём у
+    // контекст страницы, ни вложения, ни название ему не нужны. План берём у
     // исполнителя: родная слэш-команда CLI (сессия сохраняется) либо выжимка текстом,
     // если слэш-команд в неинтерактивном режиме он не понимает (lib/executors/index.js).
     const compaction = !summaryWorkspace && executor?.compaction;
@@ -4303,17 +4305,11 @@ async function registerChat(
       : routeInstructions + messageContext + (message || 'Посмотри вложения.');
     let fullMessage = slash ? String(message || '').trim() : plan
       ? (plan.kind === 'native' ? plan.message : SUMMARY_PROMPT)
-      : withChatTitleHook(
-        withChatImageHint(
-          withPluginDocsHint(
-            promptMessage,
-            pluginDocs,
-          ),
-          outputDir,
-          !!artifactRun,
-          artifactRun?.cache,
-        ),
-        wantsTitle,
+      : withChatImageHint(
+        withPluginDocsHint(promptMessage, pluginDocs),
+        outputDir,
+        !!artifactRun,
+        artifactRun?.cache,
       );
     // Режим прав выбирает только пользователь в чате. UI-context не является
     // authorization surface и не даёт ни cwd, ни fallback permission mode.
@@ -4835,8 +4831,7 @@ async function registerChat(
         }, { once: true });
       }
 
-      // Живой показ шага: служебный маркер заголовка не виден ни в ленте, ни после F5,
-      // копия в activeRuns нужна окну, открытому ПОСРЕДИ хода. Окно скользящее, как у
+      // Копия шага в activeRuns нужна окну, открытому посреди хода. Окно скользящее, как у
       // sink: раньше здесь копились первые 400 шагов, и после F5 длинный ход показывал
       // начало часовой давности вместо того, что идёт прямо сейчас.
       // Вынесено из onStep, потому что этим же путём идёт служебная отметка повтора: она
@@ -4847,20 +4842,18 @@ async function registerChat(
           return;
         }
 
-        const visibleStep = visibleChatTitleStep(step, wantsTitle);
-        if (!visibleStep) return;
         const a = activeRuns.get(chatKey);
 
         if (a?.historySteps) {
-          a.historySteps.push(visibleStep);
+          a.historySteps.push(step);
         } else if (a) {
-          pushChatStep(a.steps, visibleStep, MAX_CHAT_STEPS);
+          pushChatStep(a.steps, step, MAX_CHAT_STEPS);
         }
 
         fastify.sse.broadcast('chat-step', {
           chatKey,
           runId,
-          step: visibleStep,
+          step,
         });
       };
 
@@ -5158,11 +5151,8 @@ async function registerChat(
             return;
           }
 
-          const { reply: text } = readChatTitle(event.text, wantsTitle);
-
           await assistantPublisher.publish(runId, String(chatKey || ''), {
             ...event,
-            text,
             modelRef,
             generation: runRec.historyClearId,
           });
@@ -5342,7 +5332,7 @@ async function registerChat(
           rules: executor.turnFailureRules,
           delaysMs: opts.autoContinueDelaysMs || AUTO_CONTINUE_DELAYS_MS,
           signal: ac.signal,
-          continueMessage: withChatTitleHook(AUTO_CONTINUE_PROMPT, wantsTitle),
+          continueMessage: AUTO_CONTINUE_PROMPT,
           run: (attempt) => runTurn(attempt),
           attemptSteps: () => attemptSteps,
           openWait: () => openContinueWait(String(chatKey), ac.signal),
@@ -5414,8 +5404,6 @@ async function registerChat(
         error.sessionReset = true;
         throw error;
       }
-      // Название — метаданные GrigDesk, маркер из видимого ответа/истории уже удалён.
-      out = finishChatTitleHook(out, wantsTitle)!;
       // Итог сжатия. Наружу — короткая строка для ленты: сырой вывод тут либо пуст
       // (родной компакт), либо это сама выжимка — она не ответ агента человеку, а семя
       // новой сессии, поэтому уезжает отдельным полем. contextTokens этого хода —
@@ -5573,7 +5561,6 @@ async function registerChat(
           chatKey,
           role: plan || out?.note ? 'note' : (out?.deliveryFailure ? 'error' : 'assistant'),
           ...out,
-          ...(wantsTitle ? { provisionalTitle: initialTitle } : {}),
           modelRef,
           model: model || null,
           effort: runEffort || null,
@@ -5672,7 +5659,7 @@ async function registerChat(
 
         await markTurnSettled();
 
-        const stoppedOut = finishChatTitleHook({
+        const stoppedOut = {
           reply: shutdownCut ? SHUTDOWN_CUT_REPLY
             : storageStop.problem?.message ?? '⏹ Ход остановлен.',
           steps: err.steps || [],
@@ -5694,7 +5681,7 @@ async function registerChat(
           runId,
           ...(seedReset ? EMPTY_WORKDIR_MEMORY : {}),
           sessionReset: seedReset,
-        }, wantsTitle)!;
+        };
 
         // Следующему ходу из очереди нужен фактический id оборванного разговора:
         // именно с ним он сделает resume, а не заведёт пустую session.
@@ -6945,6 +6932,10 @@ async function registerChat(
         await saveView();
       }
 
+      if (typeof patch.title === 'string' && patch.title.trim()) {
+        chatTitles.cancel(id);
+      }
+
       const head = await history.webHead(id);
 
       // Адресное чтение обязано переживать параллельное удаление: честный 404,
@@ -7114,6 +7105,7 @@ async function registerChat(
 
       // origin в query: DELETE у нас без тела (см. shared/api-client.js).
       if (removed) {
+        chatTitles.cancel(id);
         fastify.sse.broadcast('chat-store', {
           id,
           gone: true,
@@ -7178,6 +7170,8 @@ async function registerChat(
           seedClaim: null,
         },
       }), { clear: true });
+
+      chatTitles.cancel(id);
 
       return { ok: true, revision: receipt.revision };
     } catch (error) {

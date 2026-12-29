@@ -1,5 +1,5 @@
 // Слэш-команды исполнителей: контракт commands(), выдача в /api/providers и
-// серверный признак служебного хода slashCommand (без титул-хука, без автоповторов,
+// серверный признак служебного хода slashCommand (без названия чата, без автоповторов,
 // без инвалидации Kimi binding при пустом выводе).
 // Тесты test-first по плану docs/plans/chat-model-slash-commands-plan.md (§3).
 import assert from 'node:assert/strict';
@@ -627,7 +627,7 @@ function slashExecutor(id, runImpl) {
   };
 }
 
-test('slashCommand из списка провайдера проходит, текст уходит executor-у без титул-хука', async (t) => {
+test('slashCommand из списка провайдера проходит, текст уходит исполнителю без добавок', async (t) => {
   const executor = slashExecutor('claude', async () => ({ reply: 'ok', sessionId: 's1', steps: [] }));
   const { app } = await chatFixture(t, { executor });
   await saveChat(app, 'slash-ok', 'claude', 'claude-test');
@@ -639,7 +639,7 @@ test('slashCommand из списка провайдера проходит, те
       chatKey: 'slash-ok',
       message: '/status',
       slashCommand: '/status',
-      requestTitle: true, // даже с флагом первого хода хук не приклеивается
+      requestTitle: true, // флаг первого хода не меняет текст команды
     },
   });
   assert.equal(res.statusCode, 200);
@@ -649,7 +649,7 @@ test('slashCommand из списка провайдера проходит, те
   assert.doesNotMatch(executor.calls[0].message, /GRIGDESK_CHAT_TITLE/);
 });
 
-test('Qwen /навык начинает обычный prompt и сохраняет UI-контекст и титул-хук', async (t) => {
+test('Qwen /навык начинает обычный prompt и сохраняет UI-контекст без подсказки для заголовка', async (t) => {
   const executor = slashExecutor('qwen', async () => ({
     reply: 'ok',
     sessionId: 's1',
@@ -674,7 +674,7 @@ test('Qwen /навык начинает обычный prompt и сохраня�
   assert.equal(executor.calls.length, 1);
   assert.match(executor.calls[0].message, /^\/debug проверь сценарий\n/);
   assert.match(executor.calls[0].message, /Контекст GrigDesk/);
-  assert.match(executor.calls[0].message, /GRIGDESK_CHAT_TITLE/);
+  assert.doesNotMatch(executor.calls[0].message, /GRIGDESK_CHAT_TITLE/);
 });
 
 test('Сброс памяти, смена папки и модели исключают прежний снимок команд', () => {
@@ -973,12 +973,13 @@ test('kimi служебный ход с аргументом (/compact <текс
   await saveChat(app, 'slash-args', 'kimi', 'kimi-test');
 
   const res = await app.inject({
-    method: 'POST', url: '/api/chat',
+    method: 'POST',
+    url: '/api/chat',
     payload: {
       chatKey: 'slash-args',
       message: '/compact только решения',
       slashCommand: '/compact',
-      requestTitle: true, // даже с флагом первого хода хук не приклеивается
+      requestTitle: true, // флаг первого хода не меняет текст команды
     },
   });
   assert.equal(res.statusCode, 200);

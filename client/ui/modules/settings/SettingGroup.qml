@@ -15,18 +15,11 @@ ColumnLayout {
 
     spacing: Skin.space.md
 
-    // Имя модели не разбирается по разделителям, оно может содержать «/».
-    // Для данных извне оставляем только исполнителей с нужным протоколом.
-    function choices() {
-        return pane.book.modelItems().filter(entry => !entry.id || !restricted
-            || !!catalog.modelByKey(entry.id)?.untrustedText)
-    }
-
     Choice {
         objectName: "pref-" + group.source.key
         Layout.fillWidth: true
         visible: group.modelField
-        items: group.choices()
+        items: group.pane.book.modelItems(group.restricted)
         label: group.source.field.title
         value: group.catalog.key(group.source.value)
         onPicked: id => {

@@ -5,11 +5,20 @@
 // настройки в умолчания и затирала всё, чего человек не подтверждал заново.
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PrefsStore, PrefsCorruptedError } from '../../server/src/lib/prefsStore.ts';
 import { SPEECH_DEFAULTS } from '../../server/src/lib/speechSettings.ts';
+import settingsModule from '../../server/src/modules/settings/index.ts';
+
+const defaultTitle = {
+  enabled: true,
+  modelRef: null,
+  effort: '',
+  speed: '',
+};
 
 async function withPrefs(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-prefs-store-'));
@@ -163,4 +172,63 @@ test('Сжатие ответов включено по умолчанию и в
 
   await writeFile(prefsPath, JSON.stringify({ httpCompression: 'off' }));
   assert.equal(prefs.read().httpCompression, true, 'нечётное значение в файле не гасит настройку');
+});
+
+test('модель заголовков и её параметры переживают отключение и сбрасываются при смене', async (t) => {
+  const { prefs } = await withPrefs(t);
+  const modelRef = { provider: 'engine', model: 'group/model:2' };
+  const selected = {
+    modelRef,
+    effort: 'medium',
+    speed: 'fast',
+  };
+
+  assert.deepEqual(prefs.read().chatTitle, defaultTitle);
+  prefs.write({ chatTitle: selected });
+  prefs.write({ chatTitle: { enabled: false } });
+  assert.deepEqual(prefs.read().chatTitle, { ...selected, enabled: false });
+
+  for (const patch of [{ speed: 'other' }, { effort: 'a b' }, { enabled: 'true' },
+    { modelRef: {} }, { modelRef: null, effort: 'high' }, { unexpected: 'text' }]) {
+    assert.throws(() => prefs.write({ chatTitle: patch }), /модель, усилие и скорость/);
+    assert.equal(prefs.read().chatTitle.speed, 'fast');
+  }
+
+  prefs.write({ chatTitle: { modelRef: null, enabled: true } });
+  assert.deepEqual(prefs.read().chatTitle, defaultTitle);
+});
+
+test('API настроек отдаёт выбор названий и отклоняет ошибку до записи соседних полей', async (t) => {
+  const { prefs, prefsPath } = await withPrefs(t);
+  const Fastify = createRequire(new URL('../../server/package.json', import.meta.url))('fastify');
+  const app = Fastify({ logger: false });
+  const url = '/api/settings/prefs';
+  const post = (payload) => app.inject({
+    method: 'POST',
+    url,
+    payload,
+  });
+  const chatTitle = {
+    modelRef: { provider: 'fixture', model: 'group/model:2' },
+    speed: 'fast',
+    effort: 'high',
+  };
+
+  t.after(() => app.close());
+  await app.register(settingsModule, { prefs, factoryDebug: {} });
+  assert.deepEqual((await app.inject(url)).json().chatTitle, defaultTitle);
+
+  const selected = await post({ chatTitle });
+
+  assert.equal(selected.statusCode, 200, selected.body);
+  assert.deepEqual(selected.json().chatTitle, { ...chatTitle, enabled: true });
+  assert.equal((await post({ chatTitle: { enabled: false } })).statusCode, 200);
+
+  const before = await readFile(prefsPath, 'utf8');
+  const invalid = await post({ chatTitle: { speed: 'turbo' }, showAllModels: true });
+
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.json().error, 'bad_preference');
+  assert.equal(await readFile(prefsPath, 'utf8'), before);
+  assert.deepEqual(new PrefsStore({ prefsPath }).read().chatTitle, { ...chatTitle, enabled: false });
 });

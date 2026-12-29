@@ -198,3 +198,41 @@ func TestInvalidQueries(t *testing.T) {
 		expect(t, run(t, query), "invalid")
 	}
 }
+
+// Выключение меняет только флаг. Модель передаётся парой вместе с выбранными
+// параметрами, даже если в её коде есть разделители или JSON.
+func TestChatTitleSettings(t *testing.T) {
+	const path = "/api/settings/prefs"
+	const snapshot = `{"chatTitle":{"enabled":true,"modelRef":null,"effort":"","speed":""}}`
+	const chosen = `{"chatTitle":{"enabled":true,"modelRef":{"provider":"agent","model":"a/b"},
+		"effort":"medium","speed":"fast"}}`
+	const update = `{"chatTitle":{"modelRef":{"provider":"agent","model":"a/b"},
+		"effort":"medium","speed":"fast"}}`
+	const disabled = `{"chatTitle":{"enabled":false,"modelRef":{"provider":"agent","model":"a/b"},
+		"effort":"medium","speed":"fast"}}`
+	q := Query{Kind: "read", Resource: "prefs"}
+	before := run(t, q, get(path, snapshot))
+	expect(t, before, "")
+	if len(before.Values) != 4 || before.Values["chatTitleEnabled"] != true {
+		t.Fatal(before.Values)
+	}
+
+	q.Kind = "write"
+	q.Before = before.Values
+	q.Patch = fields{"chatTitleModel": "agent/a/b", "chatTitleEffort": "medium", "chatTitleSpeed": "fast"}
+	result := run(t, q, get(path, snapshot), send("POST", path, update, chosen))
+	expect(t, result, "")
+	if result.Values["chatTitleModel"] != "agent/a/b" {
+		t.Fatal(result.Values)
+	}
+
+	q.Patch = fields{"chatTitleEnabled": false}
+	result = run(t, q, get(path, chosen), send("POST", path, `{"chatTitle":{"enabled":false}}`, disabled))
+	expect(t, result, "")
+	if result.Values["chatTitleSpeed"] != "fast" || result.Values["chatTitleEnabled"] != false {
+		t.Fatal(result.Values)
+	}
+
+	q.Patch = fields{"chatTitleSpeed": "unsupported"}
+	expect(t, run(t, q), "invalid")
+}

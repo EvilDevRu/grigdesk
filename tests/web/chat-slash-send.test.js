@@ -1,7 +1,7 @@
 import { loadProductModule } from './helpers/compile-vue.js';
 import { migrationUrl } from './helpers/compile-vue.js';
 // Отправка провайдерской слэш-команды через стор: признак slashCommand едет на сервер,
-// автоназвание чата не инициируется (ни серверный хук, ни локальный provisional),
+// автоназвание чата не инициируется, локальная подпись не меняется,
 // пустой вывод команды приезжает плашкой role: 'note'.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -25,7 +25,7 @@ const apiHarness = {};
 globalThis.__slashChatApi = apiHarness;
 
 /**
- * Хук заголовка остаётся настоящим, чтобы slash-команда проверяла его отсутствие.
+ * Временную подпись рассчитывает обычный код, чтобы проверить пропуск команды.
  * Меняются только порты окна; исходный TS больше не попадает в data:javascript.
  */
 function slashStubs() {
@@ -123,7 +123,7 @@ test('send со slashCommand шлёт признак на сервер и не �
   assert.equal(bodies.length, 1);
   assert.equal(bodies[0].url, '/api/chat');
   assert.equal(bodies[0].body.slashCommand, '/status');
-  assert.equal(bodies[0].body.requestTitle, false, 'серверный титул-хук не запрашивается');
+  assert.equal(bodies[0].body.requestTitle, false, 'команда не предлагает название чата');
   assert.match(bodies[0].body.turnId, /^t/, 'ход принимается по turnId');
 
   const s = chat.sessions[0];
@@ -208,7 +208,7 @@ test('пустой вывод слэш-команды складывается �
   assert.match(last.text, /выполнена локально/);
 });
 
-test('обычное первое сообщение по-прежнему просит название (контраст)', async () => {
+test('обычное первое сообщение сразу показывает начало запроса', async () => {
   const chat = await fixture([freshSession('s3')]);
   const bodies = [];
 
@@ -223,5 +223,5 @@ test('обычное первое сообщение по-прежнему пр�
   assert.equal(bodies[0].requestTitle, true);
   assert.equal(bodies[0].slashCommand, undefined);
   assert.equal(chat.sessions[0].title, '', 'временная тема не сохраняется как ручное имя');
-  assert.equal(chat.tabLabel(chat.sessions[0]), 'Меню слэш-команд');
+  assert.equal(chat.tabLabel(chat.sessions[0]), 'Проверь меню слэш-команд');
 });

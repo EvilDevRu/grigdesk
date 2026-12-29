@@ -53,6 +53,34 @@ const PREFERENCE_DEFINITIONS = [
     translator.t('ru', 'settings.disablingCancelsFutureAttemptsTheCurrentTurn'),
   ],
   [
+    'automation.titles',
+    'chatTitleEnabled',
+    'switch',
+    translator.t('ru', 'settings.prefTitleEnabled'),
+    translator.t('ru', 'settings.prefTitleHint'),
+  ],
+  [
+    'automation.titles',
+    'chatTitleModelRef',
+    'select',
+    translator.t('ru', 'settings.prefTitleModel'),
+    translator.t('ru', 'settings.prefTitleModelHint'),
+  ],
+  [
+    'automation.titles',
+    'chatTitleEffort',
+    'select',
+    translator.t('ru', 'settings.chatTitleEffort'),
+    translator.t('ru', 'settings.prefTitleEffortHint'),
+  ],
+  [
+    'automation.titles',
+    'chatTitleSpeed',
+    'select',
+    translator.t('ru', 'settings.chatTitleSpeed'),
+    translator.t('ru', 'settings.prefTitleSpeedHint'),
+  ],
+  [
     'automation.context',
     'chatAutoCompactWindow',
     'number',
@@ -452,6 +480,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     description: translator.t('ru', 'settings.liveSessionsAndContinuationAfterDisconnection'),
   },
   {
+    id: 'automation.titles',
+    groupId: 'automation',
+    label: translator.t('ru', 'settings.prefChatTitles'),
+    description: translator.t('ru', 'settings.prefChatTitlesDescription'),
+  },
+  {
     id: 'automation.context',
     groupId: 'automation',
     label: translator.t('ru', 'settings.context'),
@@ -779,6 +813,10 @@ const PAGE_MESSAGES: Record<string, Record<string, string>> = {
     "label": "settings.chats",
     "description": "settings.liveSessionsAndContinuationAfterDisconnection"
   },
+  "automation.titles": {
+    "label": "settings.prefChatTitles",
+    "description": "settings.prefChatTitlesDescription"
+  },
   "automation.context": {
     "label": "settings.context",
     "description": "settings.separateCompactionThresholdsForChatAndPipeline"
@@ -910,6 +948,26 @@ const FIELD_MESSAGES: Record<string, Record<string, string>> = {
   "prefs:chatAutoContinue": {
     "label": "settings.continueATurnAutomaticallyAfterDisconnection",
     "description": "settings.disablingCancelsFutureAttemptsTheCurrentTurn",
+    "scope": "settings.allDevices"
+  },
+  "prefs:chatTitleEnabled": {
+    "label": "settings.prefTitleEnabled",
+    "description": "settings.prefTitleHint",
+    "scope": "settings.allDevices"
+  },
+  "prefs:chatTitleModelRef": {
+    "label": "settings.prefTitleModel",
+    "description": "settings.prefTitleModelHint",
+    "scope": "settings.allDevices"
+  },
+  "prefs:chatTitleEffort": {
+    "label": "settings.chatTitleEffort",
+    "description": "settings.prefTitleEffortHint",
+    "scope": "settings.allDevices"
+  },
+  "prefs:chatTitleSpeed": {
+    "label": "settings.chatTitleSpeed",
+    "description": "settings.prefTitleSpeedHint",
     "scope": "settings.allDevices"
   },
   "prefs:chatAutoCompactWindow": {

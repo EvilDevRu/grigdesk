@@ -4874,6 +4874,64 @@ private slots:
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
     }
 
+    /**
+     * Названия чатов используют отдельную модель и её возможности.
+     * Переключатель сохраняет выбор, а смена модели снимает старые параметры.
+     */
+    void settingsChatTitles() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        click("section-automation");
+        settingsTab(5);
+        QTRY_VERIFY(item("pref-chatTitleEnabled") && item("pref-chatTitleEnabled")->isVisible());
+        QVERIFY(item("pref-chatTitleEnabled")->property("checked").toBool());
+        QVERIFY(item("pref-chatTitleModel") && item("pref-chatTitleSpeed") && item("pref-chatTitleEffort"));
+        QCOMPARE(item("pref-chatTitleModel")->property("displayText").toString(), "Модель чата");
+        QCOMPARE(item("pref-chatTitleModel")->property("count").toInt(), 4);
+        QVERIFY(!item("pref-chatTitleSpeed")->isVisible());
+        QVERIFY(!item("pref-chatTitleEffort")->isVisible());
+        snapshot("preferences-chat-titles-default", "settingsSurface");
+        choose("pref-chatTitleModel", Qt::Key_Down);
+        QTRY_VERIFY(item("pref-chatTitleSpeed")->isVisible());
+        choose("pref-chatTitleEffort", Qt::Key_End);
+        choose("pref-chatTitleSpeed", Qt::Key_End);
+        QCOMPARE(item("pref-chatTitleSpeed")->property("value").toString(), "fast");
+        QCOMPARE(item("pref-chatTitleEffort")->property("value").toString(), "high");
+        snapshot("preferences-chat-titles", "settingsSurface");
+        click("pref-chatTitleEnabled");
+        QVERIFY(!item("pref-chatTitleModel")->isEnabled());
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        click("settings");
+        click("section-automation");
+        settingsTab(5);
+        QTRY_VERIFY(item("pref-chatTitleEnabled") && item("pref-chatTitleEnabled")->isVisible());
+        QVERIFY(!item("pref-chatTitleEnabled")->property("checked").toBool());
+        click("pref-chatTitleEnabled");
+        QCOMPARE(item("pref-chatTitleSpeed")->property("value").toString(), "fast");
+        choose("pref-chatTitleModel", Qt::Key_Down);
+        QTRY_VERIFY(!item("pref-chatTitleSpeed")->isVisible());
+        QCOMPARE(item("pref-chatTitleEffort")->property("value").toString(), "");
+        click("reviewSettings");
+        QTRY_VERIFY(item("undo-chatTitleModel") && item("undo-chatTitleSpeed"));
+        click("undo-chatTitleModel");
+        QTRY_VERIFY(!item("undo-chatTitleSpeed") && !item("undo-chatTitleEffort"));
+        click("result-chatTitleEnabled");
+        QTRY_VERIFY(item("pref-chatTitleSpeed") && item("pref-chatTitleSpeed")->isVisible());
+        QCOMPARE(item("pref-chatTitleSpeed")->property("value").toString(), "fast");
+        QCOMPARE(item("pref-chatTitleEffort")->property("value").toString(), "high");
+        choose("pref-chatTitleModel", Qt::Key_Home);
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
     // Системное закрытие оставляет черновик до явного решения. После
     // подтверждения закрывается главное окно и профиль сохраняет прежнюю тему.
     void settingsWindowClose() {
@@ -5314,7 +5372,7 @@ private slots:
         const QList<QPair<QString, int>> sections = {
             {"appearance", 3}, {"sidebars", 2}, {"messages", 3}, {"editor", 2},
             {"alerts", 2}, {"shortcuts", 2},
-            {"automation", 5}, {"integrations", 5}, {"tools", 4}, {"speech", 3}, {"plugins", 2},
+            {"automation", 6}, {"integrations", 5}, {"tools", 4}, {"speech", 3}, {"plugins", 2},
             {"system", 5}, {"connection", 3}, {"agents", 7}, {"about", 3}
         };
         for (const auto &[name, count] : sections) {

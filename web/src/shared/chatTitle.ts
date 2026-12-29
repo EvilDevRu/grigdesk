@@ -13,7 +13,7 @@ interface TitleSession {
 export { chatTitleFromMessage };
 
 /**
- * Запрашивает семантическое название только для первого хода безымянного свободного чата.
+ * Разрешает временное название только для первого хода безымянного свободного чата.
  * У привязанного чата уже есть источник имени по умолчанию — задача.
  */
 export function shouldRequestChatTitle(session: TitleSession | null | undefined): boolean {
@@ -25,7 +25,7 @@ export function shouldRequestChatTitle(session: TitleSession | null | undefined)
 }
 
 /**
- * Даёт мгновенный заголовок до ответа серверного хука.
+ * Даёт мгновенный заголовок до ответа фонового запроса.
  * Вложения без текста получают прежнюю нейтральную подпись.
  */
 export function provisionalChatTitle(
@@ -59,7 +59,7 @@ export function firstMessageTitle(
 
 /**
  * Семантический ответ сервера заменяет только наше временное имя. Если человек
- * успел переименовать чат, его выбор всегда сильнее хука.
+ * успел переименовать чат, его выбор всегда сильнее автоматики.
  */
 export function applyGeneratedChatTitle(
   session: TitleSession | null | undefined,
