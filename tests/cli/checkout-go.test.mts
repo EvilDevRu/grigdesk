@@ -143,6 +143,7 @@ test('CTL-GO-QT: отдельная сборка и открытие Qt чере
     '  if [[ ${QT_TEST_FAIL:-} == 1 ]]; then exit 17; fi',
     '  cat > "$2/grigdesk-qt" <<\'APP\'',
     '#!/bin/bash',
+    'echo "$$" > "$STUB_HOME/qt-pid"',
     'printf "%s\\n" "$@" "$GRIGDESK_WINDOW_KEY_PATH" > "$STUB_HOME/qt-launch"',
     'APP',
     '  chmod +x "$2/grigdesk-qt"',
@@ -186,6 +187,12 @@ test('CTL-GO-QT: отдельная сборка и открытие Qt чере
   await box.waitFor(() => existsSync(launch) && readFileSync(launch, 'utf8').includes(key));
   assert.equal(await readFile(launch, 'utf8'), `--local\n${box.port}\n${key}\n`);
   assert.ok(!box.calls().some((call) => call.startsWith('app ') || call.includes('systemctl --user start')));
+
+  // Пока меню открыто, завершившееся окно уже должно исчезнуть из таблицы процессов.
+  const windowPid = (await readFile(path.join(box.home, 'qt-pid'), 'utf8')).trim();
+
+  assert.match(windowPid, /^[1-9]\d*$/u);
+  await box.waitFor(() => !existsSync(`/proc/${windowPid}`));
   session.write('\x03');
   assert.equal((await session.done).code, 130);
 

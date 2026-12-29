@@ -114,6 +114,9 @@ func StartWindow(settings Settings, app string, argv ...string) error {
 	if err := command.Start(); err != nil {
 		return err
 	}
-	_ = command.Process.Release()
+
+	// Меню может жить дольше окна. Забираем статус завершения в фоне,
+	// чтобы не оставлять зомби и сразу вернуть управление пользователю.
+	go command.Wait()
 	return nil
 }

@@ -195,6 +195,10 @@ public:
     bool keepEvents = false;
     QPointer<QTcpSocket> events;
 
+    // В проверках выхода процесс сервера живёт до EOF на родительском канале.
+    // Ограничиваем ожидание на случай сбоя самого теста.
+    bool waitForParent = false;
+
     // Запрос ранней страницы задерживается до release(): удержанные сокеты
     // хранят исходный запрос, ответ строится по нему в момент выпуска.
     bool holdOlder = false;
@@ -276,7 +280,14 @@ public:
         installed = true;
         const auto command = root + "/bin/grigdesk-server";
         QFile::remove(root + "/launches");
-        publish(command, "#!/bin/sh\nprintf x >> launches\n", true);
+
+        QByteArray script = "#!/bin/sh\nprintf x >> launches\n";
+
+        if (waitForParent) {
+            script += "exec timeout 15 cat <&3\n";
+        }
+
+        publish(command, script, true);
         publish(root + "/.env", "GRIGDESK_PORT=" + QByteArray::number(port) + "\n");
         publish(key, secret);
 

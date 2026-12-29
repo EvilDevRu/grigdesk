@@ -24,6 +24,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextLayout>
+#include <QTimer>
 #include <QUrlQuery>
 #include <QtTest/qtestwheel.h>
 
@@ -728,6 +729,68 @@ private slots:
         QCOMPARE(reader.requests.size(), 4);
         reader.received({{"phase", "done"}});
         QTRY_VERIFY(!window->isVisible());
+    }
+
+    /**
+     * Закрываем либо рабочее окно, либо форму подключения после отключения.
+     * В обоих случаях локальный сервер по-прежнему принадлежит клиенту.
+     */
+    void desktopExitWindows_data() {
+        QTest::addColumn<bool>("disconnectFirst");
+        QTest::newRow("workspace") << false;
+        QTest::newRow("landing") << true;
+    }
+
+    /**
+     * Qt при выходе закрывает и скрытое окно запуска. Проверяем возврат из exec(),
+     * поскольку рабочее окно исчезает даже при отмене выхода другим окном.
+     */
+    void desktopExitWindows() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        QFETCH(bool, disconnectFirst);
+        QTest::failOnWarning(QRegularExpression(".*"));
+
+        ConnectionFixture fixture;
+        fixture.waitForParent = true;
+        fixture.install();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_COMPARE(fixture.launches(), 1);
+        fixture.listen();
+
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *landing = root->property("landing").value<QQuickWindow *>();
+        QVERIFY(landing && !landing->isVisible());
+
+        auto *reader = window->property("exitReader").value<PageReader *>();
+        QVERIFY(reader);
+        QSignalSpy replies(reader, &PageReader::received);
+
+        if (disconnectFirst) {
+            click("connectionStatus");
+            click("disconnectComputer");
+            QTRY_VERIFY(!root->property("workspace").value<QObject *>());
+            activate(landing);
+        }
+
+        QTimer::singleShot(5000, &engine, []() {
+            QCoreApplication::exit(1);
+        });
+
+        QVERIFY(!window->close());
+        QCOMPARE(QGuiApplication::exec(), 0);
+        QVERIFY(!window->isVisible());
+        QCOMPARE(replies.size(), 2);
+        QCOMPARE(replies.first().first().toMap().value("phase").toString(), "drain");
+        QCOMPARE(replies.last().first().toMap().value("phase").toString(), "done");
     }
 
     /**

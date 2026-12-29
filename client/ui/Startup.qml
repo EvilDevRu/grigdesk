@@ -113,8 +113,8 @@ QtObject {
                 wordmark: landing.wordmark
             }
         }
-        // Даже после отключения сервер, запущенный окном, остаётся под его
-        // управлением. При выходе сохраняем проверку незавершённых операций.
+        // При выходе Qt закрывает и скрытое окно запуска. Пока есть рабочее окно,
+        // проверку ведёт оно. После отключения очередь возвращается окну запуска.
         property bool exitApproved: false
         ExitDialog {
             id: exitDialog
@@ -126,7 +126,8 @@ QtObject {
             }
         }
         onClosing: event => {
-            if (!landing.exitApproved && machines.ownsServer && Qt.platform.os === "linux") {
+            if (exitDialog.reader && !landing.exitApproved && machines.ownsServer
+                    && Qt.platform.os === "linux") {
                 event.accepted = false
                 exitDialog.begin()
                 return

@@ -262,9 +262,13 @@ Open the client normally. On Linux with a local GrigDesk server installed, wait 
 the startup window to close. On first launch the client connects to this computer
 and starts its server if necessary. Later launches return to your chosen machine.
 
-If the Linux Qt window started its own local server as a child process, closing the window
-stops that server even after switching to a different machine. Services, separately started
-servers and remote computers keep running.
+To quit GrigDesk Qt on Linux, close the main window. If you have disconnected
+from the computer, close the connection window. The client stops checking the server
+connection when it exits. You can leave the `grigdesk-ctl` menu open.
+
+If the client started the local server as a child process, it stops that server on exit
+even if you switched to another computer. Services, separately started servers and
+remote computers keep running.
 
 Review active chats, background agents, queued messages and pipelines in the exit dialog.
 Choose **Cancel** or press Esc to keep working. **Stop and exit** stops pipelines, then the
