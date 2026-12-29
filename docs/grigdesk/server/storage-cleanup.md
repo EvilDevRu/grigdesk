@@ -95,5 +95,5 @@
 между папками одного выбора. Проход перед удалением запоминает отпечатки порций
 для проверки в карантине. Вложенные блокировки распознаёт `shared/node/artifactLocks.ts`.
 
-Связанные проверки включают `tests/server/storage-cleanup.test.js`
-и `tests/server/chat-artifact-runs.test.js`.
+Связанные проверки включают `tests/server/storage-cleanup.test.js`,
+`tests/server/chat-artifact-runs.test.js` и `tests/cli/storage-go.test.mts`.

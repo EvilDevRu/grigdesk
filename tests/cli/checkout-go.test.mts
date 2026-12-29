@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -10,8 +10,6 @@ import { completed, createSandbox } from './helpers/sandbox.mts';
 import { buildLog, chooseBuild, launchBuild, terminalBuildFixture } from './helpers/buildFixture.mts';
 import { down, menuTitle, up, visibleLines } from './helpers/menuFixture.mts';
 import { assertRestored, startPty } from './helpers/pty.mts';
-import { acquireDirectoryLock } from '../../shared/node/directoryLock.ts';
-import { DAY, oldTree, retentionFixture } from '../helpers/deepseekRetentionFixture.mts';
 
 const qtMenuOffset = Number(process.platform === 'linux');
 
@@ -416,49 +414,6 @@ for (const mode of ['color', 'no-color', 'dumb'] as const) {
   });
 }
 
-test('CTL-GO-06: подтверждение уборки листает отчёт и возвращает в меню после отмены', async (t) => {
-  const box = await createSandbox(t, { go: true });
-  const retention = await retentionFixture(t);
-  const earlier = Date.now() - 14 * DAY;
-  const names = Array.from({ length: 20 }, (_, index) => 'archive-' + String(index).padStart(2, '0'));
-
-  await Promise.all(names.map((name) => oldTree(retention.artifacts, name, 64, earlier)));
-
-  const session = startPty(t, {
-    argv: box.argv(),
-    env: {
-      ...box.environment,
-      GRIGDESK_ARTIFACTS_DIR: retention.artifacts,
-      TERM: 'xterm-256color',
-      LC_ALL: 'ru_RU.UTF-8',
-    },
-    columns: 82,
-    rows: 17,
-  });
-
-  await session.wait(menuTitle);
-  session.write(down.repeat(7 + qtMenuOffset) + '\r');
-  await session.wait(/PgUp\/PgDn/u);
-
-  const preview = session.output().length;
-
-  session.write('\x1b[F');
-  await session.wait(/archive-19/u, 4000, preview);
-  await session.wait(/› Отмена/u, 4000, preview);
-
-  const back = session.output().length;
-
-  session.write('\r');
-  await session.wait(menuTitle, 4000, back);
-  session.write('\x1b');
-
-  const result = await session.done;
-
-  await stat(path.join(retention.artifacts, 'archive-19'));
-  assert.equal(result.code, 0);
-  assertRestored(result, session.output());
-});
-
 test('CTL-GO-03: события сборки идут по fd 3 и не загрязняют stdout', async (t) => {
   const fixture = await terminalBuildFixture(t, true);
   const [file, ...argv] = fixture.argv(['build', 'web']);
@@ -570,35 +525,3 @@ for (const target of ['all', 'window']) {
     assert.ok(!calls.some((call: { command: string }) => call.command === 'desktop'));
   });
 }
-
-test('CTL-GO-04: уборка не трогает живой Node lock и внешнюю цель ссылки', async (t) => {
-  const fixture = await createSandbox(t, { go: true });
-  const retention = await retentionFixture(t);
-
-  await mkdir(retention.artifacts, { recursive: true });
-
-  const protectedPath = await oldTree(retention.artifacts, 'locked', 87, Date.now() - 14 * DAY);
-  const deletable = await oldTree(retention.artifacts, 'expired', 248, Date.now() - 14 * DAY);
-  const external = await oldTree(fixture.home, 'external', 31, Date.now() - 14 * DAY);
-  const lock = await acquireDirectoryLock(protectedPath + '.lock');
-
-  t.after(() => lock.release());
-  await symlink(external, path.join(retention.artifacts, 'linked'));
-
-  const env = { GRIGDESK_ARTIFACTS_DIR: retention.artifacts };
-  const preview = await fixture.run(['artifacts-cleanup', '--dry-run', '--json'], env);
-
-  assert.equal(preview.code, 0, preview.stderr);
-  assert.equal(JSON.parse(preview.stdout).wouldDeleteBytes, 248);
-  await stat(deletable);
-
-  const result = await fixture.run(['artifacts-cleanup', '--json'], env);
-  const report = JSON.parse(result.stdout);
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.equal(report.freedBytes, 248);
-  assert.equal(report.entries.find((entry: { path: string }) => entry.path === 'locked').reason, 'locked');
-  await stat(protectedPath);
-  await stat(external);
-  await assert.rejects(() => stat(deletable), { code: 'ENOENT' });
-});

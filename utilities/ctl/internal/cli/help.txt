@@ -23,10 +23,17 @@ grigdesk-ctl relay status [--json]
 grigdesk-ctl device add <имя> [--address host:port] [--json]
 grigdesk-ctl device list [--json]
 grigdesk-ctl device revoke <id>
-grigdesk-ctl artifacts-cleanup [--dry-run] [--older-than 7d] [--keep-generations 3] [--json]
-                                Срок: положительное целое с m (минуты), h (часы), d (сутки)
+grigdesk-ctl artifacts-cleanup [--artifact <путь>] [--older-than 7d] [--keep-generations 3]
+                                Сборки и другие папки за пределами chat-runs
+grigdesk-ctl artifacts-cleanup --chat-runs [--project <id> | --no-project] [--run <имя>]
+                                [--temporary | --cache | --pin | --unpin] [--older-than <срок>]
+                                Без выбора действия рассматриваются запуски целиком
+                                --run и --artifact можно повторять. Срок задаётся в m, h или d
+                                Оба режима требуют локального сервера. По умолчанию только расчёт
+                                [--dry-run | --apply <код расчёта>] [--json]
+                                Для применения повторите тот же выбор с --apply вместо --dry-run
 grigdesk-ctl artifacts-cleanup --inventory [--topic <имя>] [--json]
-                                Занятое место по категориям и крупнейшим папкам, без удаления
+                                Занятое место по категориям и крупнейшим папкам без сервера и удаления
 grigdesk-ctl desktop … | tracker … | pipeline … | voice … | mobile … | release …
 grigdesk-ctl desktop use-server <ELF|R>  Выбрать серверный ELF или прежний SEA-комплект для окна
 grigdesk-ctl build [all|server|web|window|factory|apk|qt]

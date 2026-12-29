@@ -89,9 +89,9 @@ func registeredAction(ctx context.Context, layout *installation.Layout, argv []s
 		}
 		return service.SetupRelay(ctx, settings, args.action.Name, args.tail, terminal)
 	}
-	if args.kind == "device" {
+	if args.kind == "device" || args.kind == "artifacts-cleanup" {
 		if pointer.Server == nil {
-			return terminal.Fail("Управление устройствами требует локальный домашний сервер.", 1)
+			return terminal.Fail("Команда требует локальный домашний сервер.", 1)
 		}
 		settings, err := service.ReadSettings(receipt.Root, clean, false)
 		if err != nil {
@@ -113,7 +113,7 @@ func registeredAction(ctx context.Context, layout *installation.Layout, argv []s
 				return terminal.Fail(invalid.Error(), 2)
 			}
 			if parsed.kind == "artifacts-cleanup" {
-				return cleanupMenu(ctx, settings, parsed.tail, terminal)
+				return cleanupMenu(ctx, settings, terminal)
 			}
 			return registered(ctx, receipt.Root, next, parsed, clean, true, terminal)
 		})
