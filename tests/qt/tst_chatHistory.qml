@@ -16,6 +16,13 @@ TestCase {
     }
 
     Component {
+        id: author
+        Chats.MessageAgent {
+            width: message.width
+        }
+    }
+
+    Component {
         id: wideTable
         Chats.MessageTable {
             width: 210
@@ -105,6 +112,37 @@ TestCase {
 
     function init() {
         pages.reset({kind: "history"})
+    }
+
+    // У плиток в широкой и узкой ленте разная чётность стороны.
+    // Проверяем реальные отступы значка после округления координат в Qt.
+    function test_providerCentered() {
+        failOnWarning(/.*/)
+
+        for (const narrow of [false, true]) {
+            const message = row("assistant", "", "", "", {
+                index: 0,
+                width: narrow ? 320 : 720,
+                narrow,
+                failed: false,
+                stamp: false,
+                latest: true,
+                provider: "Codex",
+                desk: {
+                    catalog: {chatModel: () => null},
+                    labels: {
+                        copy: "Копировать",
+                        chatReply: "Ответить"
+                    }
+                }
+            })
+            const header = createTemporaryObject(author, surface, {message})
+            const icon = findChild(header, "messageProvider-0")
+
+            tryCompare(icon.parent, "width", header.tile)
+            compare(icon.x, icon.parent.width - icon.x - icon.width)
+            compare(icon.y, icon.parent.height - icon.y - icon.height)
+        }
     }
 
     /**

@@ -35,7 +35,7 @@ RowLayout {
             anchors.centerIn: parent
             provider: author.provider
             providerColor: author.model?.providerColor || ""
-            size: author.message.narrow ? Skin.sizes.avatarGroup : Skin.sizes.avatarSmall
+            size: author.tile - 2 * Skin.space.xs
         }
         Glyph {
             visible: !icon.visible
