@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { ClaudeAuthStore } from '../../claudeAuthStore.ts';
+import { findKimiCredentialFile } from '../../kimi/credentials.ts';
 import { accessError } from '../service.ts';
 import type { AccessCapability } from '../types.ts';
 
@@ -11,7 +12,8 @@ import type { AccessCapability } from '../types.ts';
  * Legacy home остаётся ссылкой на прежний доступ, изоляция keyring не предполагается.
  */
 export function cliAccess(homeKey: string, homeName: string,
-  cli: NonNullable<AccessCapability['cli']>): AccessCapability {
+  cli: NonNullable<AccessCapability['cli']>,
+  findCredential?: (home: string) => Promise<string | null>): AccessCapability {
   return {
     envKeys: [homeKey],
     homeKey,
@@ -39,11 +41,23 @@ export function cliAccess(homeKey: string, homeName: string,
       isolated: false,
       limitation: 'Добавление доступно только без работы исполнителя; общие хранилища CLI не изолированы.',
     }],
-    legacy: (env) => [{
-      methodId: 'cli-login',
-      env: { [homeKey]: env[homeKey] ?? path.join(env.HOME ?? os.homedir(), homeName) },
-      active: true,
-    }],
+    // У стандартного пути CLI может ещё не быть ни программы, ни входа.
+    // Проверяем только наличие файла предыдущего входа, не копируя его содержимое.
+    async legacy(env) {
+      const home = env[homeKey] || path.join(env.HOME || os.homedir(), homeName);
+      const file = findCredential ? await findCredential(home) : path.join(home, cli.credentialFile);
+      const stat = file && await fs.stat(file).catch(() => null);
+
+      if (!stat || !stat.isFile() || !stat.size) {
+        return [];
+      }
+
+      return [{
+        methodId: 'cli-login',
+        env: { [homeKey]: home },
+        active: true,
+      }];
+    },
   };
 }
 
@@ -98,11 +112,11 @@ export const claudeAccess: AccessCapability = {
    * Прежний собственный API-ключ GrigDesk имеет приоритет над окружением и CLI.
    * Импорт сохраняет этот выбор, не изменяя исходный файл или стандартный CLI home.
    */
-  legacy(env, config) {
+  async legacy(env, config) {
     const stored = typeof config?.claudeAuthPath === 'string'
       ? new ClaudeAuthStore({ authPath: config.claudeAuthPath }).read()?.apiKey : undefined;
     const key = stored || env.ANTHROPIC_API_KEY;
-    const cli = claudeCli.legacy(env);
+    const cli = await claudeCli.legacy(env);
 
     return key ? [{
       methodId: 'api-key',
@@ -149,4 +163,4 @@ export const kimiAccess = cliAccess('KIMI_CODE_HOME', '.kimi', {
   protocol: 'device-code',
   hosts: ['auth.kimi.ai', 'auth.kimi.com'],
   credentialFile: 'credentials/kimi-code.json',
-});
+}, (home) => findKimiCredentialFile(path.join(home, 'credentials')));

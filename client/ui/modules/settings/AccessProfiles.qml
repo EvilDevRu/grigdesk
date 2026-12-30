@@ -161,6 +161,9 @@ ColumnLayout {
                 readonly property bool current: view.summary?.activeProfileId === modelData.id
                 readonly property var method: view.method(modelData.methodId)
                 readonly property bool ready: modelData.authState === "ready"
+                // Выбранный профиль остаётся защищён от удаления даже после удаления CLI.
+                // Зелёная отметка означает, что этим доступом уже можно воспользоваться.
+                readonly property bool active: current && ready && !!view.agent.available
 
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -207,21 +210,24 @@ ColumnLayout {
                                     wrapMode: Text.Wrap
                                 }
                                 Glyph {
-                                    visible: item.current
+                                    visible: item.active
                                     name: "check"
                                     ink: Skin.colors.ok
                                 }
                                 Caption {
+                                    objectName: "profileStatus-" + item.modelData.id
                                     visible: item.current
-                                    text: view.labels.prefProfileActive
-                                    color: Skin.colors.ok
+                                    text: item.active ? view.labels.prefProfileActive
+                                        : view.agent.installed ? view.labels.prefNeedsLogin
+                                        : view.labels.prefNotInstalled
+                                    color: item.active ? Skin.colors.ok : Skin.colors.pending
                                 }
                                 Item { Layout.fillWidth: true }
                             }
                             Caption {
                                 Layout.fillWidth: true
                                 text: [item.method?.label || item.modelData.methodId,
-                                    item.ready ? "" : view.labels.prefNeedsLogin]
+                                    item.ready || item.current ? "" : view.labels.prefNeedsLogin]
                                     .filter(Boolean).join("  ·  ")
                                 color: item.ready ? Skin.colors.muted : Skin.colors.pending
                                 wrapMode: Text.Wrap

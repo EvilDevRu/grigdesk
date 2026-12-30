@@ -59,7 +59,8 @@ Demo mode does not connect accounts or install software.
   to switch agents on individual tabs. The buttons wrap to the next line when space is
   limited. Switching tabs keeps the same agent selected.
 - Under Access, select Add profile and follow the sign-in steps.
-  Select Activate to use the new profile.
+  The first verified profile is selected automatically when the agent is idle.
+  Select Activate to switch to another profile.
   On the MCP tab, wait for the selected agent's server list. A message tells you if
   the agent does not provide a list.
 - Under Automation, configure pipeline start, context compaction and the arbiter.
@@ -257,7 +258,8 @@ run or stop it if space is insufficient. Files already written stay on disk.
 ## Limits and recovery
 
 Supported executors show [saved access profiles](access-profiles.md).
-Saving and activation are separate immediate actions without general Apply.
+Profiles are saved immediately without Apply. After removal, “To install” shows the version
+available for download. The removed executor’s models disappear from the list.
 Profile migration starts a new per-profile forecast journal. The old `balance-log.json` remains on disk;
 its samples are not mixed into the new forecast. This is a clean statistics start rather than deletion.
 The server saves keys; manual machine-environment changes may require restart.

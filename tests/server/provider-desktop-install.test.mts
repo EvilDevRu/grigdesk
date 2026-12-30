@@ -8,6 +8,8 @@ import test, { type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { isolatedFetch } from '../../server/src/lib/isolatedFetch.ts';
+import { spawnDeepSeekBinary } from '../../server/src/lib/deepseek/binaryProcess.ts';
+import { buildDeepSeekChildEnv } from '../../server/src/lib/deepseek/env.ts';
 import { configureWindowsProcessIdentity } from '../../shared/node/windowsProcessIdentity.ts';
 import { captureUserCliParent } from '../../shared/node/userCliParentEnvironment.ts';
 import { assertNoExternalCliProcess } from '../../server/src/lib/providerInstall/externalProcesses.ts';
@@ -23,6 +25,71 @@ const Fastify = require('fastify') as typeof import('fastify').fastify;
 const inputRoot = process.env.GRIGDESK_WINDOWS_PROVIDER_TEST;
 const windows = process.platform === 'win32' && inputRoot;
 const fakeVersion = '1.23.4';
+
+test('Windows завершает Harness через EOF и ждёт освобождения Job', { skip: !windows }, async () => {
+  configureWindowsProcessIdentity(path.join(inputRoot!, 'factory.exe'));
+
+  const env = buildDeepSeekChildEnv({
+    source: {
+      SystemRoot: process.env.SystemRoot,
+      TEMP: inputRoot,
+      DEEPSEEK_API_KEY: 'synthetic',
+      NODE_OPTIONS: '--trace-warnings',
+      UNRELATED: 'other',
+    },
+    dshHome: inputRoot!,
+  });
+
+  assert.equal(env.TEMP, inputRoot);
+  assert.equal(env.SystemRoot, process.env.SystemRoot);
+  assert.equal(env.NODE_OPTIONS, undefined);
+  assert.equal(env.UNRELATED, undefined);
+
+  const program = `
+    process.stdin.resume();
+    process.stdin.on("end", () => {
+      process.stdout.write("disposed");
+    });
+    process.stdout.write("ready");
+  `;
+  const owner = spawnDeepSeekBinary(process.execPath, ['-e', program], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+
+  owner.child.stdout!.on('data', (data) => {
+    output += data.toString();
+  });
+
+  try {
+    await once(owner.child.stdout!, 'data', { signal: AbortSignal.timeout(10000) });
+    assert.equal(output, 'ready');
+  } finally {
+    await owner.stop();
+  }
+
+  assert.equal(output, 'readydisposed');
+  assert.deepEqual(await owner.closed, { code: 0, signal: null });
+  await owner.stop();
+});
+
+test('код 78 фабрики не подтверждает освобождение Windows Job', { skip: !windows }, async () => {
+  configureWindowsProcessIdentity(path.join(inputRoot!, 'factory.exe'));
+
+  const owner = spawnDeepSeekBinary(process.execPath, ['-e', 'process.exit(78)'], {});
+
+  assert.equal((await owner.closed).code, 78);
+  await assert.rejects(owner.stop(), {
+    code: 'deepseek_binary_cleanup',
+    stopDetails: {
+      groupGone: false,
+      escalated: false,
+      failedSpawn: false,
+      exit: { code: 78, signal: null },
+    },
+  });
+});
 
 const result = (stdout = '', code = 0): PluginCommandResult => ({
   stdout,

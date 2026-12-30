@@ -23,6 +23,12 @@ export interface AccessDriverContext {
   method: AccessMethod;
 }
 
+interface LegacyAccess {
+  methodId: string;
+  env: NodeJS.ProcessEnv;
+  active: boolean;
+}
+
 export interface AccessCapability {
   methods: AccessMethod[];
   envKeys: string[];
@@ -46,11 +52,7 @@ export interface AccessCapability {
   };
   bind?: (env: NodeJS.ProcessEnv, config: Record<string, unknown>,
     adapter: ExecutorAdapter) => Partial<ExecutorAdapter>;
-  legacy: (env: NodeJS.ProcessEnv, config?: AccessConfig) => Array<{
-    methodId: string;
-    env: NodeJS.ProcessEnv;
-    active: boolean;
-  }>;
+  legacy: (env: NodeJS.ProcessEnv, config?: AccessConfig) => LegacyAccess[] | Promise<LegacyAccess[]>;
   verify?: (input: Record<string, unknown>, context: AccessDriverContext) => Promise<VerifiedAccess>;
 }
 

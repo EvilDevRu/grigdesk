@@ -18,6 +18,7 @@ TestCase {
 
     readonly property var labels: new Proxy({
         prefAgentInstall: "Установить",
+        prefAgentLatest: "К установке {version}",
         prefAccess: "Доступ",
         prefModels: "Модели"
     }, {get: (values, key) => values[key] || String(key)})
@@ -44,6 +45,7 @@ TestCase {
 
     QtObject {
         id: actionPort
+        property var unresolved: ({})
         property bool busy: false
         property var dialog: null
         property string error: ""
@@ -81,6 +83,97 @@ TestCase {
         function begin(card, action) {
             suite.sent = suite.sent.concat([{resource: "installation", id: card.id, action}])
         }
+    }
+
+    Component {
+        id: agentPage
+        Settings.AgentSettings {
+            id: page
+            width: suite.width
+            property var providerCard
+            property int section: 0
+            property var accessInfo
+            pane: QtObject {
+                property int tab: page.section
+                property string provider: page.providerCard.id
+                property var fields: []
+                property bool busy: false
+                property bool editing: false
+                property var labels: suite.labels
+                property var actions: actionPort
+                property var session: ({
+                    value: () => false,
+                    loading: () => false,
+                    ready: () => true,
+                    problem: () => "",
+                    page: resource => resource === "providers"
+                        ? {items: [page.providerCard]} : {info: page.accessInfo}
+                })
+                property var desk: ({
+                    port: 1,
+                    localMode: true,
+                    agentInstaller: installFlow,
+                    usageFeed: {busy: false}
+                })
+            }
+        }
+    }
+
+    // Удаление программы сохраняет справочник сервера. В обзоре и на вкладке
+    // моделей должны остаться только пригодные для использования варианты.
+    function test_uninstall() {
+        const card = {
+            id: "minimax",
+            name: "MiniMax Code",
+            color: "",
+            available: true,
+            installed: true,
+            version: "0.9.4",
+            latest: "0.9.4",
+            installation: {canInstall: true},
+            models: [{id: "one"}, {id: "two"}, {id: "three"}]
+        }
+        const page = createTemporaryObject(agentPage, suite, {providerCard: card})
+
+        compare(page.models.length, 3)
+        page.providerCard = Object.assign({}, card, {installed: false, available: false, version: ""})
+        compare(page.models.length, 0)
+        compare(findChild(page, "settingsAgentVersion-minimax").text, "К установке 0.9.4")
+        verify(findChild(page, "settingsAgentAction-minimax").visible)
+        page.section = 2
+        compare(page.models.length, 0)
+    }
+
+    // Старая установка могла выбрать стандартный CLI даже без входа.
+    // Проверяем переходы в той же строке, когда меняется реальное состояние.
+    function test_selectedWithoutAccess() {
+        const card = {
+            id: "kimi",
+            name: "Kimi Code",
+            color: "",
+            available: false,
+            installed: false,
+            accessProfiles: {supported: true}
+        }
+        const info = {
+            activeProfileId: "a",
+            switchAllowed: true,
+            methods: [{id: "cli", label: "CLI", kind: "cli"}],
+            profiles: [{id: "a", name: "CLI", methodId: "cli", authState: "ready"}]
+        }
+        const page = createTemporaryObject(agentPage, suite, {
+            providerCard: card,
+            accessInfo: info,
+            section: 1
+        })
+        const state = findChild(page, "profileStatus-a")
+
+        verify(state && state.visible)
+        compare(state.text, "prefNotInstalled")
+        page.providerCard = Object.assign({}, card, {installed: true})
+        compare(findChild(page, "profileStatus-a").text, "prefNeedsLogin")
+        page.providerCard = Object.assign({}, card, {installed: true, available: true})
+        compare(findChild(page, "profileStatus-a").text, "prefProfileActive")
     }
 
     Component {

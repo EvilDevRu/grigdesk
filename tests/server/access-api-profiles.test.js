@@ -6,6 +6,54 @@ import {
   createAttempt, profileFixture, profiles, settled, submit, vendorServer,
 } from '../helpers/accessProfiles.js';
 
+test('первый проверенный ключ DeepSeek включается сразу, следующий не меняет выбор', async (t) => {
+  const vendor = await vendorServer(t);
+  const env = {};
+  const f = await profileFixture(t, {
+    env,
+    vendor,
+    adapters: apiAdapters(env, vendor),
+  });
+  const initial = await profiles(f, 'deepseek');
+  const method = apiMethod(initial);
+  const attempt = await createAttempt(f, 'deepseek', method);
+
+  assert.equal(initial.activeProfileId, null);
+  await submit(f, 'deepseek', attempt, { DEEPSEEK_API_KEY: NEW_KEY });
+
+  const saved = await settled(f, 'deepseek', attempt);
+
+  assert.equal(saved.state, 'saved');
+  assert.equal(active(await profiles(f, 'deepseek')).id, saved.profileId);
+
+  const snapshot = await f.app.accessProfiles.select('deepseek', false);
+
+  assert.equal(snapshot.env.DEEPSEEK_API_KEY, NEW_KEY);
+  await addProfile(f, 'deepseek', OLD_KEY);
+  await f.restart();
+  assert.equal(active(await profiles(f, 'deepseek')).id, saved.profileId);
+});
+
+test('занятость при первом сохранении оставляет ключ для ручной активации', async (t) => {
+  const vendor = await vendorServer(t);
+  const env = {};
+  const f = await profileFixture(t, {
+    env,
+    vendor,
+    adapters: apiAdapters(env, vendor),
+  });
+  const participant = { busy: () => true, closeIdle: () => assert.fail('закрытие при занятости') };
+
+  f.app.accessProfiles.participants.add(participant);
+
+  const saved = await addProfile(f, 'deepseek');
+
+  assert.equal((await profiles(f, 'deepseek')).activeProfileId, null);
+  f.app.accessProfiles.participants.delete(participant);
+  await activate(f, saved, 'deepseek');
+  assert.equal(active(await profiles(f, 'deepseek')).id, saved.id);
+});
+
 test('AP09_api_modes: GLM API и Coding сохраняют разные ключи, маршруты и активный доступ', async (t) => {
   const vendor = await vendorServer(t);
   const env = {

@@ -24,10 +24,57 @@ import {
   deepSeekSecurityProfile,
 } from '../../server/src/lib/executors/deepseek.ts';
 import { getExecutor, getProviderAdapters } from '../../server/src/lib/executors/index.ts';
+import { mergeCatalog } from '../../server/src/lib/modelsRegistry.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const FAKE_ACP = path.join(REPO_ROOT, 'tests/fixtures/deepseek-harness/fakeAcp.mts');
 const METADATA = path.join(REPO_ROOT, 'tests/fixtures/deepseek-harness/metadata/probe-no-key.json');
+
+test('новый профиль получает стартовую Flash при сбое ACP без моделей старого аккаунта', async () => {
+  const file = { deepseek: [{ id: 'previous-account' }] };
+  const adapter = {
+    ...deepseek,
+    probe: async () => ({ ok: true, version: 'test' }),
+    catalogAccessScope: () => 'new/default/1',
+    catalogCacheKey: () => 'new',
+    catalog: async () => {
+      throw new Error('ACP недоступен');
+    },
+  };
+
+  await mergeCatalog(file, 'deepseek', adapter, {});
+  assert.deepEqual(file.deepseek, deepSeekSeedModels());
+  file.deepseek = [];
+  assert.equal(await mergeCatalog(file, 'deepseek', adapter, {}), true);
+  assert.deepEqual(file.deepseek, deepSeekSeedModels());
+  await mergeCatalog(file, 'deepseek', {
+    ...adapter,
+    catalog: async () => [{ id: 'live' }],
+  }, {});
+  await mergeCatalog(file, 'deepseek', adapter, {});
+  assert.deepEqual(file.deepseek.map((model) => model.id), ['live']);
+});
+
+test('стартовые модели требуют установленный Harness, выбранный профиль и явную метку', async () => {
+  const adapter = {
+    ...deepseek,
+    probe: async () => ({ ok: true }),
+    catalogAccessScope: () => 'new/default/1',
+    catalogCacheKey: () => 'new',
+    catalog: async () => [],
+  };
+
+  for (const change of [
+    { probe: async () => ({ ok: false }) },
+    { catalogAccessScope: () => '' },
+    { seedModels: () => [{ id: 'previous-account' }] },
+  ]) {
+    const file = { deepseek: [{ id: 'old' }] };
+
+    await mergeCatalog(file, 'deepseek', { ...adapter, ...change }, {});
+    assert.deepEqual(file.deepseek, []);
+  }
+});
 
 test('каталог сводит старые Flash к доступной V4.1 и берёт усилия из configOptions', async () => {
   const fixture = JSON.parse(await fs.readFile(METADATA, 'utf8'));

@@ -24,9 +24,13 @@ ColumnLayout {
             : labels.prefNotInstalled
     }
 
-    // Счётчик в обзоре соответствует списку, который откроется по нажатию,
-    // в том числе при изменении показа прежних моделей в черновике.
+    // Удаление программы сохраняет каталог для старых чатов и повторной установки.
+    // Обзор и вкладка моделей не должны выдавать этот справочник за доступные модели.
     function modelsFor(card) {
+        if (card?.installed === false && !card.available) {
+            return []
+        }
+
         return (card?.models || []).filter(m => !m.hidden && !m.nonChat && (!m.extra || allModels))
     }
 

@@ -9,7 +9,10 @@ The selection applies to conversations, service calls and pipelines.
    For CLI access, select Continue and follow the wizard:
    entering a code on a website and pasting a code from a website are different steps.
 4. Wait for verification and Saved status. Opening a link does not prove sign-in succeeded.
-5. Activate the required connection; the active row has a check mark.
+5. The first verified profile is selected automatically when the executor is idle.
+   If the executor is busy or you add another profile, select Activate when it is idle.
+   A check mark means the selected profile is ready to use. Removing the program changes this
+   status to Not installed. Installing the program and signing in are separate steps.
    In the top-bar executor menu, connection buttons sit below limits and forecast in a shared segmented control.
    The active connection is filled; overflow connections are under “…”. Clicking the current one does not switch again.
    The row appears only with multiple accounts. The header gear opens settings for managing connections.

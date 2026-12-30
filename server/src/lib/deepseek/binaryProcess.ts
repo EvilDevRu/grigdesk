@@ -2,10 +2,11 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { setTimeout as pause } from 'node:timers/promises';
 
 import { errorMessage } from '../../../../shared/lib/errors.ts';
+import { windowsProcessHelper } from '../../../../shared/node/windowsProcessIdentity.ts';
 
-// Первый ответ Harness ждёт распаковку ELF и полную проверку холодного кэша.
-// Для каталогов и ACP-хода действует один ограниченный бюджет запуска.
-export const DEEPSEEK_BINARY_STARTUP_TIMEOUT_MS = 120_000;
+// На Windows первая проверка распаковки вместе с загрузкой модулей может занять
+// больше двух минут. Сроки запросов уже запущенного Harness не меняются.
+export const DEEPSEEK_BINARY_STARTUP_TIMEOUT_MS = process.platform === 'win32' ? 240_000 : 120_000;
 
 export interface BinaryProcessExit {
   code: number | null;
@@ -99,12 +100,41 @@ function signalGroup(pgid: number | undefined, signal: NodeJS.Signals | 0): bool
   }
 }
 
+/**
+ * В Windows kill принудительно прерывает программу. Закрытие входа даёт
+ * worker возможность освободить сессию и подтвердить остановку через launcher.
+ */
 function terminateChild(child: ChildProcess): void {
+  if (process.platform === 'win32') {
+    child.stdin?.end();
+
+    return;
+  }
+
   child.kill('SIGTERM');
 }
 
 /**
- * Владелец создаёт отдельную process group только для своего запуска бинарника.
+ * Фабрика возвращает код программы только после закрытия всего Windows Job.
+ * Отдельный вход нужен и для web, у которого нет обычного потока запросов ACP.
+ */
+function spawnWindowsJob(
+  command: string,
+  args: readonly string[],
+  options: SpawnOptions,
+  spawnProcess: typeof spawn,
+): ChildProcess {
+  return spawnProcess(windowsProcessHelper(), ['_windows-cli-job', command, ...args], {
+    ...options,
+    env: { ...options.env, GRIGDESK_DSH_STOP_ON_EOF: '1' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    detached: false,
+    windowsHide: true,
+  });
+}
+
+/**
+ * Владелец создаёт отдельную process group или Windows Job только для своего запуска.
  * Stop подтверждает фактический выход и не выдаёт эскалацию за успешный cleanup.
  */
 export function spawnDeepSeekBinary(
@@ -114,7 +144,9 @@ export function spawnDeepSeekBinary(
   spawnProcess: typeof spawn = spawn,
   terminate: (child: ChildProcess) => void | Promise<void> = terminateChild,
 ): OwnedDeepSeekBinary {
-  const child = spawnProcess(command, [...args], { ...options, detached: true });
+  const windows = process.platform === 'win32';
+  const child = windows ? spawnWindowsJob(command, args, options, spawnProcess)
+    : spawnProcess(command, [...args], { ...options, detached: true });
   const pgid = child.pid;
   let outcome: BinaryProcessExit | undefined;
   let failedSpawn = false;
@@ -140,6 +172,14 @@ export function spawnDeepSeekBinary(
 
     do {
       if (outcome) {
+        if (windows) {
+          // Код 78 зарезервирован для неподтверждённой уборки Job.
+          // При сигнале фабрика не успела передать результат наблюдения.
+          groupGone = outcome.signal || failedSpawn || escalated ? null : outcome.code !== 78;
+
+          return true;
+        }
+
         groupGone = !signalGroup(pgid, 0);
 
         if (groupGone) {
@@ -150,7 +190,7 @@ export function spawnDeepSeekBinary(
       await pause(20);
     } while (performance.now() < deadline);
 
-    groupGone = outcome ? !signalGroup(pgid, 0) : null;
+    groupGone = outcome && !windows ? !signalGroup(pgid, 0) : null;
 
     return groupGone === true;
   }
@@ -176,7 +216,14 @@ export function spawnDeepSeekBinary(
 
       if (!await waitForGone(6000)) {
         escalated = true;
-        signalGroup(pgid, 'SIGKILL');
+
+        if (windows) {
+          // Закрытие handle фабрики завершает именно её Job с дочерними процессами.
+          child.kill('SIGKILL');
+        } else {
+          signalGroup(pgid, 'SIGKILL');
+        }
+
         await waitForGone(2000);
       }
 

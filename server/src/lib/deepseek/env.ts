@@ -5,6 +5,7 @@ import path from 'node:path';
 import { probeDeepSeekRuntime } from './runtimeProcess.ts';
 
 const PASSTHROUGH_ENV = ['PATH', 'HOME', 'GRIGDESK_HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR'] as const;
+const WINDOWS_ENV = ['SystemRoot', 'TEMP', 'TMP'] as const;
 
 export interface DeepSeekEnvError extends Error {
   code: 'deepseek_api_key_missing';
@@ -40,6 +41,19 @@ export function buildHarnessChildEnv({
 
     if (typeof value === 'string' && value.length > 0 && !value.includes('\0')) {
       env[key] = value;
+    }
+  }
+
+  // После копирования process.env в обычный объект регистр имён снова значим.
+  // Передаём только системные каталоги, без профиля и ключей других программ.
+  if (process.platform === 'win32') {
+    for (const key of WINDOWS_ENV) {
+      const name = Object.keys(source).find((item) => item.toUpperCase() === key.toUpperCase());
+      const value = name && source[name];
+
+      if (value && path.isAbsolute(value) && !value.includes('\0')) {
+        env[key] = value;
+      }
     }
   }
 

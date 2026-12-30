@@ -209,7 +209,7 @@ export class AccessProfileService {
       operations: {},
     };
 
-    for (const legacy of capability.legacy(this.env, this.config)) {
+    for (const legacy of await capability.legacy(this.env, this.config)) {
       const method = capability.methods.find((item) => item.id === legacy.methodId);
 
       if (!method) {
@@ -1094,7 +1094,8 @@ export class AccessProfileService {
   }
 
   /**
-   * Проверенный вход сохраняется отдельно от активации.
+   * Первый проверенный вход свободного исполнителя выбираем в той же записи manifest.
+   * Дополнительный профиль и повторный вход не переключают текущую учётную запись.
    * Unknown и смена известного аккаунта требуют устойчивого шага подтверждения.
    */
   async complete(provider: string, id: string, verified: VerifiedAccess, confirmed: boolean, op: string) {
@@ -1191,7 +1192,20 @@ export class AccessProfileService {
         return;
       }
 
-      if (previous && manifest.activeProfileId === previous.id) {
+      let activateFirst = !manifest.profiles.length && manifest.activeProfileId === null;
+
+      if (activateFirst) {
+        try {
+          await this.assertIdle(provider, id);
+        } catch (error) {
+          if ((error as { code?: string }).code !== 'access_busy') {
+            throw error;
+          }
+
+          // Пока исполнитель занят, оставляем проверенный ключ для ручной активации.
+          activateFirst = false;
+        }
+      } else if (previous && manifest.activeProfileId === previous.id) {
         await this.assertIdle(provider, id);
       }
 
@@ -1215,6 +1229,11 @@ export class AccessProfileService {
       };
 
       manifest.profiles = [...manifest.profiles.filter((item) => item.id !== profile.id), profile];
+
+      if (activateFirst) {
+        manifest.activeProfileId = profile.id;
+      }
+
       manifest.revision += 1;
       attempt.profileId = profile.id;
       attempt.state = 'saved';

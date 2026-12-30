@@ -8,7 +8,11 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { DeepSeekWebClient } from './serverClient.ts';
 import type { DeepSeekRuntimeDescriptor } from './runtimeProcess.ts';
 import { verifyDeepSeekRuntimeDescriptorAsync } from './runtimeProcess.ts';
-import { combineDeepSeekCleanupFailure, spawnDeepSeekBinary } from './binaryProcess.ts';
+import {
+  combineDeepSeekCleanupFailure,
+  DEEPSEEK_BINARY_STARTUP_TIMEOUT_MS,
+  spawnDeepSeekBinary,
+} from './binaryProcess.ts';
 
 export interface DeepSeekServerProcess {
   client: DeepSeekWebClient;
@@ -178,7 +182,9 @@ export async function startDeepSeekServer(options: StartDeepSeekServerOptions): 
     const authenticatedUrl = await Promise.race([
       url,
       new Promise<string>((_, reject) => {
-        startupTimer = setTimeout(() => reject(new Error('Таймаут запуска DeepSeek web')), 20_000);
+        const delay = process.platform === 'win32' && owned ? DEEPSEEK_BINARY_STARTUP_TIMEOUT_MS : 20_000;
+
+        startupTimer = setTimeout(() => reject(new Error('Таймаут запуска DeepSeek web')), delay);
       }),
     ]);
 

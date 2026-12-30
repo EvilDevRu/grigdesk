@@ -191,9 +191,17 @@ export async function mergeCatalog(
 ): Promise<boolean> {
   if (typeof ex?.catalog !== 'function') return false;
   let version = '';
+  let installed = false;
+
   try {
-    version = String((await ex.probe(config) as { version?: unknown })?.version || '');
-  } catch { version = ''; }
+    const probe = await ex.probe(config);
+
+    version = String(probe?.version || '');
+    installed = probe?.ok === true;
+  } catch {
+    version = '';
+  }
+
   const meta = (file._meta ||= {}) as Record<string, Record<string, unknown>>;
   const pm = (meta[prov] ||= {});
   let list = (file[prov] ||= []) as CatalogModel[];
@@ -232,6 +240,18 @@ export async function mergeCatalog(
 
   if (!catalog?.length) {
     let changed = accessChanged;
+
+    // После смены доступа прежние модели запрещены. При первом сбое живого каталога
+    // допустимы только явно помеченные стартовые модели самого адаптера.
+    if (installed && accessScope && ex.catalogLive && !list.length && ex.seedModels) {
+      const seeds = (ex.seedModels() as CatalogModel[]).filter((model) => model.seed === true);
+
+      if (seeds.length) {
+        list = seeds;
+        file[prov] = list;
+        changed = true;
+      }
+    }
 
     if (ex.chatSpeed) {
       for (const model of list) {

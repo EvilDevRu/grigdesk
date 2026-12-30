@@ -34,7 +34,7 @@
 ## Устройство
 
 - [Сеть лимитов Claude, GLM, DeepSeek и Tripo: изоляция DNS и завершение зависшего запроса](../server/isolated-statistics-fetch.md)
-- [Профили доступа: имя и ключ в одном окне, переименование без проб и сброса сессий, допуск, отмена входа CLI и память](access-profiles.md)
+- [Профили доступа, выбор первого проверенного подключения, импорт CLI, переименование, допуск и память](access-profiles.md)
 
 - [Скорость чата: «Обычная», Fast → priority, Ultrafast, предупреждение Codex до первого хода, заметка о базовой скорости сессии и явный `service_tier` этапа конвейера](chat-speed.md). У фабрики [свой выбор скорости](../pipeline/node-model-and-effort.md).
 - [Индивидуальный и Team Plan GLM: поколения, общие часы и разные квоты](glm-plan-variants.md)
@@ -103,7 +103,7 @@
 - [Освобождение directory lock во время уборки reclaim](deepseek-cache-lock-release.md)
 - [Одноразовый вызов DeepSeek и GLM: текст и изображения без инструментов, изоляция и отмена](dsh-model-only.md)
 - [Области дополнительных настроек: чаты, конвейеры и непроверенная ACP-схема](native-settings-consumers.md)
-- [Общий каталог Qt для чата и настроек, фильтр поиска и избранного](unavailable-executor-model-selection.md)
+- [Общий каталог Qt, стартовые модели при смене доступа, фильтр поиска и избранного](unavailable-executor-model-selection.md)
 
 ### Kimi
 
@@ -276,7 +276,7 @@
 - [Descriptor DeepSeek: integrity без блокировки сервера, generation и привязка запуска](deepseek-runtime-descriptor.md)
 - [Descriptor автономного DeepSeek: metadata probe, cache-dir и безопасные отказы](deepseek-binary-descriptor.md)
 - [Async cache metadata DeepSeek: single-flight, замена файла и отмена waiter](deepseek-binary-probe-cache.md)
-- [Остановка автономного DeepSeek: IPC bootstrap, disposal и честный timeout](deepseek-binary-lifecycle.md)
+- [Остановка автономного DeepSeek, Windows Job, EOF, IPC и проверка завершения](deepseek-binary-lifecycle.md)
 - [Сетевой сбой DeepSeek и отказ остановки: раздельные причины и безопасное продолжение](deepseek-transport-cleanup.md)
 - [Отказ запуска GLM: выход процесса прерывает ожидание URL и HTTP-авторизацию](glm-startup-failure.md)
 - [Этап GLM: каталог выбранного Harness, native gate и решения человека](glm-factory-stage.md)

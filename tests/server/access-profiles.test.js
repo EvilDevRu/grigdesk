@@ -8,6 +8,33 @@ import {
   profileFixture, profiles, resolvedAdapter, syntheticAdapter, vendorServer,
 } from '../helpers/accessProfiles.js';
 import { cliFixture } from '../helpers/accessCliFixture.js';
+import { claudeAccess, codexAccess, kimiAccess } from '../../server/src/lib/accessProfiles/drivers/cli.ts';
+
+test('пустой CLI-home не создаёт профиль, именованный вход Kimi распознаётся', async (t) => {
+  const adapters = [claudeAccess, codexAccess, kimiAccess].map((accessProfiles, index) => ({
+    ...syntheticAdapter([]),
+    id: 'example-' + index,
+    accessProfiles,
+  }));
+  const f = await profileFixture(t, { adapters, env: {} });
+
+  for (const adapter of adapters) {
+    const list = await profiles(f, adapter.id);
+
+    assert.deepEqual(list.profiles, []);
+    assert.equal(list.activeProfileId, null);
+  }
+
+  const directory = path.join(f.config.dataHome, 'scoped', 'credentials');
+
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, 'kimi-code-env-abcd.json'), '{}');
+
+  const imported = await kimiAccess.legacy({ KIMI_CODE_HOME: path.dirname(directory) });
+
+  assert.equal(imported.length, 1);
+  assert.equal(imported[0].active, true);
+});
 
 test('переименование сохраняет карточки исполнителей во время медленной пробы', async (t) => {
   const f = await profileFixture(t);
