@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+
+import { createPermissionQueue } from '../../server/src/lib/chat/permissionQueue.ts';
+import { createWorkToolRegistry } from '../../server/src/lib/executors/work-tools/index.ts';
+import { createSshAudit } from '../../server/src/lib/ssh/audit.ts';
+import { cancelStaleSshApprovals, createSshBroker } from '../../server/src/lib/ssh/broker.ts';
+import { parseSshAuditPage } from '../../shared/plugins/ssh/sshContracts.ts';
 
 class FakeChannel extends EventEmitter {
   constructor(kind) {
@@ -143,6 +152,135 @@ test('агент не выполняет команду без явного ра
     result: { ok: false, error: 'not_allowed' },
     execCount: 0,
   });
+});
+
+test('режим без подтверждений требует действующего допуска и сбрасывается при отзыве', async (t) => {
+  const { manager: value, session } = await openSession(t);
+  const events = [];
+  const change = (snapshot, autoApprove) => value.setAgentAccess(snapshot.id, true, {
+    autoApprove,
+    expectedGeneration: snapshot.generation,
+  });
+
+  value.subscribe((event) => events.push(event.session.agentAutoApprove));
+  assert.equal(session.agentAutoApprove, false);
+  assert.equal((await change(session, true)).error, 'access_changed');
+  assert.equal(value.get(session.id).agentAllowed, false);
+
+  const granted = await value.setAgentAccess(session.id, true);
+  const automatic = await change(granted, true);
+
+  assert.equal(granted.agentAutoApprove, false);
+  assert.equal(automatic.agentAllowed, true);
+  assert.equal(automatic.agentAutoApprove, true);
+  assert.equal(automatic.generation, granted.generation + 1);
+  assert.equal(value.listForAgent()[0].agentAutoApprove, true);
+  assert.equal((await change(granted, false)).error, 'access_changed');
+  assert.equal(value.get(session.id).agentAutoApprove, true);
+
+  const manual = await change(automatic, false);
+
+  assert.equal(manual.agentAllowed, true);
+  assert.equal(manual.agentAutoApprove, false);
+  await change(manual, true);
+  await value.setAgentAccess(session.id, false);
+  assert.equal(value.get(session.id).agentAutoApprove, false);
+  assert.equal((await change(manual, true)).error, 'access_changed');
+  assert.deepEqual(value.listForAgent(), []);
+
+  const again = await value.setAgentAccess(session.id, true);
+
+  assert.equal(again.agentAutoApprove, false);
+  assert.equal((await change(granted, true)).error, 'access_changed');
+  assert.deepEqual(events, [false, true, false, true, false, false]);
+});
+
+test('смена режима отменяет старую карточку, новая команда попадает сразу в канал и журнал', async (t) => {
+  const { manager: sessions, session, transport } = await openSession(t);
+  const dir = await mkdtemp(join(tmpdir(), 'ssh-approvals-'));
+  const audit = await createSshAudit({ dir });
+  const queue = createPermissionQueue();
+  const broker = createSshBroker({
+    sessions,
+    audit,
+    permissionQueue: queue,
+    pluginEnabled: () => true,
+    outputLimitBytes: () => 4,
+  });
+  const tools = createWorkToolRegistry({ invoke: broker.invoke, chatKey: 'chat-a' });
+  const command = {
+    action: 'exec',
+    sessionId: session.id,
+    command: 'date',
+  };
+
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(sessions.subscribe((event) => cancelStaleSshApprovals(queue, event)));
+
+  const granted = await sessions.setAgentAccess(session.id, true);
+  const waiting = tools.invoke('supervised_ssh', command);
+  const [pending] = queue.waiting();
+  const other = queue.enqueue({ origin: 'ssh', sessionId: 'other' });
+  const database = queue.enqueue({ origin: 'db', sessionId: session.id });
+
+  assert.equal(pending.generation, granted.generation);
+
+  const automatic = await sessions.setAgentAccess(session.id, true, {
+    expectedGeneration: granted.generation,
+    autoApprove: true,
+  });
+
+  assert.deepEqual(queue.waiting().map((entry) => entry.pid), [other.pid, database.pid]);
+  assert.equal((await waiting).error, 'approval_mode_changed');
+  assert.equal((await queue.answer(pending.pid, 'ssh', { allow: true })).error, 'already_resolved');
+  assert.equal(transport.execChannels.length, 0);
+  queue.cancel(other.pid);
+  queue.cancel(database.pid);
+
+  const [listed] = await tools.invoke('supervised_ssh', { action: 'list' });
+  const readOnly = createWorkToolRegistry({
+    invoke: broker.invoke,
+    workToolPolicy: { revision: 1, allowedActions: { supervised_ssh: ['list'] } },
+  });
+
+  assert.equal(listed.autoApprove, true);
+  assert.equal((await readOnly.invoke('supervised_ssh', command)).error, 'action_not_allowed');
+
+  const running = tools.invoke('supervised_ssh', command);
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(queue.waiting(), []);
+  assert.equal(transport.execChannels.length, 1);
+
+  const [channel] = transport.execChannels;
+
+  await sessions.setAgentAccess(session.id, true, {
+    expectedGeneration: automatic.generation,
+    autoApprove: false,
+  });
+  assert.equal(channel.closed, false);
+  channel.emit('data', Buffer.from('\u001b[31m123456\u001b[0m'));
+  channel.emit('close', 0);
+
+  const result = await running;
+  const { items } = parseSshAuditPage(await audit.list());
+
+  assert.equal(result.output, '1256');
+  assert.equal(result.truncated, true);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].autoApproved, true);
+  assert.equal(items[0].output.text, result.output);
+  assert.equal(items[1].decision, 'deny');
+  assert.equal(items[1].result, 'approval_mode_changed');
+
+  const next = tools.invoke('supervised_ssh', command);
+
+  assert.equal(queue.waiting().length, 1);
+  await sessions.setAgentAccess(session.id, false);
+  assert.equal((await next).error, 'access_revoked');
+  assert.deepEqual(queue.waiting(), []);
+  assert.equal(transport.execChannels.length, 1);
 });
 
 test('снятие доступа немедленно гасит агентский канал, но оставляет shell человека', async (t) => {

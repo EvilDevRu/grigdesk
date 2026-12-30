@@ -19,6 +19,7 @@ export interface SshAuditEntry {
   user?: string;
   command?: string;
   decision?: 'allow' | 'deny';
+  autoApproved?: boolean;
   comment?: string;
   result?: string;
   exitCode?: number;
@@ -58,7 +59,7 @@ export interface SshAudit {
 function recordOf(entry: Record<string, unknown>, at: string): SshAuditEntry {
   const fields = [
     'projectId', 'connectionId', 'sessionId', 'label', 'role', 'host', 'user',
-    'command', 'decision', 'comment', 'result', 'exitCode', 'signal', 'output',
+    'command', 'decision', 'autoApproved', 'comment', 'result', 'exitCode', 'signal', 'output',
   ];
   const record: Record<string, unknown> = {};
   for (const field of fields) {

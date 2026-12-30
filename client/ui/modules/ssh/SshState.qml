@@ -32,6 +32,7 @@ QtObject {
     readonly property bool busy: !!request
     readonly property bool probing: request?.kind === "probe"
     readonly property bool writingAccess: request?.kind === "grant" || request?.kind === "revoke"
+        || request?.kind === "approval"
     readonly property string sessionId: selected?.id || ""
     readonly property var live: sessionId ? sessions.find(s => s.id === sessionId) : null
     readonly property bool lost: !!selected && !live && ready
@@ -154,14 +155,29 @@ QtObject {
      * Между нажатием и отпусканием тумблера другое окно могло изменить доступ.
      * Устаревший клик не должен выдать допуск вместо ожидаемого отзыва.
      */
-    function toggleAccess(shown) {
+    function toggleAccess(shown, approval = false) {
         if (!shown || !live || shown.id !== live.id || shown.generation !== live.generation
             || shown.agentAllowed !== live.agentAllowed || typeof shown.agentAllowed !== "boolean"
+            || shown.agentAutoApprove !== live.agentAutoApprove
             || (!shown.agentAllowed && failure)) {
             return
         }
 
-        perform(shown.agentAllowed ? "revoke" : "grant", {id: shown.id})
+        if (!approval) {
+            perform(shown.agentAllowed ? "revoke" : "grant", {id: shown.id})
+            return
+        }
+
+        if (!shown.agentAllowed || typeof shown.agentAutoApprove !== "boolean"
+            || (!shown.agentAutoApprove && failure)) {
+            return
+        }
+
+        perform("approval", {
+            id: shown.id,
+            generation: shown.generation,
+            autoApprove: !shown.agentAutoApprove
+        })
     }
 
     /**
@@ -170,8 +186,12 @@ QtObject {
      */
     function completeAccess(job, page) {
         const updated = page.session
+        const modeMatches = job.kind === "approval"
+            ? updated?.agentAutoApprove === job.autoApprove && updated.generation === job.generation + 1
+            : !updated?.agentAutoApprove
 
-        if (page.error || updated?.id !== job.id || updated.agentAllowed !== (job.kind === "grant")) {
+        if (page.error || updated?.id !== job.id || updated.agentAllowed !== (job.kind !== "revoke")
+            || !modeMatches) {
             if (sessionId === job.id) {
                 accessError = page.error || "invalid"
             }

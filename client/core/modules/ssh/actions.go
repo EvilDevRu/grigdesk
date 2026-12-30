@@ -55,6 +55,8 @@ func (q Query) valid() bool {
 		return q.Profile.Target.valid() && (q.Profile.ID == "" || validID.MatchString(q.Profile.ID))
 	case "close", "grant", "revoke":
 		return validID.MatchString(q.ID)
+	case "approval":
+		return validID.MatchString(q.ID) && q.Generation > 0 && q.AutoApprove != nil
 	case "trust", "replace":
 		return q.Check.valid(q.Profile) && ((q.Kind == "trust" && q.Check.Status == "unknown") ||
 			(q.Kind == "replace" && q.Check.Status == "changed"))
@@ -134,6 +136,39 @@ func save(ctx context.Context, port int, profile Profile) Reply {
 	return Reply{Profile: &saved}
 }
 
+// Старые запросы выдачи и отзыва допуска сохраняют прежнее тело.
+// Смена режима требует явного решения и нового снимка с тем же идентификатором.
+func changeAccess(ctx context.Context, port int, q Query) Reply {
+	body := struct {
+		Allowed            bool  `json:"allowed"`
+		AutoApprove        *bool `json:"autoApprove,omitempty"`
+		ExpectedGeneration int   `json:"expectedGeneration,omitempty"`
+	}{Allowed: q.Kind != "revoke"}
+	if q.Kind == "approval" {
+		body.AutoApprove = q.AutoApprove
+		body.ExpectedGeneration = q.Generation
+	}
+
+	var updated Session
+	path := sessions + "/" + q.ID + "/agent-access"
+	if err := write(ctx, port, "PUT", path, body, &updated); err != "" {
+		return Reply{Error: err}
+	}
+	if !updated.valid() || updated.ID != q.ID || *updated.Allowed != body.Allowed {
+		return Reply{Error: "expired"}
+	}
+
+	if q.Kind == "approval" {
+		if updated.AutoApprove == nil || *updated.AutoApprove != *q.AutoApprove ||
+			updated.Generation != q.Generation+1 {
+			return Reply{Error: "expired"}
+		}
+	} else if updated.AutoApprove != nil && *updated.AutoApprove {
+		return Reply{Error: "expired"}
+	}
+	return Reply{Session: &updated}
+}
+
 // Для подключений и сессий пути заданы модулем, QML передаёт только данные.
 // Доступ меняется только по идентификатору сессии и явному решению человека.
 func Handle(ctx context.Context, port int, q Query) Reply {
@@ -150,21 +185,8 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 		return verify(ctx, port, q)
 	case "save":
 		return save(ctx, port, q.Profile)
-	case "grant", "revoke":
-		var updated Session
-		allowed := q.Kind == "grant"
-		path := sessions + "/" + q.ID + "/agent-access"
-		body := map[string]bool{"allowed": allowed}
-
-		if err := write(ctx, port, "PUT", path, body, &updated); err != "" {
-			return Reply{Error: err}
-		}
-
-		if !updated.valid() || updated.ID != q.ID || *updated.Allowed != allowed {
-			return Reply{Error: "expired"}
-		}
-
-		return Reply{Session: &updated}
+	case "grant", "revoke", "approval":
+		return changeAccess(ctx, port, q)
 	case "remove", "close":
 		path := sessions + "/" + q.ID
 		if q.Kind == "remove" {

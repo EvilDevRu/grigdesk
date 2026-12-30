@@ -173,6 +173,61 @@ func TestAccessReply(t *testing.T) {
 	}
 }
 
+// Режим выбирают только после выдачи допуска. Ответ прежнего сервера,
+// чужое поколение или отказ не должны включать второй переключатель.
+func TestApprovalMode(t *testing.T) {
+	s := newExample().Sessions[0]
+	s.Allowed = new(true)
+	s.Generation = 2
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "PUT" || r.URL.Path != sessions+"/"+s.ID+"/agent-access" {
+			t.Error("Неверный адрес изменения допуска", r.Method, r.URL)
+		}
+
+		body, _ := io.ReadAll(r.Body)
+		updated := s
+		updated.AutoApprove = new(true)
+		switch string(body) {
+		case `{"allowed":true,"autoApprove":true,"expectedGeneration":2}`:
+			updated.Generation = 3
+		case `{"allowed":true,"autoApprove":false,"expectedGeneration":3}`:
+			updated.Generation = 4
+			updated.AutoApprove = new(false)
+		case `{"allowed":true,"autoApprove":true,"expectedGeneration":4}`:
+			updated.Generation = 5
+			updated.AutoApprove = nil
+		case `{"allowed":true,"autoApprove":true,"expectedGeneration":5}`:
+			updated.Generation = 5
+		case `{"allowed":true,"autoApprove":true,"expectedGeneration":6}`:
+			updated.Generation = 7
+			updated.AutoApprove = new(false)
+		case `{"allowed":true}`:
+			updated.Generation = 3
+		default:
+			t.Error("Неверный состав запроса", string(body))
+		}
+		json.NewEncoder(w).Encode(updated)
+	})
+
+	for _, generation := range []int{2, 3, 4, 5, 6} {
+		q := Query{Kind: "approval", ID: s.ID, Generation: generation, AutoApprove: new(generation != 3)}
+		reply := Handle(t.Context(), port, q)
+		if generation >= 4 {
+			if reply.Error != "expired" || reply.Session != nil {
+				t.Fatal("Принят неподтверждённый режим", generation, reply)
+			}
+		} else if reply.Session == nil || !*reply.Session.Allowed ||
+			*reply.Session.AutoApprove != *q.AutoApprove {
+			t.Fatal("Режим не подтверждён", generation, reply)
+		}
+	}
+
+	reply := Handle(t.Context(), port, Query{Kind: "grant", ID: s.ID})
+	if reply.Error != "expired" || reply.Session != nil {
+		t.Fatal("Обычная выдача допуска включила автоматический режим", reply)
+	}
+}
+
 // Проверяем двусторонний канал со служебным JSON и бинарным выводом.
 // Закрытие вида прерывает незавершённое чтение без удаления сессии.
 func TestTerminalStream(t *testing.T) {

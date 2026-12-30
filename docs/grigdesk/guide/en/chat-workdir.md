@@ -92,7 +92,9 @@ clearing the task restores the saved selection.
 Choosing a worktree keeps the project and sets that folder as the conversation's only working root.
 Explicit project selection also determines supervised database access. An ordinary path, even one matching
 a repository directory, does not grant it. SSH is independent of the folder and project:
-the agent sees all open sessions with Agent commands enabled. Every command needs separate confirmation.
+the agent sees all open sessions with Agent commands enabled. Each command needs confirmation
+by default. [Skip confirmations in the SSH panel](plugins.md) applies across all chats
+only to the session where you enabled it.
 
 ## Limits and recovery
 

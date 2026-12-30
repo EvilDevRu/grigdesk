@@ -155,6 +155,104 @@ test('подтверждение называет вкладку с учётом
   assert.deepEqual(f.executions, [{ id: 'session-b', command }]);
 });
 
+test('без подтверждений идут только новые команды выбранной сессии, с записью в журнал', async (t) => {
+  const f = fixture(t);
+  const events = [];
+  const command = {
+    action: 'exec',
+    sessionId: 'session-a',
+    command: 'date',
+  };
+
+  f.queue.subscribe((event) => events.push(event));
+  f.sessions[0].agentAutoApprove = true;
+
+  for (const chatKey of ['first', 'second']) {
+    const run = f.broker.invoke({ chatKey }, command);
+
+    assert.deepEqual(f.queue.waiting(), []);
+    assert.equal((await run).output, 'done');
+  }
+
+  assert.deepEqual(events, []);
+  assert.equal(f.executions.length, 2);
+  assert.equal(f.audit.length, 2);
+
+  for (const entry of f.audit) {
+    assert.equal(entry.sessionId, 'session-a');
+    assert.equal(entry.autoApproved, true);
+    assert.equal(entry.decision, 'allow');
+    assert.equal(entry.output.text, 'done');
+  }
+
+  const manual = f.broker.invoke({}, {
+    ...command,
+    sessionId: 'session-b',
+    autoApprove: true,
+    agentAutoApprove: true,
+  });
+  const [pending] = f.queue.waiting();
+
+  assert.equal(pending.sessionId, 'session-b');
+  assert.equal(f.executions.length, 2);
+  await f.queue.answer(pending.pid, 'ssh', { allow: true });
+  assert.equal((await manual).ok, true);
+  assert.equal(f.audit[2].autoApproved, undefined);
+});
+
+test('автоматический режим не меняет выбор сессии и не открывает отозванный доступ', async (t) => {
+  const f = fixture(t);
+  const command = {
+    action: 'exec',
+    label: 'production',
+    role: 'site',
+    command: 'date',
+  };
+
+  f.sessions[0].agentAutoApprove = true;
+  assert.equal((await f.broker.invoke({}, command)).error, 'ambiguous_session');
+
+  for (const invalid of ['', '  ', ['date'], 1, null]) {
+    const input = {
+      ...command,
+      sessionId: 'session-a',
+      command: invalid,
+    };
+
+    assert.equal((await f.broker.invoke({}, input)).error, 'invalid_arguments');
+  }
+
+  f.sessions[0].agentAllowed = false;
+  assert.equal((await f.broker.invoke({}, { ...command, sessionId: 'session-a' })).error, 'not_available');
+  f.disable();
+  assert.equal((await f.broker.invoke({}, command)).error, 'plugin_disabled');
+  assert.deepEqual(f.executions, []);
+  assert.deepEqual(f.queue.waiting(), []);
+});
+
+test('строка вместо флага не отключает проверку, смена режима не разрешает старый запрос', async (t) => {
+  const f = fixture(t);
+
+  f.sessions[0].agentAutoApprove = 'true';
+
+  const run = f.broker.invoke({}, {
+    action: 'exec',
+    sessionId: 'session-a',
+    command: 'date',
+  });
+  const [pending] = f.queue.waiting();
+
+  assert.equal(pending.sessionId, 'session-a');
+  f.sessions[0] = {
+    ...f.sessions[0],
+    agentAutoApprove: true,
+    generation: 2,
+  };
+  await f.queue.answer(pending.pid, 'ssh', { allow: true });
+  assert.equal((await run).error, 'session_lost');
+  assert.deepEqual(f.executions, []);
+});
+
 test('старый селектор работает при одном совпадении и не переходит на новую похожую сессию', async (t) => {
   const f = fixture(t);
 

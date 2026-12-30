@@ -63,7 +63,7 @@ TestCase {
 
         Remote.SshAccess {
             width: 240
-            height: 62
+            height: implicitHeight
             labels: test.strings
             ssh: test.runtime
             offline: false
@@ -144,7 +144,8 @@ TestCase {
             id: item.id,
             connectionId: "api",
             generation: 1,
-            agentAllowed: allowed
+            agentAllowed: allowed,
+            agentAutoApprove: false
         }))
         ssh.show(ssh.sessions[0])
 
@@ -162,9 +163,11 @@ TestCase {
     function test_agentAccess() {
         const view = openAccess(false)
         const toggle = findChild(view, "ssh-agent-access")
+        const automatic = findChild(view, "ssh-auto-approve")
         const granted = Object.assign({}, ssh.live, {generation: 2, agentAllowed: true})
 
         verify(!toggle.checked && toggle.enabled)
+        verify(automatic.visible && !automatic.checked && !automatic.enabled)
         mouseClick(toggle)
         compare(actions.pending.kind, "grant")
         compare(actions.pending.id, first.id)
@@ -177,6 +180,7 @@ TestCase {
 
         ssh.show(ssh.sessions[0])
         verify(toggle.checked)
+        verify(automatic.enabled && !automatic.checked)
         toggle.forceActiveFocus()
         keyClick(Qt.Key_Space)
         compare(actions.pending.kind, "revoke")
@@ -191,6 +195,79 @@ TestCase {
         compare(ssh.accessError, "")
         actions.received({session: Object.assign({}, granted, {generation: 3, agentAllowed: false})})
         verify(!toggle.checked && !ssh.selected.agentAllowed)
+    }
+
+    /**
+     * Второй переключатель меняет режим на сервере. До подтверждения не сдвигаем
+     * ни один из двух тумблеров, а при смене сессии обновляем только исходную.
+     */
+    function test_approvalMode() {
+        const view = openAccess(true)
+        const toggle = findChild(view, "ssh-agent-access")
+        const automatic = findChild(view, "ssh-auto-approve")
+        const changed = Object.assign({}, ssh.live, {generation: 2, agentAutoApprove: true})
+
+        mouseClick(automatic)
+        compare(actions.pending.kind, "approval")
+        compare(actions.pending.id, first.id)
+        compare(actions.pending.generation, 1)
+        compare(actions.pending.autoApprove, true)
+        verify(!automatic.checked && !automatic.enabled && !toggle.enabled)
+        ssh.show(ssh.sessions[1])
+        actions.received({session: changed})
+        verify(!automatic.checked && automatic.enabled)
+        compare(ssh.selected.id, second.id)
+        ssh.show(ssh.sessions[0])
+        verify(automatic.checked && toggle.checked)
+
+        view.offline = true
+        verify(automatic.enabled)
+        automatic.forceActiveFocus()
+        keyClick(Qt.Key_Space)
+        compare(actions.pending.autoApprove, false)
+        compare(actions.pending.generation, 2)
+        actions.received({session: Object.assign({}, changed, {generation: 3, agentAutoApprove: false})})
+        verify(!automatic.checked && !automatic.enabled && toggle.checked)
+        view.offline = false
+        verify(automatic.enabled)
+    }
+
+    /**
+     * Сессия или поколение могут поменяться во время нажатия. При неполном
+     * ответе запрещаем повтор до сверки списка, старому серверу режим не посылаем.
+     */
+    function test_approvalRecovery() {
+        const view = openAccess(true)
+        const automatic = findChild(view, "ssh-auto-approve")
+        const original = ssh.live
+        const changed = Object.assign({}, original, {generation: 2, agentAutoApprove: true})
+
+        mousePress(automatic)
+        ssh.show(ssh.sessions[1])
+        mouseRelease(automatic)
+        compare(actions.pending, null)
+        ssh.show(original)
+        mousePress(automatic)
+        directory.received({directory: {connections: [], sessions: [changed]}})
+        mouseRelease(automatic)
+        compare(actions.pending, null)
+        verify(automatic.checked)
+
+        mouseClick(automatic)
+        actions.received({session: original})
+        verify(automatic.checked && ssh.loading)
+        compare(ssh.accessError, "invalid")
+        directory.received({directory: {connections: [], sessions: [original]}})
+        mouseClick(automatic)
+        actions.received({error: "expired"})
+        verify(!automatic.checked && !automatic.enabled)
+        compare(ssh.accessError, "expired")
+
+        const legacy = {id: first.id, generation: 3, agentAllowed: true}
+
+        directory.received({directory: {connections: [], sessions: [legacy]}})
+        verify(!automatic.visible)
+        verify(findChild(view, "ssh-agent-access").enabled)
     }
 
     /**

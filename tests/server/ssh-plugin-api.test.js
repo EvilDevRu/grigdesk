@@ -156,6 +156,74 @@ test('каждый SSH route проверяет живое выключение 
   );
 });
 
+test('смена режима SSH принимает точное решение окна и поколение выбранной сессии', async (t) => {
+  const { default: sshModule } = await import('../../server/src/modules/ssh/index.ts');
+  const app = Fastify({ logger: false });
+  const changes = [];
+  const update = (payload) => app.inject({
+    method: 'PUT',
+    url: '/api/ssh/sessions/session-a/agent-access',
+    payload,
+  });
+  let auth = 'cli';
+
+  app.decorateRequest('authKind', null);
+  app.addHook('onRequest', async (request) => {
+    request.authKind = auth;
+  });
+  app.decorate('pluginEnabled', (id) => id === 'ssh');
+  await app.register(sshModule, {
+    service: {
+      setAgentAccess(id, allowed, approval) {
+        if (approval && approval.expectedGeneration !== 2) {
+          return { ok: false, error: 'access_changed' };
+        }
+
+        changes.push([id, allowed, approval]);
+
+        return {
+          id,
+          agentAllowed: allowed,
+          agentAutoApprove: approval?.autoApprove === true,
+        };
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const decision = {
+    allowed: true,
+    autoApprove: true,
+    expectedGeneration: 2,
+  };
+
+  assert.equal((await update(decision)).statusCode, 403);
+  auth = 'session';
+
+  for (const payload of [
+    { ...decision, allowed: false },
+    { ...decision, allowed: 'true' },
+    { ...decision, autoApprove: 'true' },
+    { ...decision, expectedGeneration: '2' },
+    { ...decision, expectedGeneration: 2.5 },
+    { allowed: true, autoApprove: true },
+  ]) {
+    assert.equal((await update(payload)).statusCode, 400);
+  }
+
+  assert.equal((await update({ ...decision, expectedGeneration: 1 })).statusCode, 409);
+  assert.equal((await update({ allowed: true })).json().agentAutoApprove, false);
+  assert.equal((await update(decision)).json().agentAutoApprove, true);
+  assert.equal((await update({ ...decision, autoApprove: false })).json().agentAutoApprove, false);
+  assert.equal((await update({ allowed: false })).json().agentAllowed, false);
+  assert.deepEqual(changes, [
+    ['session-a', true, undefined],
+    ['session-a', true, { autoApprove: true, expectedGeneration: 2 }],
+    ['session-a', true, { autoApprove: false, expectedGeneration: 2 }],
+    ['session-a', false, undefined],
+  ]);
+});
+
 test('HTTP route видит выключение SSH без перерегистрации плагина', async (t) => {
   let sshModule;
   try {

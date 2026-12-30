@@ -136,7 +136,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 spacing: Skin.space.xs
-                ToolTip.visible: hover.hovered && !shieldHover.hovered
+                ToolTip.visible: hover.hovered && !accessBadge.hovered
                     && (title.truncated || badge.truncated || address.truncated)
                 ToolTip.text: Format.tooltip(title.text + " · " + badge.role + " · " + address.text)
                 ToolTip.delay: Skin.motion.hint
@@ -166,19 +166,11 @@ Rectangle {
                     Item {
                         Layout.fillWidth: true
                     }
-                    Glyph {
+                    SshAccessBadge {
+                        id: accessBadge
                         objectName: "ssh-shared"
-                        visible: !!consoleArea.ssh.live?.agentAllowed
-                        name: "shield"
-                        size: Skin.sizes.iconSmall
-                        ink: Skin.colors.pending
-                        Accessible.name: consoleArea.labels.sshShared
-                        ToolTip.visible: shieldHover.hovered
-                        ToolTip.text: Format.tooltip(consoleArea.labels.sshShared)
-                        ToolTip.delay: Skin.motion.hint
-                        HoverHandler {
-                            id: shieldHover
-                        }
+                        session: consoleArea.ssh.live
+                        labels: consoleArea.labels
                     }
                 }
                 Caption {
@@ -299,7 +291,8 @@ Rectangle {
         // не перекрывает вывод и не меняет размер удалённого терминала.
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: Skin.sizes.button + Skin.sizes.noticeLine + Skin.space.md
+            Layout.preferredHeight: Math.max(Skin.sizes.button + Skin.sizes.noticeLine,
+                sessionAccess.implicitHeight) + Skin.space.md
             SshSelection {
                 id: actions
                 anchors.fill: parent
@@ -314,6 +307,7 @@ Rectangle {
                 anchors.rightMargin: Skin.space.sm
                 spacing: Skin.space.sm
                 SshAccess {
+                    id: sessionAccess
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     enabled: !consoleArea.blocked

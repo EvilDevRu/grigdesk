@@ -67,7 +67,15 @@ func (e *example) nextID() string {
 // Пример создаёт отдельную консоль даже при нескольких входах
 // на один сервер. Выход из одной консоли не меняет остальные.
 func (e *example) open(p Profile) Reply {
-	s := Session{e.nextID(), p.ID, p.Target, new(bool), 1, time.Now().UTC()}
+	s := Session{
+		ID:          e.nextID(),
+		Connection:  p.ID,
+		Target:      p.Target,
+		Allowed:     new(bool),
+		AutoApprove: new(bool),
+		Generation:  1,
+		Opened:      time.Now().UTC(),
+	}
 	e.Sessions = append(e.Sessions, s)
 	e.shells[s.ID] = terminal.NewConsole(p.User, p.Host, p.Label)
 	return Reply{Session: &s}
@@ -95,11 +103,23 @@ func (e *example) handle(q Query) Reply {
 	switch q.Kind {
 	case "list":
 		return Reply{Directory: &Directory{slices.Clone(e.Profiles), slices.Clone(e.Sessions)}}
-	case "grant", "revoke":
+	case "grant", "revoke", "approval":
 		for i, session := range e.Sessions {
 			if session.ID == q.ID {
-				// У предыдущего снимка остаётся собственное значение флага.
-				session.Allowed = new(q.Kind == "grant")
+				if q.Kind == "approval" && (q.AutoApprove == nil || !*session.Allowed ||
+					session.Generation != q.Generation) {
+					return Reply{Error: "expired"}
+				}
+
+				allowed := q.Kind != "revoke"
+				automatic := q.Kind == "approval" && *q.AutoApprove
+				if *session.Allowed == allowed && *session.AutoApprove == automatic {
+					return Reply{Session: &session}
+				}
+
+				// У предыдущего снимка остаются собственные значения обоих флагов.
+				session.Allowed = &allowed
+				session.AutoApprove = &automatic
 				session.Generation++
 				e.Sessions[i] = session
 

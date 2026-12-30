@@ -17,8 +17,9 @@ interface SupervisedSshOptions {
 
 const descriptor = {
   name: 'supervised_ssh',
-  description: 'Показать разрешённые SSH-сессии всех проектов или запросить команду под надзором. '
-    + 'Выбирай sessionId из list; метка и роль подходят только при единственном совпадении.',
+  description: 'Показать разрешённые SSH-сессии всех проектов или выполнить команду. '
+    + 'Выбирай sessionId из list. Метка и роль подходят только при единственном совпадении. '
+    + 'Только сессии с autoApprove: true в списке выполняют команды без подтверждения человека.',
   inputSchema: {
     type: 'object',
     required: ['action'],
@@ -27,7 +28,7 @@ const descriptor = {
       sessionId: { type: 'string', description: 'Идентификатор нужной сессии из list' },
       label: { type: 'string', description: 'Метка нужной сессии' },
       role: { type: 'string', description: 'Роль нужной сессии' },
-      command: { type: 'string', description: 'Команда целиком; человек подтвердит её отдельно' },
+      command: { type: 'string', description: 'Команда целиком. Режим подтверждения задаёт человек в SSH.' },
     },
   },
 };
@@ -44,6 +45,7 @@ function safeResult(value: BrokerResult | AgentSessionView[]): BrokerResult | Ag
       projectId: String(item?.projectId || ''),
       label: String(item?.label || ''),
       role: String(item?.role || ''),
+      ...(item?.autoApprove === true ? { autoApprove: true } : {}),
     }));
   }
   const keys = [

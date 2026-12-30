@@ -5,9 +5,10 @@ import "../theme"
 AbstractButton {
     id: toggle
     required property string label
+    property bool compact: false
 
-    implicitWidth: Skin.sizes.switchArea
-    implicitHeight: Math.max(Skin.sizes.navigation, Skin.sizes.button)
+    implicitWidth: compact ? Skin.sizes.button : Skin.sizes.switchArea
+    implicitHeight: compact ? Skin.sizes.button : Math.max(Skin.sizes.navigation, Skin.sizes.button)
     Accessible.name: label
     Accessible.role: Accessible.CheckBox
     Accessible.checked: checked
@@ -16,8 +17,8 @@ AbstractButton {
     contentItem: Item {
         Rectangle {
             anchors.centerIn: parent
-            width: Skin.sizes.switchWidth
-            height: Skin.sizes.switchHeight
+            width: toggle.compact ? Skin.sizes.switchSlimWidth : Skin.sizes.switchWidth
+            height: toggle.compact ? Skin.sizes.switchSlimHeight : Skin.sizes.switchHeight
             radius: height / 2
             color: toggle.checked ? Skin.colors.accent : Skin.colors.line
             border.color: toggle.visualFocus ? Skin.colors.ink : "transparent"

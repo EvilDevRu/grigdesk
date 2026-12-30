@@ -21,7 +21,7 @@ ItemDelegate {
     readonly property bool inlineAddress: width >= Skin.limits.panel
     readonly property bool narrow: width < Skin.limits.form
     readonly property bool stacked: !narrow && !inlineAddress
-    readonly property bool shared: live && !!record.agentAllowed
+    readonly property bool shared: live && record.agentAllowed === true
     readonly property bool showEdit: Skin.touch || hovered || visualFocus || add.visualFocus
         || edit.hovered || edit.visualFocus
 
@@ -33,9 +33,9 @@ ItemDelegate {
     topPadding: 0
     bottomPadding: 0
     Accessible.name: title + " · " + record.role + " · " + detail
-        + (shared ? " · " + pane.labels.sshAgentOn : "")
+        + (shared ? " · " + accessBadge.description : "")
     Accessible.checked: selected
-    ToolTip.visible: hovered && !edit.hovered && !add.hovered
+    ToolTip.visible: hovered && !edit.hovered && !add.hovered && !accessBadge.hovered
         && (name.truncated || role.truncated || address.truncated)
     ToolTip.text: Format.tooltip(Accessible.name)
     ToolTip.delay: Skin.motion.hint
@@ -144,13 +144,12 @@ ItemDelegate {
         Item {
             implicitWidth: Skin.sizes.button
             implicitHeight: Skin.sizes.button
-            Glyph {
+            SshAccessBadge {
+                id: accessBadge
                 objectName: "ssh-row-shield"
                 anchors.centerIn: parent
-                visible: row.shared
-                name: "shield"
-                size: Skin.sizes.iconSmall
-                ink: Skin.colors.pending
+                session: row.live ? row.record : null
+                labels: row.pane.labels
             }
             DeskButton {
                 id: edit

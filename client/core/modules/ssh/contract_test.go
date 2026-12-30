@@ -110,6 +110,56 @@ func TestSampleAccess(t *testing.T) {
 	}
 }
 
+// Оба переключателя относятся к одной сессии даже при двух входах
+// на тот же сервер. Старый снимок не позволяет вернуть отозванный доступ.
+func TestSampleApproval(t *testing.T) {
+	ex := newExample()
+	other := ex.open(ex.Profiles[0]).Session
+	s := ex.Sessions[0]
+	q := Query{Kind: "approval", ID: s.ID, Generation: s.Generation, AutoApprove: new(true)}
+	if ex.handle(q).Error != "expired" {
+		t.Fatal("Смена режима открыла доступ")
+	}
+	grant := ex.handle(Query{Kind: "grant", ID: s.ID}).Session
+	q.Generation = grant.Generation
+	auto := ex.handle(q).Session
+	if auto == nil || !*auto.AutoApprove || *grant.AutoApprove || *other.AutoApprove {
+		t.Fatal("Изменение не изолировано")
+	}
+	q.Generation = auto.Generation
+	if again := ex.handle(q).Session; again == nil || again.Generation != auto.Generation {
+		t.Fatal("Повтор того же решения изменил поколение")
+	}
+	ex.handle(Query{Kind: "revoke", ID: s.ID})
+	grant = ex.handle(Query{Kind: "grant", ID: s.ID}).Session
+	if *grant.AutoApprove || ex.handle(q).Error != "expired" {
+		t.Fatal("Повторная выдача доступа восстановила автоматический режим")
+	}
+}
+
+// Старый сервер позволяет выдавать обычный доступ. Отключение подтверждений
+// не должно пройти без явного выбора, идентификатора или поколения.
+func TestApprovalContract(t *testing.T) {
+	s := newExample().Sessions[0]
+	s.AutoApprove = nil
+	if !s.valid() {
+		t.Fatal("Потеряна совместимость с прежним сервером")
+	}
+	s.AutoApprove = new(true)
+	if s.valid() {
+		t.Fatal("Принят автоматический режим без доступа")
+	}
+	for _, q := range []Query{
+		{Kind: "approval", ID: s.ID, Generation: 1},
+		{Kind: "approval", ID: s.ID, AutoApprove: new(true)},
+		{Kind: "approval", ID: "../other", Generation: 1, AutoApprove: new(true)},
+	} {
+		if q.valid() {
+			t.Fatal(q)
+		}
+	}
+}
+
 // Дублирующиеся идентификаторы и неполные записи недопустимы. Нельзя
 // трактовать отсутствие флага агента как запрет, отсутствующий список как пустой.
 func TestDirectory(t *testing.T) {

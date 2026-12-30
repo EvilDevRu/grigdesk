@@ -34,9 +34,11 @@ When the keyboard is open, the panel fits above it and you can swipe the rails
 without visible scrollbars.
 
 - Terminal opens a shell on the selected machine. Check folder and target: commands run as the server user.
-- SSH needs a configured connection and open live session. Enable Agent commands to expose it to every conversation,
-  independently of project or working folder. Agents choose by project, label, role and session ID;
-  IDs distinguish identical names. Each command needs human confirmation even in automatic chat mode.
+- SSH needs a configured connection and an open session. Enable Agent commands to make it
+  available to agents in all chats. Agents see the project, label, role, session ID and
+  whether confirmations are skipped. If the label and role match more than one session,
+  the tool returns `ambiguous_session` and the agent chooses by ID. Each session has
+  its own confirmation setting.
 - Databases need an appropriate installed driver and connection. For agent access, explicitly choose a project
   through the conversation folder button; task chats use their trusted project. Sessions need separate admission.
   Inspect the schema and verify queries/results. Supervised agent requests have their own confirmation;
@@ -143,12 +145,23 @@ In a narrow panel, select **SSH servers** or **Open sessions** above the termina
 to return to the previous tab with the search cleared. A wide panel shows the list
 next to the terminal. Switching tabs keeps sessions open.
 
-Turn on **Agent commands** below the terminal to let agents in all chats request
-commands in the selected session. A shield in the terminal header and the session list marks sessions
-with access enabled. Turn the switch off to revoke access. Closing the panel keeps
-access active. Each new session starts with access off.
+**Agent commands.** Check the username and address above the terminal. Both switches below
+the terminal apply to the selected session only and affect agents in **all chats**.
 
-In Qt, the SSH request appears in the chat that requested the command.
+1. Turn on **Agent commands**. A shield in the terminal header and session list means
+   you review each command, even in automatic chat mode.
+2. To let agents work unattended, turn on **Skip confirmations**. A lightning bolt replaces
+   the shield. Any new command from an agent in any chat runs immediately with the SSH user's
+   permissions. Use this setting only where you are comfortable granting those permissions.
+3. To review each command again, turn off **Skip confirmations**. Changing the mode cancels
+   requests awaiting a decision. Turn off **Agent commands** to revoke access entirely
+   and reset the second switch.
+
+Closing the panel keeps both settings. Every new session starts with both switches off,
+even on the same server. If the server does not yet support the second switch, only
+**Agent commands** appears.
+
+When confirmation is required, the SSH request appears in the chat that requested the command.
 From another chat, select the notification bell and choose **Review command**.
 Check the connection and read the full command. The address and buttons stay in place
 as you scroll through the code. Choose **Allow once** (**Allow** on a narrow card)
@@ -157,7 +170,7 @@ or **Deny**. The decision applies to the entire command.
 You can insert a line from a reply and add terminal output to a draft.
 If you haven't selected a terminal yet, the panel clears the search and shows all open sessions.
 If there are no open sessions, select a server and sign in.
-If the selection toolbar is visible, close it with the × button to bring the switch back.
+If the selection toolbar is visible, close it with the × button to bring the switches back.
 
 ## Result
 

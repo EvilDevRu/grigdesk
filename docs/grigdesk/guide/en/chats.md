@@ -223,6 +223,8 @@ to collapse or expand the card.
   there is room. In a very short window, collapse the card to return to your message draft.
   The copy button at the bottom left copies the entire command. **Allow once** (**Allow**
   on a narrow card) approves one run of the entire command. Select **Deny** to decline.
+  When **Skip confirmations** is on for this session in the [SSH panel](plugins.md),
+  new commands run without a request card.
 - Select one option with a radio button or tick multiple checkboxes. Some options have
   a description below the title. Select either the title or the description to choose
   the option. If **Other** is available, select it to enter your own answer.

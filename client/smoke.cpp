@@ -4549,13 +4549,25 @@ private slots:
     }
 
     /**
+     * В узкой панели у каждого переключателя две строки. В обоих языках
+     * статус и название должны оставаться видны целиком.
+     */
+    void sshAgentAccess_data() {
+        QTest::addColumn<QString>("language");
+        QTest::newRow("ru") << QStringLiteral("ru");
+        QTest::newRow("en") << QStringLiteral("en");
+    }
+
+    /**
      * Доступ меняется только у выбранной сессии. Проверяем ответ через
      * мост Go, отметку в списке и неизменный размер экрана при переключении.
      */
     void sshAgentAccess() {
         QTest::failOnWarning(QRegularExpression(".*"));
+        QFETCH(QString, language);
+        const QString suffix = language == "ru" ? "" : "-en";
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru", false, true);
+        loadClient(engine, 0, language, false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -4571,48 +4583,78 @@ private slots:
 
         auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
         auto *access = item("ssh-agent-access");
+        auto *automatic = item("ssh-auto-approve");
 
         QVERIFY(screen);
         QTRY_COMPARE(screen->phase(), "online");
         QVERIFY(access && access->isVisible());
         QVERIFY(!access->property("checked").toBool());
+        QVERIFY(automatic && automatic->isVisible() && !automatic->isEnabled());
+        QVERIFY(!automatic->property("checked").toBool());
 
         const auto size = screen->size();
 
-        snapshot("ssh-access-off", "toolPanel");
+        QTRY_COMPARE(window->property("language").toString(), language);
+        snapshot("ssh-access-off" + suffix, "toolPanel");
         click("ssh-agent-access");
         QTRY_VERIFY(access->property("checked").toBool());
         QTRY_VERIFY(item("ssh-reload")->isEnabled());
         QVERIFY(item("ssh-shared") && item("ssh-shared")->isVisible());
+        QCOMPARE(item("ssh-shared")->property("name").toString(), "shield");
+        QVERIFY(automatic->isEnabled() && !automatic->property("checked").toBool());
         QCOMPARE(screen->size(), size);
         QCOMPARE(screen->phase(), "online");
-        snapshot("ssh-access-on", "toolPanel");
+        snapshot("ssh-access-on" + suffix, "toolPanel");
+
+        click("ssh-auto-approve");
+        QTRY_VERIFY(automatic->property("checked").toBool());
+        QTRY_VERIFY(item("ssh-reload")->isEnabled());
+        QCOMPARE(item("ssh-shared")->property("name").toString(), "bolt");
+        QCOMPARE(screen->size(), size);
+        for (const auto *name : {"ssh-access-label", "ssh-approval-label", "ssh-status",
+                                 "ssh-approval-status"}) {
+            QVERIFY(item(name) && item(name)->isVisible());
+            QTRY_VERIFY(!item(name)->property("truncated").toBool());
+        }
+        snapshot("ssh-access-auto" + suffix, "toolPanel");
 
         QTRY_VERIFY(screen->findNext("deploy@api"));
         QVERIFY(!access->isVisible());
+        QVERIFY(!automatic->isVisible());
         QVERIFY(item("ssh-shared")->isVisible());
+        QCOMPARE(item("ssh-shared")->property("name").toString(), "bolt");
+        QCOMPARE(screen->size(), size);
         click("ssh-clear-selection");
         QTRY_VERIFY(access->isVisible());
         QCOMPARE(screen->size(), size);
         click("ssh-back");
         QTRY_VERIFY(item("ssh-session-demo-1") && item("ssh-session-demo-1")->property("shared").toBool());
         QTRY_VERIFY(item("ssh-session-demo-2") && !item("ssh-session-demo-2")->property("shared").toBool());
-        snapshot("ssh-access-list", "toolPanel");
+        snapshot("ssh-access-list" + suffix, "toolPanel");
         click("ssh-session-demo-2");
         QTRY_COMPARE(screen->phase(), "online");
         QVERIFY(!access->property("checked").toBool());
+        QVERIFY(!automatic->isEnabled() && !automatic->property("checked").toBool());
         QVERIFY(!item("ssh-shared")->isVisible());
         click("ssh-back");
         click("ssh-session-demo-1");
         QTRY_VERIFY(access->property("checked").toBool());
+        QTRY_VERIFY(automatic->property("checked").toBool());
 
         window->resize(initialSize);
         QTRY_VERIFY(item("dock-expand") && item("dock-expand")->isVisible());
         click("dock-expand");
         QTRY_VERIFY(item("dock-list")->isVisible());
-        snapshot("ssh-access-wide", "toolPanel");
+        snapshot("ssh-access-wide" + suffix, "toolPanel");
+        click("ssh-auto-approve");
+        QTRY_VERIFY(!automatic->property("checked").toBool());
+        QVERIFY(access->property("checked").toBool());
+        QCOMPARE(item("ssh-shared")->property("name").toString(), "shield");
+        click("ssh-auto-approve");
+        QTRY_VERIFY(automatic->property("checked").toBool());
         click("ssh-agent-access");
         QTRY_VERIFY(!access->property("checked").toBool());
+        QVERIFY(!automatic->isEnabled() && !automatic->property("checked").toBool());
         QTRY_VERIFY(item("ssh-reload")->isEnabled());
         QTRY_VERIFY(item("ssh-session-demo-1") && !item("ssh-session-demo-1")->property("shared").toBool());
         QCOMPARE(screen->phase(), "online");

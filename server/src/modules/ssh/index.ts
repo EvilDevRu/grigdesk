@@ -9,6 +9,7 @@ import type { WebSocket } from 'ws';
 
 import { objectOrEmpty } from '../../../../shared/lib/objects.ts';
 
+import type { SshApprovalChange } from '../../lib/ssh/sessionManager.ts';
 import { isLocalRequest, isSecureRequest } from '../../plugins/auth.ts';
 
 /**
@@ -26,7 +27,7 @@ export interface SshService {
   decideHostKey?: (challengeId: string, decision: string) => unknown;
   openSession: (id: string, password: Buffer) => Promise<unknown>;
   listSessions?: () => unknown;
-  setAgentAccess?: (id: string, allowed: boolean) => unknown;
+  setAgentAccess?: (id: string, allowed: boolean, approval?: SshApprovalChange) => unknown;
   closeSession?: (id: string) => unknown;
   attachTerminal: (id: string, socket: WebSocket) => (() => void) | undefined;
   writeTerminal?: (id: string, data: string) => unknown;
@@ -128,6 +129,7 @@ function sendError(reply: FastifyReply, error: unknown) {
     duplicate_selector: 409,
     trust_required: 409,
     session_lost: 409,
+    access_changed: 409,
     probe_failed: 502,
     ssh_connect_failed: 502,
     ssh_timeout: 504,
@@ -247,12 +249,29 @@ async function sshModule(fastify: FastifyInstance, options: SshModuleOptions): P
   });
 
   fastify.put<SessionRoute>('/api/ssh/sessions/:sid/agent-access', async (request, reply) => {
+    const { allowed, autoApprove, expectedGeneration } = objectOrEmpty(request.body);
+    let approval: SshApprovalChange | undefined;
+
+    if (typeof allowed !== 'boolean') {
+      return sendError(reply, { error: 'invalid_decision' });
+    }
+    if (autoApprove !== undefined || expectedGeneration !== undefined) {
+      if (!allowed || typeof autoApprove !== 'boolean' || typeof expectedGeneration !== 'number'
+        || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1) {
+        return sendError(reply, { error: 'invalid_decision' });
+      }
+
+      approval = { autoApprove, expectedGeneration };
+    }
+
     try {
-      return await call.setAgentAccess(
-        service,
-        String(request.params.sid),
-        objectOrEmpty(request.body).allowed === true,
-      );
+      const result = await call.setAgentAccess(service, String(request.params.sid), allowed, approval);
+
+      if (objectOrEmpty(result).ok === false) {
+        return sendError(reply, result);
+      }
+
+      return result;
     } catch (error) {
       return sendError(reply, error);
     }

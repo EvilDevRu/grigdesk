@@ -30,8 +30,14 @@ export interface PublicSshSession {
   port: number;
   user: string;
   agentAllowed: boolean;
+  agentAutoApprove: boolean;
   generation: number;
   openedAt: string;
+}
+
+export interface SshApprovalChange {
+  autoApprove: boolean;
+  expectedGeneration: number;
 }
 
 export interface ExecOutcome {
@@ -125,7 +131,11 @@ export interface SshSessionManager {
   openForward: (id: string, options?: ForwardRequest) => Promise<SshChannel>;
   close: (id: string) => Promise<boolean>;
   closeAll: (reason?: string) => Promise<void>;
-  setAgentAccess: (id: string, allowed: boolean) => Promise<PublicSshSession | ExecOutcome>;
+  setAgentAccess: (
+    id: string,
+    allowed: boolean,
+    approval?: SshApprovalChange,
+  ) => Promise<PublicSshSession | ExecOutcome>;
   list: () => PublicSshSession[];
   get: (id: string) => PublicSshSession | null;
   listForAgent: () => PublicSshSession[];
@@ -158,6 +168,7 @@ interface LiveSession {
   runs: Set<LiveRun>;
   alive: boolean;
   agentAllowed: boolean;
+  agentAutoApprove: boolean;
   generation: number;
   openedAt: string;
 }
@@ -181,6 +192,7 @@ function publicSession(session: LiveSession): PublicSshSession {
     port: session.connection.port,
     user: session.connection.user,
     agentAllowed: session.agentAllowed,
+    agentAutoApprove: session.agentAutoApprove,
     generation: session.generation,
     openedAt: session.openedAt,
   };
@@ -251,12 +263,18 @@ export function createSshSessionManager(
     }
   }
 
+  /**
+   * Обрыв снимает оба разрешения и закрывает каналы сессии.
+   * События от уже закрытых каналов не должны повторно завершать её.
+   */
   function lost(session: LiveSession, reason = 'session_lost'): void {
     if (!sessions.has(session.id)) {
       return;
     }
     sessions.delete(session.id);
     session.alive = false;
+    session.agentAllowed = false;
+    session.agentAutoApprove = false;
     session.generation += 1;
     cancelRuns(session, reason);
     for (const channel of session.forwardChannels) {
@@ -312,6 +330,7 @@ export function createSshSessionManager(
       runs: new Set<LiveRun>(),
       alive: true,
       agentAllowed: false,
+      agentAutoApprove: false,
       generation: 1,
       openedAt: new Date().toISOString(),
     };
@@ -356,20 +375,41 @@ export function createSshSessionManager(
     return true;
   }
 
+  /**
+   * Второй переключатель меняет только действующий допуск того же поколения.
+   * Обычная выдача доступа и отзыв всегда сбрасывают автоматический режим.
+   */
   async function setAgentAccess(
     idValue: string,
     allowed: boolean,
+    approval?: SshApprovalChange,
   ): Promise<PublicSshSession | ExecOutcome> {
     const session = sessions.get(String(idValue || ''));
+
     if (!session?.alive) {
       return { ok: false, error: 'session_lost' };
     }
+    if (approval && (!session.agentAllowed || !allowed
+      || approval.expectedGeneration !== session.generation)) {
+      return { ok: false, error: 'access_changed' };
+    }
+
+    const autoApprove = allowed === true && approval?.autoApprove === true;
+
+    if (session.agentAllowed === allowed && session.agentAutoApprove === autoApprove) {
+      return publicSession(session);
+    }
+
     session.agentAllowed = allowed === true;
+    session.agentAutoApprove = autoApprove;
     session.generation += 1;
+
     if (!session.agentAllowed) {
       cancelRuns(session, 'access_revoked');
     }
+
     emit('access', session);
+
     return publicSession(session);
   }
 

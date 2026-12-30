@@ -104,7 +104,7 @@ import { createHostKeyStore } from './lib/ssh/hostKeys.ts';
 import { createSshTransport } from './lib/ssh/transport.ts';
 import { createSshSessionManager } from './lib/ssh/sessionManager.ts';
 import { createSshAudit } from './lib/ssh/audit.ts';
-import { createSshBroker } from './lib/ssh/broker.ts';
+import { cancelStaleSshApprovals, createSshBroker } from './lib/ssh/broker.ts';
 import { createEngineRegistry } from './lib/db/engineRegistry.ts';
 import { createDbStore } from './lib/db/store.ts';
 import { createDbSessionManager } from './lib/db/sessionManager.ts';
@@ -423,12 +423,7 @@ async function build(desktopParent: DesktopParent | null) {
   fastify.decorate('sshBroker', sshBroker);
 
   sshSessions.subscribe((event) => {
-    if (event.type === 'lost' || (event.type === 'access' && !event.session.agentAllowed)) {
-      permissionQueue.cancelWhere(
-        (entry) => entry.origin === 'ssh' && entry.sessionId === event.session.id,
-        { allow: false, error: event.type === 'lost' ? 'session_lost' : 'access_revoked' },
-      );
-    }
+    cancelStaleSshApprovals(permissionQueue, event);
     fastify.sse?.broadcast?.('ssh-sessions', { sessionId: event.session.id });
   });
 
@@ -481,7 +476,7 @@ async function build(desktopParent: DesktopParent | null) {
       return { session };
     },
     listSessions: () => sshSessions.list(),
-    setAgentAccess: (id: string, allowed: boolean) => sshSessions.setAgentAccess(id, allowed),
+    setAgentAccess: sshSessions.setAgentAccess,
     closeSession: (id: string) => sshSessions.close(id),
     attachTerminal: (
       id: string,

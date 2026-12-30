@@ -115,6 +115,8 @@ QtObject {
     readonly property int switchArea: 48
     readonly property int switchWidth: 44
     readonly property int switchHeight: 24
+    readonly property int switchSlimWidth: 30
+    readonly property int switchSlimHeight: 17
     readonly property int grab: touch ? 14 : 8
     readonly property int compactWindowButton: 34
     readonly property int windowButton: 43

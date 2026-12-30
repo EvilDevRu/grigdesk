@@ -281,8 +281,9 @@ return to the list and start a new one. To sign out, choose End session and conf
 
 Use **Agent commands** below the terminal to grant or revoke
 [access to the selected session](plugins.md) for agents in all chats.
-Access is off by default. Review each command above the message box in the agent's
-chat or open the request details from the notification bell.
+Access is off by default. Once enabled, review commands in the chat or via the notification
+bell. Turn on **Skip confirmations** below the terminal to run commands immediately.
+Revoking access or starting a new session resets this setting.
 
 Choose Insert into SSH below a shell snippet in an agent reply. If the snippet has several
 lines, select one by its number and text. Review the session and command. Press Enter

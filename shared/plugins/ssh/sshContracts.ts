@@ -50,6 +50,7 @@ const sshSession = objectOf({
   port: wholeNumber,
   user: text,
   agentAllowed: boolean,
+  agentAutoApprove: optional(boolean),
   generation: wholeNumber,
   openedAt: text,
 });
@@ -110,6 +111,7 @@ const auditEntry = objectOf({
   user: optional(text),
   command: optional(text),
   decision: optional(oneOf('allow', 'deny')),
+  autoApproved: optional(boolean),
   comment: optional(text),
   result: optional(text),
   exitCode: optional(numeric),

@@ -3,4 +3,4 @@ export const API_VERSION = {
   minor: 1,
 };
 
-export const API_CONTRACT_FINGERPRINT = 'a03bb609276facea51390f78c7f1c959bb6bc07318379adc7ec82efe140831e1';
+export const API_CONTRACT_FINGERPRINT = 'be9b63b8144246b8ab3ecca84c46b07a6333c79ebd2886c3f375f30bf2601aa2';

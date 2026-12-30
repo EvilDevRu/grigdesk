@@ -22,14 +22,13 @@
 разные режимы, SFTP доступен только человеку. Для подтверждений действует одна общая
 очередь; origin-aware ответ идёт через `/api/ssh/approvals/:pid`.
 
-Bridge-провайдеры — Claude, Codex, Kimi и DeepSeek. У задачи доступ агента привязан к
-доверенному attempt (trusted attempt); у свободного чата — к явно выбранному проекту
-из сохранённой сервером рабочей области. Проект проверяется по действующему каталогу.
-Выбор обычного пути, удалённая регистрация и недоверенная задача дают null scope.
-Вывод сервера
-недоверенный: prompt injection не получает инструментов. Один ToolHost обслуживает все
-сессии; Telegram fail-closed не видит SSH-подтверждения, старый PWA bundle также
-fail-closed и не разрешает новое действие.
+Claude, Codex, Kimi, DeepSeek и MiniMax Code получают список всех живых сессий
+с допуском агента независимо от проекта и рабочей папки. Человек выбирает
+[режим подтверждений](../plugins/ssh.md#агент-и-подтверждения) отдельно для каждой
+сессии. По умолчанию он проверяет каждую команду. В режиме «Без подтверждений»
+новые команды выбранной сессии выполняются без запроса и отмечаются в журнале.
+Вывод сервера недоверенный. Telegram не видит SSH-подтверждения. Прежний PWA
+не разрешает ожидающие команды.
 
 Публичные endpoints: `/api/ssh/connections`, `/api/ssh/host-key/:challengeId`,
 `/api/ssh/sessions`, `/api/ssh/sessions/:sid/agent-access`,
@@ -54,7 +53,7 @@ MiniMax Code — command-hook на мосту разрешений ACP. Посл
 Проверка выполняется с временным `CLAUDE_CONFIG_DIR` и отдельным config, включая deny.
 
 Kimi host server закрывает native Bash глобально и проверяет отдельную команду в
-[канале GrigDesk](../chat/kimi-command-policy.md); сбой проверки не запускает команду.
+[канале GrigDesk](../chat/kimi-command-policy.md). Сбой проверки блокирует запуск (fail-closed).
 Внутренний ACP host сохраняет typed-отказ `direct_ssh_policy_unavailable` до запуска. Режим contained даже при `blockDirectSsh: false` остаётся
 закрыт network/egress-песочницей.
 

@@ -1,5 +1,5 @@
 // Package ssh описывает профили и сессии терминала человека.
-// Доступ агентов к сессии не заменяет подтверждение каждой команды.
+// Доступ агентов и режим подтверждения принадлежат конкретной живой сессии.
 package ssh
 
 import (
@@ -27,9 +27,10 @@ type Session struct {
 	ID         string `json:"id"`
 	Connection string `json:"connectionId"`
 	Target
-	Allowed    *bool     `json:"agentAllowed"`
-	Generation int       `json:"generation"`
-	Opened     time.Time `json:"openedAt"`
+	Allowed     *bool     `json:"agentAllowed"`
+	AutoApprove *bool     `json:"agentAutoApprove,omitempty"`
+	Generation  int       `json:"generation"`
+	Opened      time.Time `json:"openedAt"`
 }
 
 type HostKey struct {
@@ -61,10 +62,12 @@ type Reply struct {
 }
 
 type Query struct {
-	Kind    string
-	ID      string
-	Profile Profile
-	Check   Check
+	Kind        string
+	ID          string
+	Generation  int
+	AutoApprove *bool
+	Profile     Profile
+	Check       Check
 }
 
 var validID = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$`)
@@ -87,11 +90,12 @@ func (p Profile) valid() bool {
 	return validID.MatchString(p.ID) && p.Target.valid()
 }
 
-// Сервер всегда сообщает состояние доступа и поколение сессии.
-// Их отсутствие нельзя трактовать как отключённый доступ.
+// У прежнего сервера нет второго переключателя. Новый сервер может
+// отключить подтверждения только для сессии с выданным доступом.
 func (s Session) valid() bool {
 	return validID.MatchString(s.ID) && validID.MatchString(s.Connection) &&
-		s.Target.valid() && s.Generation > 0 && s.Allowed != nil && !s.Opened.IsZero()
+		s.Target.valid() && s.Generation > 0 && s.Allowed != nil && !s.Opened.IsZero() &&
+		(*s.Allowed || s.AutoApprove == nil || !*s.AutoApprove)
 }
 
 func (k HostKey) matches(p Profile) bool {
