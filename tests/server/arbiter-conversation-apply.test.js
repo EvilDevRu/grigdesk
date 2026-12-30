@@ -107,6 +107,20 @@ test('арбитр повторяет командный узел и подтв�
   assert.equal(saved.receipt.targetNode, 'check');
 });
 
+test('отзыв автоматического разрешения после записи возврата исключает запуск', async (t) => {
+  const fx = await applyFixture(t, { retryCommand: true });
+
+  await fx.apply.apply(fx.doc, fx.operation, () => false);
+
+  const doc = await fx.store.read('7', fx.doc.id);
+
+  assert.equal(fx.gotoCalls(), 1);
+  assert.equal(fx.resumeCalls(), 0);
+  assert.equal(doc.operations[0].outcome, 'resume_failed');
+  assert.ok(doc.operations[0].receipt);
+  assert.match(doc.messages.at(-1).text, /Разрешения арбитра изменились/u);
+});
+
 test('отказ движка при goto виден в операции и системной реплике арбитра', async (t) => {
   const rejection = 'узел check недоступен для возврата (код 78)';
   const fx = await applyFixture(t, { retryCommand: true, rejection });

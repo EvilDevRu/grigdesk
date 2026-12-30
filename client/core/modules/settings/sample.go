@@ -103,6 +103,7 @@ func examplePage(resource string) Reply {
 			"arbiterAuto":              false,
 			"arbiterAutoApply":         false,
 			"arbiterAutoGates":         false,
+			"arbiterAutoPublish":       false,
 			"arbiterModel":             "",
 			"arbiterEffort":            "",
 			"arbiterSpeed":             "",

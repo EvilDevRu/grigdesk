@@ -62,6 +62,12 @@ RunScroll {
                 pane: page.pane
             }
             RunText {
+                objectName: "pipeline-publication-pending"
+                visible: !!page.card?.publicationPending && page.feed.gate && page.feed.following
+                color: Skin.colors.accent
+                text: page.labels.pipePublicationPending
+            }
+            RunText {
                 visible: !!text
                 text: page.reasonsListed ? page.hint
                     : page.stall?.comment || page.hint || page.node?.comment || ""

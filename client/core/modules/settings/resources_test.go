@@ -175,6 +175,29 @@ func TestArbiterAutomation(t *testing.T) {
 	expect(t, run(t, q, get(path, before), send("POST", path, gatesOnly, gatesOnly)), "")
 }
 
+// Автопубликация требует отдельного переключения. Если новое поле отсутствует,
+// старому серверу не уходит мнимое согласие и на экране нечего включать.
+func TestArbiterPublication(t *testing.T) {
+	const path = "/api/settings/prefs"
+	const before = `{"arbiter":{"auto":false,"autoGates":true,"autoPublish":false,"effort":"","modelRef":null}}`
+	const after = `{"arbiter":{"auto":false,"autoGates":true,"autoPublish":true,"effort":"","modelRef":null}}`
+	q := Query{Kind: "read", Resource: "prefs"}
+	result := run(t, q, get(path, before))
+	expect(t, result, "")
+	if result.Values["arbiterAutoPublish"] != false {
+		t.Fatal(result.Values)
+	}
+	q.Kind, q.Before = "write", result.Values
+	q.Patch = fields{"arbiterAutoPublish": true}
+	expect(t, run(t, q, get(path, before), send("POST", path, after, after)), "")
+	q.Patch = fields{"arbiterAutoPublish": "true"}
+	expect(t, run(t, q), "invalid")
+	partial := preferencesPatch(result.Values, fields{"arbiterAuto": true})
+	if _, sent := partial["arbiter"].(fields)["autoPublish"]; sent {
+		t.Fatal("При сохранении разбора отправлено согласие на публикацию")
+	}
+}
+
 // Успех требует совпадения результата с вводом. Неоднозначный ответ
 // не даёт разрешения на повторный POST без новой сверки с источником.
 func TestUnknownSave(t *testing.T) {

@@ -1086,12 +1086,14 @@ export class FactoryStateAdapter {
 
     const id = String(task);
     const { attempt, stageIdentity } = trusted;
-    const started = this.arbiterConversations?.readSummary(id, attempt, stageIdentity)?.started === true;
+    const summary = this.arbiterConversations?.readSummary(id, attempt, stageIdentity);
+    const started = summary?.started === true;
     const retry = !started && this.arbiterRetry?.(id, stageIdentity.headEventHash, 'gate');
 
     return {
       document,
       started,
+      ...(summary?.publicationPending ? { publicationPending: true } : {}),
       ...(retry ? { arbiterRetry: retry } : {}),
     };
   }

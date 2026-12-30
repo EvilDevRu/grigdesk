@@ -61,7 +61,11 @@ Demo mode does not connect accounts or install software.
   Decide whether the arbiter may apply a fix after reviewing a stop.
   Enabling this option lets the arbiter revisit open stops it reviewed automatically
   if you have not started a discussion.
-  Enable [decisions at scheduled gates](gates.md) separately. Both options are off by default.
+  Enable [decisions at scheduled gates](gates.md) separately. Automatic decisions and
+  publishing are off by default. Enable the first three switches to delegate rework and
+  keep final approval before publishing. **Allow automatic publishing** applies to all
+  projects on the server. To enable it, first allow scheduled gate decisions or automatic
+  continuation after a stop.
 - Under Automation → Chat titles, keep Chat model or select a dedicated model and its options.
   Turn off Generate chat titles with AI to keep the start of the first message as the title
   and skip the additional request.

@@ -69,7 +69,8 @@ export interface ConversationServiceDeps {
   apply?: (
     doc: ArbiterConversation,
     operation: ArbiterOperation,
-    controller: AbortController
+    controller: AbortController,
+    enabled?: () => boolean
   ) => Promise<void>;
   resume?: (
     doc: ArbiterConversation,
@@ -684,6 +685,31 @@ export class ArbiterConversationService {
     }
 
     if (turn.gate) {
+      const { decision, context } = turn.gate;
+
+      if (decision && context.publication[decision.decision] && turn.settings.autoPublish !== true) {
+        const fresh = await port.gate.read(task).catch(() => null);
+
+        if (!sameStop(fresh?.identity, current.identity) || fresh?.basisHash !== context.basisHash
+          || !enabled()) {
+          return decline('Изменились ворота, документ или настройки. Проверьте результат вручную.');
+        }
+
+        await this.store.update(task, doc.id, (latest) => {
+          const saved = latest.operations.at(-1)!;
+
+          if (decision.decision === 'approved') {
+            saved.publicationPending = true;
+          }
+
+          addRunnerMessage(latest, 'system',
+            'После этого решения возможна публикация. Проверьте результат и примите решение вручную.',
+            saved.id);
+        });
+
+        return null;
+      }
+
       return this.launchGate(current, turn.gate, enabled);
     }
 
@@ -709,6 +735,10 @@ export class ArbiterConversationService {
 
     if (!target?.resetNodes.includes(context.identity.node)) {
       return decline('Автоматический возврат не может пропустить этапы. Выберите решение.');
+    }
+
+    if (context.publicationTargets.includes(target.node) && turn.settings.autoPublish !== true) {
+      return decline('Повтор может привести к публикации без следующих ворот. Подтвердите его вручную.');
     }
 
     if (context.limitedTargets.includes(target.node)) {
@@ -1029,8 +1059,8 @@ export class ArbiterConversationService {
       addRunnerMessage(latest, automatic ? 'arbiter' : 'human', operation.reason!, operation.id);
     });
 
-    return this.mutation(doc, operation, (controller) => this.deps.apply!(doc, operation, controller),
-      automatic);
+    return this.mutation(doc, operation,
+      (controller) => this.deps.apply!(doc, operation, controller, automatic), automatic);
   }
 
   /**

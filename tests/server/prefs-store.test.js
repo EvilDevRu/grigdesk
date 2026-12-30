@@ -233,7 +233,7 @@ test('API настроек отдаёт выбор названий и откл�
   assert.deepEqual(new PrefsStore({ prefsPath }).read().chatTitle, { ...chatTitle, enabled: false });
 });
 
-test('API арбитра сохраняет два отдельных разрешения и будит обход после записи', async (t) => {
+test('API арбитра разделяет права на переходы и публикацию и запускает обход', async (t) => {
   const { prefs, prefsPath } = await withPrefs(t);
   const Fastify = createRequire(new URL('../../server/package.json', import.meta.url))('fastify');
   const app = Fastify({ logger: false });
@@ -256,6 +256,7 @@ test('API арбитра сохраняет два отдельных разре
     speed: '',
     autoApply: false,
     autoGates: false,
+    autoPublish: false,
   });
 
   const modes = [[false, false, true], [true, true, false], [true, true, true]];
@@ -267,6 +268,7 @@ test('API арбитра сохраняет два отдельных разре
       auto,
       autoApply,
       autoGates,
+      autoPublish: autoApply && autoGates,
     };
     const response = await app.inject({
       method: 'POST',
@@ -292,6 +294,7 @@ test('API арбитра сохраняет два отдельных разре
     speed: 'ultrafast',
     autoApply: true,
     autoGates: false,
+    autoPublish: true,
   });
   assert.deepEqual(prefs.write({ arbiter: legacy }).arbiter, updated.json().arbiter);
 

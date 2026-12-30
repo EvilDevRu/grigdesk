@@ -18,7 +18,8 @@ import { ARBITER_ACTOR, ARBITER_MAX_PER_ATTEMPT } from './factoryArbiter.ts';
 import { readFactoryStageEvents } from './factoryAttemptLedger.ts';
 import { addRunnerMessage } from './arbiterConversationRunner.ts';
 import type { ArbiterConversationStore } from './arbiterConversationStore.ts';
-import { plannedGateDocument, readArbiterAssignment } from './arbiterStopContext.ts';
+import { plannedGateDocument, readArbiterAssignment, readArbiterRoute } from './arbiterStopContext.ts';
+import { gatePublication } from './arbiterPublication.ts';
 import type { ArbiterAssignment } from './arbiterStopContext.ts';
 
 type Trusted = Awaited<ReturnType<FactoryStateAdapter['readTrustedAttempt']>>;
@@ -32,12 +33,15 @@ export interface GateContext {
   identity: StopIdentity;
   basisHash: string;
   rejections: number;
+  publication: ReturnType<typeof gatePublication>;
   prompt: string;
 }
 
 interface GateDeps {
   store: ArbiterConversationStore;
   controlDir: string;
+  routesDir: string;
+  canPublish: () => boolean;
   state: Pick<FactoryStateAdapter, 'readTrustedAttempt' | 'readTrustedTicket' | 'beginHandoff'>;
   readDocument: (task: string, name: string) => Promise<string | null>;
   commit: (identity: StopIdentity, decision: GateDecision, stage: StageIdentity) => Promise<unknown>;
@@ -148,12 +152,15 @@ export class ArbiterGate {
       stageHeadHash: stage.headEventHash,
     });
     const document = await this.deps.readDocument(task, name) || '';
+    const route = await readArbiterRoute(this.deps.routesDir, trusted);
+    const publication = gatePublication(route.nodes, identity.node);
     const prompt = gatePrompt(name, assignment, document);
     const rejections = events.filter((event) => event.node === last.node && event.kind === 'commit'
       && event.actor === ARBITER_ACTOR && event.outcome === 'rejected').length;
 
     return {
       identity,
+      publication,
       basisHash: factorySnapshotHash(prompt),
       rejections,
       prompt,
@@ -169,9 +176,10 @@ export class ArbiterGate {
     const current = await this.read(task).catch(() => null);
     const gate = operation.gate!;
     const exceeded = gate.decision === 'rejected' && (current?.rejections ?? 0) >= ARBITER_MAX_PER_ATTEMPT;
+    const publishing = current?.publication[gate.decision];
 
     if (!sameStop(current?.identity, doc.identity) || current?.basisHash !== gate.basisHash
-      || exceeded || !enabled()) {
+      || exceeded || !enabled() || (publishing && !this.deps.canPublish())) {
       await this.deps.store.update(task, doc.id, (latest) => {
         const saved = latest.operations.find((row) => row.id === operation.id)!;
 
@@ -210,7 +218,9 @@ export class ArbiterGate {
         return;
       }
 
-      const result = await this.deps.resume(accepted).catch(() => ({ ok: false, failure: null }));
+      const revoked = publishing && (!enabled() || !this.deps.canPublish());
+      const result = revoked ? { ok: false, failure: null }
+        : await this.deps.resume(accepted).catch(() => ({ ok: false, failure: null }));
       const retry = result.failure?.error === 'stand_unavailable'
         ? 'Решение принято. Восстановите стенд и повторите только продолжение.'
         : 'Решение принято. Запуск не подтверждён, повторите только продолжение.';
@@ -222,7 +232,7 @@ export class ArbiterGate {
         saved.updatedAt = new Date().toISOString();
         addRunnerMessage(latest, 'system', result.ok
           ? 'Конвейер продолжен после решения арбитра.'
-          : retry, saved.id);
+          : revoked ? 'Решение принято. Разрешение изменилось, публикация не запущена.' : retry, saved.id);
       });
     } finally {
       done();

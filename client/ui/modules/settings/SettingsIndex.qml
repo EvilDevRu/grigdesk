@@ -146,7 +146,9 @@ QtObject {
             ["arbiterAutoApply", "prefArbiterApply", "toggle", "prefArbiterApplyHint",
                 null, null, "prefArbiterApplyConfirm"],
             ["arbiterAutoGates", "prefArbiterGates", "toggle", "prefArbiterGatesHint",
-                null, null, "prefArbiterGatesConfirm"]
+                null, null, "prefArbiterGatesConfirm"],
+            ["arbiterAutoPublish", "prefArbiterPublish", "toggle", "prefArbiterPublishHint",
+                null, null, "prefArbiterPublishConfirm"]
         ]),
         group("automation", 3, "prefs", [
             ["runSilenceWindow", "prefSilence", "number", "prefSilenceHint"]

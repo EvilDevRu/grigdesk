@@ -72,7 +72,7 @@ export class ArbiterConversationApply {
    * Durable intent уже сохранён сервисом; команда всегда несёт исходный expected head.
    * Любой ответ процесса, включая timeout, проверяется по exact immutable событию.
    */
-  async apply(doc: ArbiterConversation, operation: ArbiterOperation) {
+  async apply(doc: ArbiterConversation, operation: ArbiterOperation, enabled?: () => boolean) {
     const doneHandoff = this.deps.handoff?.(doc.identity.task);
 
     try {
@@ -95,7 +95,7 @@ export class ArbiterConversationApply {
       const receipt = await this.reconcile(doc, operation, detail);
 
       if (receipt) {
-        await this.resumeAccepted(doc, operation.id);
+        await this.resumeAccepted(doc, operation.id, undefined, enabled);
       }
     } finally {
       doneHandoff?.();
@@ -256,7 +256,12 @@ export class ArbiterConversationApply {
    * Только доказанный receipt разрешает resume, его отказ сохраняет само решение.
    * Ready без live/lifecycle подтверждения остаётся ожиданием, а не успешным запуском.
    */
-  private async resumeAccepted(doc: ArbiterConversation, applyId: string, resumeId?: string) {
+  private async resumeAccepted(
+    doc: ArbiterConversation,
+    applyId: string,
+    resumeId?: string,
+    enabled?: () => boolean,
+  ) {
     const latest = await this.deps.store.read(doc.identity.task, doc.id);
     const apply = latest?.operations.find((row) => row.id === applyId);
 
@@ -299,9 +304,11 @@ export class ArbiterConversationApply {
         );
       }
 
-      const result = await this.deps.resume(trusted).catch((error: unknown) => ({
-        ok: false, message: error instanceof Error ? error.message : 'Запуск не подтверждён.',
-      }));
+      const result = enabled && !enabled()
+        ? { ok: false, message: 'Разрешения арбитра изменились.' }
+        : await this.deps.resume(trusted).catch((error: unknown) => ({
+          ok: false, message: error instanceof Error ? error.message : 'Запуск не подтверждён.',
+        }));
       const fresh = await this.deps.readTrusted(doc.identity.task);
 
       launched = result.ok && await this.deps.running(fresh, apply.receipt);

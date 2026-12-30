@@ -112,11 +112,15 @@ function decodeDocument(value: unknown): ArbiterConversation {
     arbiterRecord(operation, ['id', 'requestId', 'fingerprint', 'kind', 'outcome', 'createdAt', 'updatedAt'],
       ['error', 'message', 'action', 'originalProposal', 'receipt', 'reason', 'originalStage',
         'observedSequence', 'observation', 'nextStop', 'result', 'answeredQuestion',
-        'applyOperationId', 'acceptedEvent', 'expectedCurrentStage', 'actor', 'gate', 'autoReview']);
+        'applyOperationId', 'acceptedEvent', 'expectedCurrentStage', 'actor', 'gate', 'autoReview',
+        'publicationPending']);
     arbiterText(operation.id, 500);
     arbiterText(operation.requestId, 500);
 
     if (!['start', 'discuss', 'diagnose', 'apply', 'resume', 'gate'].includes(operation.kind)
+      || (operation.publicationPending !== undefined && (operation.publicationPending !== true
+        || operation.kind !== 'start' || operation.outcome !== 'completed'
+        || !doc.automatic || doc.identity.stop !== 'gate'))
       || (operation.autoReview !== undefined && (operation.kind !== 'start'
         || !doc.automatic || doc.identity.stop === 'gate'
         || !['decision', 'diagnosis', 'repair'].includes(operation.autoReview)))
@@ -543,6 +547,10 @@ export class ArbiterConversationStore {
       .sort((left, right) => right.identity.stageSequence - left.identity.stageSequence);
   }
 
+  /**
+   * Для карточки храним состояние решения без текста беседы. Признак ожидания
+   * публикации относится только к последней операции на текущих воротах.
+   */
   private remember(doc: ArbiterConversation) {
     const nextAutoReview = nextAutomaticReview(doc);
 
@@ -553,6 +561,8 @@ export class ArbiterConversationStore {
       state: doc.state,
       automatic: doc.automatic,
       started: doc.operations.length > 0,
+      ...(doc.state === 'awaiting_user' && doc.operations.at(-1)?.publicationPending
+        ? { publicationPending: true } : {}),
       ...(nextAutoReview ? { nextAutoReview } : {}),
     });
   }

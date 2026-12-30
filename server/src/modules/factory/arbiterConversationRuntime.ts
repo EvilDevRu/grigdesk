@@ -186,6 +186,8 @@ export async function registerArbiterConversationRuntime(
   const gate = new ArbiterGate({
     store,
     controlDir: config.factoryControlDir,
+    routesDir: config.routesDir,
+    canPublish: () => settings().autoPublish === true,
     state: factoryState,
     readDocument,
     commit: (identity, choice, expectedStage) => runRouteDecision(config, routeGateArgs(config, {
@@ -355,7 +357,7 @@ export async function registerArbiterConversationRuntime(
       { err: error },
       'Не удалось сохранить или завершить разбор остановки'
     ),
-    apply: (doc, operation) => apply.apply(doc, operation),
+    apply: (doc, operation, _controller, enabled) => apply.apply(doc, operation, enabled),
     resume: (doc, operation, body) => apply.resume(doc, operation, body),
     validateResume: (doc, body) => apply.validateResume(doc, body),
     recoverApply: (doc) => apply.recover(doc),

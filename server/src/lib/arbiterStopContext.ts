@@ -3,6 +3,8 @@ import {
   decodeStopIdentity,
 } from '../../../shared/pipeline/arbiterConversation.ts';
 import type { ArbiterTarget } from '../../../shared/pipeline/arbiterConversation.ts';
+import type { RouteNodeDoc } from '../../../shared/pipeline/routeDefinition.ts';
+import { publicationSources } from './arbiterPublication.ts';
 import { translate } from '../../../shared/i18n/catalogs.ts';
 import { exhaustedCause, skippedReason } from './stall.ts';
 import { readFactoryStageEvents } from './factoryAttemptLedger.ts';
@@ -67,14 +69,14 @@ export function isArbiterRejection(event: StopEvidence) {
 
 interface StopRoute {
   sequence: string[] | { main: string[]; tail: string[] };
-  nodes: {
+  nodes: (Pick<RouteNodeDoc, 'on' | 'onFailure'> & {
     id: string;
     executor: string;
     runKey?: string;
     label?: string;
     title?: string;
     policy?: unknown
-  }[];
+  })[];
 }
 
 /**
@@ -283,10 +285,12 @@ export function buildArbiterStopContext(
   const sourceText = rejection ? event.reason!
     : skipped ? skippedReason(event.reason) || translate('core.pipelineStageSkippedNoReason')
       : exhausted ? exhaustedCause(null, event.reason ?? null).title : verdict;
+  const publishes = publicationSources(route.nodes);
 
   return {
     identity,
     targets,
+    publicationTargets: targets.filter((target) => publishes.has(target.node)).map((target) => target.node),
     limitedTargets: limitedTargets(events, recovery?.repeated ? event.node : undefined),
     sourceText,
     sourceLabel: rejection ? 'Замечания арбитра на воротах'
@@ -304,6 +308,18 @@ export function buildArbiterStopContext(
 export type ArbiterStopContext = ReturnType<typeof buildArbiterStopContext>;
 
 /**
+ * Автоматический переход опирается на проверенный бандл именно этой попытки.
+ * Подсказка режима доставки в изменяемой проекции и текущий каталог права не дают.
+ */
+export async function readArbiterRoute(routesDir: string, trusted: TrustedAttempt) {
+  const { route } = await new RoutesStore({ baseDir: routesDir }).readRoute(
+    trusted.profile || '', trusted.route || '', trusted.routeHash || '',
+  );
+
+  return route;
+}
+
+/**
  * Читает graph authority и hash-chain для одной и той же trusted попытки.
  * Подмена каталога или новой остановки прерывает admission до вызова модели.
  */
@@ -319,9 +335,7 @@ export async function readArbiterStopContext(
       'Эта остановка имеет отдельный порядок продолжения.', 409);
   }
 
-  const { route } = await new RoutesStore({ baseDir: config.routesDir }).readRoute(
-    trusted.profile || '', trusted.route || '', trusted.routeHash || '',
-  );
+  const route = await readArbiterRoute(config.routesDir, trusted);
   const events: FactoryStageEvent[] = await readFactoryStageEvents(config.factoryControlDir, trusted);
 
   return buildArbiterStopContext(trusted, events, route as unknown as StopRoute);

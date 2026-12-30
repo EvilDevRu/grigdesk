@@ -63,6 +63,7 @@ var prefRules = map[string]rule{
 	"arbiterAuto":              boolean,
 	"arbiterAutoApply":         boolean,
 	"arbiterAutoGates":         boolean,
+	"arbiterAutoPublish":       boolean,
 	"arbiterModel":             modelKey,
 	"arbiterEffort":            text(32),
 	"arbiterSpeed":             modelSpeed,
@@ -124,7 +125,8 @@ func preferences(raw []byte) Reply {
 	}
 	arbiter, ok := data["arbiter"].(map[string]any)
 	for _, key := range []string{
-		"arbiterAuto", "arbiterAutoApply", "arbiterAutoGates", "arbiterEffort", "arbiterSpeed", "arbiterModel",
+		"arbiterAuto", "arbiterAutoApply", "arbiterAutoGates", "arbiterAutoPublish",
+		"arbiterEffort", "arbiterSpeed", "arbiterModel",
 		"chatTitleEnabled", "chatTitleModel", "chatTitleEffort", "chatTitleSpeed",
 	} {
 		delete(data, key)
@@ -135,6 +137,7 @@ func preferences(raw []byte) Reply {
 			data["arbiterAuto"] = arbiter["auto"]
 			data["arbiterAutoApply"] = arbiter["autoApply"]
 			data["arbiterAutoGates"] = arbiter["autoGates"]
+			data["arbiterAutoPublish"] = arbiter["autoPublish"]
 			data["arbiterEffort"] = arbiter["effort"]
 			data["arbiterSpeed"] = arbiter["speed"]
 			data["arbiterModel"] = key
@@ -194,6 +197,11 @@ func preferencesPatch(before, patch fields) fields {
 		}
 		if value, ok := all["arbiterAutoGates"].(bool); ok {
 			arbiter["autoGates"] = value
+		}
+		if value, ok := patch["arbiterAutoPublish"].(bool); ok {
+			// Разрешение на публикацию передаём только при прямом изменении поля.
+			// Старая вкладка не должна вернуть уже отозванное согласие.
+			arbiter["autoPublish"] = value
 		}
 		result["arbiter"] = arbiter
 	}

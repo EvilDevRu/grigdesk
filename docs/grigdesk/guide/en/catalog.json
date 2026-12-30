@@ -267,6 +267,8 @@
       "acceptance",
       "arbiter",
       "automatic recovery",
+      "automatic publication",
+      "publishing",
       "scheduled gates",
       "stop",
       "return",

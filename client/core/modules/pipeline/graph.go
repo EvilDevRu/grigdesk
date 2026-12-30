@@ -82,8 +82,9 @@ type graph struct {
 	ArbiterConversations []History
 	ArbiterLog           []Record
 	ArbiterGate          *struct {
-		Started      bool
-		ArbiterRetry *ArbiterRetry
+		PublicationPending bool
+		Started            bool
+		ArbiterRetry       *ArbiterRetry
 	}
 }
 
@@ -129,27 +130,28 @@ type Edge struct {
 }
 
 type Card struct {
-	Nodes     []Node        `json:"nodes"`
-	Edges     []Edge        `json:"edges"`
-	Current   string        `json:"current"`
-	Route     string        `json:"route"`
-	Timing    *Timing       `json:"timing"`
-	Loop      *Loop         `json:"loop"`
-	Progress  *LoopProgress `json:"progress"`
-	Stall     *Stall        `json:"stall"`
-	GateRetry *ArbiterRetry `json:"gateRetry,omitempty"`
-	Stand     string        `json:"stand"`
-	Closure   *Closure      `json:"closure,omitempty"`
-	History   []History     `json:"history"`
-	Records   []Record      `json:"records"`
-	ReadOnly  bool          `json:"readOnly"`
-	Blocked   string        `json:"blocked"`
-	Revision  string        `json:"revision"`
-	Command   string        `json:"command"`
-	Live      bool          `json:"live"`
-	Terminal  string        `json:"terminal"`
-	Held      bool          `json:"held"`
-	Preparing bool          `json:"preparing"`
+	Nodes              []Node        `json:"nodes"`
+	Edges              []Edge        `json:"edges"`
+	Current            string        `json:"current"`
+	Route              string        `json:"route"`
+	Timing             *Timing       `json:"timing"`
+	Loop               *Loop         `json:"loop"`
+	Progress           *LoopProgress `json:"progress"`
+	Stall              *Stall        `json:"stall"`
+	GateRetry          *ArbiterRetry `json:"gateRetry,omitempty"`
+	PublicationPending bool          `json:"publicationPending,omitempty"`
+	Stand              string        `json:"stand"`
+	Closure            *Closure      `json:"closure,omitempty"`
+	History            []History     `json:"history"`
+	Records            []Record      `json:"records"`
+	ReadOnly           bool          `json:"readOnly"`
+	Blocked            string        `json:"blocked"`
+	Revision           string        `json:"revision"`
+	Command            string        `json:"command"`
+	Live               bool          `json:"live"`
+	Terminal           string        `json:"terminal"`
+	Held               bool          `json:"held"`
+	Preparing          bool          `json:"preparing"`
 }
 
 var hostName = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$`)
@@ -264,6 +266,8 @@ func (g graph) project(port int) *Card {
 	if g.ArbiterGate != nil && !g.ArbiterGate.Started && g.Stall == nil {
 		card.GateRetry = g.ArbiterGate.ArbiterRetry
 	}
+	card.PublicationPending = g.ArbiterGate != nil && g.ArbiterGate.Started &&
+		g.ArbiterGate.PublicationPending && g.Stall == nil && !g.DaemonAlive
 	nodes := map[string]bool{}
 	for _, pos := range g.Pos {
 		node, ok := g.node(pos)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { gatePublication, publicationSources } from '../../server/src/lib/arbiterPublication.ts';
 import {
   buildArbiterStopContext,
   readArbiterStopContext,
@@ -64,6 +65,34 @@ const route = {
     },
   ]
 };
+
+test('публикация достижима через команду и цикл до ближайших ворот', () => {
+  const graph = structuredClone(route);
+
+  graph.nodes[0].on = { done: { next: 'verify' } };
+  graph.nodes[1].on = { done: { next: 'future' } };
+  graph.nodes[2].onFailure = { build: { rewind: 'build' } };
+  graph.nodes[2].on = { done: { next: 'ship' } };
+  graph.nodes.push({ id: 'ship', executor: 'agent' });
+  assert.deepEqual(buildArbiterStopContext(trusted, events, graph).publicationTargets, ['build', 'verify']);
+
+  graph.nodes.push({
+    id: 'gate_plan',
+    executor: 'gate',
+    on: {
+      approved: { next: 'future' },
+      rejected: { rewind: 'build' },
+    },
+  });
+  graph.nodes[1].on.done.next = 'gate_plan';
+  assert.deepEqual(buildArbiterStopContext(trusted, events, graph).publicationTargets, []);
+  assert.deepEqual(gatePublication(graph.nodes, 'gate_plan'), { approved: true, rejected: false });
+  assert.equal(publicationSources(graph.nodes).has('ship'), true);
+
+  graph.nodes[1].onFailure = { environment: { next: 'ship' } };
+  assert.deepEqual(gatePublication(graph.nodes, 'gate_plan'), { approved: true, rejected: true });
+  assert.throws(() => gatePublication(graph.nodes, 'missing'));
+});
 
 test('human tests/build/environment допускают читающий разбор exact остановки', () => {
   for (const owner of ['tests', 'build', 'environment']) {
@@ -142,6 +171,7 @@ test('у пропуска только пояснение текущего со�
     assert.equal(context.sourceLabel, 'Причина остановки');
     assert.equal(context.sourceText, reason || 'В событии пропуска нет пояснения исполнителя.');
     assert.equal(context.evidence.reason, reason);
+    assert.deepEqual(context.publicationTargets, ['ship']);
   }
 });
 

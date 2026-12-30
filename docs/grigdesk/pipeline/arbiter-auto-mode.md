@@ -24,6 +24,8 @@ Runner передаёт его и `onSessionCreated` всем адаптерам
 в `auto`. Автоматическое применение требует включённых `arbiter.auto` и `arbiter.autoApply`.
 Для [плановых ворот](arbiter-automatic-decisions.md) есть отдельное разрешение
 `arbiter.autoGates` и изолированный текстовый вызов `runUntrusted` без инструментов.
+Переходы к `ship` без следующих ворот требуют также
+[согласия на публикацию](arbiter-automatic-decisions.md#разрешение-на-публикацию) `arbiter.autoPublish`.
 
 ## Скорость
 

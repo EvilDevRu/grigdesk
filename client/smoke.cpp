@@ -3746,7 +3746,19 @@ private slots:
             fixture.events->write("event: arbiter-live\ndata: {}\n\n");
         };
         window->resize(360, 760);
+        auto readyToPublish = QJsonDocument::fromJson(initialGate).object();
+        readyToPublish["arbiterGate"] = QJsonObject{
+            {"document", "report"}, {"started", true}, {"publicationPending", true}
+        };
+        reads[base + "graph"] = QJsonDocument(readyToPublish).toJson();
+        fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        QTRY_VERIFY(item("pipeline-publication-pending")
+            && item("pipeline-publication-pending")->isVisible());
+        QVERIFY(item("pipeline-action-approve")->isEnabled());
+        QVERIFY(item("pipeline-action-reject")->isEnabled());
+        snapshot("pipeline-publication-phone");
         gateDelay("runtime", until);
+        QTRY_VERIFY(!item("pipeline-publication-pending")->isVisible());
         QTRY_VERIFY(item("pipeline-gate-retry") && item("pipeline-gate-retry")->isVisible());
         QTRY_VERIFY(item("pipeline-action-rebind") && item("pipeline-action-rebind")->isVisible());
         QTRY_VERIFY(item("pipeline-action-approve")->isEnabled());
@@ -6124,6 +6136,7 @@ private slots:
         settingsTab(2);
         QTRY_VERIFY(item("pref-arbiterAutoGates") && item("pref-arbiterAutoGates")->isVisible());
         QVERIFY(!item("pref-arbiterAutoGates")->isEnabled());
+        QVERIFY(!item("pref-arbiterAutoPublish")->isEnabled());
         QVERIFY(!item("pref-arbiterAuto")->isEnabled());
         QVERIFY(!item("pref-arbiterAutoApply")->isEnabled());
         QVERIFY(!item("pref-arbiterSpeed")->isVisible());
@@ -6144,6 +6157,13 @@ private slots:
         QVERIFY(!item("pref-arbiterAutoApply")->isEnabled());
         click("pref-arbiterAutoGates");
         click("settings-confirm");
+        QTRY_VERIFY(item("pref-arbiterAutoPublish")->isEnabled());
+        QVERIFY(!item("pref-arbiterAutoPublish")->property("checked").toBool());
+        click("pref-arbiterAutoPublish");
+        click("settings-cancel");
+        QVERIFY(!item("pref-arbiterAutoPublish")->property("checked").toBool());
+        click("pref-arbiterAutoPublish");
+        click("settings-confirm");
         QVERIFY(!item("pref-arbiterAuto")->property("checked").toBool());
         click("pref-arbiterAuto");
         click("pref-arbiterAutoApply");
@@ -6159,6 +6179,15 @@ private slots:
         QTRY_VERIFY(item("pref-arbiterAutoApply") && item("pref-arbiterAutoApply")->isVisible());
         QVERIFY(item("pref-arbiterAutoApply")->property("checked").toBool());
         QVERIFY(item("pref-arbiterAutoGates")->property("checked").toBool());
+        QVERIFY(item("pref-arbiterAutoPublish")->property("checked").toBool());
+        click("pref-arbiterAutoPublish");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("settings");
+        click("section-automation");
+        settingsTab(2);
+        QTRY_VERIFY(item("pref-arbiterAutoPublish") && item("pref-arbiterAutoPublish")->isEnabled());
+        QVERIFY(!item("pref-arbiterAutoPublish")->property("checked").toBool());
         QCOMPARE(item("pref-arbiterSpeed")->property("value").toString(), "fast");
         snapshot("preferences-arbiter", "settingsSurface");
 
@@ -6200,6 +6229,7 @@ private slots:
         QVERIFY(!item("pref-arbiterAutoApply")->isEnabled());
         QVERIFY(item("pref-arbiterAutoGates")->property("checked").toBool());
         click("pref-arbiterAutoGates");
+        QVERIFY(!item("pref-arbiterAutoPublish")->isEnabled());
         click("pref-arbiterModel");
         click("resetModel");
         QTRY_VERIFY(!item("pref-arbiterSpeed")->isVisible());

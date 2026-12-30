@@ -120,6 +120,7 @@ export interface ArbiterOperation {
   requestId: string;
   fingerprint: string;
   kind: IntentKind | 'gate';
+  publicationPending?: true;
   autoReview?: AutomaticReview;
   actor?: 'grigdesk-arbiter';
   gate?: {
@@ -200,6 +201,7 @@ export interface ArbiterConversationSummary {
   automatic: boolean;
   started: boolean;
   nextAutoReview?: AutomaticReview;
+  publicationPending?: true;
 }
 
 const { record, wholeNumber, boolean } = contractDecoders((field) => {

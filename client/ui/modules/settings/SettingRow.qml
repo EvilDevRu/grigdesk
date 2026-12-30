@@ -40,10 +40,14 @@ Item {
         && !session.value("prefs", "arbiterAuto")
     readonly property bool gateModelMissing: resource === "prefs" && key === "arbiterAutoGates"
         && !pane.desk.catalog.modelByKey(session.value("prefs", "arbiterModel"))?.untrustedText
+    readonly property bool publishDisabled: resource === "prefs" && key === "arbiterAutoPublish"
+        && !session.value("prefs", "arbiterAutoGates")
+        && !(session.value("prefs", "arbiterAuto") && session.value("prefs", "arbiterAutoApply"))
     readonly property string hint: omitted ? labels.prefMissing : invalid ? problem()
         : unavailableSpeed ? labels.prefSpeedUnavailable
         : reviewModelMissing ? labels.prefArbiterChoose
         : reviewDisabled ? labels.prefArbiterApplyDisabled
+        : publishDisabled && !value ? labels.prefArbiterPublishDisabled
         : gateModelMissing ? labels.prefArbiterGateModel : field.hint || ""
     readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
         ? Skin.sizes.editorMin : Math.min(width * 0.49, inputWidth)
@@ -101,7 +105,7 @@ Item {
         if (resource === "prefs" && key === "arbiterEffort") {
             return !!value || pane.book.choices(field).length > 1
         }
-        if (reviewModelMissing || reviewDisabled || gateModelMissing) {
+        if (reviewModelMissing || reviewDisabled || gateModelMissing || publishDisabled) {
             return !!value
         }
         if (resource === "prefs" && ["chatTitleModel", "chatTitleSpeed", "chatTitleEffort"].includes(key)) {

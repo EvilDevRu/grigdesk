@@ -605,6 +605,7 @@ export interface ArbiterSettings {
   auto: boolean;
   autoApply: boolean;
   autoGates: boolean;
+  autoPublish: boolean;
 }
 
 // Вход одного читающего хода. Конфигурация и журнал принадлежат адаптеру,
@@ -674,6 +675,7 @@ export const ARBITER_DEFAULTS = Object.freeze({
   auto: false,
   autoApply: false,
   autoGates: false,
+  autoPublish: false,
 });
 
 function hasControlChars(value: string): boolean {
@@ -712,6 +714,7 @@ export function normalizeArbiterSettings(value: unknown): ArbiterSettings {
     auto: raw.auto === true,
     autoApply: raw.autoApply === true,
     autoGates: raw.autoGates === true,
+    autoPublish: raw.autoPublish === true,
   };
 }
 

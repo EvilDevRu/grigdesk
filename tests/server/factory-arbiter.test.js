@@ -410,6 +410,7 @@ test('настройка арбитра отвергает мусор и по у
     auto: false,
     autoApply: false,
     autoGates: false,
+    autoPublish: false,
   });
   // Полупустая ссылка обещала бы выбор, которого нет: ход всё равно уйдёт дефолтом.
   assert.equal(normalizeArbiterSettings({ modelRef: { provider: 'claude' } }).modelRef, null);
@@ -432,6 +433,7 @@ test('настройка арбитра отвергает мусор и по у
     auto: true,
     autoApply: false,
     autoGates: false,
+    autoPublish: false,
   });
   assert.equal(normalizeArbiterSettings({ autoApply: 1 }).autoApply, false);
   assert.equal(normalizeArbiterSettings({ ...good, speed: 'priority' }).speed, '');
@@ -439,6 +441,9 @@ test('настройка арбитра отвергает мусор и по у
   assert.equal(normalizeArbiterSettings({ autoGates: 'true' }).autoGates, false);
   assert.equal(normalizeArbiterSettings({ autoApply: true }).autoApply, true);
   assert.equal(normalizeArbiterSettings({ autoGates: true }).autoGates, true);
+  assert.equal(normalizeArbiterSettings({ autoGates: true }).autoPublish, false);
+  assert.equal(normalizeArbiterSettings({ autoPublish: 'true' }).autoPublish, false);
+  assert.equal(normalizeArbiterSettings({ autoPublish: true }).autoPublish, true);
 });
 
 test('возврат курсора называет исполнителя только когда решал не человек', () => {

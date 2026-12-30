@@ -16,12 +16,22 @@ Each review uses the selected executor's quota.
    instructions for the fix. Subsequent stages will run again.
 3. Separately, enable **Decide at scheduled gates**. The arbiter checks the plan, cause
    or report against the task and approves it or requests changes with an explanation.
-   The pipeline follows the route, which may include publishing. Choose a model that
-   supports text analysis without tools. This setting works even with stop reviews off.
+   Choose a model that supports text analysis without tools. This setting works even with stop reviews off.
    If the route asks which stage to revisit after rejection, enable the first two
    switches as well to delegate that choice.
-4. Confirm the actions and select **Apply**. Leave all three switches on to delegate both
-   kinds of decisions.
+4. Leave **Allow automatic publishing** off to approve finished work yourself before
+   publication. The first three switches delegate stop reviews, document reviews and
+   requests for changes. Turn on the fourth switch to let the arbiter start publishing
+   as well. Depending on the route, this can push branches, open a PR, merge changes
+   or post a comment on the task.
+5. Confirm the actions and select **Apply**.
+
+Without publishing permission, the arbiter leaves decisions that could lead to publishing
+before the next gate to you. If the **Result** tab recommends acceptance, check the report
+and select **Accept** or **Reject**. A retry that could start publishing remains a proposal
+in the stop review. Turning on publishing later will not apply a previous gate recommendation.
+This setting only controls the arbiter. It does not add gates to a route or cancel publishing
+you already started.
 
 If you enable automatic application after the first automatic review, the arbiter
 checks the current stop again and makes a fresh decision. The earlier proposal stays
@@ -112,7 +122,7 @@ continue do not trigger a review. A missing screenshot alone does not mean there
 
 Retrying publication alone keeps the existing acceptance decision. Returning to a review
 that resets the acceptance gate requires a new decision. Check what was already published
-before retrying.
+before retrying. Automatic publication still requires separate permission.
 
 When retries run out without a submission, the card shows the stage and the saved reason.
 For new attempts, it shows how many launches exited with code 0 without an accepted

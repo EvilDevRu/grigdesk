@@ -68,6 +68,7 @@ interface FixtureSettings {
   auto: boolean;
   autoApply: boolean;
   autoGates: boolean;
+  autoPublish: boolean;
   modelRef: { provider: string; model: string };
 }
 
@@ -86,7 +87,8 @@ type Review = (args: {
   input: GateInput;
 }) => unknown;
 type StopReview = (args: { input: { message: string }; settings: FixtureSettings }) => unknown;
-type AgentRoute = 'rework' | 'plan' | 'cause' | 'environment' | 'repair' | 'correction';
+type AgentRoute = 'rework' | 'plan' | 'cause' | 'environment' | 'repair' | 'correction'
+  | 'publish' | 'publish-retry';
 
 /**
  * Приёмка ждёт выбора этапа доработки, план и причина уже знают адресата возврата.
@@ -125,6 +127,31 @@ async function prepareRework(
   route.nodes = correction ? [build, verify, gate] : [verify, build, gate];
   route.sequence.main = route.nodes.map((node) => node.id);
 
+  if (mode === 'publish' || mode === 'publish-retry') {
+    const ship = structuredClone(build);
+
+    assert.ok(ship.on && ship.policy && ship.prompt);
+    ship.id = 'ship';
+    ship.runKey = 'SHIP';
+    ship.phase = 'tail';
+    ship.policy.filesystem = 'workspace-write';
+    ship.policy.timeoutClass = 'delivery';
+    ship.prompt.requiredContext = ['task', 'delivery', 'decisions', 'evidence'];
+    ship.on.done = { stop: 'done' };
+    ship.on.skipped = { stop: 'human' };
+
+    if (mode === 'publish-retry') {
+      build.on.done = { next: 'ship' };
+      route.nodes = [verify, build];
+      route.sequence.main = [verify.id, build.id];
+    } else {
+      gate.on.approved = { next: 'ship' };
+    }
+
+    route.sequence.tail = ['ship'];
+    route.nodes.push(ship);
+  }
+
   const published = await store.publishRoute(profile, 'command', bundle);
 
   current.catalog.routes.command = published.routeHash;
@@ -132,7 +159,7 @@ async function prepareRework(
 
   const runners = path.join(profilesDir, profile, 'runners.env');
   const home = path.join(rootDir, '.kimi-code');
-  const submit = '"$FACTORY_STATUS_BIN" stage-result --task 71 --stage BUILD'
+  const submit = '"$FACTORY_STATUS_BIN" stage-result --task 71 --stage "$FACTORY_RUN_STAGE"'
     + ' --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH"';
 
   await fs.writeFile(runners, (await fs.readFile(runners, 'utf8')).replace('deepseek', 'kimi'));
@@ -143,6 +170,14 @@ async function prepareRework(
     'set -eu',
     'if [[ "$1" == --version ]]; then echo 1.0; exit; fi',
     'printf "%s\\n" "$2" >> "$FACTORY_STATE/test-prompts"',
+    'if [[ "$FACTORY_RUN_STAGE" == SHIP ]]; then',
+    '  if [[ -f "$FACTORY_STATE/skip-once" && ! -f "$FACTORY_STATE/skipped" ]]; then',
+    '    touch "$FACTORY_STATE/skipped"',
+    '    ' + submit + ' skipped "Нет подтверждения приёмки"',
+    '    exit',
+    '  fi',
+    '  echo ship >> "$FACTORY_STATE/test-publish"',
+    'fi',
     ...(mode === 'environment' || mode === 'repair' ? [
       'if [[ ! -f "$FACTORY_STATE/restored" ]]; then',
       '  ' + submit + ' failed "Нет записи" --failure-owner environment --finding "fs=Read-only file system"',
@@ -175,7 +210,10 @@ async function gateFixture(
     await prepareRework(fixture, mode);
   }
 
-  if (stop && (!withAgent || mode === 'repair' || mode === 'correction')) {
+  const commandFailure = stop && (!withAgent || mode === 'repair'
+    || mode === 'correction' || mode === 'publish-retry');
+
+  if (commandFailure) {
     const file = path.join(config.profilesDir, 'demo-profile/profile.sh');
     const source = await fs.readFile(file, 'utf8');
     const failed = {
@@ -201,6 +239,7 @@ async function gateFixture(
 
   const settings = {
     autoGates: true,
+    autoPublish: false,
     auto: Boolean(stop),
     autoApply: Boolean(stop),
     modelRef: { provider: 'fixture', model: 'review' },
@@ -336,6 +375,7 @@ async function gateFixture(
   await fs.writeFile(path.join(root, 'release-command'), '');
   execFileSync(config.factoryBin, [
     '71', 'start', '--ticket-json', ticket, '--route', 'command', '--profile', 'demo-profile',
+    ...(mode === 'publish' || mode === 'publish-retry' ? ['--delivery-target', 'app=main'] : []),
     '--state-dir', config.stateDir, '--routes-dir', config.routesDir,
     '--control-dir', config.factoryControlDir,
   ], {
@@ -344,8 +384,7 @@ async function gateFixture(
     timeout: 15000,
   });
 
-  const expected = mode === 'environment' || mode === 'repair' || mode === 'correction'
-    || stop && !withAgent ? 'stopped' : 'paused';
+  const expected = mode === 'environment' || commandFailure ? 'stopped' : 'paused';
   const trusted = await expectAttempt(server.state, (snapshot) => snapshot.cursor?.state === expected);
 
   await fs.writeFile(report, 'Сборка проверена успешно.');
@@ -368,6 +407,105 @@ async function gateFixture(
 
 const approved = { decision: 'approved', reason: 'Есть подтверждение успешной сборки.' };
 
+/**
+ * Проверяем именно текст задания, полученный исполнителем после ворот.
+ * Устаревший статус в decisions расходился с уже записанной историей evidence.
+ */
+async function acceptanceInPrompts(stateDir: string) {
+  const prompts = await fs.readFile(path.join(stateDir, 'test-prompts'), 'utf8');
+  const section = /----- BEGIN CONTEXT decisions [^\n]*\n([\s\S]+?)\n----- END CONTEXT /gu;
+
+  return [...prompts.matchAll(section)].map((entry) => JSON.parse(entry[1]!).acceptance.status);
+}
+
+test('без автопубликации рекомендация видна на воротах, вручную пройти их можно', async (t) => {
+  const fx = await gateFixture(t, () => approved, null, 'publish');
+  const publication = path.join(fx.config.stateDir, 'test-publish');
+
+  await fx.watch.tick();
+  await fx.watch.tick();
+  assert.equal(fx.inputs.length, 1, JSON.stringify(fx.refusals));
+  assert.deepEqual((await fx.state.readTrustedAttempt('71')).stageIdentity, fx.trusted.stageIdentity);
+  await assert.rejects(fs.stat(publication), { code: 'ENOENT' });
+
+  const [doc] = await fx.store.list('71');
+  const graph = (await fx.app.inject('/api/tasks/71/graph')).json();
+
+  assert.equal(graph.arbiterGate?.publicationPending, true);
+  assert.equal(doc?.state, 'awaiting_user');
+  assert.equal(doc?.operations.length, 1);
+  assert.match(doc?.messages.at(-1)?.text || '', /публикаци/iu);
+
+  const restored = new ArbiterConversationStore(fx.store.directory);
+
+  await restored.list();
+  assert.equal(restored.readSummary('71', fx.trusted.attempt)?.publicationPending, true);
+
+  const approvedByUser = await fx.app.inject({
+    method: 'POST',
+    url: '/api/tasks/71/gate/GATE_ACCEPT/approve',
+    payload: { attempt: fx.trusted.attempt },
+  });
+
+  assert.equal(approvedByUser.statusCode, 200, approvedByUser.body);
+  await expectAttempt(fx.state, (snapshot) => snapshot.terminal === 'completed');
+  assert.equal(await fs.readFile(publication, 'utf8'), 'ship\n');
+  assert.equal((await acceptanceInPrompts(fx.config.stateDir)).at(-1), 'approved');
+});
+
+test('после подмены отчёта нельзя показывать новую приёмку как рекомендованную', async (t) => {
+  const fx = await gateFixture(t, async ({ report }) => {
+    await fs.writeFile(report, 'Обновлённый отчёт ещё не проверен.');
+
+    return approved;
+  }, null, 'publish');
+
+  await fx.watch.tick();
+
+  const [doc] = await fx.store.list('71');
+  const graph = (await fx.app.inject('/api/tasks/71/graph')).json();
+
+  assert.match(doc?.messages.at(-1)?.text || '', /Изменились ворота/iu);
+  assert.equal(graph.arbiterGate?.publicationPending, undefined);
+  assert.deepEqual((await fx.state.readTrustedAttempt('71')).stageIdentity, fx.trusted.stageIdentity);
+});
+
+test('отдельное разрешение открывает публикацию только после решения арбитра', async (t) => {
+  const fx = await gateFixture(t, () => approved, null, 'publish');
+
+  fx.settings.autoPublish = true;
+  await fx.watch.tick();
+  await expectAttempt(fx.state, (snapshot) => snapshot.terminal === 'completed');
+  assert.equal(await fs.readFile(path.join(fx.config.stateDir, 'test-publish'), 'utf8'), 'ship\n');
+});
+
+test('запрет публикации не мешает вернуть непроверенный результат на доработку', async (t) => {
+  const decision = { decision: 'rejected', reason: 'Не хватает результатов испытаний.' };
+  const fx = await gateFixture(t, () => decision, null, 'publish');
+
+  await fx.watch.tick();
+
+  const after = await fx.state.readTrustedAttempt('71');
+  const events = await readFactoryStageEvents(fx.config.factoryControlDir, after);
+
+  assert.equal(events.at(-1)?.outcome, 'rejected');
+  assert.equal(events.at(-1)?.actor, ARBITER_ACTOR);
+  await assert.rejects(fs.stat(path.join(fx.config.stateDir, 'test-publish')), { code: 'ENOENT' });
+});
+
+test('отзыв разрешения во время проверки сохраняет паузу перед публикацией', async (t) => {
+  const fx = await gateFixture(t, ({ settings }) => {
+    settings.autoPublish = false;
+
+    return approved;
+  }, null, 'publish');
+
+  fx.settings.autoPublish = true;
+  await fx.watch.tick();
+  assert.deepEqual((await fx.state.readTrustedAttempt('71')).stageIdentity, fx.trusted.stageIdentity);
+  assert.equal(fx.inputs.length, 1);
+});
+
 const retry = {
   summary: 'Временная причина сбоя устранена.',
   questions: [],
@@ -383,6 +521,88 @@ const retry = {
   nextStep: 'choose_proposal',
   technicalDetails: '',
 };
+
+for (const allow of [false, true]) {
+  test('пропуск после приёмки разбирается отдельно от права на публикацию ' + allow, async (t) => {
+    const prompts: string[] = [];
+    const fx = await gateFixture(t, null, ({ input }) => {
+      prompts.push(input.message);
+
+      return {
+        ...retry,
+        proposals: [{
+          ...retry.proposals[0],
+          action: {
+            kind: 'return_to_node',
+            targetNode: 'ship',
+            instruction: 'Проверь приёмку и исключи повторную публикацию.',
+          },
+        }],
+      };
+    }, 'publish');
+    const { stateDir } = fx.config;
+    const publication = path.join(stateDir, 'test-publish');
+
+    await fs.writeFile(path.join(stateDir, 'skip-once'), '');
+    fx.settings.autoGates = false;
+    fx.settings.autoPublish = allow;
+
+    const accepted = await fx.app.inject({
+      method: 'POST',
+      url: '/api/tasks/71/gate/GATE_ACCEPT/approve',
+      payload: { attempt: fx.trusted.attempt },
+    });
+
+    assert.equal(accepted.statusCode, 200, accepted.body);
+
+    const stopped = await expectAttempt(fx.state, (snapshot) => snapshot.cursor?.state === 'stopped');
+    const graph = (await fx.app.inject('/api/tasks/71/graph')).json();
+
+    assert.equal(graph.stall.stage, 'SHIP');
+    assert.equal(graph.stall.comment, 'Нет подтверждения приёмки');
+    assert.equal(graph.stall.outcome, 'skipped');
+    assert.equal(graph.stall.arbitrable, true);
+    assert.equal((await acceptanceInPrompts(stateDir)).at(-1), 'approved');
+    await fx.watch.tick();
+    assert.equal(prompts.length, 1, JSON.stringify(fx.refusals));
+    assert.match(prompts[0]!, /"reason":"Нет подтверждения приёмки"/u);
+    assert.match(prompts[0]!, /избежать дубликатов/u);
+
+    if (allow) {
+      await expectAttempt(fx.state, (snapshot) => snapshot.terminal === 'completed');
+      assert.deepEqual((await acceptanceInPrompts(stateDir)).slice(-2), ['approved', 'approved']);
+      assert.equal(await fs.readFile(publication, 'utf8'), 'ship\n');
+    } else {
+      assert.deepEqual((await fx.state.readTrustedAttempt('71')).stageIdentity, stopped.stageIdentity);
+      assert.match((await fx.store.list('71'))[0]?.messages.at(-1)?.text || '', /публикации/iu);
+      await assert.rejects(fs.stat(publication), { code: 'ENOENT' });
+    }
+  });
+
+  test('повтор проверки ведёт к публикации без ворот, разрешение ' + allow, async (t) => {
+    const fx = await gateFixture(t, null, () => retry, 'publish-retry');
+    const publication = path.join(fx.config.stateDir, 'test-publish');
+
+    fx.settings.autoGates = false;
+    fx.settings.autoPublish = allow;
+    await fx.watch.tick();
+    assert.equal(fx.stopSettings.length, 1, JSON.stringify(fx.refusals));
+
+    if (allow) {
+      await expectAttempt(fx.state, (snapshot) => snapshot.terminal === 'completed');
+      assert.equal(await fs.readFile(publication, 'utf8'), 'ship\n');
+
+      return;
+    }
+
+    const [doc] = await fx.store.list('71');
+
+    assert.match(doc?.messages.at(-1)?.text || '', /публикации без следующих ворот/iu);
+    assert.equal(doc?.operations.length, 1);
+    assert.deepEqual((await fx.state.readTrustedAttempt('71')).stageIdentity, fx.trusted.stageIdentity);
+    await assert.rejects(fs.stat(publication), { code: 'ENOENT' });
+  });
+}
 
 test('перепривязка готовит движок и сразу возвращает остановку или ворота арбитру', async (t) => {
   for (const gate of [false, true]) {
