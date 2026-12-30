@@ -51,6 +51,43 @@ func TestStopOwnedTree(t *testing.T) {
 	t.Logf("своя сессия подтверждённо остановлена за %s, соседняя жива", time.Since(start))
 }
 
+// TestLeaderReaped отделяет видимое состояние Z от исчезновения лидера после wait.
+// Процесс остаётся дочерним до явного сбора, поэтому проверка не зависит от окна exec.
+func TestLeaderReaped(t *testing.T) {
+	target := startTestTree(t, "held")
+	owner, err := CaptureTree(target.pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := target.permit.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		current, err := readIdentity(target.pid, owner.Leader.Boot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.State == "Z" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("дочерний процесс не дошёл до состояния Z")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	early := leaderReaped(owner.Leader)
+	target.wait(t)
+	if early {
+		t.Error("одного состояния Z недостаточно для остановки сессии")
+	}
+	if !leaderReaped(owner.Leader) {
+		t.Error("после Wait лидер должен исчезнуть")
+	}
+}
+
 func TestStopAfterLeaderExit(t *testing.T) {
 	target := startTestTree(t, "leader-exits")
 	neighbor := startTestTree(t, "running")

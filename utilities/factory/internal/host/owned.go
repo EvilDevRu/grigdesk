@@ -127,7 +127,7 @@ func runOwnedProcess(ctx context.Context, spec Process) (ProcessResult, error) {
 	wait := make(chan error, 1)
 	go func() { wait <- cmd.Wait() }()
 	watched, finishWatch := watchProcessActivity(ctx, spec)
-	tree, waitErr, stopCause, closed := awaitOwned(watched, cmd.Process.Pid, owner, wait)
+	tree, waitErr, stopCause, closed := awaitOwned(watched, owner, wait)
 	finishWatch()
 	if !closed {
 		return ProcessResult{RC: 75}, tree
@@ -174,10 +174,18 @@ func preparePermit(spec Process) ([]byte, error) {
 	return append([]byte{1}, wire...), nil
 }
 
+// При exec из другого потока Linux может на мгновение показать лидера в состоянии Z.
+// В это окно StopTree мог прервать уже запущенный хук. Wait собирает лидера до закрытия
+// потоков, поэтому для досрочной уборки потомков дожидаемся исчезновения записи процесса.
+func leaderReaped(leader ProcessIdentity) bool {
+	_, err := readIdentity(leader.PID, leader.Boot)
+	return errors.Is(err, errNoProcess)
+}
+
 // awaitOwned проверяет сессию даже после раннего выхода лидера.
 // При отмене ожидание исторического wait не задерживает TERM участникам.
 func awaitOwned(
-	ctx context.Context, pid int, owner TreeOwner, wait <-chan error,
+	ctx context.Context, owner TreeOwner, wait <-chan error,
 ) (treeErr, waitErr, stopCause error, streamsClosed bool) {
 	ticker := time.NewTicker(30 * time.Millisecond)
 	defer ticker.Stop()
@@ -196,8 +204,7 @@ selectLoop:
 			if err == nil && len(current) > 0 {
 				owner.Members = current
 			}
-			leader, err := readIdentity(pid, owner.Leader.Boot)
-			if errors.Is(err, errNoProcess) || (err == nil && leader.State == "Z") {
+			if leaderReaped(owner.Leader) {
 				break selectLoop
 			}
 		}
