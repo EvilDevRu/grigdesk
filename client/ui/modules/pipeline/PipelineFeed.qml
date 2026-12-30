@@ -38,8 +38,12 @@ QtObject {
         && (owner.terminal ? owner.state === card.terminal : !card.terminal)
         && !["analyzing", "applying"].includes(discussion?.state)
     readonly property bool canStopFirst: writable && !!closure && !history && card.command === "stop"
-    readonly property bool analyzing: tab === "arbiter" && !history
-        && ["analyzing", "applying"].includes(discussion?.state)
+    readonly property bool reviewActive: ["analyzing", "applying"].includes(discussion?.state)
+    // Завершение разбора не обязано менять курсор. На вкладке результата
+    // дочитываем начатую операцию, даже если в очереди она уже завершена.
+    readonly property bool reviewOnResult: tab === "result" && arbiter && following && !history
+        && (reviewActive || !!owner?.arbitrating)
+    readonly property bool analyzing: !history && reviewActive && (tab === "arbiter" || reviewOnResult)
     readonly property string tab: selectedTab || (arbiter && following ? "arbiter" : "result")
     readonly property bool pending: !following
         && ["pending", "idle", "skip", "skipped"].includes(node?.status)
@@ -197,7 +201,7 @@ QtObject {
                 || card.live && tab === "result" && following) {
             activity.load(address("journal"), true)
         }
-        if (tab === "arbiter" && (!history || force || !discussion || conversation.error)) {
+        if (reviewOnResult || tab === "arbiter" && (!history || force || !discussion || conversation.error)) {
             loadDiscussion()
         }
         if (tab === "runners") {

@@ -42,10 +42,10 @@ missing comments means the agent received the ticket without them.
 2. Confirm and open Pipelines. Choose the attempt card.
 3. Follow the current stage: blue runs, green passed, yellow awaits a human, red failed.
    Open a node by click, Enter or Space.
-4. At a stop, read its document, checks and reason. Respond through the gate or stop analysis.
-   Executor-environment refusal means the agent proved the environment blocks the stage, such as a sandbox
-   unable to write Git metadata, and the engine avoided futile retries.
-   Change executor on the Executors tab or repair the environment, then use Go here with an explanation.
+4. At a stop, read the stage document, checks and reason.
+   If the [arbiter](gates.md) is already reviewing the stop or applying a decision, wait for the result.
+   An execution environment failure means a restriction is blocking the stage.
+   If manual intervention is needed, fix the environment or change the executor on the Executors tab.
 5. For rework, use the offered transition or Go here and check which results will be recalculated.
    Leave the explanation empty when returning to a command node.
    Updating and restarting the server keeps an open attempt on its previous engine.

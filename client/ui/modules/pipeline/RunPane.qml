@@ -43,7 +43,9 @@ ColumnLayout {
         || proposals.find(option => option.recommended) || proposals[0] || null
     readonly property var targets: discussion?.capabilities?.targets || []
     readonly property var destination: targets.find(item => item.node === proposal?.action?.targetNode)
-    readonly property bool busy: ["analyzing", "applying"].includes(discussion?.state)
+    readonly property bool busy: feed.reviewActive
+    readonly property string reviewStatus: !feed.history && (busy || (feed.arbiter && row?.arbitrating))
+        ? discussion?.state === "applying" ? labels.pipeApplying : labels.pipeAnalyzing : ""
     readonly property bool reviewScheduled: !!discussion?.nextAutoReview && discuss && !row?.manual
         && feed.following && feed.tab === "arbiter"
     readonly property var retry: feed.gate ? card?.gateRetry : card?.stall?.arbiterRetry

@@ -12,7 +12,8 @@ RunScroll {
     readonly property var stall: feed.history ? null : feed.card?.stall
     readonly property var stageNode: feed.card?.nodes.find(item => item.id === (doc?.node || stall?.node))
     readonly property string stageName: stageNode?.label || doc?.node || feed.current?.label || ""
-    readonly property string hint: stall?.hint || (!stall?.detail ? stall?.comment : "") || ""
+    readonly property string hint: pane.reviewStatus || pane.reviewPending
+        ? "" : stall?.hint || (!stall?.detail ? stall?.comment : "") || ""
     readonly property var review: fmt.reviewText(stall, doc, hint)
     readonly property string issue: fmt.stopTitle(stall)
     readonly property string context: [stall?.owner === "environment"
@@ -86,6 +87,7 @@ RunScroll {
                 : page.issue || page.labels.pipeStopped
         }
         RunText {
+            objectName: "pipeline-issue-hint"
             visible: !!text
             text: page.hint
             font.pixelSize: page.pane.condensed ? Skin.text.label : Skin.text.compactTitle

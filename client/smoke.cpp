@@ -3347,7 +3347,7 @@ private slots:
                 "stall":{"node":"tests","stage":"TESTS","arbitrable":true,"outcome":"failed",
                     "owner":"environment","since":"2026-01-21T11:24:00Z",
                     "title":"TESTS — не удалось записать файлы тестов",
-                    "hint":"Не удалось создать каталог для тестов. Папка доступна только для чтения.",
+                    "hint":"Для повтора выберите «Перейти сюда».",
                     "detail":"Рабочая папка доступна только для чтения."}
             })";
         };
@@ -3478,6 +3478,8 @@ private slots:
         QCOMPARE(posted.size(), 3);
 
         QTRY_VERIFY(item("pipeline-stop-arbiter") && item("pipeline-stop-arbiter")->isVisible());
+        QTRY_VERIFY(item("pipeline-issue-hint") && !item("pipeline-issue-hint")->isVisible());
+        QTRY_VERIFY(item("pipeline-technical") && item("pipeline-technical")->isVisible());
         QTRY_VERIFY(!item("pipeline-footer")->isVisible());
         QTRY_VERIFY(item("pipeline-step-tests")->property("active").toBool());
         QTRY_VERIFY(itemBounds("pipeline-diagram").contains(itemBounds("pipeline-step-tests")));
@@ -3485,7 +3487,13 @@ private slots:
         window->resize(1920, 1080);
         QTRY_VERIFY(item("pipeline-models")->isVisible());
         QTRY_VERIFY(!item("pipeline-step-review-caption")->property("truncated").toBool());
+        QVERIFY(!item("pipeline-issue-hint")->isVisible());
         snapshot("pipeline-analyzing");
+        click("pipeline-tab-result");
+        QTRY_VERIFY(item("pipeline-result")
+            && item("pipeline-result")->property("hint").toString() == "Арбитр разбирает сбой");
+        click("pipeline-tab-arbiter");
+        QTRY_VERIFY(item("pipeline-stop-arbiter") && item("pipeline-stop-arbiter")->isVisible());
         click("pipeline-stop-arbiter");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         reads[conversation].replace("\"one\"", "\"two\"");
@@ -3499,6 +3507,33 @@ private slots:
         QCOMPARE(stopped.size(), 1);
         QTRY_VERIFY(item("pipeline-action-start") && item("pipeline-action-start")->isEnabled());
         QTRY_VERIFY(!item("pipeline-stop-arbiter")->isVisible());
+        QTRY_VERIFY(item("pipeline-issue-hint")->isVisible());
+        QVERIFY(item("pipeline-issue-hint")->property("text").toString().contains("Перейти сюда"));
+
+        analyzing();
+        reads[conversation].replace("\"analyzing\"", "\"applying\"");
+        reads[conversation].replace("\"kind\":\"start\"", "\"kind\":\"apply\"");
+        reads[current].replace("\"analyzing\"", "\"applying\"");
+        fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        QTRY_VERIFY(item("pipeline-review-title")
+            && item("pipeline-review-title")->property("text").toString() == "Применяется решение");
+        QVERIFY(!item("pipeline-issue-hint")->isVisible());
+        QVERIFY(item("pipeline-technical")->isVisible());
+
+        // Если меняется только состояние разбора, ревизия графа прежняя.
+        // «Результат» должен вернуть ручную подсказку и увидеть новый разбор без перехода на другую вкладку.
+        click("pipeline-tab-result");
+        QTRY_VERIFY(item("pipeline-result")
+            && item("pipeline-result")->property("hint").toString() == "Применяется решение");
+        reads["/api/tasks"] = initialQueue;
+        reads[current].replace("\"applying\"", "\"interrupted\"");
+        reads[conversation].replace("\"applying\"", "\"interrupted\"");
+        reads[conversation].replace("\"running\"", "\"failed\",\"error\":\"cancelled\"");
+        fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        QTRY_VERIFY(item("pipeline-result")->property("hint").toString().contains("Перейти сюда"));
+        analyzing();
+        fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        QTRY_COMPARE(item("pipeline-result")->property("hint").toString(), "Арбитр разбирает сбой");
     }
 
     /**

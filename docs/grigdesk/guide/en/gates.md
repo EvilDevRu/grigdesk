@@ -101,6 +101,8 @@ remain available at the bottom.
 
 If the arbiter is waiting for your decision, open the conversation and answer its question.
 
+While the arbiter is reviewing a stop or applying a decision, you can open the technical
+details without restarting the stage. Wait for the result before taking manual action.
 
 When a skipped stage stops the pipeline, the card shows the stage name and any explanation
 the executor provided. For older attempts, a comment on the card may belong to a previous run.

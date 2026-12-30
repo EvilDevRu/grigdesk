@@ -16,15 +16,14 @@ Rectangle {
     readonly property var destination: pane.destination
     readonly property var command: pane.targets.find(item => item.canRetryUnchanged
         && item.executorKind === "command" && item.node === doc?.node)
-    readonly property bool reviewing: pane.busy && !feed.history
+    readonly property bool reviewing: !!pane.reviewStatus
     readonly property bool inlineButtons: actions.inlineReview && !!actions.main && !reviewing
-    readonly property string title: reviewing ? doc?.state === "applying"
-        ? labels.pipeApplying : labels.pipeAnalyzing : proposal ? labels.pipeProposed : labels.pipeArbiter
+    readonly property string title: pane.reviewStatus || (proposal ? labels.pipeProposed : labels.pipeArbiter)
     readonly property int inset: pane.condensed ? Skin.space.panel : Skin.space.section
 
     width: parent.width
     implicitHeight: body.implicitHeight + 2 * inset
-    visible: !!doc && (reviewing || !!proposal || !!doc.result?.summary || !!problem.text
+    visible: reviewing || !!doc && (!!proposal || !!doc.result?.summary || !!problem.text
         || inlineButtons || pane.apply && !!command)
     color: Qt.alpha(Skin.colors.accent, 0.085)
     radius: Skin.radius.card

@@ -11,6 +11,7 @@ RunScroll {
     readonly property var card: feed.card
     readonly property var verdict: node?.verdict
     readonly property var stall: feed.following ? card?.stall : null
+    readonly property string hint: stall ? pane.reviewStatus || stall.hint || "" : ""
     readonly property bool reasonsListed: !!stall?.comment && stall.outcome === "failed"
         && (verdict?.findings || []).filter(row => row.severity === "blocking")
             .map(row => row.summary).join("\n") === stall.comment
@@ -62,8 +63,8 @@ RunScroll {
             }
             RunText {
                 visible: !!text
-                text: page.reasonsListed ? page.stall.hint || ""
-                    : page.stall?.comment || page.stall?.hint || page.node?.comment || ""
+                text: page.reasonsListed ? page.hint
+                    : page.stall?.comment || page.hint || page.node?.comment || ""
             }
             RunText {
                 visible: !!text && text !== page.stall?.comment
