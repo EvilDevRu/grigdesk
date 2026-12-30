@@ -50,15 +50,31 @@ func (s Store) PauseStage(task, id string, expected StageSnapshot, reason string
 	return ledger.append(dir, event, true, publishFile)
 }
 
-// StageResults строит строки evidence из подтверждённой цепочки.
-// Содержимое пользовательской проекции не входит в этот список.
+type GateDecision struct {
+	Status, Comment string
+}
+
+type StageHistory struct {
+	Results []string
+	Gates   map[string]GateDecision
+}
+
+// StageResults оставляет исторический список исходов для читателей журнала.
+// Исполнители получают его вместе с решениями на ту же ревизию через ReadStageHistory.
 func (s Store) StageResults(task, id string) ([]string, error) {
+	history, err := s.ReadStageHistory(task, id, "")
+	return history.Results, err
+}
+
+// ReadStageHistory проверяет цепочку один раз для обеих частей контекста.
+// Смена головы между выбором узла и подготовкой его задания отменяет чтение.
+func (s Store) ReadStageHistory(task, id, expectedHead string) (StageHistory, error) {
 	if !attemptPattern.MatchString(id) {
-		return nil, fmt.Errorf("stage: нужна точная попытка")
+		return StageHistory{}, fmt.Errorf("stage: нужна точная попытка")
 	}
 	t, err := s.openTask(task, false)
 	if err != nil {
-		return nil, err
+		return StageHistory{}, err
 	}
 	defer t.close()
 	ledger, dir, err := t.loadStage(task, id, false)
@@ -66,16 +82,49 @@ func (s Store) StageResults(task, id string) ([]string, error) {
 		defer dir.Close()
 	}
 	if err != nil {
-		return nil, err
+		return StageHistory{}, err
 	}
-	var result []string
-	for i, event := range ledger.events {
-		outcome := stringField(event.Data, "outcome")
+	if expectedHead != "" && ledger.snapshot().HeadEventHash != expectedHead {
+		return StageHistory{}, fmt.Errorf("%w: FACTORY_ERROR=stale_stage", ErrConflict)
+	}
+	return stageHistory(ledger.events), nil
+}
+
+// История сохраняет все визиты. Для действующих решений учитываем только выполненные
+// возвраты: при остановке по лимиту дуга записана, но её сброс ещё не произошёл.
+// Отказ сам может вернуть маршрут за ворота, поэтому он заменяет прежнее решение после сброса.
+func stageHistory(events []StageEvent) StageHistory {
+	history := StageHistory{Gates: make(map[string]GateDecision)}
+	for i, event := range events {
+		row := event.Data
+		node, outcome := stringField(row, "node"), stringField(row, "outcome")
 		if i > 0 && outcome != "" {
-			result = append(result, stringField(event.Data, "node")+":"+outcome+":"+strconv.Itoa(i))
+			history.Results = append(history.Results, node+":"+outcome+":"+strconv.Itoa(i))
+		}
+		if row["kind"] == "pause" {
+			delete(history.Gates, node)
+		}
+		for _, raw := range event.ResetNodes() {
+			id, _ := raw.(string)
+			delete(history.Gates, id)
+		}
+		before := objectField(row, "before")
+		if row["kind"] == "commit" && before["state"] == "paused" &&
+			before["pauseReason"] == "human gate: "+node && (outcome == "approved" || outcome == "rejected") {
+			history.Gates[node] = GateDecision{Status: outcome, Comment: stringField(row, "reason")}
 		}
 	}
-	return result, nil
+	return history
+}
+
+// ResetNodes отделяет реально пройденную дугу от остановленной сторожем.
+// Контекст исполнителя и витрина сбрасывают решения одного и того же набора узлов.
+func (e StageEvent) ResetNodes() []any {
+	if objectField(e.Data, "after")["state"] != "ready" {
+		return nil
+	}
+	reset, _ := objectField(e.Data, "action")["reset"].([]any)
+	return reset
 }
 
 // ReadStageTail возвращает последний event только для заново подтверждённого head.

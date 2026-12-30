@@ -245,7 +245,7 @@
 - [ttNNNN.pipeline — призраки](legacy-pipeline-artifacts.md)
 - [VERIFY встал «ESLint не стартовал: No files matching the pattern» = в diff удалённый файл, статика линтовала его](eslint-deleted-file-filter.md)
 - [VERIFY дважды вернул исправную сборку: помощник теста ушёл в Pest как тест](verify-test-helper-targets.md)
-- [Где конвейер спрашивает человека — подробный контракт](human-gates.md)
+- [Ворота, действующее решение после возврата и ручное согласование](human-gates.md)
 - [История. Схема конвейера — подробный контракт](graph-rendering.md)
 - [Маршруты: авторинг, проверка и публикация](route-editor.md) — оба источника,
   файловая проверка, восстановление каталога из ревизии и квитанции.

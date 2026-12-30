@@ -101,6 +101,11 @@ remain available at the bottom.
 
 If the arbiter is waiting for your decision, open the conversation and answer its question.
 
+
+Retrying publication alone keeps the existing acceptance decision. Returning to a review
+that resets the acceptance gate requires a new decision. Check what was already published
+before retrying.
+
 When retries run out without a submission, the card shows the stage and the saved reason.
 For new attempts, it shows how many launches exited with code 0 without an accepted
 `stage-result`. Codex receives the submission command on every launch. A message

@@ -38,6 +38,10 @@ func recoverAttempt(ctx context.Context, input DecisionRequest, previous state.A
 	if err != nil || catalog.Routes[input.Route] == "" {
 		return 78, fmt.Errorf("маршрут восстановления недоступен в текущем каталоге")
 	}
+	e.bundle, err = reader.ReadRoute(input.Route, catalog.Routes[input.Route])
+	if err != nil {
+		return 78, err
+	}
 	if workspace.Mode == "shared" {
 		pending := state.Attempt{Task: input.Task, Profile: input.Profile, ID: "pending"}
 		if err := input.Store.SharedLease(pending, workspace.Resources, "reserve"); err != nil {
@@ -79,6 +83,7 @@ func (e execution) projectRecovery() error {
 		{Key: "QUEUE_DISPATCH_ID", Value: ""}, {Key: "ORCH_PID", Value: ""},
 		{Key: "RUNNER_OVERRIDE_PRIMARY", Value: e.attempt.RunnerPrimaryOverride},
 	}
+	fields = append(fields, e.initialGates()...)
 	return e.project(fields...)
 }
 
@@ -184,6 +189,7 @@ func (e execution) projectCommitted(cursor state.StageSnapshot) error {
 		return fmt.Errorf("pending transition: нет проекции узла")
 	}
 	fields := []state.ProjectionField{{Key: key, Value: outcome}}
+	fields = append(fields, e.resetGates(tail.ResetNodes())...)
 	if cursor.State == "stopped" && cursor.Stop != "done" {
 		fields = append(fields, state.ProjectionField{Key: "STALLED_HUMAN", Value: "1"})
 	}

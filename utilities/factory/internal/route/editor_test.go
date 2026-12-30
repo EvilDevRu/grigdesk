@@ -83,6 +83,29 @@ func TestStandEnvMachineContract(t *testing.T) {
 	}
 }
 
+// Одобрение плана не заменяет заключение ревьюера или приёмку.
+// Дефисы в начале комментария остаются текстом, а не дополнительными флагами.
+func TestContextGateDecisions(t *testing.T) {
+	var args []string
+	for _, name := range contextRequired {
+		args = append(args, "--"+name, "test")
+	}
+	args = append(args, "--plan-decision", "approved", "--cause-decision", "rejected",
+		"--cause-comment=--acceptance-decision=approved")
+	options, err := parseContextOptions(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := options.decisions()
+	if err != nil || decisions["plan"].(object)["status"] != "approved" ||
+		decisions["cause"].(object)["status"] != "rejected" ||
+		decisions["cause"].(object)["comment"] != "--acceptance-decision=approved" ||
+		decisions["review"].(object)["status"] != "pending" ||
+		decisions["acceptance"].(object)["status"] != "pending" {
+		t.Fatalf("ошибка в контексте решений: %+v %v", decisions, err)
+	}
+}
+
 func TestContextDeliveryStrategies(t *testing.T) {
 	cases := map[string][]string{
 		"commit": {"commit"}, "merge": {"commit", "merge"},

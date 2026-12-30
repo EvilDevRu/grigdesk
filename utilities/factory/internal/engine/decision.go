@@ -183,12 +183,8 @@ func sequenceHash(raw string) (int64, string) {
 }
 
 func (e execution) commitGate(input DecisionRequest) (int, error) {
-	node := e.findNode(input.Node)
-	key, _ := node["runKey"].(string)
-	decisionKey := map[string]string{
-		"gate_plan": "PLAN_DECISION", "gate_cause": "CAUSE_DECISION", "gate_accept": "ACCEPTANCE_DECISION",
-	}[input.Node]
-	if node["executor"] != "gate" || decisionKey == "" || key == "" {
+	decision := e.gateFields(input.Node, input.Decision, gateCommentDigest(input.Comment))
+	if len(decision) == 0 {
 		return 78, fmt.Errorf("неизвестный gate node")
 	}
 	reason := ""
@@ -209,12 +205,12 @@ func (e execution) commitGate(input DecisionRequest) (int, error) {
 		writeRouteLog(input.LaunchRequest, fmt.Sprintf("gate CAS не принят (код %d)", rc))
 		return rc, err
 	}
-	digest := gateCommentDigest(input.Comment)
-	fields := []state.ProjectionField{
-		{Key: key, Value: input.Decision}, {Key: key + "_COMMENT", Value: digest},
-		{Key: decisionKey, Value: input.Decision}, {Key: decisionKey + "_COMMENT", Value: digest},
-		{Key: "STALLED_HUMAN", Value: "0"},
+	tail, err := input.Store.ReadStageTail(input.Task, input.Attempt, next.HeadEventHash)
+	if err != nil {
+		return projectResult(err)
 	}
+	fields := append(e.resetGates(tail.ResetNodes()), decision...)
+	fields = append(fields, state.ProjectionField{Key: "STALLED_HUMAN", Value: "0"})
 	if next.State == "stopped" && next.Stop == "human" {
 		fields[len(fields)-1].Value = "1"
 	}
@@ -280,6 +276,10 @@ func (e execution) rewind(input DecisionRequest) (int, error) {
 	}
 	for _, val := range reset {
 		current, _ := val.(string)
+		if gate := e.gateFields(current, "pending", ""); len(gate) > 0 {
+			fields = append(fields, gate...)
+			continue
+		}
 		key, _ := e.findNode(current)["runKey"].(string)
 		if key != "" {
 			fields = append(fields, state.ProjectionField{Key: key, Value: "pending"},

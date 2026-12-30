@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -295,6 +296,57 @@ func TestCheckPinnedAttemptDarwin(t *testing.T) {
 	}
 	if after, err := f.store.ReadStage(testTask, attempt); err != nil || after != before {
 		t.Fatalf("предпроверка изменила курсор: %+v %v", after, err)
+	}
+}
+
+// Новая попытка сбрасывает витрину прошлого запуска. Повторный вход на проверку
+// снимает актуальность отказа, при этом весь ход согласования остаётся в истории.
+func TestGateDecisionReset(t *testing.T) {
+	f := newRouteFixture(t, false)
+	f.write(t, filepath.Join(f.store.StateDir, "t"+testTask+".pipeline"),
+		"GATE_ACCEPT=approved\nACCEPTANCE_DECISION=approved\nACCEPTANCE_DECISION_COMMENT=old\n")
+	f.expectStart(t, true)
+	id := f.attempt(t)
+	assertCleared := func(status string) {
+		t.Helper()
+		view := f.projection(t)
+		if view["GATE_ACCEPT"] != status || view["ACCEPTANCE_DECISION"] != "pending" ||
+			view["GATE_ACCEPT_COMMENT"] != "" || view["ACCEPTANCE_DECISION_COMMENT"] != "" {
+			t.Fatalf("прежнее решение осталось в проекции: %+v", view)
+		}
+	}
+	assertCleared("pending")
+	if rc, out := f.run(t, "resume", "--attempt", id); rc != 0 {
+		t.Fatalf("вход на ворота: rc=%d %s", rc, out)
+	}
+	assertCleared("waiting")
+	before, err := f.store.ReadStage(testTask, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc, out := f.run(t, "gate", gateOptions(id, gateExact(t, f, id), "rejected")...); rc != 0 {
+		t.Fatalf("отказ на воротах: rc=%d %s", rc, out)
+	}
+	rejected := f.assertGateCommit(t, id, before, "rejected")
+	_, err = f.store.ReadStageHistory(testTask, id, before.HeadEventHash)
+	if !errors.Is(err, state.ErrConflict) {
+		t.Fatalf("устаревший контекст принят: %v", err)
+	}
+	history, err := f.store.ReadStageHistory(testTask, id, rejected.HeadEventHash)
+	want := state.GateDecision{Status: "rejected", Comment: "Сохранилось решение rejected"}
+	if err != nil || history.Gates["gate_accept"] != want {
+		t.Fatalf("нет отказа в контексте: %+v %v", history, err)
+	}
+	exact := fmt.Sprintf("%d:%s", rejected.Sequence, rejected.HeadEventHash)
+	rc, out := f.run(t, "goto", "--attempt", id, "--node", "verify",
+		"--expected-stage", exact, "--reason", state.EmptyHumanRewindReason)
+	if rc != 0 {
+		t.Fatalf("возврат на проверку: rc=%d %s", rc, out)
+	}
+	assertCleared("pending")
+	rewound, err := f.store.ReadStageHistory(testTask, id, "")
+	if err != nil || len(rewound.Gates) != 0 || !slices.Equal(history.Results, rewound.Results) {
+		t.Fatalf("неверный сброс отказа: %+v %v", rewound, err)
 	}
 }
 

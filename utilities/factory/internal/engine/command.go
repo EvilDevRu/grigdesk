@@ -216,12 +216,20 @@ func (e execution) contextArgs(cursor state.StageSnapshot, key string, bootstrap
 		args = append(args, "--delivery-target", target)
 	}
 	if !bootstrap {
-		results, err := e.request.Store.StageResults(a.Task, a.ID)
+		history, err := e.request.Store.ReadStageHistory(a.Task, a.ID, cursor.HeadEventHash)
 		if err != nil {
 			return nil, err
 		}
-		for _, result := range results {
+		for _, result := range history.Results {
 			args = append(args, "--stage-result", result)
+		}
+		for id, decision := range history.Gates {
+			name := gateNames[id]
+			if name == "" || e.findNode(id)["executor"] != "gate" {
+				continue
+			}
+			args = append(args, "--"+name+"-decision", decision.Status,
+				"--"+name+"-comment="+gateCommentDigest(decision.Comment))
 		}
 	}
 	if filepath.Clean(e.request.Store.StateDir) != e.request.Store.StateDir {

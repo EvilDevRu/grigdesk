@@ -496,7 +496,10 @@ test('HTTP launch сохраняет ворота после закрытия и
 
   await fs.writeFile(path.join(root, 'release-command'), '');
 
-  const waiting = await expectAttempt(fx.adapter, (snapshot) => snapshot.cursor?.node === 'gate_accept');
+  // Сначала движок переводит курсор на ворота, затем записывает паузу с новой версией.
+  // Сравниваем состояние после перезапуска с той версией, на которой можно принять решение.
+  const waiting = await expectAttempt(fx.adapter, (snapshot) =>
+    snapshot.cursor?.node === 'gate_accept' && snapshot.cursor.state === 'paused');
 
   assert.equal(waiting.attempt, attempt);
   await first.close();

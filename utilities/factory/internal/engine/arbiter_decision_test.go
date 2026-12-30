@@ -43,6 +43,10 @@ func TestArbiterGate(t *testing.T) {
 	if err != nil || event.Data["actor"] != state.ArbiterActor || event.Data["outcome"] != "approved" {
 		t.Fatalf("потерян автор ворот: %+v %v", event.Data, err)
 	}
+	history, err := f.store.ReadStageHistory(testTask, id, stage.HeadEventHash)
+	if err != nil || history.Gates["gate_accept"].Status != "approved" {
+		t.Fatalf("потеряно решение арбитра в контексте: %+v %v", history, err)
+	}
 }
 
 // TestArbiterRewindInstruction проверяет доставку и авторство решения до самого промпта.

@@ -261,6 +261,7 @@ func (e *execution) prepare(ctx context.Context) (int, error) {
 	}
 	if r.Mode == "start" {
 		fields = append(fields, state.ProjectionField{Key: "RESULT", Value: ""})
+		fields = append(fields, e.initialGates()...)
 	}
 	if err := e.project(fields...); err != nil {
 		return 78, err

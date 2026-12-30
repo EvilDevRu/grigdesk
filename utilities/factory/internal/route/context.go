@@ -32,13 +32,14 @@ var (
 		"frontend-port", "api-port", "service-host", "scope-file", "transaction-id", "instrumentation-phase",
 		"diagnosis-kind", "diagnosis-signal", "event-count", "findings-ledger-file", "findings-ledger-json",
 		"loop-state-json", "loop-max-rounds", "selected-by", "cause-decision", "cause-comment",
-		"review-decision", "review-comment", "acceptance-decision", "acceptance-comment",
-		"delivery-strategy", "delivery-mode"}
+		"plan-decision", "plan-comment", "review-decision", "review-comment",
+		"acceptance-decision", "acceptance-comment", "delivery-strategy", "delivery-mode"}
 	contextChoices = map[string][]string{
 		"instrumentation-phase": {"not-started", "active", "cleaned", "stalled"},
 		"diagnosis-kind":        {"functional", "performance", "data", "integration"},
 		"selected-by":           {"human", "scout", "recovery"},
 		"cause-decision":        {"pending", "approved", "rejected"},
+		"plan-decision":         {"pending", "approved", "rejected"},
 		"review-decision":       {"pending", "approved", "rejected"},
 		"acceptance-decision":   {"pending", "approved", "rejected"},
 		"delivery-mode":         {"publish", "disabled"},
@@ -99,7 +100,8 @@ func parseContextOptions(args []string) (contextOptions, error) {
 		"service-host": {"127.0.0.1"}, "instrumentation-phase": {"not-started"},
 		"diagnosis-kind":   {"functional"},
 		"diagnosis-signal": {"unspecified"}, "event-count": {"0"}, "selected-by": {"human"},
-		"cause-decision": {"pending"}, "review-decision": {"pending"}, "acceptance-decision": {"pending"},
+		"cause-decision": {"pending"}, "plan-decision": {"pending"},
+		"review-decision": {"pending"}, "acceptance-decision": {"pending"},
 		"delivery-mode": {"publish"},
 	}
 	for len(args) != 0 {
@@ -544,11 +546,11 @@ func (o contextOptions) services() (object, error) {
 	return urls, nil
 }
 
-// decisions сохраняет текст решения человека и его статус в отдельных полях.
+// decisions сохраняет решение человека или арбитра и его статус в отдельных полях.
 // Комментарий ограничен допустимым размером для контекста следующего узла.
 func (o contextOptions) decisions() (object, error) {
 	result := object{}
-	for _, name := range []string{"cause", "review", "acceptance"} {
+	for _, name := range []string{"plan", "cause", "review", "acceptance"} {
 		comment, err := contextText(o.value(name+"-comment"), "decision comment", 0, 10000)
 		if err != nil {
 			return nil, err
