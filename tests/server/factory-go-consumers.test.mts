@@ -9,7 +9,9 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
+import { factorySnapshotHash } from '../../server/src/lib/mobile/factoryIdentity.ts';
 import routesModule from '../../server/src/modules/routes/index.ts';
 import { RoutesStore } from '../../server/src/modules/routes/store.ts';
 import { makeDraft } from '../fixtures/routes-editor.mjs';
@@ -500,15 +502,48 @@ test('HTTP launch сохраняет ворота после закрытия и
   await first.close();
 
   const second = await fx.open();
-  const decided = await second.inject({
+  const file = path.join(fx.config.stateDir, 't71.report.md');
+  const headers = { 'accept-encoding': 'gzip' };
+  const expectedMobile = (await second.inject('/api/tasks/71/mobile-state')).json().identity;
+
+  assert.equal(expectedMobile.attempt, attempt);
+  await fs.writeFile(file, 'Отчёт о проверке.\n'.repeat(500));
+
+  const report = await second.inject({
+    url: '/api/tasks/71/doc/report',
+    headers,
+  });
+
+  assert.equal(report.headers['content-encoding'], 'gzip');
+
+  const { text } = JSON.parse(gunzipSync(report.rawPayload).toString('utf8'));
+  const approve = () => second.inject({
     method: 'POST',
     url: '/api/tasks/71/gate/GATE_ACCEPT/approve',
+    headers,
     payload: {
       attempt,
       profile: 'demo-profile',
       comment: 'Одна проверка',
+      expectedMobile,
+      expectedBasis: {
+        name: 'report',
+        hash: factorySnapshotHash(text),
+      },
     },
   });
+
+  await fs.writeFile(file, text + ' ');
+
+  const stale = await approve();
+
+  assert.equal(stale.statusCode, 409, stale.body);
+  assert.equal(stale.json().error, 'state_changed');
+  assert.deepEqual((await fx.adapter.readTrustedAttempt('71')).stageIdentity, waiting.stageIdentity);
+
+  await fs.writeFile(file, text);
+
+  const decided = await approve();
 
   assert.equal(decided.statusCode, 200, decided.body);
   assert.equal(decided.json().value, 'approved', decided.body);
@@ -516,6 +551,10 @@ test('HTTP launch сохраняет ворота после закрытия и
   const terminal = await expectAttempt(fx.adapter, (snapshot) =>
     snapshot.terminal === 'completed' && snapshot.cursor?.stop === 'done');
 
+  const repeated = await approve();
+
+  assert.equal(repeated.statusCode, 409, repeated.body);
+  assert.deepEqual((await fx.adapter.readTrustedAttempt('71')).stageIdentity, terminal.stageIdentity);
   assert.equal(terminal.attempt, attempt);
   assert.equal(terminal.routeHash, waiting.routeHash);
   assert.equal(await fs.readFile(path.join(root, 'command.count'), 'utf8'), '1\n');
@@ -539,9 +578,11 @@ test('HTTP launch сохраняет ворота после закрытия и
 
   const calls = await fs.readFile(spy.callLog, 'utf8');
 
+  const gates = calls.split('\n').filter((line) => line.includes('\t71\tgate\t'));
+
   assert.ok(calls.includes('\t71\tstart\t'), calls);
-  assert.ok(calls.split('\n').some((line) =>
-    line.includes('\t71\tgate\t') && line.includes('\t--commit-only\t')), calls);
+  assert.equal(gates.length, 1, calls);
+  assert.match(gates[0]!, /\t--commit-only\t/u);
   assert.ok(calls.includes('\t71\tresume\t'), calls);
   assert.equal(decided.json().resumed, true, decided.body);
   t.diagnostic(JSON.stringify({

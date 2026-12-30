@@ -205,7 +205,8 @@
 - [Лёгкий маршрут сужал задачу молча: пустые критерии + «уже есть в коде»](light-route-scope-loss.md)
 - [Маршрут встал «код 78» на узле, который отработал = вердикт command-узла не по контракту](command-node-verdict-contract.md)
 - [Модалка этапа переживает сам этап — статус в ней обязан идти за графом](stage-dialog-live-status.md)
-- [Мутации route attempt требуют exact identity](attempt-mutation-identity.md)
+- [Сверка попытки, документа и параметров запуска](attempt-mutation-identity.md) —
+  проверка под блокировкой задачи при включённом сжатии HTTP-ответов.
 - [Одна остановка, два разных DTO: stall в сводке и stall в графе — не одно и то же](stall-summary-and-graph-contracts.md)
 - [Осторожно: проверки окружения гоняются в песочнице с урезанным PATH и сетью](sandbox-environment-checks.md)
 - [Отказы человека на приёмке шли с маршрутов, где стенд после сборки не открывал никто](sandbox-acceptance-review.md)

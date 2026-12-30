@@ -12,6 +12,7 @@ import { AuthStore } from '../../../server/src/lib/authStore.ts';
 import factoryModule from '../../../server/src/modules/factory/index.ts';
 import { RoutesStore } from '../../../server/src/modules/routes/store.ts';
 import authPlugin from '../../../server/src/plugins/auth.ts';
+import httpCompressionPlugin from '../../../server/src/plugins/httpCompression.ts';
 import type { RouteConfig } from '../../../server/src/lib/factoryRouteCli.ts';
 
 const requireFromServer = createRequire(new URL('../../../server/package.json', import.meta.url));
@@ -152,6 +153,8 @@ fi
    */
   const open = async (overrides: Partial<RouteConfig> = {}, auth?: { cliToken: string }) => {
     const app = Fastify({ logger: false });
+
+    await app.register(httpCompressionPlugin, { enabled: true });
 
     if (auth) {
       const authStore = new AuthStore({

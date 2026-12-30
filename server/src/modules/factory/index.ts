@@ -44,6 +44,7 @@ import os from 'node:os';
 
 import { config as runtimeConfig } from '../../config.ts';
 import { dataPath } from '../../../../shared/runtime/dataHome.ts';
+import { readContainedText } from '../../../../shared/node/readContainedText.ts';
 import { rejectPendingRuntimeMigration, unpinFactoryRuntimeAttempt } from '../../lib/factoryRuntimePins.ts';
 import {
   factoryMobileIdentity, factoryPreludeIdentity, factorySnapshotHash, sameFactoryIdentity,
@@ -475,17 +476,13 @@ async function factoryModule(
         if (body?.expectedBasis !== undefined) {
           const expected = body.expectedBasis as { name?: unknown; hash?: unknown };
 
-          if (!expected || !['plan', 'report', 'diag'].includes(String(expected.name))) {
+          if (typeof expected?.name !== 'string' || !['plan', 'report', 'diag'].includes(expected.name)) {
             return reply.code(400).send({ error: 'bad_request' });
           }
 
-          const document = await fastify.inject({
-            method: 'GET',
-            url: `/api/tasks/${id}/doc/${expected.name}`,
-            headers: request.headers,
-          });
+          const text = await readStageDocument(id, expected.name);
 
-          if (document.statusCode !== 200 || factorySnapshotHash(document.json().text) !== expected.hash) {
+          if (text === null || factorySnapshotHash(text) !== expected.hash) {
             return reply.code(409).send({
               error: 'state_changed',
               message: 'Основание решения изменилось; прочитайте его заново.',
@@ -493,16 +490,17 @@ async function factoryModule(
           }
         }
         if (body?.expectedLaunch !== undefined) {
-          const options = await fastify.inject({
-            method: 'GET',
-            url: `/api/tasks/${id}/launch-options?${new URLSearchParams({
-              profile: String(body.profile || ''),
-              ...(body.source !== undefined ? { source: String(body.source) } : {}),
-            })}`,
-            headers: request.headers,
+          const options = await readLaunchOptions(id, {
+            profile: String(body.profile || ''),
+            source: body.source === undefined ? undefined : String(body.source),
+            stamp: '1',
+          }).catch((error) => {
+            request.log.warn({ err: error }, 'Не удалось повторно прочитать условия запуска');
+
+            return null;
           });
 
-          if (options.statusCode !== 200 || factorySnapshotHash(options.json()) !== body.expectedLaunch) {
+          if (!options?.stamp || options.stamp !== body.expectedLaunch) {
             return reply.code(409).send({
               error: 'state_changed',
               message: 'Варианты запуска изменились; выберите заново.',
@@ -869,17 +867,39 @@ async function factoryModule(
     return /^\d{1,3}$/.test(round) ? `t${id}.report.r${round}.md` : null;
   }
 
-  fastify.get<FactoryRoute>('/api/tasks/:id/doc/:name', async (request, reply) => {
-    const id = String(request.params.id).replace(/[^0-9]/g, '');
-    const name = String(request.params.name);
-    const file = STAGE_DOCS[name];
-    if (!id || !file) return reply.code(400).send({ error: 'bad_doc' });
+  /**
+   * Карточка и сверка под блокировкой читают один и тот же исходный текст.
+   * Заголовки клиента и сжатие HTTP-ответа не участвуют в вычислении отпечатка.
+   */
+  async function readStageDocument(task: string, name: string, contained = false): Promise<string | null> {
+    const id = task.replace(/[^0-9]/g, '');
+
+    if (!id || !Object.hasOwn(STAGE_DOCS, name)) {
+      return null;
+    }
+
     try {
       const dir = await factoryState.taskStateDir(id);
-      const target = name === 'report' ? await reportDocFile(dir, id) : `t${id}.${file}`;
-      if (!target) return { text: '' };
-      return { text: await fs.readFile(path.join(dir, target), 'utf8') };
-    } catch { return { text: '' }; }
+      const target = name === 'report' ? await reportDocFile(dir, id) : `t${id}.${STAGE_DOCS[name]}`;
+
+      if (target && contained) {
+        return await readContainedText(dir, target, 1048576);
+      }
+
+      return target ? await fs.readFile(path.join(dir, target), 'utf8') : '';
+    } catch {
+      return '';
+    }
+  }
+
+  fastify.get<FactoryRoute>('/api/tasks/:id/doc/:name', async (request, reply) => {
+    const text = await readStageDocument(String(request.params.id), String(request.params.name));
+
+    if (text === null) {
+      return reply.code(400).send({ error: 'bad_doc' });
+    }
+
+    return { text };
   });
 
   // Список на приёмке читает exact immutable источники, а не устаревающий tN.deferred.md.
@@ -2458,32 +2478,36 @@ async function factoryModule(
     return result;
   }
 
-  // Чем заполнять модалку запуска: профиль и маршруты только опубликованного каталога.
-  // Отсутствие/повреждение каталога — fail closed, а не выбор другого двигателя.
-  fastify.get<FactoryRoute>('/api/tasks/:id/launch-options', {
-    errorHandler: (error, _request, reply) => {
-      if (error instanceof TrackerError) {
-        return reply.code(error.status).send({ error: error.code, message: error.message });
-      }
+  /**
+   * Форма запуска и сверка перед стартом используют один снимок параметров.
+   * Читаем его заново внутри блокировки задачи, до сериализации и сжатия ответа.
+   */
+  async function readLaunchOptions(
+    task: string, query: FactoryRoute['Querystring'],
+  ): Promise<RouteReply & { stamp?: string }> {
+    const id = task.replace(/[^0-9]/g, '');
+    const failure = (status: number, body: Record<string, unknown>) => ({
+      status,
+      body,
+    });
 
-      return reply.send(error);
-    },
-  }, async (request, reply) => {
-    const id = String(request.params.id).replace(/[^0-9]/g, '');
-    if (!id) return reply.code(400).send({ error: 'bad_task_id' });
+    if (!id) {
+      return failure(400, { error: 'bad_task_id' });
+    }
 
-    const source = taskSource(request.query.source);
+    const source = taskSource(query.source);
 
     if (source !== undefined) {
       await resolveTaskTarget(config, tracker as TrackerFacade | undefined, id, { source });
     }
 
     const installedProfiles = factoryState.discoverProfiles().filter((name) => PROFILE_RE.test(name));
-    const requested = request.query?.profile;
+    const requested = query.profile;
+
     if (requested !== undefined
         && (typeof requested !== 'string' || !PROFILE_RE.test(requested)
           || !installedProfiles.includes(requested))) {
-      return reply.code(400).send({
+      return failure(400, {
         error: 'bad_profile',
         message: 'запрошенный профиль конвейера не установлен',
         profiles: installedProfiles,
@@ -2502,29 +2526,39 @@ async function factoryModule(
         throw error;
       }
 
-      return reply.code(500).send({ error: 'prefs_corrupted', message: error.message });
+      return failure(500, {
+        error: 'prefs_corrupted',
+        message: error.message,
+      });
     }
 
     if (deleted) {
-      return reply.code(409).send({ error: 'tombstoned',
-        message: `Регистрация проекта «${requested}» удалена.` });
+      return failure(409, {
+        error: 'tombstoned',
+        message: `Регистрация проекта «${requested}» удалена.`,
+      });
     }
 
     const archivedIds = new Set([...archivedProjectIds(prefs), ...deletedProjectIds(prefs)]);
+
     if (typeof requested === 'string' && archivedIds.has(requested)) {
-      return reply.code(409).send({
+      return failure(409, {
         error: 'archived',
         message: `Проект «${requested}» в архиве: верните его из архива, чтобы запускать конвейер.`,
       });
     }
+
     // В обычной форме нет смысла предлагать выключенные профили без опубликованного
     // каталога. Если именно такой профиль выбран по умолчанию, оставляем его первым,
     // чтобы показать fail-closed причину и дать переключиться на реально доступный.
     const catalogEntries = await Promise.all(installedProfiles.map(async (name): Promise<[
       string, Awaited<ReturnType<FactoryStateAdapter['catalog']>>,
     ]> => {
-      try { return [name, await factoryState.catalog(name)]; }
-      catch { return [name, null]; }
+      try {
+        return [name, await factoryState.catalog(name)];
+      } catch {
+        return [name, null];
+      }
     }));
     const catalogs = new Map(catalogEntries);
     const launchableProfiles = installedProfiles
@@ -2537,14 +2571,21 @@ async function factoryModule(
     const profile = suggested && archivedIds.has(suggested)
       ? (launchableProfiles[0] || '')
       : suggested;
-    if (!profile) return reply.code(400).send({ error: 'no_profile', message: 'профиль конвейера не определён' });
+
+    if (!profile) {
+      return failure(400, {
+        error: 'no_profile',
+        message: 'профиль конвейера не определён',
+      });
+    }
     if (!installedProfiles.includes(profile)) {
-      return reply.code(400).send({
+      return failure(400, {
         error: 'bad_profile',
         message: 'профиль конвейера по умолчанию не установлен',
         profiles: installedProfiles,
       });
     }
+
     const profiles = catalogs.get(profile)
       ? launchableProfiles
       : [profile, ...launchableProfiles.filter((name) => name !== profile)];
@@ -2553,29 +2594,37 @@ async function factoryModule(
     const chatDefault = profile === config.factoryProfile;
 
     let registry = null;
-    try { registry = (await factoryState.readRegistry(id)).registry; }
-    catch (err) {
+
+    try {
+      registry = (await factoryState.readRegistry(id)).registry;
+    } catch (err) {
       if (!registryIsMissing(err)) {
-        return reply.code(503).send({
+        return failure(503, {
           error: 'attempt_state_unavailable',
           message: 'Состояние прогона временно недоступно; запуск запрещён до успешного чтения.',
         });
       }
     }
 
-    if (registry && source && request.query.stamp === '1') {
+    if (registry && source && query.stamp === '1') {
       const conflict = await launchSourceConflict(id, source);
 
       if (conflict) {
-        return reply.code(409).send({ error: conflict });
+        return failure(409, { error: conflict });
       }
     }
 
     let trusted = null;
+
     if (registry && hasRouteProjectionIdentity(registry)
         && typeof factoryState.readTrustedAttempt === 'function') {
-      try { trusted = await factoryState.readTrustedAttempt(id, registry); } catch { /* read-only */ }
+      try {
+        trusted = await factoryState.readTrustedAttempt(id, registry);
+      } catch {
+        // Сохраняем режим только для чтения, если журнал не подтвердил попытку.
+      }
     }
+
     // Исполнители не зависят от состояния задачи: каталог установленных адаптеров
     // плюс project primary выбранного профиля как дефолт формы.
     const runners = await listInstalledRunners(config);
@@ -2609,23 +2658,39 @@ async function factoryModule(
       scopeSuggestion: { criteria: [], skip: [] },
       profileContractError: null,
     };
+
     if (body.readOnly) {
+      const pinned = hasRouteProjectionIdentity(registry);
+
       return {
-        ...body,
-        error: hasRouteProjectionIdentity(registry) ? 'attempt_integrity_failed' : 'legacy_task_read_only',
-        message: hasRouteProjectionIdentity(registry)
-          ? 'Проекция прогона не подтверждена trusted control ledger; start/resume запрещён.'
-          : 'Старый реестр доступен только для просмотра; новый start/resume запрещён.',
+        status: null,
+        body: {
+          ...body,
+          error: pinned ? 'attempt_integrity_failed' : 'legacy_task_read_only',
+          message: pinned
+            ? 'Проекция прогона не подтверждена trusted control ledger; start/resume запрещён.'
+            : 'Старый реестр доступен только для просмотра; новый start/resume запрещён.',
+        },
       };
     }
 
     const catalog = catalogs.get(profile);
+
     if (!catalog) {
-      return { ...body, error: 'no_catalog', message: 'каталог маршрутов профиля не опубликован — публикует его человек из «Маршрутов»' };
+      return {
+        status: null,
+        body: {
+          ...body,
+          error: 'no_catalog',
+          message: 'каталог маршрутов профиля не опубликован — публикует его человек из «Маршрутов»',
+        },
+      };
     }
+
     const routes = catalog.routes;
     let launchProfile = null;
     let profileContractError = null;
+
     try {
       launchProfile = await loadFactoryLaunchProfile(config, profile, id);
     } catch (e) {
@@ -2633,6 +2698,7 @@ async function factoryModule(
         ? errorMessage(e)
         : 'profile launch contract недоступен';
     }
+
     const repositories = (launchProfile?.repositories || []).map((repo) => ({
       name: repo.name,
       targetBranch: repo.targetBranch,
@@ -2653,18 +2719,42 @@ async function factoryModule(
       profileContractError,
     };
 
-    // Отпечаток считает тот же сервер, который сравнит его под блокировкой.
-    // Нативный клиент не воспроизводит localeCompare и сериализацию JavaScript.
-    if (request.query.stamp === '1') {
+    // Только готовой форме выдаём отпечаток. Диагностика отсутствия каталога
+    // или неподтверждённой попытки остаётся доступной без права запуска.
+    return {
+      status: null,
+      body: options,
+      stamp: query.stamp === '1' ? factorySnapshotHash(options) : undefined,
+    };
+  }
+
+  // Чем заполнять модалку запуска: профиль и маршруты только опубликованного каталога.
+  // Отсутствие/повреждение каталога — fail closed, а не выбор другого двигателя.
+  fastify.get<FactoryRoute>('/api/tasks/:id/launch-options', {
+    errorHandler: (error, _request, reply) => {
+      if (error instanceof TrackerError) {
+        return reply.code(error.status).send({ error: error.code, message: error.message });
+      }
+
+      return reply.send(error);
+    },
+  }, async (request, reply) => {
+    const { status, body, stamp } = await readLaunchOptions(String(request.params.id), request.query);
+
+    if (status !== null) {
+      return reply.code(status).send(body);
+    }
+
+    if (stamp) {
       reply.header('cache-control', 'no-store');
 
       return {
-        ...options,
-        expectedLaunch: factorySnapshotHash(options),
+        ...body,
+        expectedLaunch: stamp,
       };
     }
 
-    return options;
+    return body;
   });
 
   // Запуск задачи на конвейер через общий вход фабрики.
