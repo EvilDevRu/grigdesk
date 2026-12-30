@@ -36,7 +36,11 @@ export async function resolveReleaseIdentity(input: {
       throw new Error('rehearsal_requires_test_branch');
     }
 
-    return buildReleaseIdentity('release', base, commit);
+    // Установленный 0.2.0 принимает только более новую версию. Пока VERSION ещё равен
+    // опубликованному номеру, следующий patch существует лишь на одноразовых раннерах.
+    const candidate = base === '0.2.0' ? '0.2.1' : base;
+
+    return buildReleaseIdentity('release', candidate, commit);
   }
 
   if (input.channel === 'dev') {

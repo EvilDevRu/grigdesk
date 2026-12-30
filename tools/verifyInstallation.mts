@@ -32,6 +32,11 @@ export interface VerifyInstallationOptions {
   installRoot: string;
   signal?: AbortSignal;
   nativeTools?: NodeJS.ProcessEnv;
+  prepareMigration?(input: {
+    mode: InstallationModeProof['mode'];
+    paths: string[];
+    env: NodeJS.ProcessEnv;
+  }): Promise<string>;
   onScopeState?(state: VerificationScopeState): void;
 }
 
@@ -413,9 +418,17 @@ export async function verifyInstallation(directory: string, expectedCommit: stri
 
     const probePort = darwin ? await writeDarwinProbePorts(dataHome) : null;
 
-    await command('sh', [script, '--yes', '--mode', mode, '--root', root,
+    const paths = ['--root', root,
       '--data-home', dataHome, '--user-data', userData, '--bin-dir', binDir,
-      '--applications-dir', appsDir, '--unit-dir', unitDir, '--source-dir', directory],
+      '--applications-dir', appsDir, '--unit-dir', unitDir];
+    const consent = options.prepareMigration
+      ? ['--migrate-to-go', '--expected-current-sha', await options.prepareMigration({
+        mode,
+        paths: [...paths],
+        env: { ...env },
+      })] : [];
+
+    await command('sh', [script, '--yes', '--mode', mode, ...paths, '--source-dir', directory, ...consent],
     {
       env,
       timeout: 20 * 60_000,

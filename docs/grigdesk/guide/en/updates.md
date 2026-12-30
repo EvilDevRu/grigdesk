@@ -46,6 +46,10 @@ installation format, close its window and stop its server first. Pass `--migrate
 to the installer. Unattended migration also requires `--yes --expected-current-sha <sha256>`
 with the checksum of the original `current.json`.
 
+To upgrade from Linux 0.2.0, choose a newer published release and keep your existing
+installation mode. Packages marked `rehearsal` use temporary signing keys and cannot
+upgrade this installation.
+
 Run `grigdesk-ctl server update-status --json` to view the installed version and job.
 The `applied_not_started` state means that the new generation is selected and still
 needs to confirm startup. Open GrigDesk normally. Once Qt loads the interface,

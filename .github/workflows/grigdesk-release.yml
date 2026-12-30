@@ -59,9 +59,11 @@ permissions:
 concurrency:
   group: >-
     ${{ inputs.channel == 'rehearsal' && !inputs.linux && 'grigdesk-rehearsal-desktop' ||
-        inputs.channel == 'rehearsal' && 'grigdesk-rehearsal' || 'grigdesk-release' }}
+        inputs.channel == 'rehearsal' && format('grigdesk-rehearsal-{0}', github.sha) || 'grigdesk-release' }}
   cancel-in-progress: false
-run-name: "${{ inputs.channel }}: ${{ inputs.test_mode }} — ${{ github.ref_name }} №${{ github.run_number }}"
+run-name: >-
+  ${{ inputs.channel }}: ${{ inputs.channel == 'rehearsal' && !inputs.linux && 'desktop' || inputs.test_mode }}
+  — ${{ github.ref_name }} №${{ github.run_number }}
 jobs:
   desktop:
     needs: plan
@@ -376,6 +378,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.artifacts.outputs.artifact-id }}
       public_key: ${{ steps.test_key.outputs.public_key }}
+      legacy_signature: ${{ steps.test_key.outputs.legacy_signature }}
     steps:
       - name: Окружение тестов
         run: |
@@ -463,9 +466,16 @@ jobs:
         run: |
           install -m 600 /dev/null "$RUNNER_TEMP/release-signing.pem"
           printf '%s' "$SIGNING_KEY" > "$RUNNER_TEMP/release-signing.pem"
+      - name: Подписанный индекс Linux 0.2.0
+        if: inputs.channel == 'rehearsal'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.2.0 -R "$GITHUB_REPOSITORY" -p release.json -D "$RUNNER_TEMP/legacy-linux"
       - name: Одноразовая подпись Linux x64
         id: test_key
         if: inputs.channel == 'rehearsal'
+        env:
+          REHEARSAL_LEGACY: 'true'
         run: node tools/ci/rehearsalKey.mts generate
       - name: Описание проверок в подписанном выпуске
         run: node tools/releaseChecks.mts notes release-plan/release-checks.json
@@ -513,7 +523,7 @@ jobs:
       ${{ !cancelled() && needs.build.result == 'success' &&
           (needs.plan.outputs.platforms == 'linux' || needs.plan.outputs.platforms == 'stable-all') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 50
     outputs:
       proof_artifact_id: ${{ steps.proof_upload.outputs.artifact-id }}
     steps:
@@ -547,24 +557,52 @@ jobs:
           merge-multiple: true
       - name: Зависимости проверки
         run: bash tools/ci/provision-ubuntu.sh --disposable-environment
+      - name: Библиотеки для запуска клиента Qt
+        run: bash tools/ci/prepare-release-qt.sh --disposable-environment --runtime-only
+      - name: Опубликованный установщик Linux 0.2.0
+        if: needs.plan.outputs.platforms == 'stable-all'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.0 -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/legacy-linux" \
+            -p release.json -p grigdesk-install -p grigdesk-install.sha256 -p grigdesk-install.sig
+      - name: Переход на Qt с Linux 0.2.0 во всех трёх режимах
+        if: needs.plan.outputs.platforms == 'stable-all'
+        env:
+          LINUX_BUILD_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          REHEARSAL_PUBLIC_KEY: ${{ needs.build.outputs.public_key }}
+          REHEARSAL_LEGACY_SIGNATURE: ${{ needs.build.outputs.legacy_signature }}
+        run: |
+          NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh \
+            tools/ci/verifyQtTransition.mts release-artifacts "$RUNNER_TEMP/legacy-linux"
       - name: Открытый ключ проверочного Linux x64
         if: inputs.channel == 'rehearsal'
         env:
           REHEARSAL_PUBLIC_KEY: ${{ needs.build.outputs.public_key }}
         run: node tools/ci/rehearsalKey.mts install
-      - name: Библиотеки для запуска клиента Qt
-        run: bash tools/ci/prepare-release-qt.sh --disposable-environment --runtime-only
       - name: Проверка готовых пакетов
         run: NODE_TEST_MAX_RSS_MB=4096 NODE_TEST_HEAP_MB=1024 bash tests/run-node-tests-safe.sh tools/verifyRelease.mts release-artifacts
         env:
           GRIGDESK_RELEASE_REQUIRE_PIPELINE_RECEIPT: ${{ needs.plan.outputs.require_pipeline_receipt }}
           GRIGDESK_RELEASE_SOURCE_DIGEST: ${{ needs.plan.outputs.source_digest }}
+          GRIGDESK_GO_LINUX_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          GRIGDESK_GO_SOURCE_RUN_ID: ${{ github.run_id }}
+          GRIGDESK_GO_SOURCE_ATTEMPT: ${{ github.run_attempt }}
+      - name: Локальная подготовка загрузки на сайт без SSH
+        if: inputs.channel == 'rehearsal'
+        env:
+          RELEASE_SITE_PUBLIC_ORIGIN: https://rehearsal.invalid
+        run: |
+          NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh \
+            tools/release-publish.mts "$PWD" --dry-run
       - name: Сохранение результата проверки
         id: proof_upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: grigdesk-verified-${{ github.run_id }}-${{ github.run_attempt }}
-          path: release-artifacts/verified-proof.json
+          path: |
+            release-artifacts/verified-proof.json
+            release-artifacts/qt-transition.json
           if-no-files-found: error
   publish:
     name: Публикация на сайт
@@ -604,6 +642,12 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: release-artifacts
+          merge-multiple: true
+      - name: Квитанция проверки того же артефакта Dev
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.verify.outputs.proof_artifact_id }}
           path: release-artifacts
           merge-multiple: true
       - name: Зависимости публикации

@@ -238,6 +238,11 @@ test('stable: identity берётся прямо из main или соответ
   await assert.rejects(resolveReleaseIdentity({ ...rehearsal, ref: options.ref }));
   await assert.rejects(resolveReleaseIdentity({ ...rehearsal, ref: 'refs/heads/dev' }));
 
+  await writeFile(path.join(root, 'VERSION'), '0.2.0\n');
+  assert.equal((await resolveReleaseIdentity(rehearsal)).version, '0.2.1');
+  assert.equal((await resolveReleaseIdentity(options)).version, '0.2.0');
+  await writeFile(path.join(root, 'VERSION'), '0.1.0\n');
+
   git('tag', 'v0.1.0');
   assert.equal((await resolveReleaseIdentity({ ...options, ref: 'refs/tags/v0.1.0' })).commit, source);
 

@@ -44,7 +44,7 @@ export function requireGoSizeReduction(previous: SizeMeasures, current: SizeMeas
  * Gzip обеих версий читает через stdin одни и те же байты и не кодирует имя
  * или время файла. Замер ведётся счётчиком потока, не хранит архив в памяти.
  */
-async function gzipDownload(file: string): Promise<number> {
+export async function gzipDownload(file: string): Promise<number> {
   const child = spawn('gzip', ['-n', '-6', '-c'], { stdio: ['pipe', 'pipe', 'ignore'] });
   const closed = once(child, 'close');
   let size = 0;

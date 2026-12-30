@@ -79,6 +79,11 @@ Workflow `grigdesk-release.yml` запускается вручную. Отпр�
 Чтение и приёмка build artifact идут по ID. Публичный стабильный выпуск
 продвигается через `grigdesk-promote.yml` после общей проверки всех целей.
 
+До фиксации версии доступна [репетиция всех семи целей с одноразовыми ключами](grigdesk/server/release-workflow-validation.md#репетиция-семи-целей-без-публикации).
+Пакетный выпуск использует версию выше 0.2.0. Перед продвижением проверьте
+в общей описи `qtTransition` и маршрут `official` для перехода с Linux 0.2.0.
+Оба DMG и установщик Windows проходят отдельную приёмку и не входят в шесть загрузок.
+
 Владельцу до первого stable dispatch нужно добавить `RELEASE_SIGNING_KEY`
 в GitHub Environment `platform-candidate`. До stable publish SSH-ключ
 для записи переносится в `RELEASE_SITE_STABLE_KEY` окружения `release-site-stable` для `main`.

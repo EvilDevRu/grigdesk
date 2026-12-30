@@ -31,6 +31,8 @@ def build_qt(work, qt):
     os.environ["PATH"] = str(qt / "bin") + os.pathsep + os.environ["PATH"]
     args = ["cmake", "-S", ROOT / "client", "-B", build, "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_PREFIX_PATH={qt}", "-DGRIGDESK_KSYNTAX=OFF"]
+    if "GRIGDESK_RELEASE_VERSION" in os.environ:
+        args.append("-DGRIGDESK_DESKTOP_VERSION=" + os.environ["GRIGDESK_RELEASE_VERSION"])
     if sys.platform == "win32":
         args.extend(["-DCMAKE_C_COMPILER=gcc", "-DCMAKE_CXX_COMPILER=g++"])
     else:
@@ -187,7 +189,7 @@ def main():
     args = parser.parse_args()
     if sys.platform not in ("win32", "darwin"):
         parser.error("Нужна машина Windows или macOS")
-    version = (ROOT / "VERSION").read_text().strip()
+    version = os.environ.get("GRIGDESK_RELEASE_VERSION", (ROOT / "VERSION").read_text().strip())
     identity = os.environ["GRIGDESK_MAC_IDENTITY"] if sys.platform == "darwin" and args.signed else "-"
     if sys.platform == "darwin" and args.signed and not identity.startswith("Developer ID Application:"):
         parser.error("Нужен Developer ID Application")

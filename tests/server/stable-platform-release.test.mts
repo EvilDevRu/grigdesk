@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { qtTransitionFixture } from '../helpers/qtTransitionFixture.mts';
 import { assertStablePromotionProof } from '../../tools/promoteArtifact.mts';
 
 import {
@@ -94,7 +95,6 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
   const { default: path } = await import('node:path');
   const { canonicalJson } = await import('../../shared/lib/canonicalJson.ts');
   const { sha256, sha256File } = await import('../../shared/node/hash.ts');
-  const { verifyReleaseEnvelope } = await import('../../shared/node/releaseTrust.ts');
   const { offlinePackageFiles, buildStableLinuxZip } = await import('../../tools/linuxOfflinePackage.mts');
   const { buildDeb } = await import('../../tools/buildDeb.mts');
   const { resolveStablePlatformRelease } = await import('../../tools/stablePlatformRelease.mts');
@@ -162,16 +162,12 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
   const nativeRoot = path.join(built.temporary, 'native');
   const output = path.join(built.temporary, 'downloads');
 
+  const receipt = qtTransitionFixture(built.index.latest, built.signer.publicKeyPem);
+
   await fs.mkdir(linuxProof);
+  await fs.writeFile(path.join(linuxProof, 'qt-transition.json'), JSON.stringify(receipt.transition));
   await fs.writeFile(path.join(linuxProof, 'verified-proof.json'), JSON.stringify({
-    version,
-    commit,
-    channel: 'release',
-    signatureValid: true,
-    installerSignatureValid: true,
-    archiveHashesValid: true,
-    inventoriesValid: true,
-    digest: verifyReleaseEnvelope(built.index.latest, built.signer.publicKeyPem),
+    ...receipt.proof,
     publicAssets: await fileRecords(built.directory, stableAssetNames('linux-x64', version)),
   }));
 
@@ -268,7 +264,19 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
   await assert.rejects(fs.stat(output), { code: 'ENOENT' });
   await fs.writeFile(x86Apk, oldX86);
 
+  const transition = path.join(linuxProof, 'qt-transition.json');
+
+  await fs.writeFile(transition, JSON.stringify({
+    ...receipt.transition,
+    target: { ...receipt.transition.target, route: 'rehearsal' },
+  }));
+  await assert.rejects(collectStableAssets(input), /qt_transition_evidence_invalid/u);
+  await fs.writeFile(transition, JSON.stringify(receipt.transition));
+
   const proof = await collectStableAssets(input);
+
+  assert.deepEqual(proof.qtTransition, receipt.transition);
+
   const expected = [
     'grigdesk-install',
     `grigdesk-${version}-linux-x64-offline.zip`,

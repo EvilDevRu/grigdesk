@@ -10,6 +10,7 @@ import { androidManifest } from './ci/androidNative.mts';
 import { rehearsalPublicKey } from './ci/rehearsalKey.mts';
 import { isRehearsalRef } from './release-identity.mts';
 import { prepareGithubRelease } from './prepareGithubRelease.mts';
+import { checkQtInstallation, checkQtTransition, qtTransitionTarget } from './qtReleaseEvidence.mts';
 import { offlinePackageFiles, zipStore } from './linuxOfflinePackage.mts';
 import { certificatePin } from './qtAndroid/artifact.mts';
 import { verifyDistributionArtifacts } from './releaseArtifactVerification.mts';
@@ -213,6 +214,17 @@ export async function collectStableAssets(input: Collection) {
     throw new Error('stable_linux_proof_invalid');
   }
 
+  const { value: qtTransition } = await readProof(input.linuxProof, 'qt-transition.json');
+  const source = {
+    runId: plan.runId,
+    artifactId: input.linuxBuildId,
+    attempt: '1',
+    route: input.rehearsalArmKey ? 'rehearsal' as const : 'official' as const,
+  };
+
+  checkQtInstallation(proof, envelope, publicKeyPem, source);
+  checkQtTransition(qtTransition, qtTransitionTarget(envelope, publicKeyPem, source));
+
   const linuxNames = stableAssetNames('linux-x64', version);
   const records = await checkedFiles(input.linuxBuild, linuxNames, proof.publicAssets);
 
@@ -276,6 +288,7 @@ export async function collectStableAssets(input: Collection) {
       linuxBuildArtifactId: input.linuxBuildId,
       linuxVerifyProofArtifactId: input.linuxProofId,
       linuxManifestDigest: manifestDigest,
+      qtTransition,
       nativeArtifactIds: nativeIds,
     };
 

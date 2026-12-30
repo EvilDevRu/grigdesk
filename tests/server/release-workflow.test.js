@@ -17,7 +17,7 @@ test('RW-1: workflow релиза запускается вручную, соб�
   assert.doesNotMatch(text, /^  push:/m);
   assert.match(await fs.readFile(path.join(repository, 'tools/releaseRecipe.json'), 'utf8'),
     /help-guide\.test\.mts/u);
-  assert.match(text, /group: [^}]*'grigdesk-rehearsal' \|\| 'grigdesk-release'/u);
+  assert.ok(text.includes("format('grigdesk-rehearsal-{0}', github.sha) || 'grigdesk-release'"));
   assert.match(text, /server\/build\/node-runtime\.json/u);
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-server,prepare-build,server'));
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-qt,prepare-build,qt'));
@@ -95,7 +95,10 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   const proofUpload = verify.steps.find((step) => step.id === 'proof_upload');
 
   assert.equal(verify.outputs?.proof_artifact_id, '${{ steps.proof_upload.outputs.artifact-id }}');
-  assert.equal(proofUpload.with.path, 'release-artifacts/verified-proof.json');
+  assert.deepEqual(proofUpload.with.path.trim().split('\n'), [
+    'release-artifacts/verified-proof.json',
+    'release-artifacts/qt-transition.json',
+  ]);
 
   assert.deepEqual(verify.needs, ['plan', 'build']);
   assert.deepEqual(publish.needs, ['plan', 'build', 'verify']);
@@ -172,6 +175,20 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
 
   assert.ok(runtimeStep >= 0 && runtimeStep < checkStep);
   assert.ok(verify.steps[runtimeStep].run.includes(qtPreparation));
+
+  const transition = verify.steps.findIndex((step) => step.run?.includes('verifyQtTransition.mts'));
+  const keyInstall = verify.steps.findIndex((step) => step.run?.includes('rehearsalKey.mts install'));
+
+  assert.ok(runtimeStep < transition && transition < keyInstall && keyInstall < checkStep);
+  assert.equal(verify.steps[transition].if, "needs.plan.outputs.platforms == 'stable-all'");
+  assert.equal(verify.steps[transition].env.LINUX_BUILD_ARTIFACT_ID,
+    '${{ needs.build.outputs.artifact_id }}');
+
+  const preview = verify.steps.find((step) => step.run?.includes('tools/release-publish.mts'));
+
+  assert.equal(preview.if, "inputs.channel == 'rehearsal'");
+  assert.match(preview.run, /--dry-run/u);
+  assert.deepEqual(preview.env, { RELEASE_SITE_PUBLIC_ORIGIN: 'https://rehearsal.invalid' });
 
   const provisioningQt = await fs.readFile(path.join(repository, qtPreparation), 'utf8');
 
@@ -391,7 +408,11 @@ test('PROMOTE-WORKFLOW: продвижение не собирает и не п�
   assert.equal(doc.jobs.promote.steps[0].with.ref, '${{ inputs.commit }}');
 
   const publish = doc.jobs.promote.steps.find((step) => step.name === 'Публикация');
+  const native = doc.jobs.promote.steps.find((step) => step.run?.includes('verifyGoReleaseEvidence.mts'));
 
+  assert.ok(steps.indexOf(native.name) < steps.indexOf('Ключ сайта'));
+  assert.equal(native.env.GRIGDESK_STABLE_PROOF_DIR, publish.env.GRIGDESK_STABLE_PROOF_DIR);
+  assert.match(native.env.GRIGDESK_STABLE_PROOF_DIR, /stable-promotion-proof/u);
   assert.equal(publish.if, '${{ inputs.publish }}');
   assert.ok(workflow.includes('repos/${GITHUB_REPOSITORY}/actions/runs/'));
   assert.ok(workflow.includes('--artifact-id'));

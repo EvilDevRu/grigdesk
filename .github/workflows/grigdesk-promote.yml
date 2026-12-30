@@ -98,6 +98,8 @@ jobs:
           test -f "$RUNNER_TEMP/stable-promotion-proof/stable-assets-proof.json"
       - name: Зависимости проверки и средства установки
         run: bash tools/ci/provision-ubuntu.sh --disposable-environment
+      - name: Библиотеки для проверки клиента Qt
+        run: bash tools/ci/prepare-release-qt.sh --disposable-environment --runtime-only
       - name: Проверка кандидата без пересборки
         run: NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh tools/verifyRelease.mts release-artifacts
         env:
@@ -105,10 +107,13 @@ jobs:
           GRIGDESK_RELEASE_VERSION: ${{ inputs.version }}
           GRIGDESK_RELEASE_CHANNEL: ${{ inputs.channel }}
           GRIGDESK_RELEASE_EXPECTED_DIGEST: ${{ inputs.digest }}
+          GRIGDESK_GO_LINUX_ARTIFACT_ID: ${{ inputs.artifact_id }}
+          GRIGDESK_GO_SOURCE_RUN_ID: ${{ inputs.source_run_id }}
       - name: Нативные доказательства Go перед доступом к сайту
         if: ${{ inputs.publish }}
         run: node tools/verifyGoReleaseEvidence.mts release-artifacts
         env:
+          GRIGDESK_STABLE_PROOF_DIR: ${{ runner.temp }}/stable-promotion-proof
           GRIGDESK_GO_LINUX_ARTIFACT_ID: ${{ inputs.artifact_id }}
           GRIGDESK_GO_SOURCE_RUN_ID: ${{ inputs.source_run_id }}
       - name: Ключ сайта

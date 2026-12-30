@@ -1,12 +1,14 @@
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, sign } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { releaseSignedBytes } from '../../shared/node/releaseTrust.ts';
 import { RELEASE_SIGNING_PUBLIC_KEY } from '../../shared/runtime/releaseChannelContracts.ts';
 import { installTestPublicKey } from '../distributionKey.mts';
 import { isRehearsalRef } from '../release-identity.mts';
+import { publishedEnvelope } from './legacyLinux.mts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
@@ -53,6 +55,16 @@ async function prepareKey() {
 
     encoded = createPublicKey(pem).export({ type: 'spki', format: 'der' }).toString('base64');
     await fs.appendFile(GITHUB_OUTPUT, `public_key=${encoded}\n`);
+
+    // У одноразового helper только один ключ доверия. Переподписываем тем же тестовым ключом
+    // исключительно проверенную опись 0.2.0, сохраняя исходные байты компонентов и digest.
+    if (process.env.REHEARSAL_LEGACY === 'true') {
+      const envelope = await publishedEnvelope(path.join(RUNNER_TEMP, 'legacy-linux'));
+      const key = await fs.readFile(path.join(RUNNER_TEMP, 'release-signing.pem'));
+      const signature = sign(null, releaseSignedBytes(envelope), key).toString('base64');
+
+      await fs.appendFile(GITHUB_OUTPUT, `legacy_signature=${signature}\n`);
+    }
   }
 
   await installTestPublicKey(root, rehearsalPublicKey(encoded));

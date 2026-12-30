@@ -138,7 +138,9 @@ export async function recipeImplementationBytes(root: string): Promise<Buffer> {
     'tools/goReleaseUtility.mts', 'tools/buildQtRelease.mts', 'tools/ci/prepare-release-qt.sh',
     'client/CMakeLists.txt', 'client/terminal/Terminal.cmake', 'tools/bundle.mts',
     'tools/linuxOfflinePackage.mts',
-    'tools/installedBundle.mts', 'tools/verifyGoReleaseSize.mts', 'tools/verifyGoReleaseEvidence.mts'];
+    'tools/installedBundle.mts', 'tools/verifyGoReleaseSize.mts', 'tools/verifyGoReleaseEvidence.mts',
+    'tools/verifyInstallation.mts', 'tools/verifyRelease.mts', 'tools/qtReleaseEvidence.mts',
+    'tools/ci/legacyLinux.mts', 'tools/ci/verifyQtTransition.mts'];
   const chunks: Buffer[] = [];
 
   for (const file of files) {

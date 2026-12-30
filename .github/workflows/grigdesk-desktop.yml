@@ -62,6 +62,11 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+      - name: Версия репетиции из общего плана
+        if: inputs.rehearsal
+        env:
+          RELEASE_CHANNEL: rehearsal
+        run: node tools/release-identity.mts
       - name: Инструменты сборки
         env:
           DESKTOP_TARGET: ${{ matrix.target }}

@@ -41,9 +41,9 @@
 - [Установщик Linux, офлайн-ZIP, .deb и проверка кандидата](lightweight-installer.md)
 - [Darwin: проверка сервера, владение сессией Go-раннера и допуск обновления](darwin-process-identity.md)
 - [История автономного установщика: потоковый хвост архивов, ограничение postject и проверка ELF](installer-archive-tail.md)
-- [Подписанный канал сайта, защита от отката, офлайн-приёмка и справка RU/EN](site-release-channel.md)
+- [Подписанный канал сайта, защита от отката и подготовка справки RU/EN без SSH](site-release-channel.md)
 - [Ручной выбор full/skip, причина, identity и запись решения в выпуске](release-test-selection.md)
-- [Рецепт выпуска, репетиция семи целей без публикации, проверка AppImage и двух APK](release-workflow-validation.md)
+- [Репетиция семи целей, допуск по подтверждённым установкам Qt и проверка двух APK](release-workflow-validation.md)
 - [Stable из проверенных исходников: полный run, проверка пакетов и сверка Git-дерева](release-validation-reuse.md)
 - [Фоновый реестр исполнителей: бюджет 1,2 с, сохранение карточек при переименовании, wait и refresh](providers-background-read.md)
 - [Сборка на экране меню, отмена, итог и полный журнал](cli-build-interaction.md)
@@ -130,7 +130,7 @@
 
 ## История решений
 
-- [Установка и обновление, роли компонентов и подтверждение запуска после загрузки QML](installed-release-updates.md)
+- [Установка, переход с 0.2.0 и подтверждение запуска после загрузки QML](installed-release-updates.md)
 - [Общая настройка chatTitle и отдельный запрос названия чата](../chat/automatic-titles.md)
 - [Среда профиля и сверка условий запуска с доски](../pipeline/qt-client.md#запуск-из-задачи)
 - [Карта маршрутов и выбор текущей публикации или черновика](../pipeline/route-editor.md#просмотр-из-qt)
