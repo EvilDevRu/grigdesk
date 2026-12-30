@@ -197,6 +197,9 @@ Click + to choose a model and workspace. You can write, pin, archive and restore
 When you reopen the same chat on the same connection, Qt restores your
 [draft text](chats.md) on this device. Attach any files again.
 
+Select a [pipeline count in the top bar](pipelines.md#pipeline-counts-in-the-qt-top-bar)
+to see tasks in that state. Select the pipeline icon to open the full queue.
+
 After you connect, the top bar shows installed or available chat providers. Installed
 providers stay visible before sign-in and during a temporary model catalog outage.
 Tripo appears once you configure its key, even though it has no chat models.

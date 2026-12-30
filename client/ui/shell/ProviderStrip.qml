@@ -118,6 +118,7 @@ Item {
     }
 
     Separator {
+        objectName: "providerSeparator"
         visible: trigger.visible && !strip.phone
         vertical: true
         anchors.right: parent.right

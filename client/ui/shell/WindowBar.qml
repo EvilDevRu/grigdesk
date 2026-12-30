@@ -14,8 +14,10 @@ Rectangle {
     required property Operations operations
     required property int navigationWidth
     required property int frameInset
+    required property string pipelineGroup
 
     signal showNotifications()
+    signal showPipeline(string group)
 
     // Резервируем место для повторной загрузки и операций до выбора подписей.
     // Расчёт не зависит от текста, который исчезает при сужении окна.
@@ -153,14 +155,51 @@ Rectangle {
             readonly property int foldedWidth: total ? compactWidth : padding
             readonly property int clockSlot: timers.present ? Skin.sizes.button + gap : 0
             readonly property int timerSlot: timers.present ? clockSlot + Skin.sizes.button : 0
-            rightInset: timers.width ? timers.width + gap : 0
-            TimerStrip {
-                id: timers
+            rightInset: indicators.width ? indicators.width + indicators.spacing : 0
+
+            // Сначала уменьшаем отступы по обе стороны счётчиков.
+            // Ориентируемся на полную строку, чтобы сворачивание не меняло порог.
+            Row {
+                id: indicators
+                objectName: "boardAndPipeline"
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: parent.right
-                labels: bar.labels
-                timers: bar.desk.boardTimers
-                room: providers.width - providers.gap - providers.foldedWidth
+                readonly property real room: providers.width - providers.foldedWidth
+                readonly property real preferred: pipelines.rowWidth + 2 * providers.gap
+                    + divider.implicitWidth + (timers.present ? timers.timeWidth + providers.gap : 0)
+                spacing: room < preferred ? Skin.space.xs : providers.gap
+                readonly property real available: room - spacing
+
+                // Видимость разделителя зависит от самих счётчиков, поэтому
+                // при выборе раскладки учитываем его размер заранее.
+                readonly property real pipelineRoom: available
+                    - (providers.phone ? 0 : spacing + divider.implicitWidth)
+
+                PipelineStrip {
+                    id: pipelines
+                    labels: bar.labels
+                    counts: bar.desk.taskRuns.counts
+                    group: bar.pipelineGroup
+                    room: indicators.pipelineRoom - (timers.width ? timers.width + indicators.spacing : 0)
+                    onOpenRequested: group => bar.showPipeline(group)
+                }
+                Separator {
+                    id: divider
+                    objectName: "pipelineSeparator"
+                    visible: pipelines.visible && !providers.phone
+                    vertical: true
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                TimerStrip {
+                    id: timers
+                    labels: bar.labels
+                    timers: bar.desk.boardTimers
+                    // Номер задачи может уступить место четырём числам.
+                    // Длительность и кнопка паузы при этом остаются видны.
+                    readonly property real withCounters: indicators.pipelineRoom
+                        - pipelines.stackedWidth - indicators.spacing
+                    room: task && !paused && withCounters >= timeWidth ? withCounters : indicators.available
+                }
             }
         }
         BarAction {

@@ -12,7 +12,11 @@ Item {
     readonly property var entry: dock ? nav.activeTool : nav.current
     readonly property string page: entry?.id || ""
     readonly property alias editor: documents.item
-    readonly property var board: view.item?.page === "board" ? view.item : null
+    // У загрузчика во время перехода ещё может быть прежнее содержимое.
+    // Сверяем тип по странице, которая уже создана и владеет данными.
+    readonly property var loadedView: view.item
+    readonly property var board: loadedView?.page === "board" ? loadedView : null
+    readonly property var pipeline: loadedView?.page === "pipeline" ? loadedView : null
     readonly property var reader: dock ? nav.desk.readers.dock : nav.desk.readers.section
     property var memories: new Map()
     property bool initialized: false

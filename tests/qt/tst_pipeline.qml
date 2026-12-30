@@ -14,6 +14,27 @@ Item {
     Pipeline.RunStyle {
         id: fmt
         labels: ({
+            pipeline: "Конвейер",
+            pipeAll: "Все",
+            pipeStatuses: "Все статусы",
+            pipeSearch: "Поиск",
+            pipeOlder: "Сначала старые",
+            pipeNewer: "Сначала недавние",
+            pipeHideQueue: "Свернуть очередь",
+            pipeModelPlanned: "Запланированная модель",
+            pipeModelUsed: "Модель запуска",
+            pipeMoreStages: "Ещё {count}",
+            pipeStages: "Все этапы",
+            pipeCurrent: "К текущему этапу",
+            pipeCurrentShort: "Текущий",
+            pipeFailed: "Ошибка",
+            pipeStopped: "Остановлен",
+            clear: "Очистить",
+            pipeWaiting: "Ждут вас",
+            pipeStops: "Остановлены",
+            pipeFinished: "Завершены",
+            project: "Проект",
+            reload: "Обновить",
             pipeCommand: "Команда",
             pipeYou: "Вы",
             pipeNoInfo: "Нет данных",
@@ -26,6 +47,13 @@ Item {
             pipeRemoving: "Сносим стенд…",
             agent: "Агент"
         })
+    }
+
+    Component {
+        id: queueHeader
+        Pipeline.PipelineHeader {
+            width: 360
+        }
     }
 
     Component {
@@ -84,6 +112,15 @@ Item {
         questions: []
     }
     State.Operations { id: jobs }
+    State.TaskRuns {
+        id: runs
+        reader: Channel {}
+        watcher: watch
+        port: 1
+        pipeline: feed
+        bySource: false
+        active: feed.active && feed.online
+    }
     Pipeline.PipelineWriter {
         id: writer
         registry: jobs
@@ -110,7 +147,6 @@ Item {
                     property bool connected: true
                     readonly property var pipelineWriter: writer
                     readonly property var readers: ({
-                        pipeWatch: watch,
                         pipeCard: card,
                         pipeDoc: document,
                         pipeLog: activity,
@@ -183,6 +219,7 @@ Item {
         // тест не должен неявно продвигать запросы сам по таймеру.
         function init() {
             view.reset()
+            view.showModels = true
             view.choice = ""
             view.opened = false
             feed.desk.connected = true
@@ -210,6 +247,29 @@ Item {
             writer.runnerRetries = []
             compare(jobs.busy, false)
             compare(watch.last, null)
+        }
+
+        // Выбор в шапке окна обходит нажатие фильтра в самой очереди.
+        // Выбранный статус виден сразу, а числа в меню учитывают фильтр проекта.
+        function test_topBarGroup() {
+            const panel = {
+                width: 360,
+                labels: fmt.labels,
+                style: fmt,
+                view,
+                feed
+            }
+            const header = createTemporaryObject(queueHeader, screen, {panel})
+            const statuses = findChild(header, "pipeline-status")
+            compare(statuses.displayText, "Все статусы")
+            compare(statuses.items.map(item => item.label.split("   ").pop()), ["5", "2", "1", "1", "1"])
+            view.reset("finished")
+            compare(statuses.displayText, "Завершены")
+            view.project = "old"
+            compare(statuses.items[0].label, "Все   2")
+            tryVerify(() => !statuses.contentItem.truncated)
+            view.reset()
+            compare(statuses.value, "all")
         }
 
         // Фильтры и сортировка сохраняют номер строкой. Профиль,
@@ -297,6 +357,7 @@ Item {
             }
 
             compare(fmt.stageModel(node).name, "Test 2.0")
+            verify(fmt.stageModel(node).planned)
             compare(fmt.stageModel(node).boost, "Быстрая")
             policy.version = "latest"
             compare(fmt.stageModel(node).name, "Test")
@@ -308,6 +369,7 @@ Item {
             compare(fmt.stageModel(node).name, "Next model")
 
             node.status = "run"
+            verify(!fmt.stageModel(node).planned)
             compare(fmt.stageModel(node).name, "Нет данных")
             compare(fmt.stageModel(node).boost, "")
             runner.actual = "backup"
@@ -356,6 +418,7 @@ Item {
                 width: Skin.sizes.pipelineStep + 2 * Skin.space.sidebar,
                 panel: {
                     feed,
+                    view,
                     style: fmt
                 }
             })
@@ -374,6 +437,90 @@ Item {
             verify(step.Accessible.name.includes(model))
             verify(step.Accessible.name.includes("Other"))
             verify(step.Accessible.name.includes("Сверхбыстрая"))
+            verify(step.Accessible.name.includes("Модель запуска"))
+
+            const before = step.height
+            const width = step.width
+            view.showModels = false
+            tryCompare(caption, "visible", false)
+            tryVerify(() => step.height < before)
+            compare(step.width, width)
+            verify(step.Accessible.name.includes(model))
+            view.showModels = true
+            tryCompare(step, "height", before)
+            verify(caption.visible && bolt.visible)
+        }
+
+        // Боковая группа открывает всю карту. При просмотре далёкого шага
+        // метка остановки остаётся доступной и возвращает к текущему узлу.
+        function test_foldedRoute() {
+            const nodes = Array.from({length: 11}, (_, index) => ({
+                id: "n" + index,
+                label: "Шаг " + index,
+                kind: "agent",
+                status: index === 5 ? "stall" : index < 5 ? "done" : "pending",
+                runner: {
+                    primary: "first",
+                    models: {first: {label: "Next"}}
+                }
+            }))
+            feed.loadCard(feed.owner)
+            card.received({card: {
+                current: "n5",
+                nodes,
+                edges: [],
+                live: false
+            }})
+
+            let maps = 0
+            const graph = createTemporaryObject(runDiagram, screen, {
+                panel: {
+                    feed,
+                    view,
+                    style: fmt,
+                    expand() {
+                        maps++
+                    }
+                }
+            })
+            const current = findChild(graph, "pipeline-step-n5")
+            const first = findChild(graph, "pipeline-fold-0")
+            const last = findChild(graph, "pipeline-fold-10")
+            verify(current.visible && current.active)
+            verify(first.visible && last.visible)
+            compare(first.title, "Ещё " + graph.range.first)
+            compare(last.title, "Ещё " + (nodes.length - graph.range.end))
+            tryVerify(() => Math.abs(graph.contentWidth - graph.width) < 1)
+            mouseClick(first)
+            compare(maps, 1)
+
+            feed.choose("n10")
+            tryCompare(current, "visible", false)
+            verify(first.active)
+            compare(first.title, "Ошибка")
+            const selected = findChild(graph, "pipeline-step-n10")
+            verify(selected.visible && selected.selected)
+            verify(selected.Accessible.name.includes("Запланированная модель"))
+            verify(selected.Accessible.name.includes("Next"))
+            mouseClick(first)
+            tryCompare(current, "visible", true)
+            verify(feed.following)
+            compare(maps, 1)
+
+            graph.width = Skin.limits.form - 1
+            tryCompare(graph, "focusIndex", 5)
+            tryVerify(() => graph.contentX > 0 && graph.contentX <= current.x
+                && current.x + current.width <= graph.contentX + graph.width)
+            compare(graph.range.end, nodes.length)
+            selected.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => selected.x + selected.width <= graph.contentX + graph.width)
+            verify(feed.following)
+            first.forceActiveFocus(Qt.BacktabFocusReason)
+            tryCompare(graph, "contentX", 0)
+            current.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => graph.contentX > 0)
+            graph.width = screen.width / Screen.devicePixelRatio
+            tryCompare(graph, "contentX", 0)
         }
 
         // У завершённого прогона во время сноса работает один ромб.

@@ -16,7 +16,7 @@ RunScroll {
     readonly property var dialog: confirm.visible ? confirm : null
     readonly property var words: fmt.words
 
-    verticalInset: pane.condensed ? Skin.space.md : inset
+    verticalInset: pane.condensed ? Skin.space.md : pane.inset
 
     function name(id) {
         return ProviderMarks.items.find(mark => mark.id === id)?.name || fmt.provider(id)

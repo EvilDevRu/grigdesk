@@ -181,7 +181,12 @@ QtObject {
     readonly property int routesPreview: 960
     readonly property int routeContent: 720
     readonly property int routePrompt: 118 + step * 6
-    readonly property int pipelineQueue: 352
+    readonly property int pipelineQueue: 330
+    readonly property int pipelineReading: 876
+    readonly property int pipelineCheckpoint: 19 + step * 2
+    readonly property int pipelinePitch: 106 + step * 4
+    readonly property int pipelineMore: 80
+    readonly property int pipelineInset: 64
     readonly property int pipelineRow: 80 + step * 6
     readonly property int pipelineNode: 46 + step * 2
     readonly property int pipelineDot: 24 + step * 2

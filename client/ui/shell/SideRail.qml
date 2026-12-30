@@ -5,11 +5,12 @@ import "../theme"
 
 Rectangle {
     id: rail
-    required property var entries
+    required property Navigation nav
     required property string selected
     required property bool rightSide
     required property string label
     signal pick(var entry, Item trigger)
+    readonly property var entries: rightSide ? nav.right : nav.left
     readonly property int buttonSize: Skin.sizes.button
     readonly property var pinned: entries.find(entry => entry.pinned)
     readonly property var scrolling: pinned ? entries.filter(entry => !entry.pinned) : entries
@@ -84,6 +85,7 @@ Rectangle {
     component RailButton: DeskButton {
         id: button
         required property var entry
+        readonly property int count: rail.nav.count(entry.id)
         objectName: "rail-" + button.entry.id
         implicitHeight: rail.buttonSize
         implicitWidth: rail.buttonSize
@@ -91,7 +93,7 @@ Rectangle {
         symbol: button.entry.symbol
         description: button.entry.title
             + (button.entry.shortcut ? "   " + button.entry.shortcut : "")
-            + (button.entry.count ? " · " + button.entry.count : "")
+            + (button.count ? " · " + button.count : "")
         flatStyle: true
         ink: selected || hovered ? Skin.colors.accent : Skin.colors.muted
         bottomPadding: 0
@@ -99,7 +101,7 @@ Rectangle {
         Accessible.checked: selected
         onClicked: rail.pick(button.entry, button)
         Dot {
-            visible: !!button.entry.count
+            visible: !!button.count
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Skin.space.tool

@@ -16,15 +16,17 @@ ColumnLayout {
     readonly property var card: feed.card
     readonly property var node: feed.node
     readonly property var bodyView: body.item
-    readonly property var dialog: bodyView?.dialog || null
+    readonly property var dialog: heading.dialog.visible ? heading.dialog : bodyView?.dialog || null
+    readonly property alias route: diagram
+    readonly property alias actions: footer
     readonly property bool small: width < Skin.limits.phone
-    // Под полным графом на невысоком экране видна только модель.
-    // Для настроек раньше переходим на ленту с выбором этапа.
-    readonly property bool shortView: height < (feed.tab === "runners"
-        ? Skin.sizes.pipelineMap : Skin.limits.pipelineShort)
+    readonly property bool shortView: height < Skin.limits.pipelineShort
     readonly property bool tiny: height < Skin.limits.pipelineTiny
     readonly property bool condensed: small || shortView
     readonly property int inset: small ? Skin.space.xl : Skin.space.section
+    readonly property int headingInset: Math.max(inset,
+        Math.min(Skin.sizes.pipelineInset, (width - Skin.sizes.pipelineReading) / 2))
+    readonly property int readingInset: Math.max(inset, (width - Skin.sizes.pipelineReading) / 2)
     readonly property string title: row?.title || "#" + (row?.id || "")
     readonly property string status: card?.readOnly ? labels.pipeReadOnly : fmt.stateText(row)
     readonly property color tone: card?.readOnly ? Skin.colors.muted : fmt.tone(row?.group)
@@ -43,7 +45,7 @@ ColumnLayout {
         && proposal?.kind === "apply" && destination.node !== discussion.node
     readonly property bool canJump: !!node?.rewind && !!card?.command
         && !card.live && !busy && !feed.history && feed.writable
-    property bool returns: !!card?.edges.some(edge => edge.back && edge.count)
+    property bool returns: true
     spacing: 0
 
     // Сначала возвращаемся из файла к списку, затем к текущему этапу.
@@ -71,41 +73,35 @@ ColumnLayout {
     }
 
     RunTitle {
+        id: heading
         pane: runView
         Layout.fillWidth: true
         Layout.minimumWidth: 0
     }
-    RunDiagram {
-        id: diagram
-        objectName: "pipeline-diagram"
-        pane: runView
-        panel: runView.panel
-        compact: runView.condensed
+    RowLayout {
         visible: !runView.tiny
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        Layout.preferredHeight: runView.condensed ? Skin.sizes.shortRow
-            : Math.min(diagram.drawing.height, (diagram.tight ? 2 * Skin.sizes.pipelineFold
-                : Skin.sizes.pipelineStrip) + 2 * Skin.sizes.usageLine)
-    }
-    RowLayout {
-        visible: runView.condensed && !(runView.tiny && runView.small)
-        Layout.fillWidth: true
-        Layout.leftMargin: runView.inset
-        Layout.rightMargin: runView.inset
-        spacing: Skin.space.sm
-        Caption {
+        Layout.leftMargin: runView.headingInset
+        Layout.rightMargin: runView.headingInset - Skin.space.sm
+        Layout.topMargin: runView.condensed ? Skin.space.xs : Skin.space.lg
+        Layout.bottomMargin: runView.condensed ? Skin.space.xs : Skin.space.md
+        spacing: Skin.space.md
+
+        RunDiagram {
+            id: diagram
+            objectName: "pipeline-diagram"
+            pane: runView
+            panel: runView.panel
+            compact: runView.condensed
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            text: [runView.node?.label, runView.fmt.duration(runView.node?.dur)].filter(Boolean).join(" · ")
-            font.weight: Skin.text.strong
-            color: runView.fmt.stepTone(runView.node?.status)
         }
         DeskButton {
-            objectName: "pipeline-stages"
-            text: runView.labels.pipeStages
-            dropdown: true
+            objectName: runView.condensed ? "pipeline-stages" : "pipeline-expand"
+            symbol: "maximize"
             flatStyle: true
+            description: runView.labels.pipeExpand
             onClicked: runView.panel.expand()
         }
     }
@@ -153,6 +149,7 @@ ColumnLayout {
         RunRunners { pane: runView }
     }
     RunFooter {
+        id: footer
         pane: runView
         Layout.fillWidth: true
         Layout.minimumWidth: 0

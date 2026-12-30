@@ -1,145 +1,121 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
 import "../../theme"
 
-GridLayout {
+ColumnLayout {
     id: bar
 
     required property var panel
     readonly property var labels: panel.labels
     readonly property var view: panel.view
-    readonly property var dialog: projects.popup
-    readonly property bool wrap: panel.width < Skin.limits.pipelineHeader
-    readonly property bool phone: panel.width < Skin.limits.phone
-    readonly property int inset: phone ? Skin.space.lg : Skin.space.xxl
-    columns: 4
-    columnSpacing: phone ? Skin.space.md : Skin.space.lg
-    rowSpacing: 0
+    readonly property var dialog: groups.popup.visible ? groups.popup : projects.popup
+    readonly property var statuses: ["all"].concat(view.groups).map(id => ({
+        id,
+        label: panel.style.names[id] + "   " + view.count(id)
+    }))
+
+    spacing: 0
+
+    function focusSearch() {
+        search.forceActiveFocus()
+        search.selectAll()
+    }
 
     RowLayout {
-        Layout.row: 0
-        Layout.column: 0
-        Layout.leftMargin: bar.inset
-        Layout.fillWidth: bar.wrap
-        Layout.minimumWidth: 0
+        Layout.fillWidth: true
+        Layout.leftMargin: Skin.space.pageInset
+        Layout.rightMargin: Skin.space.md
         Layout.preferredHeight: Skin.sizes.heading
-        spacing: Skin.space.md
-        Glyph {
-            visible: bar.panel.width >= Skin.limits.narrowBar
-            name: "pipeline"
-            size: Skin.sizes.iconTitle
-            ink: Skin.colors.accent
-        }
+        spacing: Skin.space.xs
+
         Caption {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: bar.labels.pipeline
-            font.pixelSize: bar.phone ? Skin.text.title : Skin.text.pageTitle
+            font.pixelSize: bar.panel.width < Skin.limits.phone ? Skin.text.title : Skin.text.pageTitle
             font.weight: Skin.text.strong
         }
-        Separator {
-            Layout.leftMargin: Skin.space.xs
-            vertical: true
-            visible: !bar.wrap
+        DeskButton {
+            objectName: "pipeline-refresh"
+            symbol: "refresh"
+            flatStyle: true
+            description: bar.labels.reload
+            enabled: !bar.panel.feed.writer.running
+            onClicked: bar.panel.feed.refresh(true)
+        }
+        DeskButton {
+            objectName: "pipeline-hide-queue"
+            visible: !!bar.panel.split && !!bar.panel.detail
+            symbol: "panel"
+            flatStyle: true
+            description: bar.labels.pipeHideQueue
+            onClicked: bar.view.hideQueue = true
         }
     }
-
-    Flickable {
-        id: strip
-        Layout.row: bar.wrap ? 1 : 0
-        Layout.column: bar.wrap ? 0 : 1
-        Layout.columnSpan: bar.wrap ? 4 : 1
+    Search {
+        id: search
+        objectName: "pipeline-search"
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        Layout.bottomMargin: bar.wrap ? Skin.space.md : 0
-        Layout.leftMargin: bar.wrap ? bar.inset : Skin.space.xxl
-        Layout.rightMargin: bar.wrap ? bar.inset : 0
-        Layout.preferredHeight: Skin.sizes.button
-        contentWidth: filters.implicitWidth
-        contentHeight: height
-        boundsBehavior: Flickable.StopAtBounds
-        flickableDirection: Flickable.HorizontalFlick
-        clip: true
-        ScrollBar.horizontal: StripBar {}
-
-        Row {
-            id: filters
-            spacing: bar.phone ? Skin.space.micro : Skin.space.md
-
-            Repeater {
-                model: ["all"].concat(bar.view.groups)
-                AbstractButton {
-                    id: filter
-                    required property string modelData
-                    readonly property bool selected: bar.view.group === modelData
-                    objectName: "pipeline-filter-" + modelData
-                    Accessible.name: bar.panel.style.names[modelData] + " " + total.text
-                    Accessible.checked: selected
-                    implicitHeight: Skin.sizes.button
-                    implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
-                    leftPadding: bar.phone ? Skin.space.md : Skin.space.lg
-                    rightPadding: leftPadding
-                    background: ActionSurface {
-                        control: filter
-                        selected: filter.selected
-                    }
-                    contentItem: RowLayout {
-                        spacing: Skin.space.sm
-                        Rectangle {
-                            visible: filter.modelData !== "all"
-                            implicitWidth: Skin.sizes.dot
-                            implicitHeight: width
-                            radius: width / 2
-                            color: bar.panel.style.tone(filter.modelData)
-                        }
-                        Caption {
-                            text: bar.panel.style.names[filter.modelData]
-                            font.pixelSize: bar.phone ? Skin.text.caption : Skin.text.body
-                            font.weight: filter.selected ? Skin.text.strong : Skin.text.regular
-                            color: filter.selected ? Skin.colors.accent : Skin.colors.soft
-                        }
-                        Caption {
-                            id: total
-                            text: bar.view.count(filter.modelData)
-                            font.pixelSize: Skin.text.caption
-                            font.weight: Skin.text.strong
-                            color: filter.selected ? Skin.colors.accent : Skin.colors.muted
-                        }
-                    }
-                    onClicked: {
-                        bar.view.group = modelData
-                        strip.contentX = Math.max(0, Math.min(x, strip.contentWidth - strip.width))
-                    }
-                }
+        Layout.leftMargin: Skin.space.pageInset
+        Layout.rightMargin: Skin.space.pageInset
+        Layout.topMargin: Skin.space.headerGap
+        placeholderText: bar.labels.pipeSearch
+        clearLabel: bar.labels.clear
+        text: bar.view.search
+        onTextChanged: bar.view.search = text
+        onAccepted: {
+            if (bar.view.visible.length) {
+                bar.panel.select(bar.view.visible[0])
             }
         }
     }
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: Skin.space.pageInset - Skin.space.sm
+        Layout.rightMargin: Skin.space.md
+        Layout.topMargin: Skin.space.xs
+        Layout.bottomMargin: Skin.space.md
+        spacing: Skin.space.xs
 
-    Choice {
-        id: projects
-        objectName: "pipeline-project"
-        Layout.row: 0
-        Layout.column: 2
-        Layout.preferredWidth: bar.phone ? Math.min(Skin.sizes.narrowField, bar.panel.width * 0.41)
-            : Skin.sizes.pipelineCell
-        Layout.minimumWidth: 0
-        label: bar.labels.project
-        value: bar.view.project
-        items: bar.view.projects
-        onPicked: id => bar.view.project = id
-    }
-    DeskButton {
-        objectName: "pipeline-refresh"
-        Layout.row: 0
-        Layout.column: 3
-        Layout.rightMargin: bar.phone ? Skin.space.md : Skin.space.lg
-        symbol: "refresh"
-        flatStyle: true
-        description: bar.labels.reload
-        enabled: !bar.panel.feed.writer.running
-        onClicked: bar.panel.feed.refresh(true)
+        Choice {
+            id: projects
+            objectName: "pipeline-project"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: Skin.sizes.pipelineCell
+            flatStyle: true
+            label: bar.labels.project
+            value: bar.view.project
+            items: bar.view.projects
+            onPicked: id => bar.view.project = id
+        }
+        Choice {
+            id: groups
+            objectName: "pipeline-status"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: Skin.sizes.pipelineCell
+            flatStyle: true
+            label: bar.labels.pipeStatuses
+            value: bar.view.group
+            items: bar.statuses
+            displayText: value === "all" ? label : bar.panel.style.names[value]
+            onPicked: id => bar.view.group = id
+        }
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+        }
+        DeskButton {
+            objectName: "pipeline-sort"
+            symbol: "sort"
+            selected: !bar.view.recent
+            flatStyle: true
+            description: bar.view.recent ? bar.labels.pipeOlder : bar.labels.pipeNewer
+            onClicked: bar.view.recent = !bar.view.recent
+        }
     }
 }

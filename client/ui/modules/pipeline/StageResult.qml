@@ -398,7 +398,7 @@ RunScroll {
                         required property var modelData
                         width: parent.width
                         text: modelData.identity.node + " · " + modelData.identity.stop
-                        symbol: "spark"
+                        symbol: "scales"
                         flatStyle: true
                         alignLeft: true
                         onClicked: page.feed.openHistory(modelData.conversationId)

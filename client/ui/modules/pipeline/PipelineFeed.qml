@@ -1,5 +1,4 @@
 import QtQuick
-import "../../state"
 
 QtObject {
     id: feed
@@ -334,16 +333,6 @@ QtObject {
         target: feed.writer
         function onFinished(query, result) {
             feed.afterWrite(query, result)
-        }
-    }
-    property PipelineWatch watcher: PipelineWatch {
-        reader: feed.readers.pipeWatch
-        active: feed.active && feed.online && feed.desk.localMode
-        onInvalidated: {
-            feed.refresh()
-            if (Qt.platform.os === "android") {
-                feed.desk.updateWidget()
-            }
         }
     }
     property Timer live: Timer {

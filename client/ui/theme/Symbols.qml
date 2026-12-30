@@ -149,6 +149,8 @@ QtObject {
         loader: "M12 3a9 9 0 1 1-9 9",
         more: "M4 12h1m6.5 0h1m6.5 0h1",
         spark: "m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3z",
+        scales: "M12 3v18m-5 0h10M3 7l9-2 9 2M5 7l-3.5 8h7L5 7m-3.5 8q3.5 5 7 0"
+            + "M19 7l-3.5 8h7L19 7m-3.5 8q3.5 5 7 0",
         context: "M20 12a8 8 0 1 1-8-8m3 1 1 .5m2.5 2L19 9M12 8v4l3 2",
         rack: "M3 3h18v7H3zM3 14h18v7H3zM6 6.5h.2M6 17.5h.2M15 6.5h3M15 17.5h3",
         paste: "M8 5H5v16h14V5h-3M8 3h8v4H8zM9 12h6M9 16h6",

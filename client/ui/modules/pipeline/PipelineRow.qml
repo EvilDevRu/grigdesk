@@ -15,17 +15,23 @@ AbstractButton {
     readonly property bool selected: panel.showing && panel.view.key(row) === panel.wanted
     readonly property var card: selected && panel.matched ? panel.feed.card : null
     readonly property var node: card ? panel.feed.current : null
-    readonly property var steps: card ? card.nodes.map(n => n.status) : row.steps || []
+    readonly property bool reviewing: row.arbitrating || row.state === "analysis"
+    readonly property bool decision: card?.command === "arbiter" && !panel.feed.history
+        && !special && !card.readOnly && !panel.feed.discussion?.readOnly
+        && panel.feed.discussion?.state === "awaiting_user"
     readonly property string project: panel.view.projectName(row.profile)
-    readonly property color tone: fmt.tone(row.group)
-    readonly property string hint: row.readOnly || row.silent || row.terminal || row.held
-        || row.preparing || row.arbitrating || row.manual ? fmt.stateText(row)
+    readonly property color tone: reviewing ? Skin.colors.accent : decision ? Skin.colors.pending
+        : fmt.tone(row.group)
+    readonly property bool special: !!(row.readOnly || row.silent || row.terminal
+        || row.held || row.preparing || row.manual)
+    readonly property string hint: reviewing ? panel.labels.pipeReviewing
+        : special ? fmt.stateText(row) : decision ? panel.labels.pipeNeedsDecision
         : node?.label || fmt.stageText(row) || fmt.stateText(row)
 
     implicitHeight: Math.max(Skin.sizes.pipelineRow, contentItem.implicitHeight + topPadding + bottomPadding)
     leftPadding: Skin.space.panel
     rightPadding: Skin.space.lg
-    topPadding: Skin.space.md
+    topPadding: selected ? Skin.space.lg : Skin.space.md
     bottomPadding: topPadding
     Accessible.checked: selected
     Accessible.name: project + " #" + row.id + " " + row.title + " · " + hint
@@ -36,23 +42,10 @@ AbstractButton {
     background: ActionSurface {
         control: task
         selected: task.selected
-        Rectangle {
-            visible: task.selected
-            anchors.verticalCenter: parent.verticalCenter
-            width: Skin.sizes.mark
-            height: parent.height * 0.55
-            radius: Skin.radius.mark
-            color: Skin.colors.accent
-        }
-        Separator {
-            visible: !task.selected
-            anchors.bottom: parent.bottom
-            x: task.leftPadding
-            width: parent.width - x * 2
-        }
+        radius: Skin.radius.card
     }
     contentItem: ColumnLayout {
-        spacing: Skin.space.micro
+        spacing: Skin.space.sm
         RowLayout {
             Layout.fillWidth: true
             spacing: Skin.space.sm
@@ -92,15 +85,16 @@ AbstractButton {
             Layout.minimumWidth: 0
             text: task.row.title || "#" + task.row.id
             wrapMode: Text.Wrap
-            maximumLineCount: 2
-            font.weight: task.selected ? Skin.text.strong : Skin.text.regular
+            maximumLineCount: task.selected ? 3 : 2
+            lineHeight: Skin.text.reading
             font.pixelSize: Skin.text.label
         }
         RowLayout {
             Layout.fillWidth: true
             spacing: Skin.space.sm
             Glyph {
-                name: task.row.readOnly ? "lock" : task.fmt.icon(task.row.group)
+                name: task.row.readOnly ? "lock" : task.reviewing ? "scales"
+                    : task.decision ? "person" : task.fmt.icon(task.row.group)
                 size: Skin.sizes.iconDetail
                 ink: task.tone
             }
@@ -111,25 +105,6 @@ AbstractButton {
                 text: task.hint
                 color: task.tone
                 font.pixelSize: Skin.text.caption
-            }
-            Row {
-                id: meter
-                readonly property int count: Math.min(task.steps.length, 20)
-                spacing: Skin.space.micro
-                Repeater {
-                    model: meter.count
-                    Rectangle {
-                        required property int index
-                        readonly property string status: task.steps[Math.floor(index * task.steps.length
-                            / meter.count)] || "pending"
-                        width: Math.max(Skin.space.micro, Math.floor(84 / meter.count) - meter.spacing)
-                        height: Skin.space.xs
-                        radius: Skin.radius.underline
-                        color: ["pending", "idle", "skip", "skipped"].includes(status)
-                            ? Qt.alpha(Skin.colors.muted, 0.25) : task.fmt.stepTone(status)
-                        opacity: status === "done" ? 0.8 : 1
-                    }
-                }
             }
         }
     }

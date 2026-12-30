@@ -77,6 +77,42 @@ type Row struct {
 	Terminal    bool     `json:"terminal"`
 }
 
+func (q Query) readsQueue() bool {
+	return q.Kind == "list" || q.Kind == "counts" || q.Kind == "activity"
+}
+
+// Даже у пустой очереди есть подтверждённые нули. При ошибке чтения
+// возвращаем страницу без счётчиков, чтобы отличить её от пустой.
+func (q Query) queuePage(size int) Page {
+	page := Page{Counts: map[string]int{
+		"running":  0,
+		"waiting":  0,
+		"stopped":  0,
+		"finished": 0,
+	}}
+
+	switch q.Kind {
+	case "list":
+		page.Rows = make([]Row, 0, size)
+	case "activity":
+		page.Activity = make(map[string]Activity)
+	}
+
+	return page
+}
+
+// В общей шапке учитываем и завершённые попытки, и задачи без трекера.
+// Ограничение по подтверждённому источнику относится только к доске.
+func (p *Page) include(row Row, source string) {
+	p.Counts[row.Group]++
+
+	if p.Rows != nil {
+		p.Rows = append(p.Rows, row)
+	} else if p.Activity != nil && source != "" && row.Group != "finished" {
+		p.Activity[source+":"+row.ID] = row.Activity
+	}
+}
+
 // Источник подтверждает сервер только при явном запросе. Старая версия
 // без подтверждения не даёт оснований связывать попытку по одному номеру.
 func (c connection) list() Page {
@@ -100,14 +136,8 @@ func (c connection) list() Page {
 		return Page{Error: "invalid"}
 	}
 
-	var page Page
+	page := c.queuePage(len(data.Tasks))
 	seen := make(map[string]bool)
-
-	if bySource {
-		page.Activity = make(map[string]Activity)
-	} else {
-		page.Rows = make([]Row, 0, len(data.Tasks))
-	}
 
 	for _, task := range data.Tasks {
 		row := task.row(data.SilenceWindow)
@@ -117,11 +147,7 @@ func (c connection) list() Page {
 		}
 		seen[row.ID] = true
 
-		if !bySource {
-			page.Rows = append(page.Rows, row)
-		} else if task.Source != "" && row.Group != "finished" {
-			page.Activity[task.Source+":"+row.ID] = row.Activity
-		}
+		page.include(row, task.Source)
 	}
 
 	return page

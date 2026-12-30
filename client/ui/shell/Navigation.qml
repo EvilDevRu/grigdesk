@@ -79,13 +79,17 @@ QtObject {
             pinned: card.group === "dock" && id === "terminal",
             title: (local && labels[id]) || card.label || id,
             symbol: typeof icons[id] === "string" ? icons[id] : (icon ? id : "spark"),
-            count: id === "chats" ? unread
-                : id === "ssh" ? desk.ssh?.sessions.length || 0
-                : id === "pipeline" ? desk.catalog.tasks.filter(t => t.running).length : 0,
             shortcut: Commands.tool(id),
             about: card.about || "",
             version: card.version || ""
         }
+    }
+
+    // Счётчик читают сами кнопки. При открытии и выгрузке раздела он
+    // может измениться, не пересоздавая список меню и текущую страницу.
+    function count(id) {
+        return id === "chats" ? unread : id === "ssh" ? desk.ssh?.sessions.length || 0
+            : id === "pipeline" ? desk.taskRuns?.counts?.running || 0 : 0
     }
 
     function group(name) {

@@ -125,29 +125,23 @@ func example(q Query) Page {
 		return Page{Error: "invalid"}
 	}
 
-	if q.Kind == "activity" {
-		marks := map[string]Activity{}
-		for _, job := range launched {
-			if job.State == "archived" {
-				continue
-			}
-			row, _ := job.view(data)
-			if !row.Terminal {
-				marks[job.Source+":"+job.ID] = row.Activity
+	jobs := slices.Concat(launched, demo())
+	if q.readsQueue() {
+		page := q.queuePage(len(jobs))
+		for _, job := range jobs {
+			if job.State != "archived" {
+				row, _ := job.view(data)
+				page.include(row, job.Source)
 			}
 		}
-		return Page{Activity: marks}
+		return page
 	}
-	var rows []Row
-	for _, job := range slices.Concat(launched, demo()) {
-		if job.State == "archived" || q.Kind != "list" && job.ID != q.Task {
+
+	for _, job := range jobs {
+		if job.State == "archived" || job.ID != q.Task {
 			continue
 		}
 		row, card := job.view(data)
-		if q.Kind == "list" {
-			rows = append(rows, row)
-			continue
-		}
 		if q.Attempt != row.Attempt || q.Profile != row.Profile {
 			return Page{Error: "expired"}
 		}
@@ -159,10 +153,7 @@ func example(q Query) Page {
 		}
 		return job.reply(q, data, card)
 	}
-	if q.Kind != "list" {
-		return Page{Error: "invalid"}
-	}
-	return Page{Rows: rows}
+	return Page{Error: "invalid"}
 }
 
 // Состояния делятся между списком и маршрутом. Для второй задачи

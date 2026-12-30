@@ -24,6 +24,9 @@ Item {
         desk: QtObject {
             property bool focusMode: false
             readonly property bool localMode: true
+            readonly property QtObject taskRuns: QtObject {
+                property var counts: null
+            }
             readonly property int logicalWidth: screen.width / Skin.zoom
             readonly property var labels: new Proxy({}, {get: (values, key) => String(key)})
             readonly property var readers: ({navigation: channel})
@@ -44,7 +47,7 @@ Item {
         transformOrigin: Item.TopLeft
         rightSide: false
         label: "Разделы"
-        entries: nav.left
+        nav: nav
         selected: menu.visible ? "tools" : nav.section
         onPick: (entry, trigger) => menu.show(entry.id, trigger)
     }
@@ -75,10 +78,30 @@ Item {
             }))
         }
 
+        // Кнопки сохраняют порядок и положение между сменами масштаба.
+        // Состояние очереди и временные разделы из теста убираем целиком.
         function cleanup() {
             menu.close()
             tryCompare(menu, "visible", false)
             Skin.zoom = 1
+            nav.sections = []
+            nav.desk.taskRuns.counts = null
+        }
+
+        // Отметка меняется и при загрузке раздела, и при выходе из него.
+        // Обновление числа не должно подменять сам раздел и его кнопку.
+        function test_pipelineCount() {
+            nav.sections = [{id: "pipeline"}]
+            nav.section = "pipeline"
+            const current = nav.current
+            const button = findChild(rail, "rail-pipeline")
+            verify(!!button)
+            nav.desk.taskRuns.counts = {running: 8}
+            verify(nav.current === current)
+            verify(findChild(rail, "rail-pipeline") === button)
+            verify(button.description.endsWith(" · 8"))
+            nav.desk.taskRuns.counts = null
+            verify(!button.description.endsWith(" · 8"))
         }
 
         /**

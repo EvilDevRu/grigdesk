@@ -14,6 +14,8 @@ QtObject {
     property string choice: memory.choice || ""
     property bool opened: memory.opened || false
     property bool fromStand: !!memory.fromStand
+    property bool hideQueue: !!memory.hideQueue
+    property bool showModels: memory.showModels ?? true
 
     readonly property var groups: ["waiting", "stopped", "running", "finished"]
     readonly property var projects: choices()
@@ -87,10 +89,10 @@ QtObject {
 
     // Явный сброс позволяет выбрать любую задачу, даже когда
     // попытки из карточки стенда уже нет в очереди.
-    function reset() {
+    function reset(nextGroup = "all") {
         fromStand = false
         project = ""
-        group = "all"
+        group = nextGroup
         search = ""
     }
 
@@ -98,6 +100,8 @@ QtObject {
     // Черновик подтверждения и тела документов в память раздела не попадают.
     function remember() {
         Object.assign(memory, {
+            hideQueue,
+            showModels,
             search,
             project,
             group,

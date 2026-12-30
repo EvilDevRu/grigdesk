@@ -63,6 +63,15 @@ Item {
         port: 1
         active: true
     }
+    State.TaskRuns {
+        id: windowRuns
+        reader: runs
+        watcher: runWatch
+        port: 1
+        pipeline: null
+        bySource: !!panel.board?.feed.needsRuns
+        active: navigation.desk.canRefresh && bySource
+    }
     Channel { id: sandboxOverview }
     Channel { id: sandboxPipeline }
     Channel { id: sandboxRepos }
@@ -108,6 +117,7 @@ Item {
             }, {get: (values, key) => values[key] || String(key)})
             readonly property bool dialogOpen: !!panel.dialog
             readonly property var boardWriter: writer
+            readonly property var taskRuns: windowRuns
             readonly property var routes: screen.routeSession
             readonly property bool connected: true
             readonly property var sandboxes: sandboxSession
@@ -121,8 +131,6 @@ Item {
                 boardFirst: branch,
                 boardSecond: second,
                 boardWatch: menuChannel,
-                boardRuns: runs,
-                pipeWatch: runWatch,
                 routeOptions: routeOptions,
                 routeWrite: routeWrite,
                 boardDetail: detail,

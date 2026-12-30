@@ -26,15 +26,14 @@ AbstractButton {
         : stage.status === "pending" ? Qt.alpha(tone, 0.46) : tone
     readonly property int center: compact ? height / 2 : graph.diameter / 2 + Skin.space.md
     readonly property real diameter: diamond ? graph.diameter * 0.81 : graph.diameter
-    readonly property string runner: fmt.runner(stage)
-    readonly property var agent: graph.plan ? null : fmt.stageModel(stage)
+    readonly property var agent: executor.agent
 
     objectName: graph.prefix + stage.id
     Accessible.checked: selected
     Accessible.name: [stage.label,
         graph.plan ? fmt.executor(stage) : fmt.statuses[stage.status] || stage.status,
-        agent && fmt.executor(stage), agent?.name, agent?.boost].filter(Boolean).join(" · ")
-    ToolTip.visible: hovered && (compact || name.truncated || !!agent || !active)
+        agent && executor.description].filter(Boolean).join(" · ")
+    ToolTip.visible: visualFocus || hovered && (compact || name.truncated || !!agent || !active)
     ToolTip.text: Format.tooltip(Accessible.name)
     ToolTip.delay: Skin.motion.hint
 
@@ -132,34 +131,15 @@ AbstractButton {
             color: button.active ? button.tone : button.stage.status === "pending"
                 ? Skin.colors.muted : Skin.colors.ink
         }
-        RowLayout {
+        StageRunner {
+            id: executor
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: false
             Layout.maximumWidth: button.width - Skin.space.sm
-            spacing: Skin.space.xs
-            ProviderIcon {
-                objectName: button.objectName + "-provider"
-                visible: !!button.runner
-                provider: button.runner
-                size: Skin.sizes.iconDetail
-            }
-            Caption {
-                objectName: button.objectName + "-caption"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                font.pixelSize: Skin.text.caption
-                text: button.agent?.name || (button.graph.plan ? button.stage.order + "  ·  " : "")
-                    + button.fmt.executor(button.stage)
-                color: Skin.colors.muted
-            }
-            Glyph {
-                objectName: button.objectName + "-boost"
-                visible: !!button.agent?.boost
-                name: "bolt"
-                filled: true
-                size: Skin.sizes.iconDetail
-                ink: Skin.colors.pending
-            }
+            prefix: button.objectName
+            stage: button.stage
+            fmt: button.fmt
+            plan: button.graph.plan
         }
     }
 }

@@ -180,6 +180,7 @@ Popup {
                 id: button
                 required property int index
                 required property var modelData
+                readonly property int count: popup.nav.count(modelData.id)
                 readonly property bool active: [popup.nav.tool, popup.nav.section].includes(modelData.id)
                 objectName: "entry-" + modelData.id
                 width: list.width
@@ -215,8 +216,8 @@ Popup {
                         font.pixelSize: Skin.text.label
                     }
                     Caption {
-                        visible: popup.nav.phone || !!button.modelData.count
-                        text: String(button.modelData.count || "")
+                        visible: popup.nav.phone || !!button.count
+                        text: String(button.count || "")
                         color: Skin.colors.accent
                     }
                 }

@@ -83,8 +83,8 @@ or executor compatibility.
 If the old route store `~/.factory/routes` was moved into the GrigDesk data folder,
 existing attempts use their pinned revision from `factory/routes`. You can close a
 stopped attempt from its card if the pinned catalog and route were moved.
-If the pinned Go version still requires the old path, select Rebind runtime in the
-stage dialog and retry closing the attempt.
+If the pinned Go version still requires the old path, ask the agent to rebind the
+attempt and retry closing it.
 
 ## Start a task in the Qt client
 
@@ -105,30 +105,60 @@ If the task or project changed, refresh the card and review the new setup. If yo
 receive confirmation, check the queue before trying again. To change the process for future
 tasks, open [Routes](routes.md).
 
+## Pipeline counts in the Qt top bar
+
+Four counts just to the left of the [board timer](tasks.md#timers-in-the-qt-title-bar)
+cover all projects on the selected machine. On desktop, a thin vertical line to the right
+separates the counts from nearby controls even when no timer is running.
+Hover over a count to see the group name. Select it to see the tasks.
+
+- **Running** includes active runs, workspace preparation, shutdown and ongoing analysis.
+- **Awaiting you** includes runs ready to start, questions and decisions such as acceptance.
+- **Stopped** includes manual pauses and failures that need attention.
+- **Finished** includes runs with a final result and read-only entries still in the queue.
+
+Select the pipeline icon to see all groups. Opening the queue from the top bar clears its
+search and project filter. The counts update automatically and ignore those filters.
+Zero means the group is empty. A dash means data is unavailable.
+
+In a narrow window, the counts move below the group icons.
+If only the pipeline icon fits, hover over it to see all counts. If the icon is hidden too,
+open **Pipeline** from the sections menu.
+
 ## Following an attempt in the Qt client
 
 Open **Pipeline** in the sections menu to see existing attempts.
 
 1. Choose a project or search by task title or number. Tasks awaiting you come first,
-   followed by stopped, running and finished tasks. Scroll the filters sideways on a
-   narrow screen. Each count reflects your search and project selection.
-2. Open a task. On a wide screen the list stays on the left. On a phone the arrow above
-   the title returns to the list. **Task chat** opens a form with the task number and project.
-3. A blue segment moves along the outline of the running stage. While the sandbox is
-   being set up, look for it on the **Sandbox** diamond. With animations off, it stays still.
-   Below each agent stage, the runner icon appears next to the model name. A lightning
-   bolt on the right means Fast or Ultrafast. Hover over the stage to see the runner,
-   full model name and acceleration mode.
-   Select a stage to read its result. Expand the diagram to see transitions between rows.
-   On a phone, **All stages** lists stages with their status and runner.
+   followed by stopped, running and finished tasks. Open **All statuses** below the search
+   field to pick a group. The counts reflect your search and project selection.
+2. Open a task. On a wide screen, select **Collapse queue** next to Refresh to hide the list.
+   Use the panel icon to the left of the project to bring it back. On a phone, the arrow
+   above the title returns to the list. **Task chat** opens a form with the task number and project.
+3. Select a stage below the task title to read its result. A blue segment moves around
+   the running stage, including sandbox setup. With animations off, the segment stays still.
    Choose **Go to current stage** to follow progress again.
-4. At acceptance, check the report, checks and files. Select a file or open **Changes**
-   to compare lines. **Log** shows recent events and current activity. When timing data
+
+   Each agent stage shows the runner icon and model. You see the planned model before
+   the stage starts and the model used for that run afterwards. A lightning bolt means
+   Fast or Ultrafast. Hover over a stage to read the full model name and speed. Use
+   **Models** next to the route name to hide or show these labels. On a phone, look in **…**.
+
+   Select **N more** or the expand button on the right to see all stages and models.
+   Use **Returns** on the full diagram to see return paths. On a phone, swipe through
+   the stages or open **All stages** to see a list with statuses and runners.
+4. At acceptance, review the report, checks and files. Select a file in the report or open
+   **Changes**. Select **Tree** above the files to group them by repository and folder.
+   Select a folder to collapse or expand it. Its count includes all changed files in subfolders.
+   Select **List** to see full paths again. The app remembers your choice on this device.
+
+   Select a file to compare lines. On a phone, use the back arrow above the comparison to return
+   to the files. **Log** shows recent events and current activity. When timing data
    is available, **Stage time** includes the current run. Waiting time is shown separately.
    In **Result**, select and copy report text or open a link in your browser.
    An underline marks the selected tab.
 5. To change the runner, select **Runners** on the right below the diagram. On a narrow
-   screen, look for the gear icon. If a check or a gate is selected, pick an agent stage
+   screen, look for the sliders icon. If a check or a gate is selected, pick an agent stage
    from the list. You can also configure a stage that has never run.
 
 The queue refreshes automatically. A task created without starting it offers **Start**
@@ -137,8 +167,8 @@ are read-only. See [Human decisions and stops](gates.md) for acceptance and fail
 
 ## Close a pipeline or remove a sandbox in Qt
 
-Open the run in Pipeline. Look for the button at the top right of the card.
-On a phone it appears below the task title. To find a completed run, select Finished.
+Open the run in Pipeline and select **…** at the top right of the card.
+To find a completed run, choose **Finished** in the status list.
 
 After you return to a stage or recover a run, the attempt stays open. If you stopped
 the run manually, find it under **Stopped**. You can close it without restarting it.
@@ -149,10 +179,10 @@ the run manually, find it under **Stopped**. You can close it without restarting
 - **Remove sandbox** removes the task's own sandbox and working copy and closes the
   pipeline. Save any changes you need first. Branches with commits are kept.
 
-If the run is active, confirm Stop first. Wait for it to stop and select the button
-at the top again. Check the project, task number, attempt and sandbox address if shown.
-Confirm the action. While the button reads **Removing sandbox…**, a progress bar moves
-at the bottom and the **Sandbox** diamond lights up if present. This also applies to a
+If the run is active, confirm Stop first. Wait for it to stop and select the action
+in **…** again. Check the project, task number, attempt and sandbox address if shown.
+Confirm the action. A spinner replaces **…**. The bottom bar shows **Removing sandbox…**
+and a progress indicator. The **Sandbox** stage lights up if present. This also applies to a
 completed run. Opening the sandbox and removing it again are disabled while you wait.
 The archived run disappears from the queue. You cannot resume this attempt.
 The task status in the tracker stays the same.

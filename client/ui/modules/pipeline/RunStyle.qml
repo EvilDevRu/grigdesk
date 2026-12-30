@@ -8,13 +8,6 @@ RouteStyle {
     property var catalog: null
     readonly property RunnerLabels words: RunnerLabels { labels: style.labels }
     property double now: Date.now()
-    readonly property var names: ({
-        all: labels.pipeAll,
-        waiting: labels.pipeWaiting,
-        running: labels.working,
-        stopped: labels.pipeStops,
-        finished: labels.pipeFinished
-    })
     readonly property var documents: ({
         plan: labels.pipePlan,
         recon: labels.pipeRecon,
@@ -31,11 +24,6 @@ RouteStyle {
         arbiter: labels.pipeArbiter,
         runners: labels.pipeRunners
     })
-
-    function icon(group) {
-        return group === "running" ? "underway" : group === "waiting" ? "person"
-            : group === "stopped" ? "stop" : "finished"
-    }
 
     // У начавшегося этапа показываем модель и скорость одной попытки.
     // Сохранённый выбор для следующего запуска не меняет подпись текущего.
@@ -58,6 +46,7 @@ RouteStyle {
         const entry = model && (catalog?.chatModel(id, model) || catalog?.chatModel(provider(id), model))
 
         return {
+            planned,
             name: entry?.name || model || fallback,
             boost: speed === "fast" || speed === "ultrafast" ? words.speed(speed) : ""
         }

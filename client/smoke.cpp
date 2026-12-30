@@ -632,6 +632,20 @@ private slots:
         return false;
     }
 
+    // У таймера меняется ширина при паузе и при смене числа задач.
+    // Счётчики остаются слева, а разделитель стоит посередине зазора.
+    bool countersBesideTimer() {
+        const auto counts = itemBounds("pipelineCounters");
+        const auto divider = itemBounds("pipelineSeparator");
+        const auto timer = itemBounds("taskTimers");
+        const auto spacing = item("boardAndPipeline")->property("spacing").toDouble()
+            * window->property("zoom").toDouble();
+        const auto gap = divider.isEmpty() ? spacing : 2 * spacing + divider.width();
+
+        return !counts.isEmpty() && !timer.isEmpty() && qAbs(timer.left() - counts.right() - gap) <= 0.5
+            && (divider.isEmpty() || qAbs(divider.left() - counts.right() - spacing) <= 0.5);
+    }
+
     /**
      * Проверяет шапку после смены ширины, операций
      * или масштаба. available остаётся конечным, кнопка подключения занимает
@@ -672,8 +686,13 @@ private slots:
             }
         }
 
+        auto *nav = bar->property("nav").value<QObject *>();
+        QVERIFY(nav && item("pipelineSeparator"));
+        QCOMPARE(item("pipelineSeparator")->isVisible(),
+            item("pipelineCounters")->isVisible() && !nav->property("phone").toBool());
         const QStringList order = {
-            "windowMark", "collapseList", "focusMode", "providerLimits", "retryMenu",
+            "windowMark", "collapseList", "focusMode", "providerLimits", "pipelineCounters",
+            "taskTimers", "retryMenu",
             "operation-chat", "operation-shield", "operation-code",
             "resources", "connectionStatus", "notifications", "settings", "windowControls"
         };
@@ -694,6 +713,9 @@ private slots:
             if (!previous.isEmpty()) {
                 QVERIFY2(previous.right() <= bounds.left() + 1.0,
                     qPrintable(context + " " + previousName + " / " + name));
+            }
+            if (previousName == "pipelineCounters" && name == "taskTimers") {
+                QVERIFY2(countersBesideTimer(), qPrintable(context));
             }
             previous = bounds;
             previousName = name;
@@ -950,7 +972,10 @@ private slots:
             QVERIFY(drag && drag->isVisible());
             QCOMPARE(drag->width(), window->width());
             QVERIFY(qAbs(drag->height() - item("mainBar")->height()) <= 1);
-            const QPoint grab(240, 20);
+            const auto left = qMax(itemBounds("collapseList").right(), itemBounds("focusMode").right());
+            const auto right = itemBounds("providerLimits").left();
+            QVERIFY(right - left >= 24);
+            const QPoint grab(qRound((left + right) / 2), qRound(drag->height() / 2));
             QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, grab);
             QTest::mouseMove(window, grab + QPoint(24, 0));
             QTRY_VERIFY(drag->property("moving").toBool());
@@ -989,6 +1014,10 @@ private slots:
                 checkWindowBar(QStringLiteral("ru light scale width %1").arg(width),
                     "Этот компьютер");
                 if (width == 1440) {
+                    QTRY_VERIFY(item("pipeline-count-running")->isVisible());
+                    QVERIFY(item("pipeline-count-finished")->isVisible());
+                    QVERIFY(item("timer-elapsed")->isVisible());
+                    QVERIFY(item("timer-toggle")->isVisible());
                     snapshot("bar-ru-scaled", "mainBar");
                 }
             }
@@ -1058,11 +1087,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!window->property("connected").toBool(), 8500);
         QVERIFY(!item("send")->isEnabled());
         QVERIFY(!item("timer-toggle")->isEnabled());
+        QCOMPARE(item("pipeline-count-running")->property("value").toString(), "—");
         snapshot("connection-lost");
         fixture.listen();
         QTRY_VERIFY_WITH_TIMEOUT(window->property("connected").toBool(), 8500);
         QTRY_VERIFY(item("send")->isEnabled());
         QTRY_VERIFY(item("timer-toggle")->isEnabled());
+        QTRY_COMPARE(item("pipeline-count-running")->property("value").toString(), "0");
         QCOMPARE(item("taskTimers")->property("reference").toString(), "#73");
         QCOMPARE(item("input")->property("text").toString(), "Проверить первый запуск");
         QCOMPARE(window->property("chatId").toString(), "release");
@@ -2166,8 +2197,10 @@ private slots:
         QTRY_VERIFY(!itemBounds("railAvatar-atlas").isEmpty());
         QTRY_COMPARE(itemBounds("collapseList").center().x(), itemBounds("railAvatar-atlas").center().x());
 
-        // Область градиента должна пропускать двойной щелчок в рамку окна.
-        const QPoint title(182, 20);
+        // Логотип поверх градиента пропускает двойной щелчок в рамку окна.
+        // Остальная часть градиента может быть занята кнопками конвейера.
+        const auto title = itemBounds("windowMark").center().toPoint();
+        QVERIFY(itemBounds("windowGlow").contains(title));
 
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, title);
         QTRY_COMPARE(window->visibility(), QWindow::Maximized);
@@ -2506,6 +2539,87 @@ private slots:
     }
 
     /**
+     * Счётчики всего окна открывают соответствующую выборку даже из другого
+     * раздела. Поиск и проект внутри очереди сами по себе чисел в шапке не меняют.
+     */
+    void pipelineCounters() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1600, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        auto *strip = item("pipelineCounters");
+        QVERIFY(strip && strip->isVisible());
+        QTRY_COMPARE(item("pipeline-count-running")->property("value").toString(), "3");
+        QCOMPARE(item("pipeline-count-waiting")->property("value").toString(), "2");
+        QCOMPARE(item("pipeline-count-stopped")->property("value").toString(), "1");
+        QCOMPARE(item("pipeline-count-finished")->property("value").toString(), "1");
+        QTRY_COMPARE(strip->width(), strip->property("rowWidth").toReal());
+        QVERIFY(strip->width() <= 6 * item("pipeline-open")->width());
+        QVERIFY(item("pipeline-count-waiting")->property("description").toString().contains("Ждут вас"));
+        const auto rowWidth = strip->width();
+        QVERIFY(!item("pipelinePage"));
+        QTRY_VERIFY(countersBesideTimer());
+        snapshot("pipeline-counters", "boardAndPipeline");
+
+        click("pipeline-count-waiting");
+        QTRY_VERIFY(item("pipeline-status"));
+        QTRY_COMPARE(item("pipeline-status")->property("value").toString(), "waiting");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 2);
+        item("pipeline-search")->setProperty("text", "#12");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        choose("pipeline-project", Qt::Key_End);
+        QTRY_VERIFY(!item("pipeline-project")->property("value").toString().isEmpty());
+        QCOMPARE(item("pipeline-count-waiting")->property("value").toString(), "2");
+
+        click("rail-chats");
+        QTRY_VERIFY(!item("pipelinePage"));
+        click("pipeline-count-running");
+        QTRY_VERIFY(item("pipeline-search"));
+        QCOMPARE(item("pipeline-search")->property("text").toString(), "");
+        QCOMPARE(item("pipeline-project")->property("value").toString(), "");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 3);
+        QTRY_COMPARE(item("pipeline-status")->property("value").toString(), "running");
+        snapshot("pipeline-running", "mainBar");
+
+        window->resize(1120, 700);
+        QTRY_COMPARE(item("mainBar")->width(), 1120);
+        QTRY_COMPARE(strip->width(), rowWidth);
+        QTRY_VERIFY(countersBesideTimer());
+        QTRY_VERIFY(item("pipeline-count-stopped")->isVisible());
+        QVERIFY(item("pipeline-count-stopped")->property("description").toString().contains("Остановлены"));
+        snapshot("pipeline-counters-short", "mainBar");
+        click("pipeline-count-stopped");
+        QTRY_COMPARE(item("pipeline-status")->property("value").toString(), "stopped");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        click("pipeline-count-finished");
+        QTRY_COMPARE(item("pipeline-status")->property("value").toString(), "finished");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        click("pipeline-open");
+        QTRY_COMPARE(item("pipeline-status")->property("value").toString(), "all");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 7);
+
+        // Без активного таймера разделители по краям счётчиков остаются
+        // на одной высоте, а справа от группы видна нагрузка компьютера.
+        click("rail-chats");
+        auto *timers = window->property("boardTimers").value<QObject *>();
+        QVERIFY(timers && timers->setProperty("rows", QVariantList{}));
+        QTRY_VERIFY(!item("taskTimers")->isVisible());
+        QTRY_VERIFY(!itemBounds("providerSeparator").isEmpty());
+        QTRY_COMPARE(itemBounds("pipelineSeparator").right(), itemBounds("boardAndPipeline").right());
+        const auto left = itemBounds("providerSeparator");
+        const auto right = itemBounds("pipelineSeparator");
+        const auto counts = itemBounds("pipelineCounters");
+        QCOMPARE(left.size(), right.size());
+        QCOMPARE(left.top(), right.top());
+        QCOMPARE(counts.left() - left.right(), right.left() - counts.right());
+        QVERIFY(right.right() < itemBounds("resources").left());
+        snapshot("pipeline-without-timer", "mainBar");
+    }
+
+    /**
      * Проходим путь от очереди к решению в изолированном примере.
      * Открытие графа, документа и отмена решения не меняют прогон.
      */
@@ -2537,15 +2651,25 @@ private slots:
         QCOMPARE(item("pipeline-step-tests-caption")->property("text").toString(), "Команда");
         QCOMPARE(item("pipeline-step-gate_accept-caption")->property("text").toString(), "Вы");
         snapshot("pipeline", "pipeline-diagram");
+        const auto step = itemBounds("pipeline-step-review");
+        click("pipeline-models");
+        QTRY_VERIFY(!item("pipeline-step-review-caption")->isVisible());
+        QTRY_VERIFY(itemBounds("pipeline-step-review").height() < step.height());
+        QCOMPARE(itemBounds("pipeline-step-review").center().x(), step.center().x());
+        snapshot("pipeline-no-models");
+        click("pipeline-hide-queue");
+        QTRY_VERIFY(!item("pipeline-search")->isVisible());
+        QVERIFY(!item("pipeline-models")->property("checked").toBool());
+        click("pipeline-show-queue");
+        QTRY_VERIFY(item("pipeline-search")->isVisible());
+        click("pipeline-models");
+        QTRY_VERIFY(item("pipeline-step-review-caption")->isVisible());
+        click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Снести стенд");
         snapshot("pipeline-down", "pipeline-decision");
         click("pipeline-cancel");
-        click("pipeline-returns");
-        QVERIFY(!item("pipeline-returns")->property("selected").toBool());
-        click("pipeline-returns");
-        QVERIFY(item("pipeline-returns")->property("selected").toBool());
         click("pipeline-action-approve");
         QTRY_VERIFY(item("pipeline-confirm"));
         snapshot("pipeline-approve");
@@ -2579,6 +2703,10 @@ private slots:
         QTRY_VERIFY(item("pipeline-map-plan"));
         QTRY_VERIFY(!itemBounds("pipeline-map-review-boost").isEmpty());
         QCOMPARE(item("pipeline-map-review-caption")->property("text").toString(), "Sonnet 4.6");
+        click("pipeline-returns");
+        QVERIFY(!item("pipeline-returns")->property("selected").toBool());
+        click("pipeline-returns");
+        QVERIFY(item("pipeline-returns")->property("selected").toBool());
         snapshot("pipeline-route");
         click("pipeline-map-close");
         click("section-row-2");
@@ -2613,6 +2741,7 @@ private slots:
         QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
         QTRY_VERIFY(item("pipeline-check-tests") && item("pipeline-check-tests")->isVisible());
         snapshot("pipeline-phone");
+        click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         snapshot("pipeline-phone-down");
@@ -2630,9 +2759,9 @@ private slots:
         click("pipeline-map-close");
         window->resize(320, 460);
         QTRY_VERIFY(item("pipeline-tiny-stages") && item("pipeline-tiny-stages")->isVisible());
-        QVERIFY(itemBounds("pipeline-action-down").left() >= itemBounds("pipeline-tiny-stages").right());
-        QCOMPARE(item("pipeline-action-down")->property("text").toString(), "Снести стенд");
+        QVERIFY(itemBounds("pipeline-more").bottom() <= itemBounds("pipeline-tiny-stages").top());
         snapshot("pipeline-narrow");
+        click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QTRY_VERIFY(QRectF(0, 0, 320, 460).contains(itemBounds("pipeline-confirm")));
@@ -2645,17 +2774,20 @@ private slots:
         window->resize(1024, 768);
         snapshot("pipeline-tablet");
         window->resize(1440, 900);
-        click("pipeline-filter-running");
+        click("pipeline-count-running");
         QTRY_VERIFY(item("pipeline-action-stop"));
         snapshot("pipeline-live");
+        click("pipeline-more");
         click("pipeline-action-close");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Остановить");
         snapshot("pipeline-stop-first", "pipeline-decision");
         click("pipeline-cancel");
-        click("pipeline-filter-finished");
-        QTRY_VERIFY(item("pipeline-action-close") && item("pipeline-action-close")->isEnabled());
+        choose("pipeline-status", Qt::Key_End);
+        QTRY_COMPARE(item("pipeline-status")->property("value").toString(), "finished");
+        QTRY_VERIFY(item("pipeline-more") && item("pipeline-more")->isEnabled());
         snapshot("pipeline-finished");
+        click("pipeline-more");
         click("pipeline-action-close");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Закрыть конвейер");
@@ -2666,14 +2798,15 @@ private slots:
         window->resize(320, 460);
         QTRY_VERIFY(item("pipeline-back") && item("pipeline-back")->isVisible());
         snapshot("pipeline-narrow-finished");
+        click("pipeline-more");
         click("pipeline-action-close");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QTRY_VERIFY(QRectF(0, 0, 320, 460).contains(itemBounds("pipeline-confirm")));
         snapshot("pipeline-narrow-close");
         click("pipeline-cancel");
         window->resize(1440, 900);
-        QTRY_VERIFY(item("pipeline-filter-all") && item("pipeline-filter-all")->isVisible());
-        click("pipeline-filter-all");
+        QTRY_VERIFY(item("pipeline-status") && item("pipeline-status")->isVisible());
+        choose("pipeline-status", Qt::Key_Home);
         click("section-row-0");
         QTRY_VERIFY(item("pipeline-preview-0"));
         click("settings");
@@ -2685,6 +2818,7 @@ private slots:
         QTRY_COMPARE(window->property("language").toString(), "en");
         QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
         snapshot("pipeline-light");
+        click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Remove sandbox");
@@ -2775,7 +2909,7 @@ private slots:
         QCOMPARE(item("pipeline-step-implement-caption")->property("text").toString(), "GPT Mini");
         snapshot("pipeline-runner-restarted");
         item("pipeline-search")->setProperty("text", "#29");
-        QTRY_VERIFY(item("pipeline-action-close") && !item("pipeline-action-stop"));
+        QTRY_VERIFY(item("pipeline-more") && !item("pipeline-action-stop"));
         click("pipeline-tab-runners");
         QTRY_VERIFY(item("pipeline-runners"));
         QVERIFY(!item("pipeline-runner-model")->isVisible());
@@ -2806,6 +2940,7 @@ private slots:
         click("pipeline-confirm");
         QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled());
         QTRY_VERIFY(item("pipeline-step-implement")->property("active").toBool());
+        click("pipeline-more");
         click("pipeline-action-close");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Остановить");
@@ -3262,15 +3397,25 @@ private slots:
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->resize(1440, 900);
         QTRY_VERIFY(item("rail-pipeline") && item("rail-pipeline")->isEnabled());
+        QTRY_COMPARE(item("pipeline-count-waiting")->property("value").toString(), "1");
+        QTRY_VERIFY(fixture.events);
+        const auto waiting = reads["/api/tasks"];
+        reads["/api/tasks"] = R"({"tasks":[{"task":1,"daemonAlive":true}]})";
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_COMPARE(item("pipeline-count-running")->property("value").toString(), "1");
+        QCOMPARE(item("pipeline-count-waiting")->property("value").toString(), "0");
+        QVERIFY(!item("pipelinePage"));
+        reads["/api/tasks"] = waiting;
         click("rail-pipeline");
         QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        QTRY_COMPARE(item("pipeline-count-waiting")->property("value").toString(), "1");
         snapshot("pipeline-long");
         click("section-row-0");
         window->resize(320, 600);
         QTRY_VERIFY(item("pipeline-stand") && item("pipeline-stand")->isVisible());
         QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-stand")));
         QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-title")));
-        QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-action-down")));
+        QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-more")));
         snapshot("pipeline-long-narrow");
         window->resize(1440, 900);
         QTRY_VERIFY(item("pipeline-expand") && item("pipeline-expand")->isVisible());
@@ -3296,10 +3441,12 @@ private slots:
         click("pipeline-confirm");
         QTRY_VERIFY(item("pipeline-action-resume") && item("pipeline-action-resume")->isEnabled());
         QCOMPARE(decisions, 1);
+        QCOMPARE(item("pipeline-count-stopped")->property("value").toString(), "1");
         QVERIFY(item("pipeline-step-ship")->property("active").toBool());
         QTRY_COMPARE(item("pipeline-report")->property("source").toString(), "Публикация ещё не началась.");
         snapshot("pipeline-saved");
 
+        click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         reads[base + "graph"].replace("4303", "4304");
@@ -3308,11 +3455,13 @@ private slots:
         snapshot("pipeline-down-expired");
         click("pipeline-cancel");
         QCOMPARE(removals, 0);
+        click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         click("pipeline-confirm");
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 0);
         QTRY_VERIFY(!item("pipeline-detail"));
+        QCOMPARE(item("pipeline-count-stopped")->property("value").toString(), "0");
         QCOMPARE(removals, 1);
         QCOMPARE(decisions, 1);
         snapshot("pipeline-removed");
@@ -3519,6 +3668,7 @@ private slots:
         click("pipeline-tab-result");
         QTRY_COMPARE(item("pipeline-report")->property("source").toString(), report);
         snapshot("pipeline-delivery");
+        click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
         fixture.holdPath = base + "sandbox/down";
@@ -3526,11 +3676,11 @@ private slots:
         QTRY_COMPARE(fixture.held.size(), 1);
         auto *spinner = item("pipeline-closure-spinner");
         QVERIFY(spinner && spinner->isVisible());
-        QVERIFY(!item("pipeline-action-down")->isEnabled());
+        QVERIFY(!item("pipeline-more")->isEnabled());
         QVERIFY(!item("pipeline-stand")->isEnabled());
         QVERIFY(item("pipeline-step-sandbox")->property("working").toBool());
         QVERIFY(!item("pipeline-step-ship")->property("working").toBool());
-        QCOMPARE(item("pipeline-action-down")->property("text").toString(), "Сносим стенд…");
+        QCOMPARE(item("pipeline-more")->property("description").toString(), "Сносим стенд…");
         QVERIFY(item("pipeline-write-progress")->isVisible());
         const auto angle = spinner->rotation();
         QTRY_VERIFY(spinner->rotation() != angle);
@@ -3781,6 +3931,9 @@ private slots:
         QTRY_VERIFY(item("board-run-atlas-77") && item("board-run-atlas-77")->isVisible());
         QTRY_VERIFY(item("board-elapsed-atlas-77") && item("board-elapsed-atlas-77")->isVisible());
         QTRY_VERIFY(item("board-run-atlas-78") && item("board-run-atlas-80"));
+        QCOMPARE(item("pipeline-count-running")->property("value").toString(), "2");
+        QCOMPARE(item("pipeline-count-waiting")->property("value").toString(), "1");
+        QCOMPARE(item("pipeline-count-stopped")->property("value").toString(), "1");
         QVERIFY(item("board-run-atlas-77")->property("text").toString().contains("Проверки"));
         QVERIFY(item("board-run-atlas-78")->property("text").toString().contains("Ждёт вас"));
         QVERIFY(!item("board-run-atlas-79"));
@@ -3859,6 +4012,7 @@ private slots:
         QVERIFY(toggle->property("description").toString().contains("Продолжить"));
         QTRY_VERIFY(strip->width() < runningWidth);
         QTRY_COMPARE(toggle->mapToScene(toggle->boundingRect().center()).toPoint(), position);
+        QTRY_VERIFY(countersBesideTimer());
         const auto pausedWidth = strip->width();
         snapshot("timer-paused", "mainBar");
         click("timer-toggle");
@@ -3882,6 +4036,7 @@ private slots:
         QVERIFY(item("timer-open")->property("description").toString().contains("2 таймера"));
         QVERIFY(!toggle->isVisible());
         QTRY_VERIFY(strip->width() < pausedWidth);
+        QTRY_VERIFY(countersBesideTimer());
         click("board-detail-close");
         item("section-search")->setProperty("text", "короткому коду");
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
@@ -3950,7 +4105,10 @@ private slots:
         click("rail-sandboxes");
         QTRY_VERIFY(item("sandbox-pipeline") && item("sandbox-pipeline")->isVisible());
         click("sandbox-pipeline");
+        click("pipeline-more");
         QTRY_VERIFY(item("pipeline-action-down") && item("pipeline-action-down")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!itemBounds("pipeline-action-down").isValid());
         QTRY_COMPARE(item("pipeline-title")->property("text").toString(), "Мобильная версия");
         click("rail-sandboxes");
         QTRY_VERIFY(item("sandbox-log-output") && item("sandbox-log-output")->property("text")
@@ -4936,8 +5094,8 @@ private slots:
         QTRY_COMPARE(item("sectionPanel")->property("page").toString(), "pipeline");
         QTRY_COMPARE(itemBounds("pipeline-search").left(), phone.left());
         QCOMPARE(itemBounds("pipeline-search").height(), phone.height());
-        QTRY_VERIFY(!itemBounds("pipeline-filter-all").isEmpty());
-        QVERIFY(itemBounds("pipeline-filter-all").bottom() <= itemBounds("pipeline-search").top());
+        QTRY_VERIFY(!itemBounds("pipeline-status").isEmpty());
+        QVERIFY(itemBounds("pipeline-status").top() >= itemBounds("pipeline-search").bottom());
     }
 
     /**

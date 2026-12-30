@@ -23,7 +23,8 @@ Rectangle {
     readonly property bool detailOnly: showing && !split
     readonly property string wanted: showing ? view.key(view.selected) : ""
     readonly property bool matched: !!wanted && wanted === view.key(feed.owner)
-    readonly property var dialog: [confirm, map, header.dialog, detail?.dialog]
+    readonly property bool queueHidden: split && showing && view.hideQueue && matched && !!feed.card
+    readonly property var dialog: [confirm, map, queue.dialog, detail?.dialog]
         .find(item => item?.visible) || null
     property string notice: ""
     property bool warning: false
@@ -87,6 +88,17 @@ Rectangle {
         view.choice = view.key(row)
         view.fromStand = false
         view.opened = true
+        sync()
+    }
+
+    // Счётчик окна охватывает все проекты. Снимаем прежние ограничения
+    // и на узком экране возвращаемся из карточки к выбранной группе.
+    function showGroup(group) {
+        view.hideQueue = false
+        view.opened = false
+        view.choice = ""
+        view.reset(group)
+        queue.first()
         sync()
     }
 
@@ -184,8 +196,9 @@ Rectangle {
         sequences: Commands.find
         enabled: root.visible && !root.host.nav.desk.dialogOpen
         onActivated: {
+            projection.hideQueue = false
             projection.opened = false
-            queue.focusSearch()
+            Qt.callLater(queue.focusSearch)
         }
     }
     Timer {
@@ -202,17 +215,6 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-        PipelineHeader {
-            id: header
-            panel: root
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            visible: !root.detailOnly
-        }
-        Separator {
-            Layout.fillWidth: true
-            visible: header.visible
-        }
         Notice {
             Layout.fillWidth: true
             Layout.margins: Skin.space.md
@@ -238,14 +240,14 @@ Rectangle {
             PipelineQueue {
                 id: queue
                 panel: root
-                visible: !root.detailOnly
+                visible: !root.detailOnly && !root.queueHidden
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.split || !root.showing
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: Math.min(Skin.sizes.pipelineQueue, root.width * 0.32)
             }
             Separator {
-                visible: root.split && root.showing
+                visible: queue.visible && root.split && root.showing
                 vertical: true
                 Layout.fillHeight: true
             }

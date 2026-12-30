@@ -5,6 +5,7 @@ package pipeline
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -129,9 +130,60 @@ func TestQueue(t *testing.T) {
 	if page.Rows[9].Group != "finished" || page.Rows[12].Stage != "TESTS" {
 		t.Fatal("Архив или последний сбой потеряны")
 	}
+
+	counts := Handle(t.Context(), port, Query{Kind: "counts"})
+	wantCounts := map[string]int{
+		"running":  3,
+		"waiting":  5,
+		"stopped":  3,
+		"finished": 3,
+	}
+	if !maps.Equal(page.Counts, wantCounts) || !maps.Equal(counts.Counts, wantCounts) ||
+		counts.Error != "" || counts.Rows != nil || counts.Activity != nil {
+		t.Fatal("Сводка окна не совпала с группами очереди", page.Counts, counts)
+	}
+
 	raw, _ := json.Marshal(page)
 	if strings.Contains(string(raw), "private") {
 		t.Fatal("Поле реестра попало в ответ")
+	}
+}
+
+// Нули нужны у всех четырёх групп, даже когда в ответе нет строк.
+// Иначе нельзя отличить пустую очередь от ошибки запроса.
+func TestEmptyQueueCounts(t *testing.T) {
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		io.WriteString(w, `{"tasks":[]}`)
+	})
+	page := Handle(t.Context(), port, Query{Kind: "counts"})
+	empty := map[string]int{
+		"running":  0,
+		"waiting":  0,
+		"stopped":  0,
+		"finished": 0,
+	}
+
+	if page.Error != "" || !maps.Equal(page.Counts, empty) {
+		t.Fatal(page)
+	}
+}
+
+// При некорректном или повторном номере отбрасываем даже те строки,
+// которые уже успели посчитать к моменту обнаружения ошибки.
+func TestQueueCountsUnavailable(t *testing.T) {
+	for _, body := range []string{
+		`{}`,
+		`{"tasks":[{"task":1},{"task":1}]}`,
+		`{"tasks":[{"task":1},{"task":"bad"}]}`,
+	} {
+		port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+			io.WriteString(w, body)
+		})
+		page := Handle(t.Context(), port, Query{Kind: "counts"})
+
+		if page.Error != "invalid" || page.Counts != nil {
+			t.Fatal(page)
+		}
 	}
 }
 
@@ -161,6 +213,10 @@ func TestTaskActivity(t *testing.T) {
 		active.State != "running" || active.Stage != "TESTS" || !active.Silent ||
 		page.Activity[source+":14"].Group != "waiting" || page.Activity[source+":15"].Group != "stopped" {
 		t.Fatal(page)
+	}
+	if page.Counts["running"] != 2 || page.Counts["waiting"] != 1 ||
+		page.Counts["stopped"] != 1 || page.Counts["finished"] != 2 {
+		t.Fatal("Сводка доски должна учитывать и задачи без источника", page.Counts)
 	}
 }
 

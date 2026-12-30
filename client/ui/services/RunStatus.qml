@@ -1,12 +1,19 @@
 import QtQuick
 import "../theme"
 
-// Общие имена этапов и состояний для очереди, карточки и доски.
+// Общие имена этапов и состояний для очереди, шапки окна и доски.
 // Для короткой отметки достаточно сводки, чтение графа не требуется.
 QtObject {
     required property var labels
 
     readonly property color live: Skin.colors.accents[1]
+    readonly property var names: ({
+        all: labels.pipeAll,
+        waiting: labels.pipeWaiting,
+        running: labels.working,
+        stopped: labels.pipeStops,
+        finished: labels.pipeFinished
+    })
     readonly property var states: ({
         waiting: labels.pipeWait,
         completed: labels.pipeCompleted,
@@ -36,6 +43,11 @@ QtObject {
         DIAGNOSE: labels.pipeDiagnosis,
         AUDIT: labels.pipeAudit
     })
+
+    function icon(group) {
+        return group === "running" ? "underway" : group === "waiting" ? "person"
+            : group === "stopped" ? "stop" : "finished"
+    }
 
     // Цвет обозначает группу очереди, даже если на экране вместо
     // общего статуса помещается более точное название этапа.

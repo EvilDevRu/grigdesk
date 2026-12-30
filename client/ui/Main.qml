@@ -47,6 +47,7 @@ ApplicationWindow {
     readonly property alias newTree: worktreeDialog
     readonly property alias boardWriter: taskWriter
     readonly property alias boardTimers: taskTimers
+    readonly property alias taskRuns: runs
     readonly property alias sandboxes: stands
     readonly property alias dockerWriter: containerWriter
     readonly property alias channelWriter: channelWriter
@@ -273,6 +274,16 @@ ApplicationWindow {
             }
         }
     }
+    State.TaskRuns {
+        id: runs
+        reader: app.readers.boardRuns
+        watcher: app.readers.pipeWatch
+        port: app.port
+        pipeline: sectionHost.pipeline?.feed || null
+        bySource: !!sectionHost.board?.feed.needsRuns
+        active: pipeline ? app.connected : app.canRefresh
+            && (app.windowBarVisible || bySource || sectionMenu.visible && sectionMenu.group === "sections")
+    }
     BoardTimers {
         id: taskTimers
         reader: app.readers.boardTimers
@@ -367,6 +378,7 @@ ApplicationWindow {
         reader: app.readers.pipeWrite
         onFinished: (query, reply) => {
             app.updateWidget()
+            runs.refresh()
             if (navigator.section !== "pipeline" && (reply.error || reply.notice === "pipeSavedPaused")) {
                 bus.problem(runWriter.reason(reply.error || reply.notice), false)
             }
@@ -903,9 +915,14 @@ ApplicationWindow {
             visible: app.windowBarVisible
             nav: navigator
             operations: jobs
+            pipelineGroup: sectionHost.pipeline?.view.group || ""
             notificationCount: chatArea.requests.queue.items.length
             notificationsOpen: alerts.panel.visible
             onShowNotifications: alerts.show()
+            onShowPipeline: group => {
+                navigator.choose(navigator.allLeft.find(item => item.id === "pipeline"))
+                sectionHost.pipeline?.showGroup(group)
+            }
         }
         Separator {
             visible: app.windowBarVisible
@@ -923,7 +940,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 rightSide: false
                 label: app.labels.sections
-                entries: navigator.left
+                nav: navigator
                 selected: sectionMenu.visible || navigator.current?.group === "tools"
                     ? "tools" : navigator.section
                 onPick: function(entry, trigger) {
@@ -1061,7 +1078,7 @@ ApplicationWindow {
                 visible: app.showRails
                 Layout.fillHeight: true
                 rightSide: true
-                entries: navigator.right
+                nav: navigator
                 selected: navigator.tool
                 label: app.labels.dock
                 onPick: entry => navigator.choose(entry)

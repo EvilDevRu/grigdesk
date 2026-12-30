@@ -15,7 +15,7 @@ Rectangle {
     readonly property var labels: pane.labels
     readonly property var doc: pane.discussion
     readonly property var proposal: pane.proposal
-    readonly property bool compact: width < Skin.limits.phone
+    readonly property bool compact: pane.small
     readonly property bool busy: feed.writer.running
     readonly property bool gate: action === "gate"
     readonly property bool arbitrate: action === "arbiter"

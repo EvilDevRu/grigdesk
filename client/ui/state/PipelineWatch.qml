@@ -1,7 +1,7 @@
 import QtQuick
 
-// Доска и очередь конвейера открываются по очереди в одной панели.
-// Ожидание общего потока принадлежит только открытому разделу.
+// Сводка окна, очередь и доска используют одно ожидание общего потока.
+// При смене компьютера старый запрос и отложенный повтор теряют силу.
 QtObject {
     id: watch
     required property var reader
@@ -16,14 +16,15 @@ QtObject {
         })
     }
 
-    onActiveChanged: {
+    function restart() {
+        retry.stop()
+        reader.reset()
         if (active) {
             subscribe()
-        } else {
-            retry.stop()
-            reader.reset()
         }
     }
+
+    onActiveChanged: restart()
 
     property Connections listener: Connections {
         target: watch.reader

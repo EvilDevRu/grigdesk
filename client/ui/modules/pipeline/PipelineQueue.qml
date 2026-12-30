@@ -12,11 +12,11 @@ Rectangle {
     readonly property var view: panel.view
     readonly property var feed: panel.feed
     readonly property var labels: panel.labels
+    readonly property alias dialog: header.dialog
     color: Skin.colors.side
 
     function focusSearch() {
-        search.forceActiveFocus()
-        search.selectAll()
+        header.focusSearch()
     }
 
     // После замены выдачи возвращаем прежнее положение очереди.
@@ -53,36 +53,11 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        RowLayout {
+        PipelineHeader {
+            id: header
+            panel: queue.panel
             Layout.fillWidth: true
-            Layout.margins: Skin.space.sidebar
-            Layout.leftMargin: Skin.space.pageInset
-            Layout.topMargin: Skin.space.headerGap - Skin.sizes.border
-            Layout.rightMargin: Skin.space.md
-            spacing: Skin.space.md
-            Search {
-                id: search
-                objectName: "pipeline-search"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                placeholderText: queue.labels.pipeSearch
-                clearLabel: queue.labels.clear
-                text: queue.view.search
-                onTextChanged: queue.view.search = text
-                onAccepted: {
-                    if (list.count) {
-                        queue.panel.select(queue.view.visible[0])
-                    }
-                }
-            }
-            DeskButton {
-                objectName: "pipeline-sort"
-                symbol: "sort"
-                selected: !queue.view.recent
-                flatStyle: true
-                description: queue.view.recent ? queue.labels.pipeOlder : queue.labels.pipeNewer
-                onClicked: queue.view.recent = !queue.view.recent
-            }
+            Layout.minimumWidth: 0
         }
         ListView {
             id: list
@@ -107,18 +82,16 @@ Rectangle {
                     visible: entry.index === 0 || queue.view.visible[entry.index - 1]?.group !== entry.group
                     x: Skin.space.xxl
                     height: Skin.sizes.group
-                    text: queue.panel.style.names[entry.group].toUpperCase()
+                    text: queue.panel.style.names[entry.group]
                         + "  " + queue.view.count(entry.group)
-                    font.pixelSize: Skin.text.meta
-                    font.weight: Skin.text.strong
-                    font.letterSpacing: Skin.text.tracking
+                    font.pixelSize: Skin.text.body
                     color: Skin.colors.muted
                 }
                 PipelineRow {
                     objectName: "section-row-" + entry.index
                     panel: queue.panel
                     row: entry.modelData
-                    x: Skin.space.compact
+                    x: Skin.space.row
                     width: entry.width - x * 2
                     onClicked: queue.panel.select(row)
                 }
@@ -126,7 +99,8 @@ Rectangle {
         }
     }
     ColumnLayout {
-        anchors.centerIn: parent
+        x: (parent.width - width) / 2
+        y: list.y + Math.max(0, (list.height - height) / 2)
         width: Math.min(parent.width - Skin.space.gutter, Skin.sizes.taskDetail)
         visible: !list.count
         spacing: Skin.space.lg

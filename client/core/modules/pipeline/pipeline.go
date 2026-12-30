@@ -34,6 +34,7 @@ type Query struct {
 }
 
 type Page struct {
+	Counts     map[string]int      `json:"counts,omitempty"`
 	Activity   map[string]Activity `json:"activity,omitempty"`
 	Error      string              `json:"error,omitempty"`
 	Rows       []Row               `json:"rows,omitempty"`
@@ -77,7 +78,7 @@ func Timeout(q Query) time.Duration {
 	case "close", "down":
 		// После решения движка сервер ждёт профильный скрипт до двух минут.
 		return 4 * time.Minute
-	case "list", "activity", "card", "document", "journal", "changes", "discussion":
+	case "list", "counts", "activity", "card", "document", "journal", "changes", "discussion":
 		return 25 * time.Second
 	default:
 		return 90 * time.Second
@@ -90,7 +91,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 	if q.Kind == "watch" && port != 0 {
 		return watch(ctx, port)
 	}
-	if q.Kind != "list" && q.Kind != "activity" && !numberPattern.MatchString(q.Task) {
+	if !q.readsQueue() && !numberPattern.MatchString(q.Task) {
 		return Page{Error: "invalid"}
 	}
 	if port == 0 {
@@ -102,9 +103,11 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		port:  port,
 		Query: q,
 	}
-	switch q.Kind {
-	case "list", "activity":
+	if q.readsQueue() {
 		return client.list()
+	}
+
+	switch q.Kind {
 	case "card":
 		return client.card()
 	case "runnerOptions":
