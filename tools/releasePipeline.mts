@@ -135,6 +135,7 @@ export async function recipeImplementationBytes(root: string): Promise<Buffer> {
     'tools/ci/provision-ubuntu.sh', 'tools/ci/run-release-server-tests.sh', 'tools/ci/run-qt.sh',
     'tools/ci/prepare-appimage-runtime.sh', 'cli/buildProcesses.ts',
     'go.mod', 'go.sum', 'tools/build-go-utilities.sh', 'tests/run-go-utilities.sh',
+    'tests/run-node-tests-safe.sh',
     'tools/goReleaseUtility.mts', 'tools/buildQtRelease.mts', 'tools/ci/prepare-release-qt.sh',
     'client/CMakeLists.txt', 'client/terminal/Terminal.cmake', 'tools/bundle.mts',
     'tools/linuxOfflinePackage.mts',

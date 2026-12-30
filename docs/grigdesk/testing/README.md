@@ -686,6 +686,9 @@ GRIGDESK_QT_PROJECTS_BINARY="$OUT/linux/qt_projects_test" \
 
 ## Презентации в Qt
 
+В серверной части [проверки записи с калибровкой по кадрам](happy-dom-assert-memory.md#запись-презентаций)
+выполняются последовательно. Журнал теста сообщает причину отсутствия точной шкалы.
+
 После сборки с `BUILD_TESTING=ON` запустите `ctest --test-dir "$OUT/linux" -R '^(showcase|state)$'`.
 В `qt_showcase_test` используются изолированные HOME и XDG. Сценарии `primaryTask`
 и `taskToResult` проверяют основную и дополнительную доски, выбор стенда,
