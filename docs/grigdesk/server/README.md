@@ -1,6 +1,6 @@
 # Сервер и доступ
 
-- [Сервер и клиент для Windows x64 и macOS в GitHub Actions, нативное чтение справки](desktop-installers.md)
+- [Сборка Windows и macOS, чтение справки, проверка лицензий и подписи](desktop-installers.md)
 
 - [Профили доступа исполнителей: приватные ревизии, восстановление и сохранение прежнего .env](../chat/access-profile-rules.md)
 - [Чтение аудио и видео для клиента Qt с проверкой области чата](../chat/assistant-media-links.md)

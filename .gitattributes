@@ -1,0 +1,2 @@
+# Сборщик сверяет исходные байты этих текстов с SHA-256 в npm-fallbacks.json.
+/server/build/licenses/*.txt text eol=lf
