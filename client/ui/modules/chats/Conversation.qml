@@ -391,12 +391,10 @@ Item {
             search.clear()
             conversation.searching = false
             conversation.resetScroll()
-            thread.follow = true
         }
         function onPortChanged() {
             viewer.close()
             conversation.resetScroll()
-            thread.follow = true
         }
     }
     // Очистка модели и смена поколения отменяют якоря и отложенные переходы.
@@ -407,8 +405,17 @@ Item {
         target: conversation.pages
         function onBeforeChange(change) {
             if (change === "reset") {
+                // Пока индексы ещё действуют, ListView может освободить строки
+                // прежней истории и отменить создание тех, что готовил для прокрутки.
+                conversation.positionThread(() => {
+                    thread.model = null
+                })
+
+                // Отключение модели завершает прокрутку прежней ленты.
+                // Её movementEnded меняет follow, поэтому сброс выполняем после.
                 conversation.resetScroll()
             }
+
             conversation.captureAnchor(change)
         }
         function onLoaded(continuation, rowsChanged) {
@@ -418,6 +425,13 @@ Item {
             conversation.reachingUp = false
             const request = conversation.lastRequest
             const pages = conversation.pages
+
+            // Подключаем готовую страницу до позиционирования. При подгрузке
+            // и фоновой сверке сохраняем делегаты вместе с точкой чтения.
+            if (!thread.model) {
+                thread.model = pages
+            }
+
             if (continuation && request && pages.cursor === request.cursor
                     && pages.firstOffset === request.offset && pages.count === request.count) {
                 // Ни строк, ни курсора: повторял бы один и тот же запрос.
@@ -448,8 +462,8 @@ Item {
     }
 
     /**
-     * Смена чата, подключения или поколения истории сбрасывает якоря и намерения:
-     * отложенные действия прежней переписки не должны влиять на новую.
+     * Смена чата, подключения или поколения истории отменяет прежние переходы.
+     * Повторное открытие того же чата тоже начинает показ с последней реплики.
      */
     function resetScroll() {
         ++generation
@@ -460,6 +474,7 @@ Item {
         disturbed = false
         lastY = thread.contentY
         thread.stepTarget = null
+        thread.follow = true
     }
 
 /**
@@ -755,7 +770,6 @@ component Cell: Item {
                         }
                     }
                 }
-                model: conversation.pages
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {

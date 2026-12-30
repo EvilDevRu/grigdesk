@@ -507,8 +507,9 @@ On a phone, the system Back button in an open conversation returns to the chat l
 not to whichever section you visited before. The next press follows the section history;
 at the start of the history the app is minimised. Inbox (message → queue) and Settings
 (section → section list → close) work the same way.
-In **GrigDesk Qt**, a conversation opens at the end of the latest message, even when
-a question, quote or table spans several screens. Marking the chat as read keeps the
+When you switch chats in **GrigDesk Qt**, the previous conversation’s messages and
+date dividers disappear immediately. The selected chat opens at the end of the latest
+message, even when a question, quote or table spans several screens. Marking the chat as read keeps the
 displayed messages in place. Scroll up to read older messages.
 As you approach the top of the loaded history, Qt automatically loads the previous
 page. A spinner appears at the top and the line you are reading stays in place. If new messages arrive, the “Latest” button in Qt returns to the end without

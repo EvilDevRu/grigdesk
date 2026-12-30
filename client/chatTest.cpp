@@ -1550,6 +1550,16 @@ private slots:
         QTRY_VERIFY(!item("toLast") || !item("toLast")->isVisible());
         QTRY_VERIFY(itemBounds("thread").contains(
             itemBounds("message-" + QString::number(lastIndex())).center()));
+
+        // Повторный выбор той же карточки не меняет chatId, но открывает
+        // последнее окно истории заново, даже если человек читал начало.
+        wheel(overThread(0.5, 0.5), 3);
+        QTRY_VERIFY(!thread->property("follow").toBool());
+        click("card-0");
+        QTRY_COMPARE(thread->property("count").toInt(), 20);
+        QTRY_COMPARE(threadText(19), QStringLiteral("Строка №62."));
+        QTRY_VERIFY(thread->property("atYEnd").toBool());
+        QVERIFY(thread->property("follow").toBool());
     }
 
     /**
@@ -1931,7 +1941,7 @@ private slots:
         QTRY_COMPARE(thread->property("count").toInt(), 20);
         QVERIFY(settleHistory());
         requests.clear();
-        auto *pageModel = qobject_cast<QObject *>(thread->property("model").value<QObject *>());
+        auto *pageModel = qobject_cast<QAbstractItemModel *>(thread->property("model").value<QObject *>());
         QVERIFY(pageModel);
         const auto reachTop = [&] {
             fixture.holdOlder = true;
@@ -1994,12 +2004,25 @@ private slots:
         click("card-1");
         QTRY_COMPARE(window->property("chatId").toString(), "second");
         QTRY_COMPARE(thread->property("count").toInt(), 1);
+        QTRY_VERIFY(item("cell-0"));
+        QPointer<QQuickItem> question = item("cell-0");
+        QCOMPARE(question->property("text").toString(), QStringLiteral("Другой разговор"));
+
+        // Лента должна отпустить вопрос до потери его индекса. После возврата
+        // из клика Qt уже мог провести следующую раскладку и скрыть ошибку.
+        bool detached = false;
+        const auto removal = connect(pageModel, &QAbstractItemModel::rowsAboutToBeRemoved, thread, [&] {
+            detached = !question || !thread->isAncestorOf(question);
+        });
         click("card-0");
+        disconnect(removal);
+        QVERIFY(detached);
         QTRY_COMPARE(window->property("chatId").toString(), "release");
         QTRY_COMPARE(thread->property("count").toInt(), 20);
         QVERIFY(settleHistory());
         reachTop();
         QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(!question);
         click("card-1");
         QTRY_COMPARE(window->property("chatId").toString(), "second");
         QTRY_COMPARE(thread->property("count").toInt(), 1);
