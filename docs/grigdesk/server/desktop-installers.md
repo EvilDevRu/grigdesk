@@ -1,8 +1,9 @@
 # Установщики для Windows и macOS
 
-В GitHub Actions выберите **GrigDesk — Windows и macOS** и ветку с нужной версией.
-В обычном запуске параметр `signed` выключен. Для проверки вместе с Linux можно включить
-`desktop` в [общем выпуске](release-workflow-validation.md). Оба пути используют
+В GitHub Actions в процессе **GrigDesk — Windows и macOS** по умолчанию выбраны все
+три установщика. Снимите ненужные флажки. В обычном запуске параметр `signed` выключен.
+В [общем процессе](release-workflow-validation.md#выбор-платформ) эти флажки по умолчанию
+сняты. Из dev можно собрать один установщик или добавить Android. Оба пути используют
 `.github/workflows/grigdesk-desktop.yml` и точный SHA запуска. Для отдельной сборки настольных
 систем Linux выбирать не нужно.
 

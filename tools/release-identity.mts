@@ -14,6 +14,17 @@ export function isRehearsalRef(ref: string): boolean {
 }
 
 /**
+ * В dev одноразовый сертификат и эмулятор разрешены только заданию пробных APK.
+ * Допуск к общей репетиции и ключам Linux остаётся у отдельных проверочных веток.
+ */
+export function isAndroidTestRunner(env: NodeJS.ProcessEnv): boolean {
+  const ref = env.GITHUB_REF ?? '';
+
+  return env.RUNNER_ENVIRONMENT === 'github-hosted'
+    && (isRehearsalRef(ref) || (ref === 'refs/heads/dev' && env.ANDROID_TEST_BUILD === 'true'));
+}
+
+/**
  * Единственный CI-вход проверяет ref, VERSION и номер запуска до сборщиков.
  * Ни release, ни dev не могут незаметно получить identity противоположного канала.
  */

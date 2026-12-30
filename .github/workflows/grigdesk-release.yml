@@ -16,8 +16,16 @@ on:
         description: Собрать Android ARM64 и x86_64
         type: boolean
         default: false
-      desktop:
-        description: Дополнительно собрать Windows и macOS для проверки без публикации
+      windows:
+        description: Проверить установщик Windows x64
+        type: boolean
+        default: false
+      macos-arm64:
+        description: Проверить установщик macOS Apple Silicon
+        type: boolean
+        default: false
+      macos-x64:
+        description: Проверить установщик macOS Intel
         type: boolean
         default: false
       channel:
@@ -58,18 +66,23 @@ permissions:
   actions: read
 concurrency:
   group: >-
-    ${{ inputs.channel == 'rehearsal' && !inputs.linux && 'grigdesk-rehearsal-desktop' ||
-        inputs.channel == 'rehearsal' && format('grigdesk-rehearsal-{0}', github.sha) || 'grigdesk-release' }}
+    ${{ inputs.channel == 'rehearsal' && format('grigdesk-rehearsal-{0}', github.sha) || 'grigdesk-release' }}
   cancel-in-progress: false
 run-name: >-
-  ${{ inputs.channel }}: ${{ inputs.channel == 'rehearsal' && !inputs.linux && 'desktop' || inputs.test_mode }}
+  ${{ inputs.channel }}: ${{ inputs.test_mode }}
+  ${{ inputs.linux && 'Linux x64' || '' }} ${{ inputs.linux-arm64 && 'Linux ARM64' || '' }}
+  ${{ inputs.android && 'Android' || '' }} ${{ inputs.windows && 'Windows' || '' }}
+  ${{ inputs.macos-arm64 && 'Mac ARM64' || '' }} ${{ inputs.macos-x64 && 'Mac Intel' || '' }}
   — ${{ github.ref_name }} №${{ github.run_number }}
 jobs:
   desktop:
     needs: plan
-    if: inputs.desktop
+    if: inputs.windows || inputs.macos-arm64 || inputs.macos-x64
     uses: ./.github/workflows/grigdesk-desktop.yml
     with:
+      windows: ${{ inputs.windows }}
+      macos-arm64: ${{ inputs.macos-arm64 }}
+      macos-x64: ${{ inputs.macos-x64 }}
       rehearsal: ${{ inputs.channel == 'rehearsal' }}
   plan:
     name: План и допуск выпуска
@@ -91,21 +104,30 @@ jobs:
           BUILD_LINUX_ARM64: ${{ inputs['linux-arm64'] }}
           BUILD_ANDROID: ${{ inputs.android }}
           CHANNEL: ${{ inputs.channel }}
-          DESKTOP: ${{ inputs.desktop }}
+          DESKTOP: ${{ inputs.windows || inputs.macos-arm64 || inputs.macos-x64 }}
           PUBLISH: ${{ inputs.publish }}
           TEST_MODE: ${{ inputs.test_mode }}
           REUSE: ${{ inputs.validation_run }}
           SKIP_REASON: ${{ inputs.skip_reason }}
         run: |
-          if [[ "$CHANNEL" == rehearsal ]]; then
-            [[ "$GITHUB_REF" =~ ^refs/heads/ci/rehearse-[a-z0-9][a-z0-9-]*$ ]]
-            [[ "$PUBLISH/$TEST_MODE" == false/full && -z "$REUSE" && -z "$SKIP_REASON" ]]
-            if [[ "$BUILD_LINUX/$BUILD_LINUX_ARM64/$BUILD_ANDROID/$DESKTOP" == false/false/false/true ]]; then
-              echo 'platforms=desktop' >> "$GITHUB_OUTPUT"
-              exit 0
+          if [[ "$CHANNEL" == rehearsal || "$CHANNEL/$BUILD_LINUX" == dev/false ]]; then
+            if [[ "$CHANNEL" == rehearsal ]]; then
+              [[ "$GITHUB_REF" =~ ^refs/heads/ci/rehearse-[a-z0-9][a-z0-9-]*$ ]]
+            else
+              [[ "$GITHUB_REF" == refs/heads/dev && "$BUILD_LINUX_ARM64" == false ]]
             fi
-            [[ "$BUILD_LINUX/$BUILD_LINUX_ARM64/$BUILD_ANDROID/$DESKTOP" == true/true/true/true ]]
-            echo 'platforms=stable-all' >> "$GITHUB_OUTPUT"
+            [[ "$PUBLISH/$TEST_MODE" == false/full && -z "$REUSE" && -z "$SKIP_REASON" ]]
+            case "$BUILD_LINUX/$BUILD_LINUX_ARM64/$BUILD_ANDROID/$DESKTOP" in
+              true/true/true/*) platforms=stable-all ;;
+              true/*) platforms=linux ;;
+              false/true/*|false/false/true/*) platforms=native ;;
+              false/false/false/true) platforms=desktop ;;
+              *)
+                echo '::error::Выберите хотя бы одну платформу.'
+                exit 1
+                ;;
+            esac
+            echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           case "$BUILD_LINUX/${BUILD_LINUX_ARM64:-false}/${BUILD_ANDROID:-false}/${CHANNEL:-dev}" in
@@ -162,18 +184,19 @@ jobs:
           if [ "$RELEASE_CHANNEL" = release ]; then
             git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
           fi
-      - name: План полного стабильного комплекта
+      - name: План версий для Linux ARM64 и Android
         id: stable_plan
-        if: ${{ steps.accepted.outputs.platforms == 'stable-all' }}
+        if: inputs.linux-arm64 || inputs.android
         env:
           QT_CERT_SHA256: ${{ vars.QT_CERT_SHA256 }}
+          ANDROID_TEST_BUILD: ${{ inputs.android && !inputs.linux && !inputs.linux-arm64 }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
           PUBLISH: ${{ inputs.publish }}
           TEST_MODE: ${{ inputs.test_mode }}
           TEST_SKIP_REASON: ${{ inputs.skip_reason }}
           VALIDATION_RUN: ${{ inputs.validation_run }}
         run: |
-          if [[ "$RELEASE_CHANNEL" != rehearsal ]]; then
+          if [[ "$RELEASE_CHANNEL" == release ]]; then
             if [[ "$GITHUB_REF" != refs/heads/main ]]; then
               echo '::error::Подпись APK общего выпуска доступна только из main.'
               exit 1
@@ -186,7 +209,7 @@ jobs:
           mkdir -p release-plan
           node tools/stableReleasePlan.mts write release-plan/stable-plan.json
       - name: План проверок
-        if: steps.accepted.outputs.platforms != 'desktop'
+        if: inputs.linux
         id: checks
         run: |-
           mkdir -p release-plan
@@ -196,7 +219,7 @@ jobs:
           TEST_SKIP_REASON: ${{ inputs.skip_reason }}
           VALIDATION_RUN: ${{ inputs.validation_run }}
       - name: Подтверждение прежних проверок
-        if: ${{ steps.accepted.outputs.platforms == 'linux' }}
+        if: inputs.channel != 'rehearsal' && steps.accepted.outputs.platforms == 'linux'
         id: validation
         run: node tools/releaseValidation.mts
         env:
@@ -724,7 +747,7 @@ jobs:
   linux_arm64_rehearsal:
     name: Репетиция Linux ARM64
     needs: plan
-    if: inputs.channel == 'rehearsal' && needs.plan.outputs.platforms == 'stable-all'
+    if: inputs.channel == 'rehearsal' && inputs.linux-arm64
     uses: ./.github/workflows/grigdesk-stable-native.yml
     with:
       target: linux-arm64
@@ -736,7 +759,7 @@ jobs:
   android_rehearsal:
     name: Репетиция Android
     needs: plan
-    if: inputs.channel == 'rehearsal' && needs.plan.outputs.platforms == 'stable-all'
+    if: inputs.android && (inputs.channel == 'rehearsal' || inputs.channel == 'dev')
     uses: ./.github/workflows/grigdesk-stable-native.yml
     with:
       target: android

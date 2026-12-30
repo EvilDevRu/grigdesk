@@ -2,12 +2,33 @@ name: GrigDesk — Windows и macOS
 on:
   workflow_dispatch:
     inputs:
+      windows:
+        description: Windows x64
+        type: boolean
+        default: true
+      macos-arm64:
+        description: macOS Apple Silicon
+        type: boolean
+        default: true
+      macos-x64:
+        description: macOS Intel
+        type: boolean
+        default: true
       signed:
         description: Подпись издателя и нотарификация macOS
         type: boolean
         default: false
   workflow_call:
     inputs:
+      windows:
+        type: boolean
+        required: true
+      macos-arm64:
+        type: boolean
+        required: true
+      macos-x64:
+        type: boolean
+        required: true
       rehearsal:
         type: boolean
         default: false
@@ -18,18 +39,36 @@ permissions:
   contents: read
 
 jobs:
+  select:
+    name: Выбор установщиков
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - id: targets
+        env:
+          WINDOWS: ${{ inputs.windows }}
+          ARM: ${{ inputs.macos-arm64 }}
+          INTEL: ${{ inputs.macos-x64 }}
+        run: |
+          matrix=$(jq -cn '{
+            include: [
+              ({target:"windows-x64", runner:"windows-2025"} | select(env.WINDOWS == "true")),
+              ({target:"darwin-arm64", runner:"macos-15"} | select(env.ARM == "true")),
+              ({target:"darwin-x64", runner:"macos-15-intel"} | select(env.INTEL == "true"))
+            ]
+          }')
+          if [[ $(jq '.include | length' <<< "$matrix") == 0 ]]; then
+            echo '::error::Выберите хотя бы один установщик.'
+            exit 1
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   desktop:
+    needs: select
     name: Установщик ${{ matrix.target }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - target: windows-x64
-            runner: windows-2025
-          - target: darwin-arm64
-            runner: macos-15
-          - target: darwin-x64
-            runner: macos-15-intel
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     environment: ${{ inputs.signed && 'desktop-signing' || 'desktop-check' }}
@@ -168,7 +207,7 @@ jobs:
 
   authenticode:
     name: Проверка тестовой подписи EXE
-    if: inputs.rehearsal
+    if: inputs.rehearsal && inputs.windows
     needs: desktop
     runs-on: ubuntu-24.04
     timeout-minutes: 10

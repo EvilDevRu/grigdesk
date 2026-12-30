@@ -225,7 +225,7 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   }
 });
 
-test('RW-DESKTOP собирает три нативные цели на том же коммите и выдаёт проверенные пакеты', async () => {
+test('RW-DESKTOP собирает только выбранные установщики на том же коммите', async (t) => {
   const yaml = await import('../../server/node_modules/yaml/dist/index.js');
   const source = await fs.readFile(path.join(repository, '.github/workflows/grigdesk-desktop.yml'), 'utf8');
   const doc = yaml.parse(source);
@@ -245,11 +245,49 @@ test('RW-DESKTOP собирает три нативные цели на том �
   assert.match(doc.jobs.authenticode.steps.at(-1).run, /osslsigncode verify -CAfile rehearsal.pem/u);
   assert.equal(checkout.with.ref, '$' + '{{ github.sha }}');
   assert.equal(checkout.with['persist-credentials'], false);
-  assert.deepEqual(job.strategy.matrix.include, [
+
+  const targets = [
     { target: 'windows-x64', runner: 'windows-2025' },
     { target: 'darwin-arm64', runner: 'macos-15' },
     { target: 'darwin-x64', runner: 'macos-15-intel' },
-  ]);
+  ];
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'installer-matrix-'));
+  const step = doc.jobs.select.steps[0];
+
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  assert.equal(job.needs, 'select');
+  assert.equal(job.strategy.matrix, '${{ fromJSON(needs.select.outputs.matrix) }}');
+  assert.equal(doc.jobs.authenticode.if, 'inputs.rehearsal && inputs.windows');
+
+  for (const [i, key] of ['windows', 'macos-arm64', 'macos-x64'].entries()) {
+    assert.equal(doc.on.workflow_dispatch.inputs[key].default, true);
+    assert.equal(doc.on.workflow_call.inputs[key].required, true);
+    assert.equal(Object.values(step.env)[i], '${{ inputs.' + key + ' }}');
+  }
+
+  for (let mask = 0; mask < 8; mask += 1) {
+    const output = path.join(directory, String(mask));
+    const enabled = (index) => Boolean(mask & (1 << index));
+    const result = spawnSync('/bin/bash', ['-e', '-c', step.run], {
+      env: {
+        GITHUB_OUTPUT: output,
+        WINDOWS: String(enabled(0)),
+        ARM: String(enabled(1)),
+        INTEL: String(enabled(2)),
+      },
+      encoding: 'utf8',
+    });
+
+    assert.equal(result.status, mask ? 0 : 1, result.stderr);
+
+    if (mask) {
+      const line = await fs.readFile(output, 'utf8');
+
+      assert.deepEqual(JSON.parse(line.slice('matrix='.length)).include,
+        targets.filter((_, i) => enabled(i)));
+    }
+  }
+
   assert.match(job.steps.at(-2).run, /tools\/desktop\/package[.]py/u);
   assert.match(job.steps.at(-1).uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
   assert.equal(job.steps.at(-1).with['if-no-files-found'], 'error');
@@ -263,9 +301,15 @@ test('RW-PLATFORMS: переключатели задают сборку и во
   const selection = doc.jobs.plan.steps.find((step) => step.id === 'accepted');
   const platforms = Object.keys(inputs).filter((key) => inputs[key].type === 'boolean' && key !== 'publish');
 
-  assert.deepEqual(platforms, ['linux', 'linux-arm64', 'android', 'desktop']);
-  assert.equal(inputs.desktop.default, false);
-  assert.equal(doc.jobs.desktop.if, 'inputs.desktop');
+  assert.deepEqual(platforms, ['linux', 'linux-arm64', 'android', 'windows', 'macos-arm64', 'macos-x64']);
+
+  for (const key of platforms.slice(3)) {
+    assert.equal(inputs[key].default, false);
+    assert.equal(doc.jobs.desktop.with[key], '${{ inputs.' + key + ' }}');
+  }
+
+  assert.equal(doc.jobs.desktop.if, 'inputs.windows || inputs.macos-arm64 || inputs.macos-x64');
+  assert.equal(selection.env.DESKTOP, '${{ ' + doc.jobs.desktop.if + ' }}');
   assert.equal(doc.jobs.desktop.needs, 'plan');
   assert.equal(doc.jobs.desktop.uses, './.github/workflows/grigdesk-desktop.yml');
   assert.equal(inputs.linux.default, true);
@@ -368,10 +412,12 @@ test('RW-REHEARSAL: полный прогон в отдельной ветке �
     { TEST_MODE: 'skip' },
     { REUSE: '4' },
     { SKIP_REASON: 'test' },
-    { BUILD_LINUX: 'false' },
-    { BUILD_LINUX_ARM64: 'false' },
-    { BUILD_ANDROID: 'false' },
-    { DESKTOP: 'false' },
+    {
+      BUILD_LINUX: 'false',
+      BUILD_LINUX_ARM64: 'false',
+      BUILD_ANDROID: 'false',
+      DESKTOP: 'false',
+    },
   ]) {
     assert.notEqual(select(patch).status, 0);
   }
@@ -387,7 +433,33 @@ test('RW-REHEARSAL: полный прогон в отдельной ветке �
   assert.equal(select(desktop).status, 0);
   assert.notEqual(select({ ...desktop, PUBLISH: 'true' }).status, 0);
   assert.match(await fs.readFile(output, 'utf8'), /platforms=desktop\n$/u);
-  assert.equal(jobs.plan.steps.find((s) => s.id === 'checks').if,
+
+  const dev = {
+    ...desktop,
+    CHANNEL: 'dev',
+    GITHUB_REF: 'refs/heads/dev',
+  };
+  const android = {
+    ...dev,
+    BUILD_ANDROID: 'true',
+    DESKTOP: 'false',
+  };
+
+  for (const config of [dev, android, { ...android, DESKTOP: 'true' }]) {
+    assert.equal(select(config).status, 0);
+    assert.notEqual(select({ ...config, PUBLISH: 'true' }).status, 0);
+    assert.notEqual(select({ ...config, GITHUB_REF: 'refs/heads/main' }).status, 0);
+    assert.notEqual(select({ ...config, TEST_MODE: 'skip' }).status, 0);
+  }
+
+  assert.match(await fs.readFile(output, 'utf8'),
+    /platforms=desktop\nplatforms=native\nplatforms=native\n$/u);
+  assert.notEqual(select({ ...dev, DESKTOP: 'false' }).status, 0);
+  assert.notEqual(select({ ...dev, BUILD_LINUX_ARM64: 'true' }).status, 0);
+  assert.equal(jobs.plan.steps.find((s) => s.id === 'checks').if, 'inputs.linux');
+  assert.equal(jobs.plan.steps.find((s) => s.id === 'stable_plan').if,
+    'inputs.linux-arm64 || inputs.android');
+  assert.equal(jobs.plan.steps.find((s) => s.id === 'plan_artifact').if,
     "steps.accepted.outputs.platforms != 'desktop'");
   assert.match(jobs.desktop.with.rehearsal, /inputs\.channel == 'rehearsal'/u);
   assert.match(jobs.publish.if, /inputs\.channel == 'dev'/u);
@@ -844,7 +916,9 @@ test('RW-NATIVE-KEYS: main передаёт только ключи своей �
     }
 
     assert.equal(testJob.needs, 'plan');
-    assert.equal(testJob.if, "inputs.channel == 'rehearsal' && needs.plan.outputs.platforms == 'stable-all'");
+    assert.equal(testJob.if, platform === 'android'
+      ? "inputs.android && (inputs.channel == 'rehearsal' || inputs.channel == 'dev')"
+      : "inputs.channel == 'rehearsal' && inputs.linux-arm64");
     assert.equal(testJob.uses, release.uses);
     assert.deepEqual(testJob.with, { ...release.with, rehearsal: true });
     assert.doesNotMatch(JSON.stringify(testJob), /secrets|inherit/u);

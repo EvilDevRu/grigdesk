@@ -40,6 +40,7 @@ permissions:
   actions: read
 env:
   STABLE_NATIVE_TARGET: ${{ inputs.target }}
+  ANDROID_TEST_BUILD: ${{ inputs.target == 'android' && inputs.rehearsal }}
   STABLE_PLAN_SHA256: ${{ inputs.plan_digest }}
   STABLE_PLAN_ARTIFACT_ID: ${{ inputs.plan_id }}
   QT_CERT_SHA256: ${{ vars.QT_CERT_SHA256 }}
@@ -65,7 +66,8 @@ jobs:
         run: |
           [[ "$STABLE_PLAN_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
           if [[ "$REHEARSAL" == true ]]; then
-            [[ "$GITHUB_REF" =~ ^refs/heads/ci/rehearse-[a-z0-9][a-z0-9-]*$ ]]
+            [[ "$GITHUB_REF" =~ ^refs/heads/ci/rehearse-[a-z0-9][a-z0-9-]*$ ||
+               ( "$GITHUB_REF" == refs/heads/dev && "$STABLE_NATIVE_TARGET" == android ) ]]
           elif [[ "$REHEARSAL" == false ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]
           fi

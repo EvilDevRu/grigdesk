@@ -9,7 +9,7 @@ import { withWorkDirectory } from '../../shared/node/files.ts';
 import { sha256 } from '../../shared/node/hash.ts';
 import { certificatePin, readPackage } from '../qtAndroid/artifact.mts';
 import { qtAndroidVersion } from '../qtAndroid/plan.mts';
-import { isRehearsalRef } from '../release-identity.mts';
+import { isAndroidTestRunner } from '../release-identity.mts';
 import { readStableReleasePlan } from '../stableReleasePlan.mts';
 import { publicReleaseFile } from '../verifyLinuxPackages.mts';
 
@@ -109,9 +109,9 @@ async function signApk(file: string, abi: string, manifest: string, version: str
  * Файл PKCS12 живёт только в рабочем каталоге подписи, наружу уходит отпечаток.
  */
 async function testCertificate(work: string) {
-  const { GITHUB_REF, GITHUB_OUTPUT, RUNNER_ENVIRONMENT } = process.env;
+  const { GITHUB_OUTPUT } = process.env;
 
-  if (!isRehearsalRef(GITHUB_REF ?? '') || !GITHUB_OUTPUT || RUNNER_ENVIRONMENT !== 'github-hosted') {
+  if (!isAndroidTestRunner(process.env) || !GITHUB_OUTPUT) {
     throw new Error('rehearsal_runner_required');
   }
 

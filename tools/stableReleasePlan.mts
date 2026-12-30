@@ -86,7 +86,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
       runNumber,
     });
 
-    if (current.channel !== 'release' || current.commit !== env.GITHUB_SHA || env.PUBLISH !== 'false') {
+    // В dev только пробные APK используют общую схему плана. В названии комплекта
+    // нужен номер из VERSION, как у установщиков Windows и macOS того же запуска.
+    const preview = current.channel === 'dev' && env.GITHUB_REF === 'refs/heads/dev'
+      && env.ANDROID_TEST_BUILD === 'true';
+
+    if ((!preview && current.channel !== 'release') || current.commit !== env.GITHUB_SHA
+      || env.PUBLISH !== 'false') {
       throw new Error('stable_release_plan_identity_invalid');
     }
 
@@ -98,7 +104,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
       validationRun: env.VALIDATION_RUN ?? '',
       attempt: env.GITHUB_RUN_ATTEMPT ?? '',
       runNumber,
-      version: current.version,
+      version: preview ? current.version.split('-dev.')[0] : current.version,
       commit: current.commit,
     });
     const plan = {

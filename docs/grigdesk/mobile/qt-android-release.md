@@ -21,7 +21,9 @@
 Их значения задавайте только в `qt-android-signing`. Ключ для Linux сюда не передаётся.
 См. [проверки двух APK](../server/release-workflow-validation.md#android-в-общем-выпуске).
 
-В [репетиции](../server/release-workflow-validation.md#репетиция-семи-целей-без-публикации)
+Для [проверки из dev](../server/release-workflow-validation.md#выбор-платформ) снимите
+флажок Linux x64 и включите Android. Можно добавить установщики Windows и macOS.
+В этой проверке и в [репетиции](../server/release-workflow-validation.md#репетиция-семи-целей-без-публикации)
 задание `sign_test` создаёт временный сертификат для двух APK и передаёт проверяющим
 заданиям его отпечаток. Рабочее окружение `qt-android-signing` в этом режиме не используется.
 После проверки пары APK задание `verify` [запускает клиент x86_64](checks.md#первый-запуск-в-репетиции)

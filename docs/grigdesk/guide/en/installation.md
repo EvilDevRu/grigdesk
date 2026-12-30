@@ -3,6 +3,12 @@
 GrigDesk uses Qt for its window. Install both the client and the server to work on
 one computer. You only need the client to connect to another computer.
 
+For a test build, open `grigdesk-release.yml` in GitHub Actions and select `dev` for
+both the branch and the channel. Clear Linux x64 and select any combination of Windows x64,
+macOS Apple Silicon, macOS Intel and Android. Leave publishing off. Download the archives
+from **Artifacts** after a successful run. Test APKs from dev use a temporary key.
+Use a clean emulator or a device without a regular GrigDesk installation.
+
 GitHub Actions runs marked `rehearsal` are for testing installers. For everyday use,
 download a published release. Linux and Android packages from a rehearsal use temporary
 keys and cannot update a regular installation.

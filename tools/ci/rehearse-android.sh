@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Только репетиция на одноразовой машине GitHub. У подписанного для проверки
+# Только пробные APK на одноразовой машине GitHub. У подписанного для проверки
 # приложения тот же package id, что у обычного, поэтому нужен чистый эмулятор.
 set -euo pipefail
 
 node --input-type=module <<'JS'
-import { isRehearsalRef } from './tools/release-identity.mts';
+import { isAndroidTestRunner } from './tools/release-identity.mts';
 
-if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || !isRehearsalRef(process.env.GITHUB_REF ?? '')) {
+if (!isAndroidTestRunner(process.env)) {
   throw new Error('android_rehearsal_requires_test_runner');
 }
 JS
