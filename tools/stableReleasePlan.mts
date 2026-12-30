@@ -104,7 +104,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
       validationRun: env.VALIDATION_RUN ?? '',
       attempt: env.GITHUB_RUN_ATTEMPT ?? '',
       runNumber,
-      version: preview ? current.version.split('-dev.')[0] : current.version,
+      version: preview ? current.version.replace(/-dev\.[0-9]+$/u, '') : current.version,
       commit: current.commit,
     });
     const plan = {
