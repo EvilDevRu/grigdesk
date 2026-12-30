@@ -968,7 +968,7 @@ export class AccessProfileService {
    * Истёкший шаг становится terminal и не может примениться поздним callback.
    */
   async attempt(provider: string, id: string): Promise<AccessAttempt> {
-    return this.store.locked(provider, async () => {
+    const result = await this.store.locked(provider, async () => {
       const manifest = await this.manifest(provider);
       const attempt = manifest.attempts.find((item) => item.id === id);
 
@@ -987,11 +987,18 @@ export class AccessProfileService {
         };
         await this.store.write(provider, manifest);
         this.changed(provider);
-        await this.drivers.get(id)?.cancel();
       }
 
       return attemptView(attempt);
     });
+
+    // Поздний ответ CLI проверяет сохранённый результат под тем же mutex.
+    // Освобождаем его до ожидания очереди, чтобы ответ мог завершиться.
+    if (result.state === 'expired') {
+      await this.drivers.get(id)?.cancel();
+    }
+
+    return result;
   }
 
   /**

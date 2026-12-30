@@ -9,6 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { prepareExternalCliRuntime } from '../providerInstall/externalCliRuntime.ts';
 import { acquireCliLease, type CliLease } from '../providerInstall/leases.ts';
+import { createSerialQueue } from '../trackers/serialQueue.ts';
 
 import type { AccessStep } from '../../../../shared/chat/accessProfileContracts.ts';
 import type { AccessCapability, AccessDriverContext, VerifiedAccess } from './types.ts';
@@ -173,27 +174,21 @@ async function startManagedLogin(capability: AccessCapability,
     : spawn('python3', [fileURLToPath(new URL('./authPty.py', import.meta.url)), executable, ...cli.args],
       processOptions);
   const exited = once(child, 'exit').catch(() => {});
-  const closed = once(child, 'close');
-
-  const finished = closed.then(async () => {
-    await lease?.release();
-  });
-
-  void finished.catch(() => {});
+  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+  const serial = createSerialQueue();
 
   const deadline = setTimeout(() => {
-    void callbacks.failed('expired').finally(cancel).catch(() => {});
+    void serial(() => fail('expired'));
   }, 10 * 60_000);
 
   deadline.unref();
 
   let terminal = false;
   let buffer = '';
-  let queued = Promise.resolve();
   let stage = '';
   const handshake = setTimeout(() => {
     if (!stage) {
-      void callbacks.failed(rpc ? 'unavailable' : 'unsupported').finally(cancel).catch(() => {});
+      void serial(() => fail(rpc ? 'unavailable' : 'unsupported'));
     }
   }, 30_000);
 
@@ -203,7 +198,11 @@ async function startManagedLogin(capability: AccessCapability,
    * Остановка касается только группы дочернего login текущего driver.
    * Завершение ожидается до освобождения попытки, принудительное — после короткого срока.
    */
-  async function cancel(): Promise<void> {
+  async function stop(): Promise<void> {
+    if (terminal) {
+      return;
+    }
+
     terminal = true;
     clearTimeout(deadline);
     clearTimeout(handshake);
@@ -228,6 +227,22 @@ async function startManagedLogin(capability: AccessCapability,
 
     await exited.catch(() => {});
     clearTimeout(timeout);
+  }
+
+  /**
+   * Ошибка читателя и выход процесса могут относиться к одному отказу.
+   * После отмены не начинаем новую запись, а при сбое записи всё равно останавливаем CLI.
+   */
+  async function fail(code: string): Promise<void> {
+    if (terminal) {
+      return;
+    }
+
+    try {
+      await callbacks.failed(code);
+    } finally {
+      await stop();
+    }
   }
 
   const send = (id: number, method: string, params: Record<string, unknown> = {}) => {
@@ -282,7 +297,7 @@ async function startManagedLogin(capability: AccessCapability,
       evidence: identity && typeof identity.email === 'string'
         ? { kind: 'known', account: identity.email } : { kind: 'unknown' },
     });
-    await cancel();
+    await stop();
   }
 
   /**
@@ -293,8 +308,7 @@ async function startManagedLogin(capability: AccessCapability,
     const result = message.result as Record<string, unknown> | undefined;
 
     if (message.error) {
-      await callbacks.failed('unavailable');
-      await cancel();
+      await fail('unavailable');
     } else if (message.id === 1) {
       child.stdin.write(`${JSON.stringify({ method: 'initialized' })}\n`);
       send(2, 'account/login/start', { type: 'chatgptDeviceCode' });
@@ -318,10 +332,12 @@ async function startManagedLogin(capability: AccessCapability,
 
       if (params.loginId === stage && params.success === true) {
         await callbacks.step({ id: randomUUID(), kind: 'verifying' });
-        send(3, 'account/read', { refreshToken: false });
+
+        if (!terminal) {
+          send(3, 'account/read', { refreshToken: false });
+        }
       } else {
-        await callbacks.failed('auth_required');
-        await cancel();
+        await fail('auth_required');
       }
     } else if (message.id === 3) {
       const account = result?.account as Record<string, unknown> | undefined;
@@ -352,7 +368,7 @@ async function startManagedLogin(capability: AccessCapability,
     if (rpc) {
       let newline;
 
-      while ((newline = buffer.indexOf('\n')) >= 0) {
+      while (!terminal && (newline = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, newline);
 
         buffer = buffer.slice(newline + 1);
@@ -394,26 +410,38 @@ async function startManagedLogin(capability: AccessCapability,
   }
 
   const receive = (chunk: Buffer) => {
-    queued = queued.then(() => consume(chunk)).catch(async () => {
-      await callbacks.failed('unsupported');
-      await cancel();
-    });
+    void serial(() => consume(chunk).catch(() => fail('unsupported')));
   };
 
   child.stdout.on('data', receive);
   child.stderr.on('data', receive);
   child.on('error', () => {
-    void callbacks.failed('interrupted');
+    void serial(() => fail('interrupted'));
   });
-  child.on('exit', () => {
+
+  // После close новых данных не будет. Последний ответ мог ещё ждать mutex профиля.
+  // Снимаем защиту установки только после него и проверки причины завершения CLI.
+  const finished = closed.then(async () => {
     clearTimeout(deadline);
     clearTimeout(handshake);
-    void queued.then(async () => {
-      if (!terminal) {
-        await callbacks.failed('interrupted');
-      }
-    });
+
+    try {
+      await serial(() => fail('interrupted'));
+    } finally {
+      await lease?.release();
+    }
   });
+
+  void finished.catch(() => {});
+
+  /**
+   * Внешняя отмена ждёт завершения обработки вывода. Сам обработчик вызывает
+   * только stop, иначе он ожидал бы собственное завершение в очереди.
+   */
+  async function cancel(): Promise<void> {
+    await stop();
+    await finished;
+  }
 
   try {
     if (child.pid) {
