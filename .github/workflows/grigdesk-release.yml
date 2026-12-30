@@ -57,7 +57,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ${{ inputs.channel == 'rehearsal' && 'grigdesk-rehearsal' || 'grigdesk-release' }}
+  group: >-
+    ${{ inputs.channel == 'rehearsal' && !inputs.linux && 'grigdesk-rehearsal-desktop' ||
+        inputs.channel == 'rehearsal' && 'grigdesk-rehearsal' || 'grigdesk-release' }}
   cancel-in-progress: false
 run-name: "${{ inputs.channel }}: ${{ inputs.test_mode }} — ${{ github.ref_name }} №${{ github.run_number }}"
 jobs:
@@ -65,6 +67,8 @@ jobs:
     needs: plan
     if: inputs.desktop
     uses: ./.github/workflows/grigdesk-desktop.yml
+    with:
+      rehearsal: ${{ inputs.channel == 'rehearsal' }}
   plan:
     name: План и допуск выпуска
     runs-on: ubuntu-24.04
@@ -93,8 +97,12 @@ jobs:
         run: |
           if [[ "$CHANNEL" == rehearsal ]]; then
             [[ "$GITHUB_REF" =~ ^refs/heads/ci/rehearse-[a-z0-9][a-z0-9-]*$ ]]
-            [[ "$BUILD_LINUX/$BUILD_LINUX_ARM64/$BUILD_ANDROID/$DESKTOP" == true/true/true/true ]]
             [[ "$PUBLISH/$TEST_MODE" == false/full && -z "$REUSE" && -z "$SKIP_REASON" ]]
+            if [[ "$BUILD_LINUX/$BUILD_LINUX_ARM64/$BUILD_ANDROID/$DESKTOP" == false/false/false/true ]]; then
+              echo 'platforms=desktop' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            [[ "$BUILD_LINUX/$BUILD_LINUX_ARM64/$BUILD_ANDROID/$DESKTOP" == true/true/true/true ]]
             echo 'platforms=stable-all' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -176,6 +184,7 @@ jobs:
           mkdir -p release-plan
           node tools/stableReleasePlan.mts write release-plan/stable-plan.json
       - name: План проверок
+        if: steps.accepted.outputs.platforms != 'desktop'
         id: checks
         run: |-
           mkdir -p release-plan
@@ -193,6 +202,7 @@ jobs:
           VALIDATION_RUN: ${{ inputs.validation_run }}
           VALIDATION_RECEIPT: ${{ github.workspace }}/release-plan/validation-receipt.json
       - name: Сохранение плана
+        if: steps.accepted.outputs.platforms != 'desktop'
         id: plan_artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

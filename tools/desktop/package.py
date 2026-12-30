@@ -40,7 +40,7 @@ def build_qt(work, qt):
     return build
 
 
-def sign_windows(file):
+def sign_windows(file, rehearsal):
     """Подписываем приложение и установщик сертификатом издателя из личного хранилища.
     На проверку подписи передаётся готовый файл, без повторной сборки.
     """
@@ -49,12 +49,13 @@ def sign_windows(file):
         raise ValueError("Сертификат Windows не выбран")
     kit = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
     tool = sorted(kit.glob("10.*/x64/signtool.exe"))[-1]
-    run(tool, "sign", "/sha1", store, "/fd", "SHA256", "/td", "SHA256",
-        "/tr", "http://timestamp.digicert.com", file)
-    run(tool, "verify", "/pa", file)
+    timestamp = [] if rehearsal else ["/td", "SHA256", "/tr", "http://timestamp.digicert.com"]
+    run(tool, "sign", "/sha1", store, "/fd", "SHA256", *timestamp, file)
+    if not rehearsal:
+        run(tool, "verify", "/pa", file)
 
 
-def windows(work, qt, build, output, version, signed):
+def windows(work, qt, build, output, version, signed, rehearsal):
     """Inno Setup собирает один EXE с тремя вариантами установки.
     Проверяем каждую комбинацию в собственной папке без запуска из меню.
     """
@@ -66,15 +67,17 @@ def windows(work, qt, build, output, version, signed):
     shutil.copyfile(build / library.name, library)
     run(qt / "bin/windeployqt.exe", "--qmldir", ROOT / "client/ui", "--release",
         "--include-plugins", "qoffscreen", "--no-translations", "--compiler-runtime", exe)
-    if signed:
-        sign_windows(library)
-        sign_windows(exe)
+    if signed or rehearsal:
+        sign_windows(library, rehearsal)
+        sign_windows(exe, rehearsal)
     compiler = shutil.which("ISCC.exe") or "ISCC.exe"
     run(compiler, "/Qp", f"/DStage={work}", f"/DOutput={output}", f"/DVersion={version}",
         HERE / "windows.iss")
     installer = output / f"GrigDesk-{version}-windows-x64-Setup.exe"
-    if signed:
-        sign_windows(installer)
+    if signed or rehearsal:
+        sign_windows(installer, rehearsal)
+    if rehearsal:
+        shutil.copyfile(Path(os.environ["RUNNER_TEMP"]) / "rehearsal.pem", output / "rehearsal.pem")
     for mode in MODES:
         folder = work / ("install " + mode)
         run(installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-",
@@ -141,7 +144,7 @@ def make_installer(work, bundle, version, identity):
     return image
 
 
-def mac(work, qt, build, output, version, identity):
+def mac(work, qt, build, output, version, identity, rehearsal):
     """Испытываем установщик именно с подключённого образа.
     Нотарификация подписанного DMG выполняется перед его проверкой.
     """
@@ -155,6 +158,9 @@ def mac(work, qt, build, output, version, identity):
         run("xcrun", "notarytool", "submit", installer, "--keychain-profile", "grigdesk", "--wait")
         run("xcrun", "stapler", "staple", installer)
         run("xcrun", "stapler", "validate", installer)
+    elif rehearsal:
+        sign_mac(installer, "-")
+        run("codesign", "--verify", "--strict", installer)
     mount = work / "mount"
     run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer)
     try:
@@ -175,7 +181,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qt", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--signed", action="store_true")
+    signing = parser.add_mutually_exclusive_group()
+    signing.add_argument("--signed", action="store_true")
+    signing.add_argument("--rehearsal", action="store_true")
     args = parser.parse_args()
     if sys.platform not in ("win32", "darwin"):
         parser.error("Нужна машина Windows или macOS")
@@ -192,12 +200,13 @@ def main():
         stage(work, work / "archives", identity)
         build = build_qt(work, qt)
         if sys.platform == "win32":
-            file = windows(work, qt, build, output, version, args.signed)
+            file = windows(work, qt, build, output, version, args.signed, args.rehearsal)
         else:
-            file = mac(work, qt, build, output, version, identity)
+            file = mac(work, qt, build, output, version, identity, args.rehearsal)
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         report = {"version": version, "platform": target(), "commit": commit, "modes": MODES,
-                  "signed": args.signed, "file": file.name, "bytes": file.stat().st_size,
+                  "signed": args.signed, "rehearsal": args.rehearsal,
+                  "file": file.name, "bytes": file.stat().st_size,
                   "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
         (output / (file.name + ".json")).write_text(json.dumps(report, indent=2) + "\n")
 

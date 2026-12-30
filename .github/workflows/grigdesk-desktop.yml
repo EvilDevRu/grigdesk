@@ -8,6 +8,9 @@ on:
         default: false
   workflow_call:
     inputs:
+      rehearsal:
+        type: boolean
+        default: false
       signed:
         type: boolean
         default: false
@@ -31,6 +34,14 @@ jobs:
     timeout-minutes: 80
     environment: ${{ inputs.signed && 'desktop-signing' || 'desktop-check' }}
     steps:
+      - name: Допуск одноразовых ключей
+        if: inputs.rehearsal
+        shell: bash
+        env:
+          SIGN: ${{ inputs.signed }}
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$SIGN" == false ]]
+          [[ "$GITHUB_REF" =~ ^refs/heads/ci/rehearse-[a-z0-9][a-z0-9-]*$ ]]
       - name: Допуск подписанной сборки
         if: inputs.signed && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
         shell: bash
@@ -107,11 +118,26 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$unlock" "$chain"
           security list-keychains -d user -s "$chain" login.keychain-db
           xcrun notarytool store-credentials grigdesk --key notary.p8 --key-id "$KEY_ID" --issuer "$ISSUER"
+      - name: Одноразовый сертификат Windows
+        if: inputs.rehearsal && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $options = @{
+            Type = 'CodeSigningCert'
+            Subject = "CN=GrigDesk rehearsal $env:GITHUB_RUN_ID"
+            KeyExportPolicy = 'NonExportable'
+            CertStoreLocation = 'Cert:\CurrentUser\My'
+            NotAfter = (Get-Date).AddDays(2)
+          }
+          $cert = New-SelfSignedCertificate @options
+          $cert.ExportCertificatePem() | Set-Content -Encoding ascii "$env:RUNNER_TEMP/rehearsal.pem"
+          "GRIGDESK_WINDOWS_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
       - name: Собрать, установить и проверить все три режима
         shell: bash
         env:
           GRIGDESK_MAC_IDENTITY: ${{ vars.MAC_SIGNING_IDENTITY }}
           SIGN: ${{ inputs.signed }}
+          REHEARSAL: ${{ inputs.rehearsal || false }}
         run: |
           set -euo pipefail
           python=python3
@@ -119,6 +145,7 @@ jobs:
           "$python" -B -m unittest discover -s tools/desktop
           args=(--qt "$GRIGDESK_QT_PREFIX" --output desktop-output)
           if [[ "$SIGN" == true ]]; then args+=(--signed); fi
+          if [[ "$REHEARSAL" == true ]]; then args+=(--rehearsal); fi
           "$python" tools/desktop/package.py "${args[@]}"
       - name: Установщик и отчёт
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -127,3 +154,22 @@ jobs:
           path: desktop-output/
           if-no-files-found: error
           compression-level: 0
+
+  authenticode:
+    name: Проверка тестовой подписи EXE
+    if: inputs.rehearsal
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Установщик Windows
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: grigdesk-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Проверка Authenticode без установки сертификата в систему
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osslsigncode
+          openssl x509 -in rehearsal.pem -noout -subject -nameopt RFC2253 |
+            grep -Fx "subject=CN=GrigDesk rehearsal $GITHUB_RUN_ID"
+          osslsigncode verify -CAfile rehearsal.pem -in GrigDesk-*-windows-x64-Setup.exe

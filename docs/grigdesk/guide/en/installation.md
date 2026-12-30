@@ -12,7 +12,8 @@ keys and cannot update a regular installation.
 Test builds for Windows x64 and macOS 15 or later are available as artifacts of a
 successful `grigdesk-desktop.yml` run in GitHub Actions. Extract the downloaded
 archive. Use a build from a trusted source. The operating system may block test
-installers without a publisher signature.
+installers without a publisher signature. Do not add a Windows rehearsal certificate
+to your trusted certificates.
 
 - On Windows, run the file ending in `windows-x64-Setup.exe`. The installer creates
   Start menu shortcuts for your user account.

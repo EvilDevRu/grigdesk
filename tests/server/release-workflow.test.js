@@ -17,7 +17,7 @@ test('RW-1: workflow релиза запускается вручную, соб�
   assert.doesNotMatch(text, /^  push:/m);
   assert.match(await fs.readFile(path.join(repository, 'tools/releaseRecipe.json'), 'utf8'),
     /help-guide\.test\.mts/u);
-  assert.match(text, /group: .*'grigdesk-rehearsal' \|\| 'grigdesk-release'/u);
+  assert.match(text, /group: [^}]*'grigdesk-rehearsal' \|\| 'grigdesk-release'/u);
   assert.match(text, /server\/build\/node-runtime\.json/u);
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-server,prepare-build,server'));
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-qt,prepare-build,qt'));
@@ -213,6 +213,8 @@ test('RW-DESKTOP собирает три нативные цели на том �
   assert.deepEqual(doc.permissions, { contents: 'read' });
   assert.equal(doc.on.workflow_dispatch.inputs.signed.default, false);
   assert.equal(doc.on.workflow_call.inputs.signed.default, false);
+  assert.equal(doc.on.workflow_call.inputs.rehearsal.default, false);
+  assert.match(doc.jobs.authenticode.steps.at(-1).run, /osslsigncode verify -CAfile rehearsal.pem/u);
   assert.equal(checkout.with.ref, '$' + '{{ github.sha }}');
   assert.equal(checkout.with['persist-credentials'], false);
   assert.deepEqual(job.strategy.matrix.include, [
@@ -309,6 +311,19 @@ test('RW-REHEARSAL: полный прогон в отдельной ветке �
   }
 
   assert.equal(await fs.readFile(output, 'utf8'), 'platforms=stable-all\n');
+
+  const desktop = {
+    BUILD_LINUX: 'false',
+    BUILD_LINUX_ARM64: 'false',
+    BUILD_ANDROID: 'false',
+  };
+
+  assert.equal(select(desktop).status, 0);
+  assert.notEqual(select({ ...desktop, PUBLISH: 'true' }).status, 0);
+  assert.match(await fs.readFile(output, 'utf8'), /platforms=desktop\n$/u);
+  assert.equal(jobs.plan.steps.find((s) => s.id === 'checks').if,
+    "steps.accepted.outputs.platforms != 'desktop'");
+  assert.match(jobs.desktop.with.rehearsal, /inputs\.channel == 'rehearsal'/u);
   assert.match(jobs.publish.if, /inputs\.channel == 'dev'/u);
   assert.equal(jobs.build.steps.find((s) => s.env?.SIGNING_KEY).if, "inputs.channel != 'rehearsal'");
   assert.equal(jobs.build.steps.find((s) => s.id === 'test_key').if, "inputs.channel == 'rehearsal'");
