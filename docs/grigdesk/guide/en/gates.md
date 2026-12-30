@@ -102,6 +102,12 @@ remain available at the bottom.
 If the arbiter is waiting for your decision, open the conversation and answer its question.
 
 
+When a skipped stage stops the pipeline, the card shows the stage name and any explanation
+the executor provided. For older attempts, a comment on the card may belong to a previous run.
+GrigDesk labels that comment and keeps it out of the arbiter’s review. A confirmed skip
+that stops the pipeline is eligible for automatic review. Skips that let the pipeline
+continue do not trigger a review. A missing screenshot alone does not mean there is no report.
+
 Retrying publication alone keeps the existing acceptance decision. Returning to a review
 that resets the acceptance gate requires a new decision. Check what was already published
 before retrying.
@@ -187,8 +193,6 @@ Readiness repair, when provided by the route, has a limited budget; repeated cli
 Old attempts keep their own route until an explicit change.
 Text entered with acceptance is not sent to the agent: record caveats in the task or request rework.
 In loops, acceptance feedback goes to the lead.
-If an agent skipped verification, its skipped comment remains as the stop reason.
-A missing screenshot alone does not mean there is no report.
 
 ## Related articles
 

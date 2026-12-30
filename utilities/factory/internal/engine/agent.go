@@ -443,6 +443,7 @@ func (e execution) commitAgent(
 		if err := e.project(comment); err != nil {
 			return cursor, 78, err
 		}
+		reason = e.skippedReason(cursor.CurrentNode, code, result.Terminal.Comment)
 	}
 	a := e.attempt
 	args := []string{

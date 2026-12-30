@@ -34,6 +34,36 @@ func TestUnknownSideEffect(t *testing.T) {
 	}
 }
 
+// Пропуск без вердикта оставляет причину в том же событии, которое остановило
+// команду. Карточка после повтора resume показывает тот же комментарий.
+func TestCommandSkipReason(t *testing.T) {
+	f := newRouteFixture(t, false)
+	profile := filepath.Join(f.profile, "profile.sh")
+	raw, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const outcome = `"outcome":"skipped","comment":"Стенд не подготовлен"`
+	f.write(t, profile, strings.Replace(string(raw), `"outcome":"done","comment":"fixture"`, outcome, 1))
+	f.expectStart(t, false)
+	id := f.attempt(t)
+	stage, err := f.store.ReadStage(testTask, id)
+	if err != nil || stage.Stop != "human" {
+		t.Fatalf("пропуск не остановил маршрут: %+v %v", stage, err)
+	}
+	event, err := f.store.ReadStageTail(testTask, id, stage.HeadEventHash)
+	if err != nil || event.Data["outcome"] != "skipped" || event.Data["reason"] != "Стенд не подготовлен" {
+		t.Fatalf("причина пропуска не записана: %+v %v", event.Data, err)
+	}
+	if rc, out := f.run(t, "resume", "--attempt", id); rc != 0 {
+		t.Fatalf("чтение остановки: rc=%d %s", rc, out)
+	}
+	if f.projection(t)["VERIFY_COMMENT"] != event.Data["reason"] {
+		t.Fatal("проекция потеряла причину пропуска")
+	}
+	f.expectCount(t, "command", "1\n")
+}
+
 // TestPendingTransitionCrash проверяет публичный resume после durable cursor и receipt.
 // Второй запуск не выполняет повторный command, а достраивает ранее отставшую витрину.
 func TestPendingTransitionCrash(t *testing.T) {

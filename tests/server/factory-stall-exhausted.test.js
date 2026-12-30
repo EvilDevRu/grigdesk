@@ -57,7 +57,7 @@ test('исчерпание лишь в журнале остановок не з
 
 // Проверяем текущее событие без проекции, включая остановки прежней сборки Go.
 // Сводка и граф связывают остановку с узлом по подтверждённому хэшу.
-test('сводка и граф находят исчерпание в текущем событии без вердикта', async (t) => {
+test('сводка и граф находят исчерпание и пропуск в текущем событии без вердикта', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-exhausted-head-'));
 
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -85,6 +85,7 @@ test('сводка и граф находят исчерпание в текущ
     CATALOG_PROTOCOL: 'route-v2',
     PROFILE: 'demo',
     ROUTE: 'loop',
+    ATTEMPT_ID: attempt,
     STALLED_HUMAN: '1',
     ASTRA_BUILD: 'exhausted',
     ASTRA_REVIEW: 'failed',
@@ -99,9 +100,22 @@ test('сводка и граф находят исчерпание в текущ
     runnerKeys: {},
     optional: [],
     nodes: { astra_build: ['agent', 'Сборка', ''] },
+    nodeOrigins: {
+      astra_build: {
+        scope: 'route',
+        originId: 'astra_build',
+        executable: true,
+      },
+    },
   });
 
-  for (const comment of [reason, null]) {
+  for (const [outcome, comment] of [
+    ['exhausted', reason], ['exhausted', null],
+    ['skipped', 'Нет одобрения'], ['skipped', null],
+  ]) {
+    registry.ASTRA_BUILD = outcome;
+    registry.ASTRA_BUILD_COMMENT = outcome === 'skipped' ? 'Из прошлой карточки' : '';
+
     const raw = JSON.stringify({
       ...identity,
       schema: 1,
@@ -110,7 +124,7 @@ test('сводка и граф находят исчерпание в текущ
       previousEventHash: 'c'.repeat(64),
       kind: 'commit',
       node: 'astra_build',
-      outcome: 'exhausted',
+      outcome,
       action: { stop: 'human' },
       reason: comment,
       at,
@@ -139,7 +153,7 @@ test('сводка и граф находят исчерпание в текущ
 
     assert.equal(stall.node, 'astra_build');
     assert.equal(stall.stage, 'ASTRA_BUILD');
-    assert.equal(stall.outcome, 'exhausted');
+    assert.equal(stall.outcome, outcome);
     assert.equal(stall.arbitrable, true);
     assert.equal(graph.stall.arbitrable, true);
     assert.equal(graph.nodeMeta.astra_build.stall.arbitrable, true);
@@ -184,13 +198,49 @@ test('сводка и граф находят исчерпание в текущ
     assert.equal((await adapter.summaryStall(input)).arbitrable, false);
     adapter.routeDef = routeDef;
 
-    assert.equal(stall.comment, comment);
+    assert.equal(graph.stall.comment, stall.comment);
     assert.equal(stall.since, at);
     assert.equal(graph.stall.node, stall.node);
     assert.equal(graph.stall.title, stall.title);
     assert.equal(graph.statuses.astra_build, 'stall');
 
-    if (comment) {
+    if (outcome === 'skipped') {
+      assert.match(stall.title, /этап пропущен/);
+      assert.equal(stall.presentation.details.what, stall.comment);
+
+      if (comment) {
+        assert.equal(stall.comment, comment);
+      } else {
+        assert.match(stall.comment, /возможно от предыдущего запуска.*Из прошлой карточки/);
+
+        for (const patch of [{ ATTEMPT_ID: '' }, { ASTRA_BUILD: 'failed' }]) {
+          const other = await adapter.summaryStall({ ...input, registry: { ...registry, ...patch } });
+
+          assert.equal(other.comment, null);
+          assert.match(other.detail, /нет пояснения/);
+        }
+      }
+
+      for (const kind of ['code', 'human']) {
+        adapter.routeDef = async () => ({ ...await routeDef(), nodes: { astra_build: [kind] } });
+        assert.equal((await adapter.summaryStall(input)).arbitrable, kind === 'code');
+      }
+
+      for (const change of [{ scope: 'bootstrap' }, { executable: false }]) {
+        const definition = await routeDef();
+
+        Object.assign(definition.nodeOrigins.astra_build, change);
+        adapter.routeDef = async () => definition;
+        assert.equal((await adapter.summaryStall(input)).arbitrable, false);
+        assert.equal((await adapter.getTaskGraph(task)).stall.arbitrable, false);
+      }
+
+      adapter.routeDef = routeDef;
+    } else {
+      assert.equal(stall.comment, comment);
+    }
+
+    if (outcome === 'exhausted' && comment) {
       assert.equal(stall.presentation.attempts, 2);
       assert.match(stall.title, /кодом 0 без принятого stage-result/);
       assert.match(stall.hint, /Верните конвейер на этот этап/);

@@ -147,6 +147,12 @@ export interface StallInput {
   logText?: string;
   daemonAlive: boolean;
   cleanupAction?: FactoryCleanupAction | null;
+  skipped?: {
+    stage: string;
+    attempt: string;
+    reason: string | null;
+    at: string;
+  } | null;
   failure?: {
     stage: string;
     verdict: NodeVerdictEntry;
@@ -165,6 +171,46 @@ export interface StallInfo extends StallCause {
   owner?: string | null;
   fails: number | null;
   comment: string | null;
+}
+
+/**
+ * Диалог и карточка используют одно пояснение текущего события. Прежние движки
+ * могли оставить причину только в изменяемой проекции, недоступной арбитру.
+ */
+export function skippedReason(value: string | null | undefined) {
+  return typeof value === 'string' ? value.trim().slice(0, 4000) || null : null;
+}
+
+/**
+ * В старой карточке пояснение может относиться к другому заходу на этот этап.
+ * Показываем его с оговоркой только при совпадении попытки и исхода этапа.
+ */
+function skippedStage(
+  { stage, reason, attempt, at }: NonNullable<StallInput['skipped']>,
+  registry: NonNullable<StallInput['registry']>,
+): StallInfo {
+  const confirmed = skippedReason(reason);
+  const fallback = !confirmed && registry.ATTEMPT_ID === attempt && registry[stage] === 'skipped'
+    ? skippedReason(registry[`${stage}_COMMENT`]) : null;
+  const comment = fallback
+    ? translate('core.pipelineStageSkippedRegistry', { comment: fallback }) : confirmed;
+  const title = translate('core.pipelineStageSkipped', { stage });
+  const hint = translate('core.pipelineStageSkippedHint');
+  const detail = comment || translate('core.pipelineStageSkippedNoReason');
+
+  return {
+    kind: 'human',
+    stop: 'human',
+    outcome: 'skipped',
+    stage,
+    title,
+    hint,
+    comment,
+    detail,
+    since: at,
+    fails: null,
+    presentation: presentation(title, detail, hint),
+  };
 }
 
 /**
@@ -644,7 +690,7 @@ const AFTER_FINISH = /^(?:route:\s+)?(?:отложено находок: |выг
  * null — конвейер не стоит: идёт, доделан или ждёт решения на воротах.
  */
 export function detectStall(
-  { registry = {}, timeline, logText, daemonAlive, cleanupAction, exhausted, failure }: StallInput,
+  { registry = {}, timeline, logText, daemonAlive, cleanupAction, exhausted, skipped, failure }: StallInput,
 ): StallInfo | null {
   if (cleanupAction) {
     const title = 'Очистка остановки ещё не подтверждена';
@@ -663,6 +709,10 @@ export function detectStall(
       comment: null,
       presentation: presentation(title, title, hint),
     };
+  }
+
+  if (skipped) {
+    return skippedStage(skipped, registry);
   }
 
   if (failure) {

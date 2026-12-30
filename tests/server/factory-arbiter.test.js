@@ -150,11 +150,14 @@ test('правило арбитрабельности одно и учитыва
 
 // Вердикт или подтверждённое исчерпание дают источник для чтения. Один
 // признак human без источника не должен запускать разбор за счёт пользователя.
-test('для разбора human без вердикта нужно подтверждение исчерпания повторов', () => {
+test('разбор human без вердикта требует подтверждённого исчерпания или пропуска', () => {
   assert.equal(stallIsArbitrable('human', null), false);
   assert.equal(stallIsArbitrable('human', null, { exhausted: true }), true);
   assert.equal(stallIsArbitrable('human', null, { exhausted: true, loop: true }), false);
   assert.equal(stallIsArbitrable('done', null, { exhausted: true }), false);
+  assert.equal(stallIsArbitrable('human', null, { skipped: true }), true);
+  assert.equal(stallIsArbitrable('human', null, { skipped: true, loop: true }), false);
+  assert.equal(stallIsArbitrable('done', null, { skipped: true }), false);
   assert.equal(stallIsArbitrable('human', { owner: null }), true);
   assert.equal(stallIsArbitrable('human', { owner: 'human' }), true);
   assert.equal(stallIsArbitrable('human', { owner: 'environment' }), true);

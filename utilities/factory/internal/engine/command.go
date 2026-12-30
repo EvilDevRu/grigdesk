@@ -115,7 +115,8 @@ func (e execution) commitCommand(
 		return cursor, rc, err
 	}
 	a := e.attempt
-	args := []string{a.Task, a.ID, cursor.CurrentNode, verdict.Outcome, "0", typed, "0", "0", "0", "", "0"}
+	reason := e.skippedReason(cursor.CurrentNode, verdict.Outcome, verdict.Comment)
+	args := []string{a.Task, a.ID, cursor.CurrentNode, verdict.Outcome, "0", typed, "0", "0", "0", reason, "0"}
 	if err := e.request.Store.PreparePending(state.PendingRequest{
 		Task: a.Task, Attempt: a.ID, Tree: guard, ExpectedHead: cursor.HeadEventHash,
 		Sequence: cursor.Sequence, Args: args, Origin: visit.origin(),
@@ -124,6 +125,23 @@ func (e execution) commitCommand(
 		return cursor, rc, err
 	}
 	return e.replay(ctx, guard)
+}
+
+// Сохраняем комментарий в событии того же визита, только если пропуск останавливает маршрут.
+// Причина проходит через ту же квитанцию повторного применения, что и исход узла.
+func (e execution) skippedReason(node, outcome, comment string) string {
+	if outcome != "skipped" || comment == "" {
+		return ""
+	}
+	edge, err := e.bundle.Transition(node, outcome, "")
+	if err != nil {
+		return ""
+	}
+	action, _ := edge["action"].(map[string]any)
+	if action["stop"] != "human" {
+		return ""
+	}
+	return state.SkippedReason(comment)
 }
 
 func encodeCommandVerdict(verdict hooks.CommandVerdict) (string, error) {

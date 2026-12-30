@@ -175,7 +175,7 @@ func (e execution) guardFile(ctx context.Context) (string, error) {
 }
 
 // projectCommitted восстанавливает витрину по точному принятому событию.
-// Причины отказа evidence и исчерпания повторов переживают повторную проекцию.
+// Причины отказа проверки, пропуска и исчерпания повторов переживают повторную проекцию.
 func (e execution) projectCommitted(cursor state.StageSnapshot) error {
 	s, a := e.request.Store, e.attempt
 	tail, err := s.ReadStageTail(a.Task, a.ID, cursor.HeadEventHash)
@@ -200,7 +200,7 @@ func (e execution) projectCommitted(cursor state.StageSnapshot) error {
 	if evidenceStop {
 		fields = append(fields, state.ProjectionField{Key: key + "_COMMENT", Value: diagnostic})
 	}
-	if exhausted {
+	if exhausted || (outcome == "skipped" && cursor.Stop == "human" && reason != "") {
 		fields = append(fields, state.ProjectionField{Key: key + "_COMMENT", Value: reason})
 	}
 	if err := e.project(fields...); err != nil {

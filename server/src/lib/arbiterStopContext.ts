@@ -4,7 +4,7 @@ import {
 } from '../../../shared/pipeline/arbiterConversation.ts';
 import type { ArbiterTarget } from '../../../shared/pipeline/arbiterConversation.ts';
 import { translate } from '../../../shared/i18n/catalogs.ts';
-import { exhaustedCause } from './stall.ts';
+import { exhaustedCause, skippedReason } from './stall.ts';
 import { readFactoryStageEvents } from './factoryAttemptLedger.ts';
 import type { FactoryStageEvent, StageCursor } from './factoryAttemptLedger.ts';
 import { ARBITER_ACTOR, ARBITER_MAX_PER_ATTEMPT } from './factoryArbiter.ts';
@@ -271,24 +271,27 @@ export function buildArbiterStopContext(
   const findings = (event.verdict?.findings || []).map((finding) => [
     finding.summary || '', finding.anchor ? `(${finding.anchor})` : '',
   ].filter(Boolean).join(' '));
-  // При исчерпании повторов источник — причина из текущего события. Вердикта
-  // исполнителя здесь нет, поэтому показываем то же пояснение, что и в карточке.
+  // Пропуск и исчерпание повторов могут не иметь вердикта. В таком случае
+  // передаём только пояснение из события остановки этого визита.
   const exhausted = event.outcome === 'exhausted';
+  const skipped = event.outcome === 'skipped';
   const verdict = [
     event.reason,
     ...findings,
     'Исполнитель не оставил отдельного сообщения. Здесь показан вердикт текущего захода.',
   ].filter(Boolean).join('\n\n');
   const sourceText = rejection ? event.reason!
-    : exhausted ? exhaustedCause(null, event.reason ?? null).title : verdict;
+    : skipped ? skippedReason(event.reason) || translate('core.pipelineStageSkippedNoReason')
+      : exhausted ? exhaustedCause(null, event.reason ?? null).title : verdict;
 
   return {
     identity,
     targets,
     limitedTargets: limitedTargets(events, recovery?.repeated ? event.node : undefined),
     sourceText,
-    sourceLabel: rejection ? 'Замечания арбитра на воротах' : exhausted ? translate('core.arbiterStopContext')
-      : command ? 'Сообщение проверки' : 'Исполнитель этапа',
+    sourceLabel: rejection ? 'Замечания арбитра на воротах'
+      : exhausted || skipped ? translate('core.arbiterStopContext')
+        : command ? 'Сообщение проверки' : 'Исполнитель этапа',
     reportPath: null,
     evidence: event,
     ...(stage.executor === 'agent' && stage.runKey ? { agentRunKey: stage.runKey } : {}),

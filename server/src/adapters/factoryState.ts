@@ -128,11 +128,13 @@ async function readStopHead(controlDir: string | null, trusted: TrustedAttempt |
       }
 
       const exhausted = commit && event.outcome === 'exhausted' && trusted.cursor.stop === 'human';
+      const skipped = commit && event.outcome === 'skipped' && trusted.cursor.stop === 'human';
 
       return {
         event,
         exhausted,
-        verdict: exhausted ? null : verdictFromEvent(event),
+        skipped,
+        verdict: exhausted || skipped ? null : verdictFromEvent(event),
       };
     }
   } catch {
@@ -155,6 +157,17 @@ function stopDiagnostics(head: StopHead, graph: TaskGraphDef | null) {
 
   const { event, verdict } = head;
   const stage = graph?.keys[event.node] || event.node.toUpperCase();
+
+  if (head.skipped) {
+    return {
+      skipped: {
+        stage,
+        at: event.at,
+        attempt: event.attemptId,
+        reason: event.reason,
+      },
+    };
+  }
 
   if (head.exhausted) {
     return {
@@ -241,7 +254,15 @@ function canAnalyzeStop(
     return false;
   }
 
-  return stallIsArbitrable(trusted.cursor.stop, head?.verdict || legacy, {
+  // Пропуск передаёт управление арбитру только на исполняемом узле маршрута.
+  // Пауза на воротах и обычный переход после пропуска в этот разбор не входят.
+  const skipped = !!head?.skipped && !!graph && 'nodeOrigins' in graph
+    && graph.nodeOrigins[head.event.node]?.scope === 'route'
+    && graph.nodeOrigins[head.event.node]?.executable === true
+    && ['agent', 'code'].includes(graph.nodes[head.event.node]?.[0] || '');
+
+  return stallIsArbitrable(trusted.cursor.stop, head ? head.verdict : legacy, {
+    skipped,
     exhausted: exhaustedAgent(head?.exhausted ? head.event : null, graph),
     loop: registry.LOOP_MODE === '1' || Boolean(graph && 'loop' in graph && graph.loop),
   });

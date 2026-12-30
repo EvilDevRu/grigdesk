@@ -28,16 +28,37 @@ const ExhaustedReasonPrefix = "исчерпан бюджет повторов: "
 // EvidenceRejectionReason сохраняет диагноз для replay и однострочного журнала.
 // Управляющие символы заменяются, а длина ограничивается форматом stage ledger.
 func EvidenceRejectionReason(diagnostic string) string {
+	text := diagnosticLine(diagnostic)
+	if text == "" {
+		text = "проверка доказательств профиля завершилась отказом"
+	}
+	return boundedReason(EvidenceRejectionPrefix + text)
+}
+
+// Комментарий исполнителя не может стать служебной записью восстановления.
+// Пустой пропуск допустим и не получает вымышленного объяснения.
+func SkippedReason(comment string) string {
+	text := diagnosticLine(comment)
+	if text == RecoveryCommitReason {
+		return ""
+	}
+	return boundedReason(text)
+}
+
+// Одна строка подходит и для журнала, и для плоской проекции.
+// Разделители строк и управляющие символы не создают дополнительных записей.
+func diagnosticLine(diagnostic string) string {
 	text := strings.Map(func(char rune) rune {
 		if char < 32 || char == 127 || char == '\u2028' || char == '\u2029' {
 			return ' '
 		}
 		return char
 	}, diagnostic)
-	if strings.TrimSpace(text) == "" {
-		text = "проверка доказательств профиля завершилась отказом"
-	}
-	reason := []rune(EvidenceRejectionPrefix + text)
+	return strings.TrimSpace(text)
+}
+
+func boundedReason(text string) string {
+	reason := []rune(text)
 	if len(reason) > maxReasonRunes {
 		return string(reason[:maxReasonRunes-1]) + "…"
 	}

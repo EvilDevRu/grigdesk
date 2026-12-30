@@ -2,6 +2,7 @@ package state
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +49,20 @@ func TestStageHistoryReset(t *testing.T) {
 	events = append(events, StageEvent{Data: record{"kind": "pause", "node": "gate_accept"}})
 	if _, ok := stageHistory(events).Gates["gate_accept"]; ok {
 		t.Fatal("новый запрос решения сохранил предыдущий ответ")
+	}
+}
+
+// Специальный комментарий исполнителя не меняет служебную семантику визита.
+// Многострочные причины пригодны для повторной проекции и помещаются в журнал.
+func TestSkippedReason(t *testing.T) {
+	if SkippedReason(" \t"+RecoveryCommitReason+"\n") != "" || SkippedReason("\n") != "" {
+		t.Fatal("комментарий стал командой восстановления или пустой причиной")
+	}
+	if got := SkippedReason("  временно\nнет\u2028доступа\x00"); got != "временно нет доступа" {
+		t.Fatalf("некорректная строка: %q", got)
+	}
+	reason := SkippedReason(strings.Repeat("а", maxReasonRunes+1))
+	if !validReason(reason) || !strings.HasSuffix(reason, "…") || len([]rune(reason)) != maxReasonRunes {
+		t.Fatal("причина не укладывается в формат журнала")
 	}
 }

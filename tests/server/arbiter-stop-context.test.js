@@ -114,6 +114,37 @@ test('при исчерпании повторов источником служ
   }
 });
 
+test('у пропуска только пояснение текущего события, без старого вердикта и прав на публикацию', () => {
+  const graph = structuredClone(route);
+
+  graph.sequence.push('ship');
+  graph.nodes.push({
+    id: 'ship',
+    executor: 'agent',
+    runKey: 'SHIP',
+  });
+
+  for (const reason of ['Не удалось подтвердить приёмку', null]) {
+    const changed = structuredClone(events);
+
+    changed[1].verdict = changed[2].verdict;
+    changed[2] = {
+      sequence: 2,
+      kind: 'commit',
+      node: 'ship',
+      outcome: 'skipped',
+      reason,
+      action: { stop: 'human' },
+    };
+
+    const context = buildArbiterStopContext(trusted, changed, graph);
+
+    assert.equal(context.sourceLabel, 'Причина остановки');
+    assert.equal(context.sourceText, reason || 'В событии пропуска нет пояснения исполнителя.');
+    assert.equal(context.evidence.reason, reason);
+  }
+});
+
 test('терминал, bootstrap, loop-ceiling и ворота не превращаются в остановочный диалог', () => {
   for (const patch of [
     { terminal: 'completed' }, { bootstrapStop: {} },

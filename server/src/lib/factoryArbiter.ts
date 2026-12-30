@@ -265,19 +265,23 @@ export function stopIsArbitrable(
 
 /**
  * Карточка и автоматический разбор используют один признак. Для остановки без вердикта
- * подходит только подтверждённое событие exhausted. Строка из журнала его не заменяет.
+ * нужен подтверждённый пропуск с остановкой или исчерпание попыток исполнителя.
  * Прежние ограничения автоматического исправления остаются в arbitrationGate.
  */
 export function stallIsArbitrable(
   stop: string | null | undefined,
   verdict: { owner: string | null } | null | undefined,
-  { loop = false, exhausted = false }: { loop?: boolean; exhausted?: boolean } = {},
+  { loop = false, exhausted = false, skipped = false }: {
+    loop?: boolean;
+    exhausted?: boolean;
+    skipped?: boolean;
+  } = {},
 ): boolean {
   if (loop || !ARBITRABLE_STOPS.has(stop)) {
     return false;
   }
 
-  return stop !== 'human' || Boolean(verdict) || exhausted;
+  return stop !== 'human' || Boolean(verdict) || exhausted || skipped;
 }
 
 /** Разбирает ли арбитр эту остановку. Ответ словами: он уезжает человеку. */
