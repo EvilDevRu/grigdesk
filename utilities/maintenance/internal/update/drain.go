@@ -109,11 +109,7 @@ func drainServer(ctx context.Context, layout *installation.Layout, job *Job, sav
 	if err := verifyDrain(layout, job, current); err != nil {
 		return err
 	}
-	owner, err := inspectServer(ctx, layout, job.Previous.Server)
-	if err != nil || owner != nil {
-		return errors.New("release_server_still_running")
-	}
-	return nil
+	return confirmServerStopped(ctx, layout)
 }
 
 // factoryAdmission связывает идентификатор допуска с исходным владельцем и запросом.

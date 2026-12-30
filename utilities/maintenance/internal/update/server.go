@@ -113,6 +113,38 @@ func limitedServerResponse(int, http.Header) int64 {
 	return 1 << 20
 }
 
+// Для проверки доступности не нужны сведения о пользователе.
+// Тот же запрос без авторизации используем после выхода владельца.
+func serverHealth(ctx context.Context, origin string) error {
+	_, err := grigdeskapi.Request(ctx, http.MethodGet, origin+"/api/health", nil,
+		grigdeskapi.Policy{ReadLimit: limitedServerResponse})
+	return err
+}
+
+// После выхода процесса первое соединение может оборваться при закрытии сокета.
+// Успех требует явного отказа в подключении. Любой ответ означает занятый порт.
+func confirmServerStopped(ctx context.Context, layout *installation.Layout) error {
+	origin, err := serverOrigin(layout.Receipt)
+	if err != nil {
+		return err
+	}
+	bounded, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt != 0 && !pauseUntil(bounded, 100*time.Millisecond) {
+			break
+		}
+		err := serverHealth(bounded, origin)
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return nil
+		}
+		if err == nil {
+			break
+		}
+	}
+	return errors.New("release_server_still_running")
+}
+
 func inspectServer(ctx context.Context, layout *installation.Layout, selected *string) (*serverOwner, error) {
 	if selected == nil {
 		return nil, nil
@@ -123,7 +155,7 @@ func inspectServer(ctx context.Context, layout *installation.Layout, selected *s
 	}
 	bounded, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	_, err = grigdeskapi.Request(bounded, http.MethodGet, origin+"/api/health", nil, grigdeskapi.Policy{})
+	err = serverHealth(bounded, origin)
 	if errors.Is(err, syscall.ECONNREFUSED) {
 		return nil, nil
 	}
@@ -380,11 +412,7 @@ func StopServer(ctx context.Context, layout *installation.Layout, pointer instal
 	for {
 		start, dead := processidentity.Start(owner.PID)
 		if dead || start != "" && start != owner.Process.Starttime {
-			current, err := inspectServer(bounded, layout, pointer.Server)
-			if err != nil || current != nil {
-				return errors.New("release_server_still_running")
-			}
-			return nil
+			return confirmServerStopped(bounded, layout)
 		}
 		if !pauseUntil(bounded, 200*time.Millisecond) {
 			return errors.New("release_server_stop_timeout")
