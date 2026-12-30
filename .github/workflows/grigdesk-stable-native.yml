@@ -320,6 +320,18 @@ jobs:
         run: |
           node tools/ci/verifyStableNative.mts "$STABLE_NATIVE_TARGET" \
             release-plan/stable-plan.json stable-native-build stable-native-verified
+      - name: Запуск подписанного APK на чистом эмуляторе x86_64
+        if: inputs.rehearsal && inputs.target == 'android'
+        timeout-minutes: 15
+        run: bash tools/ci/rehearse-android.sh
+      - name: Первый экран проверочного APK
+        if: inputs.rehearsal && inputs.target == 'android'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: grigdesk-rehearsal-android-screen-${{ github.run_id }}-${{ github.run_attempt }}
+          path: android-launch.png
+          retention-days: 3
+          if-no-files-found: error
       - name: Проверка формата выдачи и SHA proof
         id: proof
         shell: bash

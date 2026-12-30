@@ -14,6 +14,23 @@ NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh --test --test-concur
 Тест Android-пробы собирает серверный архив до установки npm-зависимостей и читает
 обе редакции справки из подготовленной папки.
 
+## Первый запуск в репетиции
+
+Только для [репетиции общего выпуска](qt-android-release.md#общий-выпуск-grigdesk)
+скрипт `tools/ci/rehearse-android.sh` проверяет уже подписанный пакет x86_64.
+Он сверяет SHA-256 по `stable-native-proof.json` и создаёт одноразовое виртуальное
+устройство Pixel 6 с образом Android 15 (API 35, Google APIs, x86_64).
+[Аппаратное ускорение GitHub](https://github.blog/changelog/2024-04-02-github-actions-hardware-accelerated-android-virtualization-now-available/)
+используется для процессора. [Отрисовка программная](https://developer.android.com/studio/run/emulator-acceleration).
+Скрипт [запускает эмулятор](https://developer.android.com/studio/run/emulator-commandline)
+без восстановления снимка и проверяет имя виртуального устройства перед установкой.
+
+После запуска через Android запросы ADB проверяют тот же процесс через десять секунд,
+активное окно приложения и отсутствие фатальных ошибок загрузки Qt. Первый экран
+сохраняется на три дня в отдельном артефакте `grigdesk-rehearsal-android-screen-<run>-1`.
+Устройство остаётся без привязки к серверу. Проверка не входит в запуск из `main`.
+Приёмка с ключом издателя на устройстве ARM64 и эмуляторе остаётся за владельцем.
+
 ## На устройстве
 
 1. Сверьте ABI, идентификатор, сертификат и версию перед установкой. Проверьте обновление

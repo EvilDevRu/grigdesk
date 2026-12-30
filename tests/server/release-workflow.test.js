@@ -400,6 +400,42 @@ test('RW-REHEARSAL: полный прогон в отдельной ветке �
   assert.match(jobs.stable_assets.steps.find((s) => s.id === 'proof').with.name, /'rehearsal'/u);
 });
 
+test('RW-APK-BOOT: чистый эмулятор получает проверенный APK только в репетиции', async () => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+  const source = path.join(repository, '.github/workflows/grigdesk-stable-native.yml');
+  const steps = yaml.parse(await fs.readFile(source, 'utf8')).jobs.verify.steps;
+  const native = steps.findIndex((step) => step.run?.includes('verifyStableNative.mts'));
+  const launch = steps.findIndex((step) => step.run?.includes('rehearse-android.sh'));
+  const screen = steps.findIndex((step) => step.with?.name?.includes('rehearsal-android-screen'));
+  const proof = steps.findIndex((step) => step.id === 'proof');
+
+  assert.ok(native >= 0 && native < launch && launch < screen && screen < proof);
+  assert.equal(steps[launch].if, "inputs.rehearsal && inputs.target == 'android'");
+  assert.equal(steps[screen].if, steps[launch].if);
+  assert.equal(steps[screen].with.path, 'android-launch.png');
+  assert.equal(steps[screen].with['retention-days'], 3);
+
+  for (const [runner, ref] of [
+    ['github-hosted', 'refs/heads/main'],
+    ['github-hosted', 'refs/heads/dev'],
+    ['self-hosted', 'refs/heads/ci/rehearse-all'],
+  ]) {
+    const result = spawnSync('bash', ['tools/ci/rehearse-android.sh'], {
+      cwd: repository,
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_ENVIRONMENT: runner,
+        GITHUB_REF: ref,
+      },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /android_rehearsal_requires_test_runner/u);
+  }
+});
+
 test('RELEASE-WORKFLOW-PIPELINE: тестовые и сборочные job-ы идут общим рецептом', async () => {
   const yaml = await import('../../server/node_modules/yaml/dist/index.js');
   const workflow = await fs.readFile(

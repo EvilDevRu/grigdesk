@@ -9,7 +9,7 @@
 
 ## Контракты продукта
 
-- [Qt Android — два APK, разделение ключей выпуска и проверки, RuStore, GitHub и Google Play](qt-android-release.md)
+- [Qt Android — два APK, ключи подписи, запуск на эмуляторе, RuStore, GitHub и Google Play](qt-android-release.md)
 
 - [Платформа мастера удалённого доступа и сохранение привязки](remote-access-platform.md)
 - [Общий Qt Quick, узкая раскладка и проверка на устройстве](current-ui-parity.md)
@@ -39,7 +39,7 @@
 
 ## Проверки
 
-- [Автоматические проверки Android, ручная приёмка и посредник](checks.md)
+- [Проверка первого запуска на Android x86_64, ручная приёмка и посредник](checks.md)
 
 ## Прежнее приложение
 
