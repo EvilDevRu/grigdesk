@@ -55,7 +55,7 @@ export function shellQuote(value: string): string {
  * Сбор stdout/stderr начинается сразу после spawn, до ожидания барьеров теста.
  * При зависании завершает только своего ребёнка и возвращает диагностический отказ.
  */
-export function completed(child: ChildProcess): Promise<RunOutput> {
+export function completed(child: ChildProcess, timeoutMs = 20_000): Promise<RunOutput> {
   let stdout = '';
   let stderr = '';
 
@@ -70,7 +70,7 @@ export function completed(child: ChildProcess): Promise<RunOutput> {
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error(`CLI завис: ${stdout}\n${stderr}`));
-    }, 20_000);
+    }, timeoutMs);
 
     child.once('error', (error) => {
       clearTimeout(timer);
