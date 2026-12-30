@@ -8,6 +8,8 @@ import { createFactoryBrowserMcp } from '../../server/src/lib/browser/factoryBro
 
 test('Вкладки: descriptor объясняет личный список и автоматическое закрытие после простоя', () => {
   assert.match(BROWSER_DESCRIPTOR.description, /Пустой list/u);
+  assert.match(BROWSER_DESCRIPTOR.description, /open создаёт новую вкладку с отдельным хранилищем/u);
+  assert.match(BROWSER_DESCRIPTOR.description, /нет адресной строки/u);
   assert.match(BROWSER_DESCRIPTOR.description, /через 5 минут/u);
   assert.match(BROWSER_DESCRIPTOR.description, /browser_tab_missing/u);
   assert.doesNotMatch(BROWSER_DESCRIPTOR.description, /browser_tab_limit/u);

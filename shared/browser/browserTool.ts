@@ -1,9 +1,12 @@
 import { browserActions } from './browserActions.ts';
 import { BROWSER_RESIZE_MAX, BROWSER_RESIZE_MIN } from './browserLimits.ts';
 
+export const BROWSER_NAVIGATION_GUIDANCE = 'open создаёт новую вкладку с отдельным хранилищем. '
+  + 'У агента нет адресной строки. Для перехода в той же вкладке нужны элементы страницы.';
+
 export const BROWSER_USAGE_GUIDANCE = 'Пустой list означает лишь отсутствие доступных тебе вкладок, '
-  + 'а не недоступность браузера. Если open разрешён текущим режимом, открой URL проверяемого стенда '
-  + 'через action=open: созданная вкладка автоматически получит доступ для тебя. '
+  + 'а не недоступность браузера. Если open разрешён, открой URL стенда через action=open. '
+  + 'Вкладка сразу доступна тебе. ' + BROWSER_NAVIGATION_GUIDANCE + ' '
   + 'Если open запрещён режимом, попроси человека подготовить вкладку на сервере и возобновить доступ. '
   + 'При browser_unavailable сообщи человеку о недоступности браузера.';
 

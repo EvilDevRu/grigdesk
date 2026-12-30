@@ -4,6 +4,10 @@ Ask the agent to open a site and give it the full address. The first page starts
 Chromium on the selected server. The agent can work with the Qt window closed.
 It sees only its own tabs and the tabs you share with it.
 
+To keep using a signed-in session, the agent must follow a link or click a button
+in the same tab. The agent cannot type in the address bar. Opening a URL with
+a separate command creates a new tab without the previous session.
+
 ## Agent browser in GrigDesk Qt on Linux
 
 1. Check the computer in the top bar. Click the globe on the right to open Agent browser.
