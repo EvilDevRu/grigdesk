@@ -77,6 +77,14 @@ async function fixture(t, { diagnostics = false } = {}) {
     if (beforeKey === undefined) delete process.env.DEEPSEEK_API_KEY;
     else process.env.DEEPSEEK_API_KEY = beforeKey;
   });
+  // Каталог нормализует прежние ссылки при запуске. Чат со старым ID должен
+  // уже лежать в архиве, когда стартует первая сверка с каталогом Harness.
+  await seedChatFile(config, {
+    id: 'deepseek-chat',
+    modelRef: { provider: 'deepseek', model: '["deepseek-official","deepseek-v4-flash"]' },
+    messages: [],
+  });
+
   await app.register(chatModule, {
     config,
     diagnosticLogging: { enabled: () => diagnostics },
@@ -94,14 +102,6 @@ async function fixture(t, { diagnostics = false } = {}) {
     executorResolver: async (provider) => (provider === 'deepseek' ? deepseek : null),
   });
   t.after(() => app.close());
-
-  // Читаем ссылку старого чата через действующий API истории.
-  // Прямая запись фикстуры оставляет серверу нормализацию прежнего id модели.
-  await seedChatFile(app, {
-    id: 'deepseek-chat',
-    modelRef: { provider: 'deepseek', model: '["deepseek-official","deepseek-v4-flash"]' },
-    messages: [],
-  });
 
   const saved = await app.inject({ url: '/api/chat/store/chat/deepseek-chat' });
 
