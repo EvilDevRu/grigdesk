@@ -1,12 +1,17 @@
 """Проверки поставки, которым не нужна конкретная настольная ОС."""
 
 from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from backend import runtime, runtime_pin
+from package import attach_image
+from provision import select_mac_drivers
 from verify import check_manifest, verify
 
 
@@ -58,6 +63,68 @@ class DesktopPackageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(self.root, mode, self.root / "home")
             self.assertFalse((self.root / "home").exists())
+
+    def test_select_mac_drivers(self):
+        """Для SQLite достаточно библиотек самого Qt. Драйверы сторонних СУБД
+        не должны попасть в пакет с отсутствующими на целевой машине зависимостями.
+        """
+        drivers = self.root / "plugins/sqldrivers"
+        drivers.mkdir(parents=True)
+        for driver in ("sqlite", "sqlodbc", "sqlpsql", "sqlmimer"):
+            (drivers / f"libq{driver}.dylib").touch()
+        select_mac_drivers(self.root)
+        select_mac_drivers(self.root)
+        self.assertEqual([p.name for p in drivers.iterdir()], ["libqsqlite.dylib"])
+
+    @patch("package.sys.stderr", new_callable=StringIO)
+    @patch("package.time.sleep")
+    @patch("package.subprocess.run")
+    def test_attach_image_busy(self, execute, pause, messages):
+        """Временная занятость допускает новую попытку с тем же DMG.
+        Ошибку формата и постоянный отказ передаём вызывающему коду.
+        """
+        installer = self.root / "candidate.dmg"
+        mount = self.root / "mount"
+        busy = "hdiutil: attach failed - Resource temporarily unavailable\n"
+        transient = subprocess.CompletedProcess("hdiutil", 1, stderr=busy)
+        success = subprocess.CompletedProcess("hdiutil", 0, stderr="")
+        execute.side_effect = [transient, success]
+        attach_image(installer, mount)
+        self.assertEqual(execute.call_count, 2)
+        pause.assert_called_once_with(1)
+        self.assertIn(busy, messages.getvalue())
+        for invocation in execute.call_args_list:
+            self.assertEqual(invocation.args[0],
+                             ["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer])
+        execute.reset_mock()
+        pause.reset_mock()
+        execute.side_effect = [subprocess.CompletedProcess("hdiutil", 1, stderr="no mountable file systems")]
+        with self.assertRaises(subprocess.CalledProcessError):
+            attach_image(installer, mount)
+        self.assertEqual(execute.call_count, 1)
+        pause.assert_not_called()
+        execute.reset_mock()
+        execute.side_effect = [transient] * 5
+        with self.assertRaises(subprocess.CalledProcessError):
+            attach_image(installer, mount)
+        self.assertEqual(execute.call_count, 5)
+        self.assertEqual([invocation.args[0] for invocation in pause.call_args_list], [1, 2, 4, 8])
+
+    @patch("package.sys.stderr", new_callable=StringIO)
+    @patch("package.time.sleep")
+    @patch("package.subprocess.run")
+    def test_never_attach_over_existing_mount(self, execute, pause, messages):
+        """Если команда успела подключить том, повтор поверх него исключён.
+        Ошибка первой операции остаётся видна даже при занятом устройстве.
+        """
+        busy = "hdiutil: attach failed - Resource temporarily unavailable"
+        execute.return_value = subprocess.CompletedProcess("hdiutil", 1, stderr=busy)
+        with patch.object(Path, "is_mount", return_value=True):
+            with self.assertRaises(subprocess.CalledProcessError):
+                attach_image(self.root / "candidate.dmg", self.root / "mount")
+        self.assertEqual(execute.call_count, 1)
+        pause.assert_not_called()
+        self.assertIn(busy, messages.getvalue())
 
 
 if __name__ == "__main__":

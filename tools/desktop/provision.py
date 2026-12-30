@@ -9,6 +9,17 @@ import sys
 from backend import target
 
 
+def select_mac_drivers(prefix):
+    """В одноразовом SDK оставляем SQLite и исключаем три ненужных клиенту драйвера.
+    Иначе macdeployqt копирует ссылки на локальные Mimer, iODBC и Postgres.app.
+    """
+    drivers = prefix / "plugins/sqldrivers"
+    if not drivers.resolve().is_relative_to(prefix.resolve()):
+        raise ValueError("Драйверы Qt вне временной установки")
+    for name in ("libqsqlmimer.dylib", "libqsqlodbc.dylib", "libqsqlpsql.dylib"):
+        (drivers / name).unlink(missing_ok=True)
+
+
 def provide_sdk():
     """В Linux этот сценарий не вызывается. На каждой машине ставим
     единственную архитектуру и добавляем её инструментальные пути в Actions.
@@ -42,6 +53,8 @@ def provide_sdk():
         subprocess.run([inno, "/CURRENTUSER", "/VERYSILENT", "/NORESTART", "/SP-",
                         f"/DIR={base / 'inno'}"], check=True)
         paths.append(base / "inno")
+    else:
+        select_mac_drivers(prefix)
     with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as file:
         for directory in paths:
             print(directory, file=file)

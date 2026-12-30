@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from backend import ROOT, sign_mac, stage, target
 from verify import verify
@@ -146,6 +147,25 @@ def make_installer(work, bundle, version, identity):
     return image
 
 
+def attach_image(installer, mount):
+    """После создания и подписи macOS может кратковременно удерживать образ.
+    Повторяем только явный временный отказ до появления точки монтирования.
+    """
+    command = ["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer]
+    busy = "hdiutil: attach failed - Resource temporarily unavailable"
+    for delay in (1, 2, 4, 8, 0):
+        result = subprocess.run(command, env={**os.environ, "LC_ALL": "C"},
+                                stderr=subprocess.PIPE, text=True, timeout=120)
+        if result.stderr:
+            print(result.stderr.rstrip(), file=sys.stderr)
+        if result.returncode == 0:
+            return
+        if not delay or result.stderr.strip() != busy or mount.is_mount():
+            result.check_returncode()
+        print(f"Образ занят, повтор подключения через {delay} с.", file=sys.stderr)
+        time.sleep(delay)
+
+
 def mac(work, qt, build, output, version, identity, rehearsal):
     """Испытываем установщик именно с подключённого образа.
     Нотарификация подписанного DMG выполняется перед его проверкой.
@@ -164,15 +184,18 @@ def mac(work, qt, build, output, version, identity, rehearsal):
         sign_mac(installer, "-")
         run("codesign", "--verify", "--strict", installer)
     mount = work / "mount"
-    run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer)
+    attached = False
     try:
+        attach_image(installer, mount)
+        attached = True
         program = mount / "Install GrigDesk.app/Contents/MacOS/Install"
         for mode in MODES:
             folder = work / ("install " + mode)
             run(program, "--verify-install", mode, folder, timeout=180)
             verify(folder, mode, work / mode / "data")
     finally:
-        run("hdiutil", "detach", mount)
+        if attached or mount.is_mount():
+            run("hdiutil", "detach", mount)
     return installer
 
 
