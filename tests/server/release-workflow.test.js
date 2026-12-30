@@ -195,6 +195,8 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   assert.match(provisioningQt, /prepare-appimage-runtime\.sh/u);
   assert.match(provisioningQt, /linux_gcc_arm64/u);
   assert.match(provisioningQt, /qtRuntimePackages/u);
+  assert.match(provisioningQt, /\bfonts-noto-core\b/u);
+  assert.match(provisioningQt, /\blibpipewire-0\.3-0t64\b/u);
   assert.match(provisioningQt, /--modules qtmultimedia/u);
   assert.match(localBundle, /prepare-appimage-runtime\.sh/u);
   assert.match(localBundle, /grigdesk-qt/u);

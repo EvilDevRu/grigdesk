@@ -7,6 +7,12 @@
 Сценарий использует временный каталог, выполняет проверки Go без `-race`, затем CTest
 и тесты с сервером. Вручную можно разделить шаги и включить детектор гонок.
 
+Для повторения раскладки Linux из [Actions](../server/release-workflow-validation.md#подготовка)
+проверьте через `fc-match 'Noto Sans'`, что система нашла именно Noto Sans.
+Подстановка другого шрифта меняет ширину названий и высоту строк в узком окне.
+Для проверки `client_version` нужна также системная библиотека PipeWire 0.3.
+Запуск службы звука для этого теста не требуется.
+
 ```bash
 go test -race -p=2 ./client/core/... ./utilities/ctl/... ./utilities/internal/installation/...
 go vet ./client/core/... ./utilities/...
