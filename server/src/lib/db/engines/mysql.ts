@@ -156,6 +156,97 @@ async function killQuery(
   return { ok: true, method: 'connection' };
 }
 
+interface CellInput {
+  database: string;
+  query: string;
+  row: Payload;
+  field: string;
+  value: string | null;
+}
+
+function cellError() {
+  return Object.assign(new Error('Ячейку нельзя изменить в этом режиме.'), { code: 'cell_unavailable' });
+}
+
+// Для дат, двоичных полей и чисел с плавающей точкой экранное представление
+// может отличаться от сохранённого. Не строим по нему условие на запись.
+function editableType(type: unknown, key: boolean): boolean {
+  const name = String(type);
+
+  return ['char', 'varchar', 'tinyint', 'smallint', 'mediumint', 'int', 'bigint'].includes(name)
+    || (!key && ['tinytext', 'text', 'mediumtext', 'longtext', 'decimal'].includes(name));
+}
+
+/**
+ * SQL строится по исходной выборке сервера, а ключ берётся из каталога
+ * текущей базы. Не принимаем имя таблицы или первичный ключ от интерфейса.
+ * Предпросмотр только читает каталог, значения остаются параметрами.
+ */
+async function previewCell(handle: MysqlHandle, input: CellInput) {
+  const { database, query, row, field, value } = input;
+  const table = /^SELECT \* FROM `([\p{L}\p{N}_.$:@/-]+)` LIMIT \d+(?: OFFSET \d+)?$/u.exec(query)?.[1];
+  const connection = handle.connection;
+
+  if (!table || !database || !connection.execute || handle.readOnlyActive) {
+    throw cellError();
+  }
+
+  const [result] = await connection.execute(
+    `SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS dataType, c.IS_NULLABLE AS nullable,
+      c.EXTRA AS extra, k.ORDINAL_POSITION AS primaryIndex
+      FROM information_schema.COLUMNS c
+      JOIN information_schema.TABLES t USING (TABLE_SCHEMA, TABLE_NAME)
+      LEFT JOIN information_schema.KEY_COLUMN_USAGE k ON k.TABLE_SCHEMA = c.TABLE_SCHEMA
+        AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME
+        AND k.CONSTRAINT_NAME = 'PRIMARY'
+      WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_SCHEMA = ? AND c.TABLE_NAME = ?
+        AND t.TABLE_TYPE = 'BASE TABLE'
+      ORDER BY k.ORDINAL_POSITION`,
+    [database, table],
+  );
+  const columns = result as Payload[];
+  const target = columns.find((col) => col.name === field);
+  const keys = columns.filter((col) => col.primaryIndex != null);
+
+  if (!target || !keys.length || target.primaryIndex != null || !editableType(target.dataType, false)
+    || /(?:STORED|VIRTUAL) GENERATED/iu.test(String(target.extra))
+    || (value == null && target.nullable !== 'YES') || !Object.hasOwn(row, field)) {
+    throw cellError();
+  }
+
+  const previous = row[field] == null ? null : String(row[field]);
+
+  if (previous === value) {
+    throw cellError();
+  }
+
+  const quote = (id: string) => mysql.escapeId(id, true);
+  const conditions: string[] = [];
+  const params: (string | null)[] = [value];
+
+  for (const key of keys) {
+    const name = String(key.name);
+
+    if (!editableType(key.dataType, true) || !Object.hasOwn(row, name) || row[name] == null) {
+      throw cellError();
+    }
+
+    // Первое сравнение допускает использование индекса. Второе проверяет
+    // точные байты, включая регистр, хвостовые пробелы и длинные числа.
+    conditions.push(`${quote(name)} = ?`, `CAST(${quote(name)} AS BINARY) = CAST(? AS BINARY)`);
+    params.push(String(row[name]), String(row[name]));
+  }
+
+  conditions.push(`CAST(${quote(field)} AS BINARY) <=> CAST(? AS BINARY)`);
+  params.push(previous);
+
+  return {
+    text: `UPDATE ${quote(database)}.${quote(table)} SET ${quote(field)} = ?`
+      + ` WHERE ${conditions.join(' AND ')} LIMIT 1`,
+    params,
+  };
+}
+
 export default {
   id: 'mysql',
   label: 'MySQL',
@@ -166,6 +257,9 @@ export default {
     cancel: 'query',
     defaultPort: 3306,
     browse: 'tables',
+    metadata: ['objects', 'columns', 'indexes', 'relations', 'ddl'],
+    editCell: true,
+    probe: true,
     ssh: true,
   },
 
@@ -183,15 +277,26 @@ export default {
       database: profile?.database || undefined,
       password: Buffer.isBuffer(password) ? password.toString('utf8') : String(password || ''),
       multipleStatements: false,
+      supportBigNumbers: true,
+      bigNumberStrings: true,
     };
     const connection = await driver.createConnection({
       ...base,
       ...(stream ? { stream } : {}),
     } as never) as unknown as MysqlConnection;
     let readOnlyActive = false;
+
     if (profile?.role === 'read') {
-      await connection.query('SET SESSION TRANSACTION READ ONLY');
-      readOnlyActive = true;
+      try {
+        await connection.query('SET SESSION TRANSACTION READ ONLY');
+        readOnlyActive = true;
+      } catch (error) {
+        // До возврата handle менеджер ещё не знает о соединении.
+        // Та же очистка нужна при отказе проверочного входа.
+        await Promise.allSettled([connection.end?.()]);
+
+        throw error;
+      }
     }
 
     // Служебное соединение открывается вместе с сессией: пароль есть только здесь,
@@ -225,6 +330,54 @@ export default {
     return handle;
   },
   close,
+  previewCell,
+  async probe(handle: MysqlHandle) {
+    await handle.connection.query('SELECT 1');
+  },
+  /**
+   * Получаем сведения только в текущей базе с правами текущего пользователя.
+   * Параметры передаются отдельно от SQL. В SHOW CREATE нужно имя объекта,
+   * поэтому точку внутри имени не трактуем как разделитель базы и таблицы.
+   */
+  async metadata(handle: MysqlHandle, part: string, name: string) {
+    const connection = handle.connection;
+
+    if (part === 'ddl') {
+      const [rows] = await connection.query('SHOW CREATE TABLE ' + mysql.escapeId(name, true));
+
+      return (rows as Payload[]).map((row) => ({ ddl: row['Create Table'] ?? row['Create View'] }));
+    }
+
+    const commands: Record<string, string> = {
+      objects: `SELECT TABLE_NAME AS name, TABLE_TYPE AS kind, TABLE_SCHEMA AS db
+        FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME`,
+      columns: `SELECT COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS nullable,
+        COLUMN_KEY AS keyType, COLUMN_DEFAULT AS defaultValue, EXTRA AS extra,
+        COLUMN_COMMENT AS comment, DATA_TYPE AS dataType
+        FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+        ORDER BY ORDINAL_POSITION`,
+      indexes: `SELECT INDEX_NAME AS name, COLUMN_NAME AS columnName, SEQ_IN_INDEX AS position,
+        NON_UNIQUE AS nonUnique, INDEX_TYPE AS type
+        FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+        ORDER BY INDEX_NAME, SEQ_IN_INDEX`,
+      relations: `SELECT TABLE_NAME AS sourceTable, COLUMN_NAME AS sourceColumn,
+        REFERENCED_TABLE_NAME AS targetTable, REFERENCED_COLUMN_NAME AS targetColumn,
+        CONSTRAINT_NAME AS name FROM information_schema.KEY_COLUMN_USAGE
+        WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_SCHEMA = DATABASE()
+        AND (TABLE_NAME = ? OR REFERENCED_TABLE_NAME = ?)
+        ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION`,
+    };
+    const sql = commands[part];
+
+    if (!sql || !connection.execute) {
+      throw new Error('Раздел метаданных недоступен.');
+    }
+
+    const values = part === 'objects' ? [] : part === 'relations' ? [name, name] : [name];
+    const [rows] = await connection.execute(sql, values);
+
+    return rows;
+  },
   async schema(handle: MysqlHandle | MysqlConnection | null) {
     const connection = (handle as MysqlHandle)?.connection || handle as MysqlConnection;
     const [rows] = await connection.query('SHOW TABLES');

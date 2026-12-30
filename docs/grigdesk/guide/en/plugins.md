@@ -71,26 +71,43 @@ Search temporarily expands matching groups.
 1. Select a saved profile or use the plus next to the search field to create one.
    Choose a project and driver, fill in the connection details and choose a role.
    Mark production databases as PROD. Select Save profile.
-2. For a direct connection, enter just the password and press Enter or select Connect.
-   Use the pencil to edit the host, port, database name or username.
-   Profiles do not store passwords.
-3. For Via SSH, set the database address as seen by the SSH server in the profile.
-   At sign-in, choose a live tunnel for this project by label, role and address
+2. On the General tab, enter the host, port, database name and username. For an SSH
+   connection, select Via SSH on the SSH tunnel tab. Use the database address as seen
+   by the SSH server. Select the pencil to edit a profile.
+3. At SSH sign-in, choose a live tunnel for this project by label, role and address
    or select Open SSH. Verify the server key fingerprint before accepting it.
+   Test tunnel checks that the database port is reachable without a database password.
+4. Enter the password and press Enter or select Connect. If your driver supports
+   Test connection, you can check your credentials first. The test connection closes
+   immediately. Enter the password again to sign in. Profiles do not store passwords.
 
-**Queries and tables.** A wide panel or detached window shows the table list to the left
-of the editor. In a narrow panel, select a table or choose SQL above the list.
-Use Back to return to the list. For keys, choose Command.
+**Tables and SQL.** In a wide window the object tree appears on the left. In a narrow
+window select Back to return to the list. Use search to find an object or pin it
+at the top. For key stores, choose Command.
 
-- Select Data or Structure. Edit the preview query directly above the result.
-  If you entered your own text, selecting another table keeps it. Use the curved arrow
-  next to SQL to replace it with the preview query.
-- Select Run or press Ctrl+Enter. For PROD and read/write profiles, review the text
-  and select Run once. Enter inserts a new line.
-- Drag the divider below the editor to resize it. Find in result filters the rows
-  already loaded. In a short window, select the magnifying glass to search.
-- In a wide panel, Refresh in the header reloads the table list. It keeps the text
-  and result without running the query again.
+- Select a table or view to open its own tab. Returning to a tab restores the result,
+  selection, search and scroll position. Refreshing the tree reloads only the object list.
+- Properties shows columns, indexes, foreign keys and DDL depending on the driver.
+  In Diagram, select a related table to open its data.
+- Open in SQL copies the preview query and its result to a new tab. Drag the divider
+  below the editor to resize it. Select Run or press Ctrl+Enter. Enter adds a line.
+  For PROD and read/write profiles, review your query and select Run once.
+- Find in result and sorting apply to the loaded page. To filter on the server,
+  enter a condition without the WHERE keyword and select Apply WHERE. If the database
+  rejects the filter, correct it in place. The previous page stays visible. Change
+  the page size or use the arrows at the bottom to fetch another page. Without
+  ordering in the query, row order can change between pages.
+- Switch between Grid and Text without rerunning the query. Select a cell to inspect
+  its value or the full row. JSON has raw and formatted views. Press F4 to hide or
+  reopen the value panel. The CSV button copies visible rows.
+- With the built-in MySQL driver and a read/write profile, open a base table with
+  a primary key made of character or integer columns (binary, UUID and date keys
+  are not supported) and no WHERE clause. With an active WHERE clause or for a view
+  the edit button stays disabled with an explanation. Select a cell and choose
+  Edit cell. Enter a value
+  for a non-key text, integer or decimal field, or select NULL if allowed. Choose
+  Preview change, review the SQL and parameters, then select Save and refresh.
+  If the key or original value has changed, check the refreshed row.
 
 **Switching databases.** Select the current database card at the top and choose a session
 in the relevant project. Sessions from other windows are included. For sessions started
@@ -104,22 +121,27 @@ and a stable version. Check the commit, changed files and warnings before applyi
 Install only trusted drivers. The driver receives the database password. Restart the server
 manually to load the installed code.
 
-**Agent access** starts off. For PROD use a separate account with read access limited
-to the data you need. Choose a read-only profile.
+**Agent access** starts off. A read-only session is required. For PROD use a separate
+account with access limited to the data you need.
 
-1. In the database session select Set up. Choose a chat with a working folder in this
+1. Turn on Agent access at the bottom. Choose a chat with a working folder in this
    project or a chat for one of its tasks. Grant access for 15 minutes or until the database
    session closes. You can limit access to the current turn while the agent is working.
-2. Select Allow requests. The agent sees the label, role and engine. SSH commands require
-   a separate permission. This grant does not allow writes.
+2. By default, the agent can only request the schema provided by the driver. For Redis
+   this reveals key names. To allow requests for rows or values, turn on Read data.
+   Confirm the grant. SSH commands require separate permission. Agents cannot write.
 3. Open Agent request. Verify the chat, connection, query and parameters. Select Run once
    for each read or schema request, even in automatic mode.
 4. In the preview, select column headings and choose Share or Withhold. No columns start
    selected. The agent receives those fields for every displayed row, including whole nested values.
 
-Hiding the panel keeps access active. Select the shield in the window header to return
-to a pending request. Reopening the preview clears the column selection.
-Select Revoke to stop access immediately.
+Changing Read data keeps the original deadline, cancels pending requests and prevents
+unreleased results from being shared. Hiding the panel keeps access active. Select
+the shield in the window header to return to a pending request. Reopening the preview
+clears the column selection. Turn off Agent access or select Revoke to stop access
+immediately. Revoke the current grant before switching chats.
+
+On an older server with only a Set up button, a grant allows both schema and read requests.
 In demo mode select Show sample request after granting access to try both steps offline.
 
 ### SSH in GrigDesk Qt

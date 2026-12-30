@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -128,13 +130,14 @@ var objectName = regexp.MustCompile(`^[\pL\pN_.$:@/-]{1,256}$`)
 
 // Имя таблицы или ключ пришли из недоверенной БД. Генерируем строго один
 // запрос известного вида, а нестандартное имя оставляем ручной консоли.
-func browseText(kind, mode, name string) string {
+func pageText(q Query) string {
+	name := q.Text
 	if !objectName.MatchString(name) || strings.HasPrefix(name, "-") {
 		return ""
 	}
-	switch kind + "/" + mode {
+	switch q.Browse + "/" + q.Mode {
 	case "tables/data":
-		return "SELECT * FROM `" + name + "` LIMIT 100"
+		return tablePage(q)
 	case "tables/structure":
 		return "DESCRIBE `" + name + "`"
 	case "keys/data":
@@ -143,4 +146,51 @@ func browseText(kind, mode, name string) string {
 		return "TYPE " + name
 	}
 	return ""
+}
+
+// Служебные поля каталога читаются по заголовкам, независимо от порядка
+// выдачи драйвера. Неизвестный ответ остаётся доступен как обычная сетка.
+func (g *grid) catalog() Reply {
+	r := Reply{Result: g}
+	name := slices.Index(g.Fields, "name")
+	kind := slices.Index(g.Fields, "kind")
+	database := slices.Index(g.Fields, "db")
+	if name < 0 || kind < 0 {
+		return r
+	}
+	for _, row := range g.Rows {
+		if name >= len(row) || kind >= len(row) || row[name] == nil || *row[name] == "" {
+			continue
+		}
+		if database >= 0 && database < len(row) && row[database] != nil {
+			r.Database = *row[database]
+		}
+		r.Objects = append(r.Objects, *row[name])
+		if row[kind] != nil && strings.EqualFold(*row[kind], "VIEW") {
+			r.Views = append(r.Views, *row[name])
+		}
+	}
+	return r
+}
+
+// WHERE вводится человеком и проходит тот же экран подтверждения, что
+// ручной SQL. Переход по страницам сохраняет применённое условие.
+func tablePage(q Query) string {
+	if q.Limit == 0 {
+		q.Limit = 100
+	}
+	condition := strings.TrimSpace(q.Where)
+	if q.Limit < 1 || q.Limit > 10000 || q.Offset < 0 || q.Offset > 1_000_000_000 ||
+		len(condition) > 16000 || strings.ContainsAny(condition, ";\x00") {
+		return ""
+	}
+	text := "SELECT * FROM `" + q.Text + "`"
+	if condition != "" {
+		text += " WHERE (" + condition + ")"
+	}
+	text += " LIMIT " + strconv.Itoa(q.Limit)
+	if q.Offset > 0 {
+		text += " OFFSET " + strconv.Itoa(q.Offset)
+	}
+	return text
 }

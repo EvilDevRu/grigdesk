@@ -40,6 +40,7 @@ interface HumanQueriesOptions {
 export function createHumanDbQueries(options: HumanQueriesOptions) {
   const { sessions, queries, settings, audit, publish, onAuditError } = options;
   const cancellations = new Map<string, Promise<Cancellation>>();
+  const editable = new WeakSet<object>();
 
   /**
    * Выполнение ждёт уже начатую отмену, даже если движок завершился раньше KILL.
@@ -99,6 +100,17 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
       const result = await normalizeDbResult(raw, { ...settings(), completed: true });
 
       if (!await cancelled(query)) {
+        // После удаления управляющих символов ключ мог начать указывать на
+        // другую строку. Помечаем только точные копии, без хранения сырых данных.
+        if (session.profile.role === 'write' && typeof session.engine.previewCell === 'function'
+          && Array.isArray(raw)) {
+          result.rows.forEach((row, i) => {
+            if (row && typeof row === 'object' && JSON.stringify(row) === JSON.stringify(raw[i])) {
+              editable.add(row);
+            }
+          });
+        }
+
         query.result = result;
         query.state = 'done';
       }
@@ -158,7 +170,7 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
    * Чтение схемы и консоль используют один и тот же сокет драйвера.
    * Закрытие соединения во время ожидания аннулирует и снимок схемы.
    */
-  async function schema(id: string) {
+  async function schema(id: string, section?: { part: string; name: string }) {
     const session = sessions.find(id);
 
     if (!session) {
@@ -166,11 +178,25 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
     }
 
     const read = session.engine.schema as (handle: unknown) => Promise<unknown>;
+    const details = session.engine.metadata as (
+      handle: unknown,
+      part: string,
+      name: string,
+    ) => Promise<unknown>;
+    const capabilities = session.engine.capabilities as Record<string, unknown> | undefined;
+    const parts = capabilities?.metadata;
+
+    if (section && (typeof details !== 'function' || !Array.isArray(parts)
+      || !parts.includes(section.part))) {
+      throw Object.assign(new Error('Раздел метаданных недоступен.'), { code: 'metadata_unavailable' });
+    }
+
     const release = reserve(session, randomUUID());
     let raw: unknown;
 
     try {
-      raw = await read.call(session.engine, session.handle);
+      raw = section ? await details.call(session.engine, session.handle, section.part, section.name)
+        : await read.call(session.engine, session.handle);
     } finally {
       release();
     }
@@ -181,7 +207,7 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
       projectId: session.profile.projectId,
       sessionId: session.id,
       actor: 'human',
-      query: 'Просмотр схемы',
+      query: section ? 'Свойства объекта · ' + section.part : 'Просмотр схемы',
       queryClass: 'read',
       outcome: 'success',
       rows: result.totalRows,
@@ -194,6 +220,69 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
     }
 
     return { schema: result };
+  }
+
+  /**
+   * Человеческий каталог отделён от schema агента. Произвольный SQL,
+   * путь к базе или выбор метода драйвера через этот вход не принимаются.
+   */
+  function metadata(id: string, input: Record<string, unknown>) {
+    const { part, name = '' } = input;
+    const sections = ['objects', 'columns', 'indexes', 'relations', 'ddl'];
+
+    if (typeof part !== 'string' || !sections.includes(part) || typeof name !== 'string'
+      || name.length > 256 || /[\u0000-\u001f]/u.test(name) || (part === 'objects') !== !name) {
+      throw Object.assign(new Error('Проверьте раздел и имя объекта.'), { code: 'invalid_metadata' });
+    }
+
+    return schema(id, { part, name });
+  }
+
+  /**
+   * Источником для изменения служит только неизменённая строка запроса
+   * человека из той же сессии. Позиция относится к исходному ответу до
+   * сортировки на экране. При обрыве сессии план не выдаётся.
+   */
+  async function previewCell(id: string, input: Record<string, unknown>) {
+    const session = sessions.find(id);
+
+    if (!session) {
+      throw Object.assign(new Error('DB-сессия не найдена'), { code: 'session_not_found' });
+    }
+
+    const { queryId, index, field, value } = input;
+    const source = typeof queryId === 'string' ? queries.get(queryId) : null;
+    const result = source?.result as LimitedDbResult | null;
+    const row = typeof index === 'number' && Number.isSafeInteger(index) ? result?.rows?.[index] : null;
+    const preview = session.engine.previewCell as (handle: unknown, data: unknown) => Promise<unknown>;
+
+    if (session.profile.role !== 'write' || session.readOnlyActive || typeof preview !== 'function'
+      || source?.actor !== 'human' || source.sessionId !== id || source.state !== 'done'
+      || !row || typeof row !== 'object' || !editable.has(row)
+      || typeof field !== 'string' || !Object.hasOwn(row, field)
+      || (value !== null && (typeof value !== 'string' || value.length > 65536))) {
+      throw Object.assign(new Error('Ячейку нельзя изменить.'), { code: 'cell_unavailable' });
+    }
+
+    const release = reserve(session, randomUUID());
+
+    try {
+      const plan = await preview.call(session.engine, session.handle, {
+        database: session.profile.database,
+        query: source.text,
+        row,
+        field,
+        value,
+      });
+
+      if (sessions.find(id) !== session) {
+        throw Object.assign(new Error('Сессия БД закрыта.'), { code: 'session_lost' });
+      }
+
+      return { plan };
+    } finally {
+      release();
+    }
   }
 
   /**
@@ -265,6 +354,8 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
   return {
     query,
     schema,
+    metadata,
+    previewCell,
     cancel,
   };
 }

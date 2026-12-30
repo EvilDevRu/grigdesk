@@ -17,8 +17,24 @@ ColumnLayout {
     readonly property var pinned: pane.pins[pinKey] || []
     readonly property string needle: pane.filter.trim().toLowerCase()
     readonly property var objects: db.objects.filter(name => name.toLowerCase().includes(needle))
-    readonly property var sorted: objects.filter(name => pinned.includes(name))
-        .concat(objects.filter(name => !pinned.includes(name)))
+    readonly property var visibleTables: grouped(false)
+    readonly property var visibleViews: grouped(true)
+    readonly property var sorted: visibleTables.concat(visibleViews)
+    property bool tablesOpen: true
+    property bool viewsOpen: true
+    readonly property int viewCount: objects.filter(name => db.views.includes(name)).length
+    readonly property int tableCount: objects.length - viewCount
+
+    // Закреплённые объекты остаются в собственной группе. Поиск временно
+    // раскрывает совпадения и сохраняет исходное состояние обеих групп.
+    function grouped(views) {
+        if (!needle && !(views ? viewsOpen : tablesOpen)) {
+            return []
+        }
+        const names = objects.filter(name => db.views.includes(name) === views)
+        return names.filter(name => pinned.includes(name))
+            .concat(names.filter(name => !pinned.includes(name)))
+    }
 
     signal edit()
 
@@ -54,9 +70,44 @@ ColumnLayout {
             onClicked: schema.edit()
         }
     }
-    DbLabel {
-        text: (schema.keys ? schema.labels.dbKeys : schema.labels.dbTables) + "  ·  " + schema.sorted.length
+    RowLayout {
+        Layout.fillWidth: true
+        visible: !!schema.db.databaseName
+        Glyph {
+            name: "db"
+            size: Skin.sizes.iconDetail
+            ink: Skin.colors.accent
+        }
+        Caption {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: schema.db.databaseName
+            font.weight: Skin.text.strong
+        }
     }
+    component Group: DeskButton {
+        id: group
+        required property bool views
+        readonly property bool open: views ? schema.viewsOpen : schema.tablesOpen
+        readonly property string title: views ? schema.labels.dbViews
+            : schema.keys ? schema.labels.dbKeys : schema.labels.dbTables
+        objectName: views ? "db-group-views" : "db-group-tables"
+        width: tables.width - Skin.space.tiny
+        flatStyle: true
+        alignLeft: true
+        font.pixelSize: Skin.text.caption
+        symbol: group.open || schema.needle ? "down" : "right"
+        text: group.title + " · " + (views ? schema.viewCount : schema.tableCount)
+        enabled: !schema.needle
+        onClicked: {
+            if (group.views) {
+                schema.viewsOpen = !schema.viewsOpen
+            } else {
+                schema.tablesOpen = !schema.tablesOpen
+            }
+        }
+    }
+
     ListView {
         id: tables
         objectName: "db-tables"
@@ -64,41 +115,54 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.minimumHeight: 0
         clip: true
-        model: schema.sorted
+        model: schema.sorted.length + (schema.db.views.length ? 1 : 0)
+        header: Group { views: false }
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
-        delegate: RowLayout {
+        delegate: Item {
             id: row
-            required property string modelData
             required property int index
+            readonly property bool group: !!schema.db.views.length && index === schema.visibleTables.length
+            readonly property int number: index > schema.visibleTables.length ? index - 1 : index
+            readonly property string modelData: group ? "" : schema.sorted[number] || ""
             readonly property bool pinned: schema.pinned.includes(modelData)
-            spacing: Skin.space.tiny
             width: tables.width - Skin.space.tiny
-            height: Skin.sizes.shortRow
-            DeskButton {
-                objectName: "db-table-" + row.index
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                alignLeft: true
-                flatStyle: true
-                selected: schema.db.table === row.modelData
-                symbol: schema.keys ? "key" : "tableGrid"
-                text: row.modelData
-                ink: selected || row.pinned ? Skin.colors.accent : Skin.colors.ink
-                onClicked: schema.db.run("data", row.modelData)
+            height: Skin.sizes.button
+            Loader {
+                active: row.group
+                sourceComponent: Group { views: true }
             }
-            DeskButton {
-                flatStyle: true
-                symbol: "pin"
-                selected: row.pinned
-                description: row.pinned ? schema.labels.unpin : schema.labels.pin
-                onClicked: schema.pin(row.modelData)
+            RowLayout {
+                visible: !row.group
+                anchors.fill: parent
+                anchors.leftMargin: Skin.space.lg
+                spacing: Skin.space.tiny
+                DeskButton {
+                    objectName: row.group ? "" : "db-table-" + row.number
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    alignLeft: true
+                    flatStyle: true
+                    selected: schema.db.table === row.modelData
+                    symbol: schema.keys ? "key" : schema.db.views.includes(row.modelData)
+                        ? "layers" : "tableGrid"
+                    text: row.modelData
+                    ink: selected || row.pinned ? Skin.colors.accent : Skin.colors.ink
+                    onClicked: schema.db.tabs.openTable(row.modelData)
+                }
+                DeskButton {
+                    flatStyle: true
+                    symbol: "pin"
+                    selected: row.pinned
+                    description: row.pinned ? schema.labels.unpin : schema.labels.pin
+                    onClicked: schema.pin(row.modelData)
+                }
             }
         }
         StateMessage {
             anchors.centerIn: parent
             width: parent.width
-            visible: !tables.count
+            visible: !schema.objects.length && (schema.tablesOpen || !!schema.needle)
             labels: schema.labels
             busy: schema.db.busy
             filtered: !!schema.pane.filter

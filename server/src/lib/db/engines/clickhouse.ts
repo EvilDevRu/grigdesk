@@ -136,6 +136,8 @@ export default {
     cancel: 'query',
     defaultPort: 8123,
     browse: 'tables',
+    metadata: ['objects', 'columns', 'indexes', 'ddl'],
+    probe: true,
     ssh: true,
   },
   async open({
@@ -196,6 +198,41 @@ export default {
     return handle;
   },
   close: closeHandle,
+  async probe(handle: ClickHouseHandle) {
+    const result = await handle.client.query({ query: 'SELECT 1', format: 'JSONEachRow' });
+
+    await result.json();
+  },
+  /**
+   * ClickHouse не публикует связи внешних ключей. Для остальных
+   * разделов используем системные таблицы и именованный параметр.
+   */
+  async metadata(handle: ClickHouseHandle, part: string, name: string) {
+    const commands: Record<string, string> = {
+      objects: `SELECT name, if(endsWith(engine, 'View'), 'VIEW', 'TABLE') AS kind, database AS db
+        FROM system.tables WHERE database = currentDatabase() ORDER BY name`,
+      columns: `SELECT name, type, is_in_primary_key AS primaryKey, default_expression AS defaultValue,
+        comment FROM system.columns WHERE database = currentDatabase() AND table = {object:String}
+        ORDER BY position`,
+      indexes: `SELECT name, type, expr, granularity FROM system.data_skipping_indices
+        WHERE database = currentDatabase() AND table = {object:String} ORDER BY name`,
+      ddl: `SELECT create_table_query AS ddl FROM system.tables
+        WHERE database = currentDatabase() AND name = {object:String}`,
+    };
+    const query = commands[part];
+
+    if (!query) {
+      throw new Error('Раздел метаданных недоступен.');
+    }
+
+    const result = await handle.client.query({
+      query,
+      format: 'JSONEachRow',
+      query_params: part === 'objects' ? {} : { object: name },
+    });
+
+    return result.json();
+  },
   async schema(handle: ClickHouseHandle | ClickHouseClient | null) {
     const client = (handle as ClickHouseHandle)?.client || handle as ClickHouseClient;
     const result = await client.query({ query: 'SHOW TABLES', format: 'JSONEachRow' });

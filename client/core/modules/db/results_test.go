@@ -51,6 +51,13 @@ func TestBrowse(t *testing.T) {
 	if !slices.Equal(keys.objects("keys"), []string{"shop:12", "shop:13"}) {
 		t.Fatal(keys)
 	}
+	browseText := func(kind, mode, name string) string {
+		return pageText(Query{
+			Browse: kind,
+			Mode:   mode,
+			Text:   name,
+		})
+	}
 	quote := string(rune(96))
 	if browseText("tables", "data", "order") != "SELECT * FROM "+quote+"order"+quote+" LIMIT 100" ||
 		browseText("tables", "structure", "order") != "DESCRIBE "+quote+"order"+quote ||
@@ -142,5 +149,40 @@ func TestRejectInvalidCommands(t *testing.T) {
 		if reply := Handle(t.Context(), 0, q); reply.Error != "invalid" {
 			t.Fatal(q.Kind, reply.Error)
 		}
+	}
+}
+
+// Каталог человека содержит тип объекта. Фильтр и номер страницы
+// применяются к установленному имени, а локальный поиск в SQL не входит.
+func TestObjectPages(t *testing.T) {
+	g := sampleGrid(`{"rows":[
+		{"db":"shop","kind":"BASE TABLE","name":"orders"},
+		{"db":"shop","kind":"VIEW","name":"summary"}
+	]}`).catalog()
+	if g.Database != "shop" || !slices.Equal(g.Views, []string{"summary"}) || len(g.Objects) != 2 {
+		t.Fatal(g)
+	}
+
+	q := Query{
+		Kind:   "prepareBrowse",
+		Text:   g.Objects[0],
+		Browse: "tables",
+		Mode:   "data",
+		Limit:  25,
+		Offset: 50,
+		Where:  " status = 'paid' ",
+	}
+	cmd := "SELECT * FROM `orders` WHERE (status = 'paid') LIMIT 25 OFFSET 50"
+	if r := Handle(t.Context(), 0, q); r.PreviewText != cmd || r.ID != "" {
+		t.Fatal(r)
+	}
+	q.Where = "x; SELECT 1"
+	if pageText(q) != "" {
+		t.Fatal("Вторая команда в фильтре")
+	}
+	q.Where = ""
+	q.Offset = -1
+	if pageText(q) != "" {
+		t.Fatal("Отрицательное смещение")
 	}
 }

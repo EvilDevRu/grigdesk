@@ -26,6 +26,9 @@ QtObject {
     readonly property string projectSearch: shortcut("keyProject")
     readonly property string definition: "F12"
     readonly property string usages: "Shift+F12"
+    // F7 занят переходом по изменениям в редакторе. В пристыкованной панели оба
+    // Shortcut живут в одном окне, и Qt при совпадении не запускает ни один.
+    readonly property string dbValue: "F4"
     readonly property string nextChange: "F7"
     readonly property string previousChange: "Shift+F7"
     readonly property string gitPanel: "Alt+9"

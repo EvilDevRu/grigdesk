@@ -39,6 +39,181 @@ class ChatTest final : public WindowTest {
     Q_OBJECT
 
     /**
+     * Ключ и пароль существуют только у одноразовой локальной базы фикстуры.
+     * Проверка входа не передаёт пароль следующему открытию рабочей сессии.
+     */
+    void databaseLogin(bool probe) {
+        click("db-entry-0");
+        QTRY_VERIFY(item("db-password") && item("db-password")->isVisible());
+        const auto password = qEnvironmentVariable("GRIGDESK_QT_TEST_DB_PASSWORD");
+        QVERIFY(!password.isEmpty());
+        if (probe) {
+            item("db-password")->setProperty("text", password);
+            click("db-test-connection");
+            QTRY_VERIFY(item("db-test-result")->isVisible());
+            QVERIFY(item("db-password")->property("text").toString().isEmpty());
+            snapshot("mysql-connect", "databasePanel");
+        }
+        item("db-password")->setProperty("text", password);
+        click("db-submit");
+        QTRY_VERIFY(item("db-table-0"));
+        QTRY_COMPARE(item("db-table-0")->property("text").toString(), "cache");
+        click("db-table-0");
+        QTRY_VERIFY(item("db-row-0"));
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 100);
+    }
+
+    /**
+     * Итоговый набор SQL, свойства и фильтр живут в разных вкладках.
+     * Во время переходов число запросов проверяется и на стороне Fastify.
+     */
+    void databaseBrowse() {
+        click("db-row-0");
+        QTRY_VERIFY(item("db-inspector")->isVisible());
+        QTRY_VERIFY(item("db-json")->isVisible());
+        QVERIFY(!item("db-edit-cell")->isVisible());
+        const auto text = [this] { return item("db-value")->property("text").toString(); };
+        QTRY_VERIFY(text().contains("9007199254740993") && text().contains('\n'));
+        snapshot("mysql-data", "databasePanel");
+        click("db-raw");
+        QTRY_VERIFY(!text().contains('\n'));
+        QTest::keyClick(window, Qt::Key_F4);
+        QTRY_VERIFY(!item("db-inspector")->isVisible());
+        click("db-as-text");
+        QTRY_VERIFY(item("db-text-result")->isVisible());
+        QTRY_VERIFY(item("db-text-result")->property("text").toString().contains("report:000"));
+        click("db-copy-csv");
+        QTRY_VERIFY(QGuiApplication::clipboard()->text().contains("\"key\",\"value\",\"expiration\""));
+        click("db-as-grid");
+        click("db-next");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 25);
+        QTRY_VERIFY(item("db-statement")->property("text").toString().endsWith("OFFSET 100"));
+        click("db-prev");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 100);
+        item("db-where")->setProperty("text", "missing_column = 1");
+        click("db-apply-where");
+        QTRY_VERIFY(item("db-notice")->isVisible());
+        QTRY_VERIFY(item("db-where")->isVisible());
+        QCOMPARE(item("db-where")->property("text").toString(), "missing_column = 1");
+        QCOMPARE(item("db-rows")->property("count").toInt(), 100);
+        QCOMPARE(item("db-statement")->property("text").toString(), "SELECT * FROM `cache` LIMIT 100");
+        snapshot("mysql-filter-error", "databasePanel");
+        item("db-where")->setProperty("text", "expiration >= 1800000120");
+        click("db-apply-where");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 5);
+        snapshot("mysql-where", "databasePanel");
+        click("db-mode-structure");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 3);
+        click("db-section-columns");
+        QTRY_COMPARE(item("db-column-0")->property("text").toString(), "name");
+        QTRY_COMPARE(item("db-column-6")->property("text").toString(), "comment");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 3);
+        snapshot("mysql-columns", "databasePanel");
+        click("db-section-indexes");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 2);
+        snapshot("mysql-indexes", "databasePanel");
+        click("db-section-ddl");
+        QTRY_VERIFY(item("db-ddl")->property("text").toString().contains("CREATE TABLE"));
+        snapshot("mysql-ddl", "databasePanel");
+        click("db-mode-diagram");
+        QTRY_VERIFY(item("db-node-projects"));
+        snapshot("mysql-links", "databasePanel");
+        click("db-node-projects");
+        QTRY_VERIFY(item("db-row-0") && item("db-row-0")->isVisible());
+        click("db-tab-0");
+        QTRY_VERIFY(item("db-node-projects"));
+        click("db-mode-data");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 5);
+        click("db-open-sql");
+        QTRY_VERIFY(item("db-tab-2"));
+        QTRY_VERIFY(item("db-statement")->property("text").toString().contains("WHERE"));
+        const QString sql = "SELECT c.*\nFROM projects.cache AS c\nORDER BY c.expiration\nLIMIT 12";
+        item("db-statement")->setProperty("text", sql);
+        click("db-run");
+        QTRY_COMPARE(item("db-rows")->property("count").toInt(), 12);
+        click("db-as-text");
+        click("db-tab-0");
+        QTRY_VERIFY(item("db-where")->isVisible());
+        QCOMPARE(item("db-where")->property("text").toString(), "expiration >= 1800000120");
+        QCOMPARE(item("db-rows")->property("count").toInt(), 5);
+        click("db-tab-2");
+        QTRY_VERIFY(item("db-text-result")->isVisible());
+        QCOMPARE(item("db-statement")->property("text").toString(), sql);
+        snapshot("mysql-sql", "databasePanel");
+    }
+
+    /**
+     * Отдельный брокер фикстуры обращается к настоящему соединению.
+     * Пока разрешена только схема, SQL до очереди подтверждений не дойдёт.
+     */
+    void databaseAgent() {
+        click("db-agent-access");
+        QTRY_VERIFY(item("db-grant") && item("db-grant")->isEnabled());
+        QVERIFY(!item("db-permit-data")->property("checked").toBool());
+        snapshot("mysql-access", "databasePanel");
+        click("db-grant");
+        QTRY_VERIFY(item("db-agent-access") && item("db-agent-access")->property("checked").toBool());
+        QVERIFY(!item("db-read-access")->property("checked").toBool());
+        click("db-read-access");
+        QTRY_VERIFY(item("db-read-access")->property("checked").toBool());
+        QTRY_VERIFY(item("db-pending")->isVisible());
+        snapshot("mysql-pending", "databasePanel");
+        click("db-pending");
+        QTRY_VERIFY(item("db-approve") && item("db-approve")->isEnabled());
+        snapshot("mysql-approve", "databasePanel");
+        click("db-approve");
+        QTRY_VERIFY(item("db-pending")->isVisible());
+        click("db-pending");
+        QTRY_VERIFY(item("db-approve") && item("db-approve")->isVisible());
+        QTRY_VERIFY(item("db-column-2") && item("db-column-2")->isVisible());
+        QVERIFY(!item("db-approve")->isEnabled());
+        click("db-column-0");
+        click("db-column-2");
+        QTRY_VERIFY(item("db-approve")->isEnabled());
+        snapshot("mysql-share", "databasePanel");
+        click("db-approve");
+        QTRY_VERIFY(item("db-agent-access") && item("db-agent-access")->isVisible());
+        click("db-read-access");
+        QTRY_VERIFY(!item("db-read-access")->property("checked").toBool());
+        QVERIFY(item("db-agent-access")->property("checked").toBool());
+        snapshot("mysql-schema-only", "databasePanel");
+        click("db-agent-access");
+        QTRY_VERIFY(!item("db-agent-access")->property("checked").toBool());
+    }
+
+    /**
+     * Два изменения направлены в первую строку после обратной сортировки.
+     * Во второй раз фикстура уже изменила значение параллельной записью.
+     */
+    void databaseWrite() {
+        QVERIFY(!item("db-agent-access")->isEnabled());
+        for (const auto &value : {QString("edited ' ?"), QString("stale")}) {
+            click("db-column-2");
+            click("db-column-2");
+            click("db-row-0");
+            QTRY_VERIFY(item("db-edit-cell") && item("db-edit-cell")->isVisible());
+            click("db-edit-cell");
+            QTRY_VERIFY(item("db-cell-after"));
+            item("db-cell-after")->setProperty("text", value);
+            click("db-preview-edit");
+            QTRY_VERIFY(item("db-confirm-edit") && item("db-confirm-edit")->isVisible());
+            QTRY_VERIFY(item("db-update-plan")->property("text").toString().contains("LIMIT 1"));
+            if (value != "stale") {
+                snapshot("mysql-edit", "databasePanel");
+            }
+            click("db-confirm-edit");
+            QTRY_VERIFY(!item("db-cell-after"));
+            QTRY_VERIFY(item("db-row-0") && item("db-row-0")->isVisible());
+            QTRY_VERIFY(!item("db-inspector")->isVisible());
+            click("db-as-text");
+            const auto expected = value == "stale" ? "concurrent" : "edited ' ?";
+            QTRY_VERIFY(item("db-text-result")->property("text").toString().contains(expected));
+            click("db-as-grid");
+        }
+        snapshot("mysql-conflict", "databasePanel");
+    }
+
+    /**
      * Скрипты временного профиля создают только запись реестра и тестовый журнал.
      * При смене задания его новый вывод должен заменить предыдущий на экране.
      */
@@ -5656,6 +5831,48 @@ private slots:
     }
 
     /**
+     * Только локальный одноразовый стенд из database-server.test.mjs.
+     * В обычном прогоне тест не подключается ни к одному серверу.
+     */
+    void databaseServer() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_DB_PORT");
+        if (!port || !qEnvironmentVariableIsSet("GRIGDESK_QT_TEST_DB_KEY")) {
+            QSKIP("Нужна локальная фикстура database-server.test.mjs");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QCOMPARE(qgetenv("GRIGDESK_WINDOW_KEY_PATH"), qgetenv("GRIGDESK_QT_TEST_DB_KEY"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1520, 980);
+        click("rail-db");
+        click("dock-expand");
+        databaseLogin(true);
+        QVERIFY(!QTest::currentTestFailed());
+        databaseBrowse();
+        QVERIFY(!QTest::currentTestFailed());
+        databaseAgent();
+        QVERIFY(!QTest::currentTestFailed());
+        click("db-disconnect");
+        click("db-confirm");
+        QTRY_VERIFY(item("dock-search"));
+        item("dock-search")->setProperty("text", "editor");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        databaseLogin(false);
+        QVERIFY(!QTest::currentTestFailed());
+        databaseWrite();
+        QVERIFY(!QTest::currentTestFailed());
+        click("db-disconnect");
+        click("db-confirm");
+        QTRY_VERIFY(item("dock-search"));
+    }
+
+    /**
      * Два этапа требуют разных нажатий. После выдачи допуска проверяем
      * и отказ от отправки данных без выбора хотя бы одной колонки.
      */
@@ -5677,14 +5894,25 @@ private slots:
         click("db-driver-redis");
         QTRY_VERIFY(item("db-port"));
         QTRY_COMPARE(item("db-port")->property("text").toString(), "6379");
+        click("db-tab-ssh");
+        QVERIFY(item("db-direct")->property("selected").toBool());
         click("db-ssh");
+        QTRY_VERIFY(item("db-ssh")->property("selected").toBool());
         snapshot("db-setup", "databasePanel");
+        click("db-tab-main");
+        QTRY_VERIFY(item("db-host")->isVisible());
+        QCOMPARE(item("db-port")->property("text").toString(), "6379");
         click("dock-back");
         click("db-entry-0");
         QTRY_VERIFY(item("db-submit") && item("db-submit")->isEnabled());
         QVERIFY(item("db-tunnel")->isVisible());
         QVERIFY(!item("db-host")->isVisible());
         QVERIFY(!item("db-user")->isVisible());
+        click("db-test-tunnel");
+        QTRY_VERIFY(item("db-test-result")->property("text").toString().contains("Туннель"));
+        QTRY_VERIFY(item("db-test-result")->isVisible());
+        click("db-test-connection");
+        QTRY_VERIFY(item("db-test-result")->property("text").toString().contains("База"));
         snapshot("db-connection", "databasePanel");
         click("db-open-ssh");
         click("db-probe");
@@ -5737,10 +5965,20 @@ private slots:
         QTRY_VERIFY(item("db-table-0"));
         click("db-access");
         QTRY_VERIFY(item("db-grant") && item("db-grant")->isEnabled());
+        QVERIFY(!item("db-permit-data")->property("checked").toBool());
+        click("db-permit-data");
+        QTRY_VERIFY(item("db-permit-data")->property("checked").toBool());
         snapshot("db-grant", "databasePanel");
         click("db-grant");
         QTRY_VERIFY(item("db-access-action") && item("db-access-action")->isVisible());
         QTRY_COMPARE(item("db-access-action")->property("text").toString(), "Отозвать");
+        QTRY_VERIFY(item("db-agent-access")->property("checked").toBool());
+        QTRY_VERIFY(item("db-read-access")->property("checked").toBool());
+        click("db-read-access");
+        QTRY_VERIFY(!item("db-read-access")->property("checked").toBool());
+        QVERIFY(item("db-agent-access")->property("checked").toBool());
+        click("db-read-access");
+        QTRY_VERIFY(item("db-read-access")->property("checked").toBool());
         click("db-access");
         QTRY_VERIFY(item("db-example") && item("db-example")->isVisible());
         click("db-example");
@@ -5882,6 +6120,16 @@ private slots:
         secondary->resize(1150, 820);
         QTRY_VERIFY(itemBounds("db-rows").width() > 600);
         snapshot("db-detached");
+        secondary->resize(1150, 480);
+        QTRY_VERIFY(item("db-toggle-where")->isVisible());
+        QVERIFY(editor->isVisible() && item("db-mode-data")->isVisible());
+        QVERIFY(item("db-tabs")->isVisible());
+        click("db-toggle-where");
+        QTRY_VERIFY(item("db-where")->isVisible() && !editor->isVisible());
+        click("db-toggle-where");
+        QTRY_VERIFY(editor->isVisible() && !item("db-where")->isVisible());
+        secondary->resize(1150, 820);
+        QTRY_VERIFY(item("db-where")->isVisible() && editor->isVisible());
         const auto divider = itemBounds("db-editor-divider").center().toPoint();
         const auto dragTo = divider + QPoint(0, 40);
         QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, divider);

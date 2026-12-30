@@ -117,6 +117,7 @@ export default {
     cancel: 'script',
     defaultPort: 6379,
     browse: 'keys',
+    probe: true,
     liveAnalysis: true,
     ssh: true,
   },
@@ -191,6 +192,9 @@ export default {
     return handle;
   },
   close: closeHandle,
+  async probe(handle: RedisHandle) {
+    await handle.client.call('PING');
+  },
   async schema(handle: RedisHandle | RedisClient | null) {
     const client = (handle as RedisHandle)?.client || handle as RedisClient;
 

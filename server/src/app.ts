@@ -680,6 +680,7 @@ async function build(desktopParent: DesktopParent | null) {
   const dbService = {
     listTargets: dbChatAccess.targets,
     grantChatAccess: dbChatAccess.grant,
+    changeChatScope: dbChatAccess.changeScope,
     listRequests: dbReview.list,
     getRequest: dbReview.get,
     answerRequest: dbReview.answer,
@@ -716,6 +717,19 @@ async function build(desktopParent: DesktopParent | null) {
         .map((session) => dbSessions.close(session.id, 'profile_deleted')));
       return dbProfiles.remove(id);
     },
+    async checkConnection(id: string, password: Buffer, sshSessionId: string, test: 'database' | 'tunnel') {
+      const profile = dbProfiles.get(id);
+
+      if (!profile) {
+        throw Object.assign(new Error('Профиль БД не найден'), { code: 'not_found' });
+      }
+
+      return dbSessions.check({
+        profile,
+        password,
+        sshSessionId,
+      }, test);
+    },
     async openSession(id: string, password?: Buffer, sshSessionId?: string, chatOnly = false) {
       const profile = dbProfiles.get(id);
       if (!profile) {
@@ -733,6 +747,8 @@ async function build(desktopParent: DesktopParent | null) {
     setAgentAccess: (id: string, allowed: boolean) => dbSessions.setAgentAccess(id, allowed),
     closeSession: (id: string) => dbSessions.close(id),
     schema: humanDbQueries.schema,
+    metadata: humanDbQueries.metadata,
+    previewCell: humanDbQueries.previewCell,
     query: humanDbQueries.query,
     listQueries: () => [...dbQueries.values()].map(publicDbQuery),
     getQuery: (id: string) => publicDbQuery(dbQueries.get(id)),

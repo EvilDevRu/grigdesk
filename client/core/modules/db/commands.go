@@ -1,5 +1,7 @@
 package db
 
+import "time"
+
 // Список драйверов формирует сервер. Внешний пакет без записи установщика
 // тоже есть в карте installs, но его значение равно null.
 func (c client) catalog() Reply {
@@ -43,14 +45,20 @@ func (c client) catalog() Reply {
 // Сессии сверяются отдельно от профилей. Потеря туннеля сразу убирает
 // соединение, отсутствие нового маршрута решений не блокирует консоль.
 func (c client) watch() Reply {
-	var live struct{ Sessions []session }
+	var live struct {
+		Sessions     []session
+		ScopedGrants bool
+	}
 	if code := c.read("GET", api+"sessions", nil, &live); code != "" {
 		return Reply{Error: code}
 	}
 	if live.Sessions == nil {
 		return Reply{Error: "invalid"}
 	}
-	result := Reply{Sessions: live.Sessions}
+	result := Reply{
+		Sessions:     live.Sessions,
+		ScopedGrants: live.ScopedGrants,
+	}
 	for _, s := range live.Sessions {
 		if s.AgentAllowed && s.ChatAccess != nil {
 			var requests struct{ Waiting []question }
@@ -95,22 +103,58 @@ func (c client) console(q Query) Reply {
 	sessionPath := api + "sessions/" + q.ID
 	queryPath := api + "queries/" + q.ID
 	switch q.Kind {
-	case "schema":
+	case "schema", "metadata":
 		var data struct{ Schema *grid }
-		code := c.read("GET", sessionPath+"/schema", nil, &data)
+		var code string
+		if q.Kind == "metadata" || q.Mode == "objects" {
+			input := body{
+				"part": q.Mode,
+				"name": q.Text,
+			}
+			code = c.read("POST", sessionPath+"/metadata", input, &data)
+		} else {
+			code = c.read("GET", sessionPath+"/schema", nil, &data)
+		}
 		if code != "" {
 			return Reply{Error: code}
 		}
 		if data.Schema == nil {
 			return Reply{Error: "invalid"}
 		}
+		if q.Kind == "metadata" {
+			return Reply{Result: data.Schema}
+		}
+		if q.Mode == "objects" {
+			return data.Schema.catalog()
+		}
 		return Reply{
 			Result:  data.Schema,
 			Objects: data.Schema.objects(q.Browse),
 		}
+	case "previewCell":
+		var data struct{ Plan *editPlan }
+		input := body{
+			"queryId": q.SourceID,
+			"index":   q.Index,
+			"field":   q.Field,
+			"value":   q.Value,
+		}
+		if code := c.read("POST", sessionPath+"/cell-preview", input, &data); code != "" {
+			return Reply{Error: code}
+		}
+		plan := data.Plan
+		if plan == nil || plan.Text == "" || len(plan.Text) > 80000 ||
+			len(plan.Params) < 3 || len(plan.Params) > 512 {
+			return Reply{Error: "invalid"}
+		}
+		return Reply{Plan: plan}
 	case "query":
 		var data struct{ QueryID string }
-		code := c.read("POST", sessionPath+"/query", body{"text": q.Text}, &data)
+		input := body{"text": q.Text}
+		if len(q.Params) != 0 {
+			input["params"] = q.Params
+		}
+		code := c.read("POST", sessionPath+"/query", input, &data)
 		if code == "" && !idPattern.MatchString(data.QueryID) {
 			code = "invalid"
 		}
@@ -123,10 +167,12 @@ func (c client) console(q Query) Reply {
 		return Reply{Error: c.read("POST", queryPath+"/cancel", body{}, nil)}
 	}
 	var record struct {
-		ID        string
-		SessionID string
-		State     string
-		Result    *grid
+		ID         string
+		SessionID  string
+		State      string
+		Result     *grid
+		StartedAt  string
+		FinishedAt string
 	}
 	if code := c.read("GET", queryPath, nil, &record); code != "" {
 		return Reply{Error: code}
@@ -139,9 +185,16 @@ func (c client) console(q Query) Reply {
 		return Reply{State: record.State}
 	case "done":
 		if record.Result != nil {
+			start, startErr := time.Parse(time.RFC3339Nano, record.StartedAt)
+			end, endErr := time.Parse(time.RFC3339Nano, record.FinishedAt)
+			var elapsed int64
+			if startErr == nil && endErr == nil && end.After(start) {
+				elapsed = end.Sub(start).Milliseconds()
+			}
 			return Reply{
-				State:  "done",
-				Result: record.Result,
+				State:     "done",
+				Result:    record.Result,
+				ElapsedMs: elapsed,
 			}
 		}
 	case "error":

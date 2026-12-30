@@ -32,6 +32,21 @@ bash tests/run-node-tests-safe.sh --test --test-concurrency=1 \
   tests/qt/*.test.mjs tests/server/showcase-qt.test.mts
 ```
 
+Для проверки [панели БД](../overview/qt-client.md#правая-панель-бд) на настоящей
+локальной MySQL нужен работающий Docker с локальным образом `mysql:8.0.45`.
+Передайте путь к `qt_smoke` только этому тесту. Без переменной тест пропускается.
+
+```bash
+NODE_TEST_MAX_RSS_MB=4096 GRIGDESK_QT_DB_BINARY="$BUILD/qt_smoke" \
+  bash tests/run-node-tests-safe.sh --test --test-concurrency=1 tests/qt/database-server.test.mjs
+```
+
+Тест создаёт одноразовую базу в памяти, публикует порт только на loopback и поднимает
+обработчики Fastify с тестовым чатом. Штатный клиент проходит вход, свойства, связи,
+страницы, фильтр, вкладки, проверку SQL и передачу только отмеченных полей. Затем
+проверяются отзыв, правка ячейки и конкурентное изменение. Контейнер удаляется
+после прогона. Для снимков укажите каталог в `GRIGDESK_QT_SNAPSHOTS`.
+
 Для проверки встроенной справки `qt_smoke guideReader` открывает оглавление,
 поиск и настройки в демонстрационном режиме. Сквозной сценарий `guideFromChat`
 требует `GRIGDESK_QT_TEST_CHAT` и `tests/qt/chat-server.test.mjs`. Он открывает

@@ -337,9 +337,10 @@ or choose Add to draft to quote it in a chat. Check the recipient and remove sec
 before sending. You can undo the insertion until the next edit to the draft text.
 
 In [Databases](plugins.md) on the right, choose a driver, connect directly or over SSH,
-open a table and run a query. Select the current database card above the workspace
-to switch connections. To allow agent requests, choose a chat and a duration.
-Demo lets you try both approval steps offline using sample data.
+and open tables and queries in tabs. Select the current database card to switch
+connections. With Agent access, choose a chat and a duration for schema requests.
+Turn on Read data to allow read requests. You approve execution and sharing fields
+separately. Demo lets you try both steps offline using sample data.
 
 To choose the local port for one launch on Linux, run `grigdesk --local 8140`
 with your own port. To explore the installed client offline, run `grigdesk --demo`.

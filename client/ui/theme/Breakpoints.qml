@@ -16,6 +16,9 @@ QtObject {
     readonly property int projectHeader: 410
     readonly property int sshSplit: 820
     readonly property int dbSplit: 680
+    readonly property int dbInspectorSide: 660
+    readonly property int dbToolbar: 460
+    readonly property int dbFilters: 540
     readonly property int telegramColumns: 1080
     readonly property int dock: 1020
     readonly property int boardWide: 1120

@@ -25,6 +25,8 @@ QtObject {
     property string message: ""
     property string watchError: ""
     property bool watching: false
+    property bool scopedGrants: false
+    property bool changingAccess: false
     property bool loaded: false
     property var profiles: []
     property var engines: []
@@ -39,6 +41,8 @@ QtObject {
     readonly property var session: sessions.find(row => row.id === selected)
     readonly property var request: waiting.find(row => row.pid === requestId)
     property string queryId: ""
+    property bool applyingEdit: false
+    property string editNotice: ""
     property string owner: ""
     property string statement: ""
     property string preview: ""
@@ -46,6 +50,12 @@ QtObject {
     property string table: ""
     property var result: null
     property var objects: []
+    property var views: []
+    property string databaseName: ""
+    readonly property DbPages tabs: DbPages { db: db }
+    property var pageRequest: null
+    property var previousPage: null
+    property string metaMode: ""
     property bool partial: false
     property bool lost: false
     property bool cancelled: false
@@ -105,14 +115,16 @@ QtObject {
     function clearRows() {
         queryId = ""
         owner = ""
-        mode = "schema"
-        statement = ""
-        preview = ""
-        table = ""
+        applyingEdit = false
+        editNotice = ""
+        tabs.clear()
         objects = []
+        views = []
+        databaseName = ""
+        pageRequest = null
+        previousPage = null
+        metaMode = ""
         partial = false
-        result = null
-        cancelled = false
     }
 
     // Сброс отменяет отложенные ответы всех очередей. Повторный вход
@@ -124,6 +136,8 @@ QtObject {
         watchTimer.stop()
         driverTimer.stop()
         watching = false
+        scopedGrants = false
+        changingAccess = false
         action = ""
         loaded = false
         profiles = []
@@ -174,6 +188,9 @@ QtObject {
         if (kind === "open") {
             openingProfile = profiles.find(row => row.id === fields.id)
         }
+        if (["grant", "scope", "revoke"].includes(kind)) {
+            changingAccess = true
+        }
         action = kind
         writer.fetch(Object.assign({}, fields, {
             module: "db",
@@ -213,6 +230,7 @@ QtObject {
         owner = selected
         send("schema", {
             id: selected,
+            mode: driver.capabilities.metadata?.includes("objects") ? "objects" : "",
             browse: driver.capabilities.browse
         })
     }
@@ -221,26 +239,138 @@ QtObject {
      * Повторный запуск SQL доступен только явным действием. Ограничиваем
      * полёт одним запросом в окне и связываем опрос с исходной сессией.
      */
-    function run(mode, value) {
+    function run(mode, value, options = {}) {
         if (!session || queryId || busy) {
             return
         }
-        const console = mode === "console"
-        const kind = console ? "query" : "browse"
+        const manual = mode === "console"
+        const kind = manual ? "query" : "browse"
         const browse = engine(session.engine)?.capabilities.browse || ""
         if (!send(kind, {
             id: selected,
             mode: mode,
             text: value,
-            browse: browse
+            browse: browse,
+            where: options.where || "",
+            limit: options.limit || 0,
+            offset: options.offset || 0,
+            params: options.params || []
         })) {
             return
         }
+        // Сохраняем только предыдущую страницу того же объекта. После записи
+        // старый снимок восстанавливать нельзя, он мог уже измениться в БД.
+        previousPage = mode === "data" && options.id === selected && tabs.canPage && !!result
+            && table === value ? tabs.snapshot() : null
+        editNotice = ""
+        tabs.clearSelection()
+        tabs.properties = mode === "structure"
+        if (mode === "data") {
+            const next = options.offset || 0
+            if (!next || tabs.condition !== (options.where || "") || tabs.limit !== options.limit) {
+                tabs.earlier = []
+            } else if (next > tabs.offset) {
+                tabs.earlier = tabs.earlier.concat([tabs.offset])
+            } else if (next < tabs.offset) {
+                tabs.earlier = tabs.earlier.slice(0, -1)
+            }
+            tabs.limit = options.limit || 100
+            tabs.offset = next
+            tabs.condition = options.where || ""
+            tabs.whereText = tabs.condition
+        }
         db.mode = mode
-        table = console ? "" : value
+        table = manual ? "" : value
         owner = selected
         result = null
         cancelled = false
+    }
+
+    // При ошибке WHERE оставляем последний успешный результат, исходный SQL
+    // и введённое условие. Отложенный ответ другой сессии уже не имеет снимка.
+    function restorePage() {
+        const previous = previousPage
+        previousPage = null
+        if (previous && owner && selected === owner && previous.table === table) {
+            tabs.restore(previous)
+        }
+    }
+
+    /**
+     * Новые условия проходят генератор Go перед показом подтверждения.
+     * Редактирование черновика не изменяет текущую страницу выборки.
+     */
+    function preparePage(where, limit, offset) {
+        if (tabs.locked || !table || engine(session?.engine)?.capabilities.browse !== "tables") {
+            return
+        }
+        owner = selected
+        pageRequest = {
+            id: selected,
+            mode: "data",
+            browse: "tables",
+            text: table,
+            where: where.trim(),
+            limit: limit,
+            offset: offset
+        }
+        send("prepareBrowse", pageRequest)
+    }
+
+    /**
+     * Свойства и связи читаются только в открытой вкладке и одним
+     * действием. В консоли не выполняется текст, полученный в DDL.
+     */
+    function describe(part) {
+        if (tabs.locked || !session || !table) {
+            return
+        }
+        owner = selected
+        metaMode = part
+        send("metadata", {
+            id: selected,
+            mode: part === "diagram" ? "relations" : part,
+            text: table
+        })
+    }
+
+    /**
+     * Запись идёт тем же путём, что и ручная команда. Параметры передаются
+     * только при явном согласии и не становятся текстом SQL-редактора.
+     */
+    function saveCell(plan) {
+        if (tabs.locked || session?.role !== "write" || !plan || !tabs.canPage || tabs.condition) {
+            return false
+        }
+        owner = selected
+        editNotice = ""
+        applyingEdit = send("query", {
+            id: selected,
+            text: plan.text,
+            params: plan.params
+        })
+        return applyingEdit
+    }
+
+    /**
+     * Не повторяем запись при сетевом сбое и не рисуем предложенное значение
+     * как сохранённое. После UPDATE запрашиваем ту же страницу без ручного SQL.
+     */
+    function finishEdit(page) {
+        applyingEdit = false
+        if (page.error || page.state !== "done" || !session || owner !== selected) {
+            editNotice = "dbCheckAfterEdit"
+            return
+        }
+        const field = page.result?.fields.indexOf("affectedRows") ?? -1
+        const rows = page.result?.rows?.[0]?.[field]
+        const target = table
+        const options = {
+            offset: tabs.offset,
+            limit: tabs.limit
+        }
+        run("data", target, options)
+        editNotice = rows === "1" ? "dbCellSaved" : rows === "0" ? "dbCellConflict" : "dbCheckAfterEdit"
     }
 
     // При смене таблицы обновляем только нетронутый шаблон. Ошибка просмотра
@@ -273,10 +403,21 @@ QtObject {
             updatePreview(error ? "" : page.previewText || "")
         }
         if (error) {
+            if (kind === "query" && applyingEdit) {
+                editNotice = "dbCheckAfterEdit"
+                applyingEdit = false
+            }
+            if (kind === "browse") {
+                restorePage()
+            }
+            if (kind === "prepareBrowse") {
+                pageRequest = null
+            }
             if (kind === "job") {
                 job = null
             }
-            if (["grant", "revoke", "answer", "inspect", "close", "open", "openSSH"].includes(kind)) {
+            const access = ["grant", "scope", "revoke", "answer", "inspect", "close", "open", "openSSH"]
+            if (access.includes(kind)) {
                 refresh()
             }
             return
@@ -291,14 +432,28 @@ QtObject {
             if (owner && owner === selected) {
                 queryId = page.id
             }
-        } else if (kind === "schema" && owner === selected) {
+        } else if (kind === "metadata" && owner && owner === selected) {
+            editNotice = ""
+            tabs.clearSelection()
+            tabs.properties = metaMode !== "diagram"
+            mode = metaMode
+            result = page.result || null
+            cancelled = false
+        } else if (kind === "schema" && owner && owner === selected) {
             objects = page.objects || []
+            views = page.views || []
+            databaseName = page.database || sessionProfiles.get(selected)?.database || ""
             partial = !!page.result?.truncated
             if (mode === "schema") {
                 result = objects.length ? null : page.result || null
             }
         } else if (kind === "cancel") {
+            if (applyingEdit) {
+                applyingEdit = false
+                editNotice = "dbCheckAfterEdit"
+            }
             queryId = ""
+            restorePage()
             cancelled = true
         } else if (["install", "apply", "job", "currentJob", "cancelJob"].includes(kind)) {
             job = page.job || null
@@ -307,7 +462,10 @@ QtObject {
             }
         }
 
-        if (["open", "close", "grant", "revoke", "answer", "remove", "example", "closeSSH"].includes(kind)) {
+        const changes = [
+            "open", "close", "grant", "scope", "revoke", "answer", "remove", "example", "closeSSH"
+        ]
+        if (changes.includes(kind)) {
             refresh()
         }
         completed(kind, page)
@@ -322,11 +480,15 @@ QtObject {
             return
         }
         watching = false
+        if (!["grant", "scope", "revoke"].includes(action)) {
+            changingAccess = false
+        }
         watchError = page.error || page.reviewError || ""
         if (page.error) {
             waiting = []
         }
         if (!page.error) {
+            scopedGrants = page.scopedGrants === true
             // Массив служит моделью списка. Повторная установка тех же данных
             // уничтожает делегаты при каждом опросе и сбрасывает прокрутку.
             const next = page.sessions || []
@@ -405,11 +567,23 @@ QtObject {
             if (db.denied(page.error) || page.state === "running") {
                 return
             }
+            const query = db.queryId
             db.queryId = ""
             db.cancelled = page.state === "cancelled"
             db.error = page.error || ""
             db.message = page.message || ""
-            db.result = page.result || null
+            if (db.applyingEdit) {
+                db.finishEdit(page)
+                return
+            }
+            if (db.previousPage && (db.cancelled || page.error || !page.result)) {
+                db.restorePage()
+                db.cancelled = page.state === "cancelled"
+                return
+            }
+            db.previousPage = null
+            db.tabs.elapsed = page.elapsedMs || 0
+            db.result = page.result ? Object.assign({}, page.result, {queryId: query}) : null
         }
     }
     property Operation activity: Operation {

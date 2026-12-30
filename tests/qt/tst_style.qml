@@ -177,6 +177,31 @@ TestCase {
     }
 
     /**
+     * Два Shortcut с одной последовательностью в одном окне Qt считает
+     * неоднозначными и не запускает ни один. Литеральные комбинации нельзя
+     * переназначить в настройках, поэтому повторение здесь — всегда ошибка.
+     * Настраиваемые значения из alternatives не входят: их включает модуль
+     * настроек, а совпадения по умолчанию разведены условиями enabled.
+     */
+    function test_literalCommandsAreUnique() {
+        const singles = [
+            Commands.help, Commands.cancelKey, Commands.replaceText, Commands.closeFile,
+            Commands.goToLine, Commands.definition, Commands.usages, Commands.dbValue,
+            Commands.nextChange, Commands.previousChange, Commands.gitPanel, Commands.treePanel,
+            Commands.splitEditor, Commands.newFile, Commands.nextTab, Commands.previousTab,
+            Commands.closeTab, Commands.nextMatch, Commands.previousMatch, Commands.saveAll,
+            Commands.complete, Commands.multiCursor, Commands.toggleComment, Commands.undo,
+            Commands.redo
+        ]
+        const seen = new Set()
+
+        for (const sequence of singles) {
+            verify(!seen.has(sequence), "Комбинация назначена дважды: " + sequence)
+            seen.add(sequence)
+        }
+    }
+
+    /**
      * Метки дня считаются по календарю, в том числе при смене года.
      * Текст, похожий на разметку, безопасен в подсказках кнопок и строк.
      */
