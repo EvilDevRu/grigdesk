@@ -20,6 +20,7 @@ import {
   prepareReleaseToolchain, qtBuildEnvironment, resolveReleaseGoDirectory, selectDistributionTarget,
 } from './releaseEnvironment.mts';
 import { apiContractFingerprint } from './api-version.mjs';
+import { installTestPublicKey } from './distributionKey.mts';
 
 const execute = promisify(execFile);
 const pipelines = [
@@ -201,22 +202,7 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
       await fs.mkdir(scope, { mode: 0o700 });
       await fs.cp(snapshot.cloneRoot, scopeRoot, { recursive: true });
 
-      const contractsFile = path.join(scopeRoot, 'shared/runtime/releaseChannelContracts.ts');
-      const contracts = await fs.readFile(contractsFile, 'utf8');
-      const substituted = contracts.replace(/export const RELEASE_SIGNING_PUBLIC_KEY = [^;]+;/u,
-        `export const RELEASE_SIGNING_PUBLIC_KEY = ${JSON.stringify(created.record.publicKeyPem)};`);
-
-      if (substituted === contracts) {
-        throw new Error('dist_test_key_anchor_missing');
-      }
-
-      await fs.writeFile(contractsFile, substituted);
-
-      // Временный ключ входит в отпечаток API. Версия API в копии остаётся прежней.
-      const scopedFingerprint = `API_CONTRACT_FINGERPRINT = '${apiContractFingerprint(scopeRoot)}';`;
-
-      await fs.writeFile(path.join(scopeRoot, apiVersionPath),
-        originalApiVersion.replace(originalFingerprint, scopedFingerprint));
+      await installTestPublicKey(scopeRoot, created.record.publicKeyPem);
 
       // Постоянные выходы живут в artifacts; короткий scratch нужен Unix IPC.
       const temporary = await fs.mkdtemp('/tmp/gd-dist-');

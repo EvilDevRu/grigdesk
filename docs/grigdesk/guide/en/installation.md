@@ -3,6 +3,10 @@
 GrigDesk uses Qt for its window. Install both the client and the server to work on
 one computer. You only need the client to connect to another computer.
 
+GitHub Actions runs marked `rehearsal` are for testing installers. For everyday use,
+download a published release. Linux and Android packages from a rehearsal use temporary
+keys and cannot update a regular installation.
+
 ## Windows and macOS
 
 Test builds for Windows x64 and macOS 15 or later are available as artifacts of a

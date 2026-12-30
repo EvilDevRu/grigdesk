@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isRecord } from '../shared/lib/objects.ts';
 import { canonicalJson } from '../shared/lib/canonicalJson.ts';
 import { parseProductVersion } from '../shared/runtime/productReleaseVersion.ts';
+import { isRehearsalRef } from './release-identity.mts';
 
 interface ChecksInput {
   testMode: string;
@@ -20,11 +21,13 @@ interface ChecksInput {
  */
 export function resolveReleaseChecks(input: ChecksInput) {
   const version = parseProductVersion(input.version);
+  const rehearsal = isRehearsalRef(input.ref) && input.testMode === 'full'
+    && input.reason === '' && input.validationRun === '';
+  const stable = rehearsal || ['refs/heads/main', `refs/tags/v${input.version}`].includes(input.ref);
 
   if (!version || !/^[a-f0-9]{40}$/u.test(input.commit)
     || !['full', 'skip'].includes(input.testMode)
-    || (version.dev === null ? !['refs/heads/main', `refs/tags/v${input.version}`].includes(input.ref)
-      : input.ref !== 'refs/heads/dev')) {
+    || (version.dev === null ? !stable : input.ref !== 'refs/heads/dev')) {
     throw new Error('release_checks_input_invalid');
   }
 

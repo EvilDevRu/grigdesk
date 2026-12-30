@@ -7,6 +7,9 @@ import { withWorkDirectory } from '../shared/node/files.ts';
 import { sha256 } from '../shared/node/hash.ts';
 import { RELEASE_SIGNING_PUBLIC_KEY } from '../shared/runtime/releaseChannelContracts.ts';
 import { androidManifest } from './ci/androidNative.mts';
+import { rehearsalPublicKey } from './ci/rehearsalKey.mts';
+import { isRehearsalRef } from './release-identity.mts';
+import { prepareGithubRelease } from './prepareGithubRelease.mts';
 import { offlinePackageFiles, zipStore } from './linuxOfflinePackage.mts';
 import { certificatePin } from './qtAndroid/artifact.mts';
 import { verifyDistributionArtifacts } from './releaseArtifactVerification.mts';
@@ -38,6 +41,7 @@ interface Trust {
 }
 
 interface Collection extends Trust {
+  rehearsalArmKey?: string;
   plan: Plan;
   planDigest: string;
   linuxBuild: string;
@@ -236,7 +240,9 @@ export async function collectStableAssets(input: Collection) {
       }
 
       const directory = path.join(input.nativeRoot, group);
-      const native = await checkedNativeGroup(directory, group, plan, planDigest, input, artifact.digest);
+      const trust = group === 'linux-arm64' && input.rehearsalArmKey
+        ? { ...input, publicKeyPem: input.rehearsalArmKey } : input;
+      const native = await checkedNativeGroup(directory, group, plan, planDigest, trust, artifact.digest);
 
       for (const part of native.parts) {
         const [name] = stableAssetNames(part.platform, version);
@@ -309,10 +315,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     const result = await checkedNativeGroup(directory, group as NativeGroup, plan, planDigest, trust);
 
     await fs.appendFile(env.GITHUB_OUTPUT, `proof_sha256=${result.digest}\n`);
-  } else if (command === 'collect') {
+  } else if (command === 'collect' || command === 'rehearse') {
     const [linuxBuild, linuxProof, nativeRoot, output, ...extra] = args;
+    const rehearsal = command === 'rehearse';
 
-    if (!linuxBuild || !linuxProof || !nativeRoot || !output || extra.length) {
+    if (!linuxBuild || !linuxProof || !nativeRoot || !output || extra.length
+      || rehearsal !== isRehearsalRef(env.GITHUB_REF ?? '')) {
       throw new Error('stable_asset_arguments_invalid');
     }
 
@@ -327,9 +335,28 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
       nativeArtifacts: JSON.parse(env.STABLE_NATIVE_ARTIFACTS ?? '{}'),
       output,
       ...trust,
+      rehearsalArmKey: rehearsal ? rehearsalPublicKey(env.REHEARSAL_ARM_KEY ?? '') : undefined,
     });
 
-    process.stdout.write(JSON.stringify(proof, null, 2) + '\n');
+    if (rehearsal) {
+      // Проверяем тот же план загрузки без сетевых операций. Тестовое свидетельство
+      // не подходит ни для promote, ни для настоящего GitHub Release.
+      await prepareGithubRelease(output, proof, {
+        ...plan.current,
+        repository: env.GITHUB_REPOSITORY ?? '',
+        runId: plan.runId,
+        planDigest,
+      });
+
+      const record = { ...proof, channel: 'rehearsal' };
+
+      const report = JSON.stringify(record, null, 2) + '\n';
+
+      await fs.writeFile(path.join(output, 'stable-assets-proof.json'), report);
+      process.stdout.write(report);
+    } else {
+      process.stdout.write(JSON.stringify(proof, null, 2) + '\n');
+    }
   } else {
     throw new Error('stable_asset_arguments_invalid');
   }

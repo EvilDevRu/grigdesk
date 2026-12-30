@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { withWorkDirectory } from '../../shared/node/files.ts';
 import { sha256 } from '../../shared/node/hash.ts';
 import { certificatePin, readPackage } from '../qtAndroid/artifact.mts';
 import { qtAndroidVersion } from '../qtAndroid/plan.mts';
+import { isRehearsalRef } from '../release-identity.mts';
 import { readStableReleasePlan } from '../stableReleasePlan.mts';
 import { publicReleaseFile } from '../verifyLinuxPackages.mts';
 
@@ -18,7 +20,7 @@ export const androidAbis = {
 
 type Platform = keyof typeof androidAbis;
 type Plan = Awaited<ReturnType<typeof readStableReleasePlan>>;
-type Step = { stage: 'build' } | { stage: 'sign' | 'verify'; source: string };
+type Step = { stage: 'build' } | { stage: 'sign' | 'verify' | 'rehearse'; source: string };
 
 const root = path.resolve(import.meta.dirname, '../..');
 const apk = 'grigdesk.apk';
@@ -78,10 +80,11 @@ async function checkFolder(directory: string, expected: string[]) {
  * Подпись выполняется отдельно от CMake и Gradle, в каталоге временных файлов раннера.
  * В следующий job переходит только APK, который совпал с описью инструмента подписи.
  */
-async function signApk(file: string, abi: string, manifest: string, version: string, pin: string) {
+async function signApk(file: string, abi: string, manifest: string, version: string, pin: string,
+  testKey?: NodeJS.ProcessEnv) {
   const temp = process.env.RUNNER_TEMP;
 
-  if (process.env.GITHUB_REF !== 'refs/heads/main' || !temp) {
+  if (!temp || (!testKey && process.env.GITHUB_REF !== 'refs/heads/main')) {
     throw new Error('android_native_signing_requires_main');
   }
 
@@ -89,6 +92,7 @@ async function signApk(file: string, abi: string, manifest: string, version: str
     await fs.mkdir(path.join(work, 'packages'));
     await fs.copyFile(file, path.join(work, 'packages/github-unsigned.apk'));
     await run('bash', ['tools/qtAndroid/sign-ci.sh', 'github', abi, manifest], {
+      ...testKey,
       RUNNER_TEMP: work,
       VERSION: version,
     });
@@ -98,6 +102,42 @@ async function signApk(file: string, abi: string, manifest: string, version: str
 
     await fs.copyFile(path.join(signed, result.file), file);
   });
+}
+
+/**
+ * На репетиции обе ABI подписываются одной одноразовой парой без секретов GitHub.
+ * Файл PKCS12 живёт только в рабочем каталоге подписи, наружу уходит отпечаток.
+ */
+async function testCertificate(work: string) {
+  const { GITHUB_REF, GITHUB_OUTPUT, RUNNER_ENVIRONMENT } = process.env;
+
+  if (!isRehearsalRef(GITHUB_REF ?? '') || !GITHUB_OUTPUT || RUNNER_ENVIRONMENT !== 'github-hosted') {
+    throw new Error('rehearsal_runner_required');
+  }
+
+  const file = path.join(work, 'test.p12');
+  const certificate = path.join(work, 'test.der');
+  const password = randomBytes(32).toString('hex');
+  const env = { QT_STORE_PASSWORD: password };
+  const options = ['-storepass:env', 'QT_STORE_PASSWORD', '-keystore', file, '-alias', 'rehearsal'];
+
+  await run('keytool', [
+    '-genkeypair', '-storetype', 'PKCS12', '-keyalg', 'RSA', '-keysize', '4096',
+    '-validity', '7', '-dname', 'CN=GrigDesk CI rehearsal', ...options,
+  ], env);
+  await run('keytool', ['-exportcert', '-file', certificate, ...options], env);
+
+  const pin = sha256(await fs.readFile(certificate));
+
+  await fs.appendFile(GITHUB_OUTPUT, `certificate=${pin}\n`);
+
+  return {
+    ...env,
+    QT_KEY_ALIAS: 'rehearsal',
+    QT_KEY_PASSWORD: password,
+    QT_KEYSTORE_BASE64: (await fs.readFile(file)).toString('base64'),
+    QT_CERT_SHA256: pin,
+  };
 }
 
 /**
@@ -112,13 +152,16 @@ export async function androidNative(file: string, output: string, step: Step) {
     digest: planDigest,
   });
   const platforms = Object.keys(androidAbis) as Platform[];
-  const pin = step.stage === 'build' ? '' : certificatePin(process.env.QT_CERT_SHA256 ?? '');
+  const expectedPin = step.stage === 'sign' || step.stage === 'verify'
+    ? certificatePin(process.env.QT_CERT_SHA256 ?? '') : '';
 
   if (step.stage !== 'build') {
     await checkFolder(step.source, platforms);
   }
 
   await withWorkDirectory(path.dirname(output), async (work) => {
+    const testKey = step.stage === 'rehearse' ? await testCertificate(work) : undefined;
+    const pin = testKey?.QT_CERT_SHA256 ?? expectedPin;
     const ready = path.join(work, 'ready');
     const parts = [];
 
@@ -148,8 +191,8 @@ export async function androidNative(file: string, output: string, step: Step) {
         await fs.copyFile(path.join(source, apk), target);
       }
 
-      if (step.stage === 'sign') {
-        await signApk(target, abi, manifest, qtVersion, pin);
+      if (step.stage === 'sign' || step.stage === 'rehearse') {
+        await signApk(target, abi, manifest, qtVersion, pin, testKey);
         continue;
       }
 
@@ -189,12 +232,12 @@ export async function androidNative(file: string, output: string, step: Step) {
 if (import.meta.main) {
   const [action, file, source, output, ...extra] = process.argv.slice(2);
 
-  if (action !== 'sign' || !file || !source || !output || extra.length) {
+  if ((action !== 'sign' && action !== 'rehearse') || !file || !source || !output || extra.length) {
     throw new Error('android_native_sign_arguments_invalid');
   }
 
   await androidNative(file, path.resolve(output), {
-    stage: 'sign',
+    stage: action,
     source: path.resolve(source),
   });
 }

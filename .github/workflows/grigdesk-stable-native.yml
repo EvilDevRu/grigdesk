@@ -14,11 +14,18 @@ on:
       plan_digest:
         required: true
         type: string
+      rehearsal:
+        type: boolean
+        default: false
     outputs:
       artifact_id:
         value: ${{ jobs.verify.outputs.artifact_id }}
       proof_sha256:
         value: ${{ jobs.verify.outputs.proof_sha256 }}
+      public_key:
+        value: ${{ jobs.build.outputs.public_key }}
+      certificate:
+        value: ${{ jobs.sign_test.outputs.certificate }}
 permissions:
   contents: read
   actions: read
@@ -35,6 +42,7 @@ jobs:
     environment: platform-candidate
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      public_key: ${{ steps.test_key.outputs.public_key }}
     steps:
       - name: Исходники
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -43,8 +51,15 @@ jobs:
           ref: ${{ github.sha }}
       - name: Входы нативной платформы
         shell: bash
+        env:
+          REHEARSAL: ${{ inputs.rehearsal }}
         run: |
           [[ "$STABLE_PLAN_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          if [[ "$REHEARSAL" == true ]]; then
+            [[ "$GITHUB_REF" =~ ^refs/heads/ci/rehearse-[a-z0-9][a-z0-9-]*$ ]]
+          elif [[ "$REHEARSAL" == false ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          fi
           if [ ! -f tools/ci/buildStableNative.mts ] || [ ! -f tools/ci/verifyStableNative.mts ]; then
             echo "::error::stable_native_adapter_missing ($STABLE_NATIVE_TARGET)"
             exit 1
@@ -94,7 +109,7 @@ jobs:
         if: inputs.target == 'android'
         run: node tools/ci/buildStableNative.mts android release-plan/stable-plan.json stable-native-build
       - name: Сборка пакета Linux
-        if: inputs.target == 'linux-arm64'
+        if: inputs.target == 'linux-arm64' && !inputs.rehearsal && github.ref == 'refs/heads/main'
         shell: bash
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -102,6 +117,14 @@ jobs:
           test -n "$RELEASE_SIGNING_KEY"
           node tools/ci/buildStableNative.mts "$STABLE_NATIVE_TARGET" \
             release-plan/stable-plan.json stable-native-build
+      - name: Одноразовая подпись Linux ARM64
+        id: test_key
+        if: inputs.target == 'linux-arm64' && inputs.rehearsal
+        env:
+          GRIGDESK_RELEASE_ORIGIN: https://rehearsal.invalid
+        run: |
+          node tools/ci/rehearsalKey.mts generate
+          node tools/ci/buildStableNative.mts linux-arm64 release-plan/stable-plan.json stable-native-build
       - name: Сборка для отдельной проверки
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -112,7 +135,7 @@ jobs:
   sign_android:
     name: Подпись APK
     needs: build
-    if: inputs.target == 'android' && github.ref == 'refs/heads/main'
+    if: inputs.target == 'android' && github.ref == 'refs/heads/main' && !inputs.rehearsal
     environment: qt-android-signing
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -161,18 +184,61 @@ jobs:
           path: signed/
           if-no-files-found: error
           compression-level: 0
+  sign_test:
+    name: Одноразовая подпись APK
+    needs: build
+    if: inputs.target == 'android' && inputs.rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      certificate: ${{ steps.sign.outputs.certificate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - id: node_runtime
+        run: node -p '"version="+require("./server/build/node-runtime.json").version' >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ steps.node_runtime.outputs.version }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ inputs.plan_id }}
+          path: release-plan
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: unsigned
+          merge-multiple: true
+      - run: bash tools/qtAndroid/runner.sh sign github
+      - id: sign
+        run: node tools/ci/androidNative.mts rehearse release-plan/stable-plan.json unsigned signed
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: grigdesk-rehearsal-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
   verify:
     name: Проверка
-    needs: [build, sign_android]
+    needs: [build, sign_android, sign_test]
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' &&
-          ((inputs.target == 'linux-arm64' && needs.sign_android.result == 'skipped') ||
-           (inputs.target == 'android' && needs.sign_android.result == 'success')) }}
+          ((inputs.target == 'linux-arm64' && needs.sign_android.result == 'skipped' &&
+            needs.sign_test.result == 'skipped') ||
+           (inputs.target == 'android' && needs.sign_android.result == 'success' && !inputs.rehearsal) ||
+           (inputs.target == 'android' && needs.sign_test.result == 'success' && inputs.rehearsal)) }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
     env:
       BUILD_ARTIFACT_ID: >-
         ${{ inputs.target == 'linux-arm64' && needs.build.outputs.artifact_id ||
+            inputs.rehearsal && needs.sign_test.outputs.artifact_id ||
             needs.sign_android.outputs.artifact_id }}
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
@@ -199,6 +265,18 @@ jobs:
         run: |
           bash tools/ci/prepare-release-qt.sh --disposable-environment --runtime-only
           sudo apt-get install -y --no-install-recommends strace
+      - name: Открытый ключ проверочного Linux ARM64
+        if: inputs.rehearsal && inputs.target == 'linux-arm64'
+        env:
+          REHEARSAL_PUBLIC_KEY: ${{ needs.build.outputs.public_key }}
+        run: node tools/ci/rehearsalKey.mts install
+      - name: Отпечаток одноразового сертификата APK
+        if: inputs.rehearsal && inputs.target == 'android'
+        env:
+          PIN: ${{ needs.sign_test.outputs.certificate }}
+        run: |
+          [[ "$PIN" =~ ^[0-9a-f]{64}$ ]]
+          printf 'QT_CERT_SHA256=%s\n' "$PIN" >> "$GITHUB_ENV"
       - name: Установить JDK и Android Build Tools для независимой проверки
         if: inputs.target == 'android'
         run: bash tools/qtAndroid/runner.sh sign github

@@ -77,6 +77,8 @@ test('STABLE-PROMOTE: один Linux artifact без общего proof не д�
   };
 
   assert.doesNotThrow(() => assertStablePromotionProof(source, expected));
+  assert.throws(() => assertStablePromotionProof({ ...source, channel: 'rehearsal' }, expected),
+    /stable_promotion_proof_invalid/u);
   assert.throws(() => assertStablePromotionProof(null, expected), /stable_promotion_proof_invalid/u);
   assert.throws(() => assertStablePromotionProof({ ...source, linuxBuildArtifactId: '1003' },
     expected), /stable_promotion_proof_invalid/u);

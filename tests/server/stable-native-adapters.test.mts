@@ -105,6 +105,8 @@ test('STABLE-APK: неверный план, неполная пара и под
     await fs.mkdir(path.join(source, 'android-x86_64'));
     await fs.writeFile(path.join(source, 'android-x86_64/grigdesk.apk'), 'x86_64');
     await assert.rejects(invoke(sign), /android_native_signing_requires_main/u);
+    await assert.rejects(invoke(['tools/ci/androidNative.mts', 'rehearse', file, source],
+      { GITHUB_REF: 'refs/heads/main' }), /rehearsal_runner_required/u);
     await fs.writeFile(path.join(source, 'android-arm64/unexpected.apk'), 'лишний');
     await assert.rejects(invoke(verify), /android_native_inventory_invalid/u);
     await assert.rejects(fs.stat(output), { code: 'ENOENT' });

@@ -7,6 +7,12 @@ import { buildReleaseIdentity, parseProductVersion } from '../shared/runtime/pro
 
 const execute = promisify(execFile);
 
+// Отдельный префикс исключает спутывание тестового комплекта с выпуском
+// из main, тега или dev. В квитанции остаётся настоящее имя ветки.
+export function isRehearsalRef(ref: string): boolean {
+  return /^refs\/heads\/ci\/rehearse-[a-z0-9][a-z0-9-]*$/u.test(ref);
+}
+
 /**
  * Единственный CI-вход проверяет ref, VERSION и номер запуска до сборщиков.
  * Ни release, ни dev не могут незаметно получить identity противоположного канала.
@@ -21,8 +27,16 @@ export async function resolveReleaseIdentity(input: {
   const parsed = parseProductVersion(base);
   const commit = (await execute('git', ['rev-parse', 'HEAD'], { cwd: input.root })).stdout.trim();
 
-  if (!parsed || parsed.dev !== null || !['release', 'dev'].includes(input.channel)) {
+  if (!parsed || parsed.dev !== null || !['release', 'dev', 'rehearsal'].includes(input.channel)) {
     throw new Error('release_identity_invalid');
+  }
+
+  if (input.channel === 'rehearsal') {
+    if (!isRehearsalRef(input.ref)) {
+      throw new Error('rehearsal_requires_test_branch');
+    }
+
+    return buildReleaseIdentity('release', base, commit);
   }
 
   if (input.channel === 'dev') {
