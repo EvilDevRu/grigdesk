@@ -38,12 +38,12 @@ If you selected V4 Pro for text, GrigDesk keeps that choice.
 ### Install, update, roll back, or remove Harness
 
 1. Open **Settings → AI providers → Providers → DeepSeek, GLM or Qwen → Overview**.
-2. Select **Install** and confirm the proposed version. All three providers share the global
-   `@grigdesk/dsh` npm package. If an external file is selected, installation switches
-   GrigDesk to the npm copy.
+2. Select **Install** and confirm the proposed version. All three providers share one
+   Harness release for the selected server. If an external file is selected, installation
+   switches GrigDesk to the managed copy.
 3. **Update CLI** installs a newer compatible release. **Reinstall** installs the same version.
    **Roll back** restores a previous version kept by the package.
-4. **Uninstall program** removes the shared Harness and its npm commands. Settings and chat history are kept.
+4. **Uninstall program** disconnects the shared Harness. Settings and chat history are kept.
 
 Chats keep using the previous version of Harness while GrigDesk checks the update.
 If verification fails, the previous version stays active.
@@ -54,6 +54,11 @@ If the npm package disappears, **Install** or **Reinstall** restores it. **Unins
 clears the binding when the package directory is gone. Rollback requires the package.
 After the package is removed, the previous copy becomes external again — the dialog warns
 about it; delete its file if it is not needed.
+
+On Windows, **Install** downloads and verifies a standalone Harness executable.
+The three provider cards share it and offer update, reinstall, and removal.
+Rollback is available for npm installations. On macOS, the shared release
+is available on Apple Silicon. Qwen chats require a Linux server with `bwrap`.
 
 npm creates the `dsh` command when it installs the package; the provider is chosen with `-p`. GrigDesk adds
 the npm prefix's `bin` directory to PATH and verifies `dsh --version` in the terminal, the same

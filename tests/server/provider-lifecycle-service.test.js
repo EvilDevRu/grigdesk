@@ -16,6 +16,7 @@ import { discoverExternalCli } from '../../server/src/lib/providerInstall/invent
 import { readInstallState } from '../../server/src/lib/providerInstall/stateStore.ts';
 import { InstallEnvironmentError } from '../../server/src/lib/providerInstall/npmEnvironment.ts';
 import { registerProviderInstallations } from '../../server/src/modules/providers/installations.ts';
+import kimi from '../../server/src/lib/executors/kimi.ts';
 
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = require('fastify');
@@ -79,6 +80,26 @@ test('HTTP prepare отдаёт переводимые коды отказа н�
         '#!/bin/sh\necho 1.0.0\n');
     });
   }
+});
+
+test('Host Kimi без Bash на Linux возвращает фактический код подготовки', async (t) => {
+  const stand = await fixture(t, { noShell: true });
+  const app = Fastify({ logger: false });
+
+  Object.assign(stand.adapter, kimi);
+  stand.config.kimiBin = 'kimi';
+  t.after(() => app.close());
+  registerProviderInstallations(app, stand.service);
+
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/providers/installations/v2/kimi/install/prepare',
+    payload: {},
+  });
+
+  assert.equal(response.statusCode, 409);
+  assert.equal(response.json().error, 'shell_unsupported');
+  assert.equal(stand.mutations.length, 0);
 });
 
 test('HTTP prepare сохраняет собственную подробную причину и скрывает сторонний текст', async (t) => {
@@ -291,7 +312,7 @@ async function fixture(t, options = {}) {
   };
   const env = {
     HOME: home,
-    SHELL: '/bin/bash',
+    SHELL: options.noShell ? undefined : '/bin/bash',
     PATH: '/usr/bin:/bin',
     ...options.pinned ? { FIXTURE_BIN: alias } : {},
   };
@@ -308,7 +329,7 @@ async function fixture(t, options = {}) {
     },
     artifactsDir: path.join(home, 'artifacts'),
     env,
-    adaptersOf: async () => new Map([['fixture', adapter]]),
+    adaptersOf: async () => new Map([[adapter.id, adapter]]),
     latestOf: () => options.native ? '2.0.0' : '1.0.0',
     refreshModels: async () => {
       refreshes.push('models');

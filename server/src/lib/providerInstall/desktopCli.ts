@@ -1,6 +1,8 @@
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import type { ExternalCliDefinition } from './inventoryTypes.ts';
+import { windowsNpmEntry, windowsCommandSuffixes } from './windowsNpmEntry.ts';
 import type { BashCommandState } from './bashEnvironment.ts';
 import type { UserCliEnvironment } from './userCliEnvironment.ts';
 
@@ -24,6 +26,10 @@ export function desktopCliDirectories(env: NodeJS.ProcessEnv, original: string, 
       entries.push(paths.join(env.APPDATA, 'npm'));
     }
   } else {
+    if (env.HOME) {
+      entries.push(paths.join(env.HOME, '.local/bin'));
+    }
+
     entries.push('/opt/homebrew/bin', '/usr/local/bin');
   }
 
@@ -52,6 +58,7 @@ export function desktopCliEntry(directory: string, command: string, platform: No
  */
 export async function desktopCliEnvironment(
   env: Record<string, string>, original: string, platform: DesktopPlatform,
+  cliName = 'mcode', definition?: ExternalCliDefinition,
 ): Promise<UserCliEnvironment> {
   const directories = desktopCliDirectories(env, original, platform);
   const missing = { kind: 'missing', path: '' } as const;
@@ -62,19 +69,22 @@ export async function desktopCliEnvironment(
    */
   const find = async (command: string): Promise<BashCommandState> => {
     for (const dir of directories) {
-      const file = desktopCliEntry(dir, command, platform);
+      const files = platform === 'win32' && command === cliName && definition
+        ? await windowsCliCandidates(dir, definition) : [desktopCliEntry(dir, command, platform)];
 
-      if (await fs.stat(file).then((stat) => stat.isFile(), () => false)
-        && await fs.access(file, constants.X_OK).then(() => true, () => false)) {
-        return { kind: 'file', path: file };
+      for (const file of files) {
+        if (await fs.stat(file).then((stat) => stat.isFile(), () => false)
+          && await fs.access(file, constants.X_OK).then(() => true, () => false)) {
+          return { kind: 'file', path: file };
+        }
       }
     }
 
     return missing;
   };
 
-  const [node, cli] = await Promise.all([find('node'), find('mcode')]);
-  const selected = { ...env, PATH: directories.join(path.delimiter) };
+  const [node, cli] = await Promise.all([find('node'), find(cliName)]);
+  const selected = { ...env, PATH: directories.join(platform === 'win32' ? ';' : ':') };
 
   return {
     env: selected,
@@ -83,4 +93,16 @@ export async function desktopCliEnvironment(
     cli,
     npm: missing,
   };
+}
+
+/**
+ * Один каталог соответствует одному разрешению имени. Физический npm entry
+ * распознаётся раньше обёрток; посторонняя команда в другом каталоге видна в описи.
+ */
+export async function windowsCliCandidates(directory: string, definition: ExternalCliDefinition) {
+  const root = path.join(directory, 'node_modules', definition.packageId);
+  const npm = await windowsNpmEntry(root, definition.packageId, definition.binName);
+
+  return npm ? [npm] : windowsCommandSuffixes.map((suffix) =>
+    path.join(directory, definition.binName + suffix));
 }

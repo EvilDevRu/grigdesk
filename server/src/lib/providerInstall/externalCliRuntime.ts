@@ -36,6 +36,7 @@ export async function prepareExternalCliRuntime(adapter: ExecutorAdapter, config
   const shell = await resolveExternalCliEnvironment({
     env: parent,
     cliName: definition.binName,
+    definition,
     scratch: path.join(artifacts, 'provider-install-probes'),
   });
   const inventory = await discoverExternalCli({
@@ -47,9 +48,12 @@ export async function prepareExternalCliRuntime(adapter: ExecutorAdapter, config
   });
   const selected = inventory.installations.find((item) => item.installationId === inventory.selectedId);
 
-  const windowsNode = process.platform === 'win32' && adapter.id === 'minimax';
+  const windows = process.platform === 'win32';
+  const extension = path.extname(selected?.realpath || '').toLowerCase();
+  const windowsNode = windows && selected?.source === 'npm' && ['.js', '.cjs', '.mjs'].includes(extension);
 
   if (!selected?.realpath || ['missing', 'broken'].includes(selected.state)
+    || windows && !windowsNode && extension !== '.exe'
     || windowsNode && (selected.state !== 'ready' || shell.node.kind !== 'file')) {
     throw new InstallEnvironmentError('cli_missing', 'Выбранная программа исполнителя отсутствует');
   }

@@ -15,6 +15,7 @@ export interface DistributionEnvironment {
   home: string;
   scratch: string;
   activeBindings: readonly ActiveBinding[];
+  signal?: AbortSignal;
 }
 
 export interface DistributionPlan {

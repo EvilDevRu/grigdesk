@@ -36,6 +36,14 @@ ColumnLayout {
         pane.message = ""
     }
 
+    function openConnection(card) {
+        connection.start(card)
+    }
+
+    ProviderConnection {
+        id: connection
+        pane: view.pane
+    }
     SettingsResource {
         id: catalog
         pane: view.pane
@@ -75,7 +83,7 @@ ColumnLayout {
         pane: view.pane
     }
     Loader {
-        active: view.tab === 1 && !!view.agent
+        active: view.tab === 1 && !!view.agent && !view.agent.connection
         visible: active
         Layout.fillWidth: true
         Layout.minimumWidth: 0
@@ -83,6 +91,13 @@ ColumnLayout {
             pane: view.pane
             agent: view.agent
         }
+    }
+    DeskButton {
+        visible: view.tab === 1 && !!view.agent?.connection
+        enabled: !view.pane.busy
+        text: view.agent?.available ? view.labels.prefAccess : view.labels.prefAgentInstall
+        symbol: view.agent?.available ? "key" : "download"
+        onClicked: view.openConnection(view.agent)
     }
     ColumnLayout {
         visible: view.tab === 2 && !!view.agent
@@ -151,6 +166,7 @@ ColumnLayout {
         sourceComponent: AgentInstallation {
             pane: view.pane
             agent: view.agent
+            onConnectService: view.openConnection(view.agent)
         }
     }
     ColumnLayout {

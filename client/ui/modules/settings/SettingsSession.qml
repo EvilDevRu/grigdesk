@@ -19,6 +19,7 @@ QtObject {
     property bool restart: false
     property bool opened: false
     property var reading: null
+    property bool providersPending: false
     property var waiting: []
     property var sending: null
 
@@ -47,6 +48,7 @@ QtObject {
         writer.reset()
         edits = []
         reading = null
+        providersPending = false
         waiting = []
         sending = null
         saving = false
@@ -83,7 +85,9 @@ QtObject {
     // События каталога обновляют только ранее открытый список.
     // Сверку версий и принудительное обнаружение моделей запускает человек.
     function syncProviders() {
-        if (ready("providers")) {
+        if (loading("providers")) {
+            providersPending = true
+        } else if (ready("providers")) {
             load("providers", "", true, "sync")
         }
     }
@@ -362,6 +366,12 @@ QtObject {
                 // Обзор может первым узнать о восстановлении доступа. После его чтения
                 // сверяем каталог окна. При событии SSE окно уже запросило этот снимок.
                 updated(job.resource)
+            }
+        }
+        if (job.resource === "providers" && providersPending) {
+            providersPending = false
+            if (!reply.error) {
+                load("providers", "", true, "sync")
             }
         }
         readNext()

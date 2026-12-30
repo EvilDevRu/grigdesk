@@ -137,5 +137,44 @@
       "deps/download.sh": "cc2c1539a4c906bd0ec38104264f9bc1d45120e79de8cc595c29a2319d5c4628",
       "deps/test_extension.c": "948af88dbf356835f5496c1a3d047fdbcc58f3717aa9bc94d0943d7de2b7cf5b"
     }
+  },
+  {
+    "name": "@moonshot-ai/kimi-code",
+    "reviewedVersion": "2.12.0",
+    "integrity": "sha512-CwzKpU2oH05kj9FBQhbhbTJ6ggLFL09WgaCucv0wxQOc+0KerQaGlv+051R5cU/ryfjlFbMBi9uQzV3V8JNcGw==",
+    "lifecycle": {
+      "postinstall": "node scripts/postinstall.mjs"
+    },
+    "files": {
+      "scripts/postinstall.mjs": "e8bc8ee747c326ccf44d3f2e07b64c4e8c4d35456d07f8b5ea1f37526c1a204d",
+      "scripts/postinstall/migrate.mjs": "b3267e059c31b2cda15c7666da86c2aeb8116215c44859f8eb97ff6b74920303",
+      "scripts/postinstall/platform.mjs": "d125b833ca70a12eb0247a2f445a518bdc1f112147d24da4648ab658a0d7cf88",
+      "scripts/postinstall/pnpm.mjs": "a9655909a9fcec9ab50cba11311d11602e91ea4b26ad75f9006ab7e3db04c1d9",
+      "scripts/postinstall/reach.mjs": "b413c4a7452225ca3acc7d3f5774dc283134775548e63920e1072202be0e4ab0",
+      "scripts/postinstall/takeover.mjs": "a2c74b9c4aea5e41b5c3eb4112059fb32b00dc207de7ed1d74f0a72a3d3671cb",
+      "scripts/postinstall/ui.mjs": "1cd104abc17847cf0dfbe64a23db5a79cd00579597aeabb970becbf45f5422bc"
+    }
+  },
+  {
+    "name": "@anthropic-ai/claude-code",
+    "reviewedVersion": "2.1.358",
+    "integrity": "sha512-vOhjx8df1dHH0dG1bIX7ww+xQaYmbZYbAgwHYNZzLPq78/iDfGthO9tBUbtu2sSuLacgtzAUTRrjlXWq/KfX6A==",
+    "lifecycle": {
+      "postinstall": "node -e \"require('./install.cjs')\""
+    },
+    "files": {
+      "install.cjs": "a2ac336710a26a9d5b6427fc797eb18bbe9bdf8f140f4e3d752105d05dad720d"
+    }
+  },
+  {
+    "name": "@minimax-ai/code",
+    "reviewedVersion": "0.9.4",
+    "integrity": "sha512-ASwKem3krSEiuPq9wKhhZObj88pC8tm8Hj/IRC4YwXruG3v9pdgh2ieeX4AxqX40W7R/BGfJFrmyA8jLSN6EDg==",
+    "lifecycle": {
+      "postinstall": "node ./verify-native-install.mjs"
+    },
+    "files": {
+      "verify-native-install.mjs": "e2430eccbb222f0818a199a80c9b7edbe60087e697a8d95c885402b372b26f49"
+    }
   }
 ]

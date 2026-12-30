@@ -1,4 +1,5 @@
 import { readFile, readdir } from 'node:fs/promises';
+import { readWindowsProcessStart } from '../../../../shared/node/windowsProcessIdentity.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 
 import {
@@ -115,6 +116,22 @@ export async function terminateOwnedWorker(worker: {
   pgid: number;
   startTime: string;
 }): Promise<boolean> {
+  if (process.platform === 'win32') {
+    // Закрытие канала прежнего сервера даёт helper команду отмены. Повторно
+    // выданный PID не трогаем; завершение прежнего Job подтверждает сам helper.
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const state = await readWindowsProcessStart(worker.supervisorPid);
+
+      if (state.dead || state.starttime && state.starttime !== worker.supervisorStartTime) {
+        return true;
+      }
+
+      await pause(200);
+    }
+
+    return false;
+  }
+
   const supervisor = await readProcessIdentity(worker.supervisorPid);
   const target = await readProcessIdentity(worker.pid);
 

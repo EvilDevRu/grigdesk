@@ -7,6 +7,7 @@ import (
 )
 
 type notice struct {
+	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
@@ -63,7 +64,11 @@ type installJob struct {
 	After     string          `json:"after"`
 	Outcome   string          `json:"outcome"`
 	Warnings  installWarnings `json:"warnings"`
-	Terminal  *struct {
+	Error     *struct {
+		Code string `json:"code"`
+	} `json:"error,omitempty"`
+	Failure  string `json:"failure,omitempty"`
+	Terminal *struct {
 		Status string `json:"status"`
 	} `json:"terminal,omitempty"`
 }
@@ -71,6 +76,20 @@ type installJob struct {
 type installStatus struct {
 	Active *installJob           `json:"active"`
 	Recent map[string]installJob `json:"recent"`
+}
+
+// Проецируем ошибки сохранённых заданий через тот же словарь, что и HTTP.
+func (job *installJob) UnmarshalJSON(data []byte) error {
+	type wire installJob
+	if err := json.Unmarshal(data, (*wire)(job)); err != nil {
+		return err
+	}
+	job.Failure = ""
+	if job.Error != nil {
+		job.Failure = installationErrors[job.Error.Code]
+		job.Error = nil
+	}
+	return nil
 }
 
 // Сопоставляем подтверждение запуска с запрошенной операцией. Быстрый
@@ -164,6 +183,8 @@ func action(ctx context.Context, port int, q Query) Reply {
 		return deviceAction(ctx, port, q)
 	case "access":
 		return accessAction(ctx, port, q)
+	case "providerCredentials":
+		return saveProviderCredentials(ctx, port, q)
 	case "quotaLogin":
 		return quotaLogin(ctx, port, q)
 	case "installation":
@@ -174,4 +195,34 @@ func action(ctx context.Context, port int, q Query) Reply {
 		}
 	}
 	return failure("invalid")
+}
+
+var installationErrors = map[string]string{
+	"npm_missing":                    "prefAgentNpmMissing",
+	"npm_runtime_missing":            "prefAgentNodeMissing",
+	"npm_command_timeout":            "prefAgentPrepareTimeout",
+	"npm_command_failed":             "prefAgentNpmFailed",
+	"shell_unsupported":              "prefAgentShellUnsupported",
+	"shell_command_unsupported":      "prefAgentShellUnsupported",
+	"shell_probe_failed":             "prefAgentShellUnsupported",
+	"parent_environment_invalid":     "prefAgentShellUnsupported",
+	"shell_conflict":                 "prefAgentPathConflict",
+	"cli_selection_conflict":         "prefAgentPathConflict",
+	"installation_conflict":          "prefAgentPathConflict",
+	"terminal_conflict":              "prefAgentPathConflict",
+	"installer_side_effect_conflict": "prefAgentPathConflict",
+	"npm_prefix_invalid":             "prefAgentPrefixUnavailable",
+	"deepseek_release_asset_missing": "prefAgentNoHarnessPlatform",
+	"npm_prefix_unwritable":          "prefAgentPrefixUnavailable",
+	"installer_strategy_unverified":  "prefAgentPackageUnverified",
+	"npm_graph_invalid":              "prefAgentPackageUnverified",
+	"npm_graph_changed":              "prefAgentPackageUnverified",
+	"node_headers_unavailable":       "prefAgentNodeHeaders",
+	"sqlite_unverified":              "prefAgentSqliteFailed",
+	"version_unverified":             "prefAgentVersionFailed",
+	"version_unavailable":            "prefAgentVersionFailed",
+	"exact_reinstall_unsupported":    "prefAgentInstallUnavailable",
+	"unsupported_action":             "prefAgentInstallUnavailable",
+	"windows_private_write_failed":   "prefAgentStateStorage",
+	"process_state_unknown":          "prefAgentProcessUnknown",
 }

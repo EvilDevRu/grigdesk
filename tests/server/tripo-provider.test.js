@@ -625,7 +625,7 @@ test('поздний auth/probe не откатывает registry HTTP/cache и
   assert.equal((await f.app.inject({ url: '/api/providers' })).json().providers[0].available, false);
 });
 
-test('недоверенные поля Tripo не попадают в HTTP/SSE/logs, ключ виден только штатным preview', async (t) => {
+test('недоверенные поля Tripo и хвост ключа не попадают в HTTP, SSE и журналы', async (t) => {
   const f = await routeFixture(t, {
     fetchImpl: async () => new Response(JSON.stringify({
       code: 1000,
@@ -648,7 +648,7 @@ test('недоверенные поля Tripo не попадают в HTTP/SSE/
     payload: { providerId: 'tripo' },
   });
 
-  assert.equal(list.json().providers[0].credentials[0].preview, '…cdef');
+  assert.equal(list.json().providers[0].credentials[0].preview, null);
   assert.equal(usage.json().usage.tripo.state, 'auth_required');
   assert.equal(JSON.stringify({
     list: list.body,

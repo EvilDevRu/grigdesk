@@ -3,7 +3,7 @@
 Claude, Codex, host Kimi и MiniMax Code объявляют `externalCli` и обслуживаются одним
 `ProviderInstallService`. Обычные четыре операции (`install`, `update`, `reinstall`,
 `uninstall`) выбирают стратегию по происхождению копии. Первая установка и npm-копии
-используют пользовательский npm, найденный в новом Bash. Для копий из официального
+используют npm хоста. На Linux окружение определяет новый Bash. Для копий из официального
 installer update/reinstall запускают `installation(config).install`, uninstall удаляет
 объявленные программные root/entry: [контракт](provider-native-lifecycle.md). Новая установка
 использует его prefix, обслуживание существующей копии — её собственный prefix.
@@ -15,10 +15,10 @@ durable-state и одна lease-область.
 добавился итог установки, чтение ждёт и его записи. Иначе карточка уже
 показывала завершение, а новая операция ещё могла получить `busy`.
 
-Для [MiniMax Code](minimax-executor.md) в Windows и на macOS карточка предлагает
-команду установки через терминал. Внешняя копия после установки доступна для
-проверки, запуска и конвейера через тот же reader. Контракт автоматической
-установки ниже относится к Linux.
+На Windows и macOS первая установка [MiniMax Code](minimax-executor.md)
+использует тот же lifecycle v2 и отдельное окружение настольного хоста.
+[Описание установки в Qt](provider-desktop-setup.md) также покрывает Kimi,
+Claude, Codex и подключение Tripo.
 
 ## Подготовка и mutation
 

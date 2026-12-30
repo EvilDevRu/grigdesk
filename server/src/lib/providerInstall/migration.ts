@@ -14,6 +14,7 @@ import type {
   ProviderMigrationTarget,
 } from '../../../../shared/chat/providerLifecycleContracts.ts';
 import type { ProviderInstallNotice } from '../../../../shared/chat/providerInstallContracts.ts';
+import { sha256 } from '../../../../shared/node/hash.ts';
 import { readEnvFile, updateEnvFile } from '../envFile.ts';
 import { runCommand, type PluginCommandRunner } from '../packageInstall/runCommand.ts';
 import { discoverExternalCli } from './inventory.ts';
@@ -286,7 +287,8 @@ async function planShellCleanup(input: {
       continue;
     }
 
-    const backup = path.join(input.directory, 'shell', `${bufferName(file)}-${current.ino}`);
+    // Имя копии должно помещаться в один компонент даже при длинном пути к HOME.
+    const backup = path.join(input.directory, 'shell', `${sha256(file)}-${current.ino}`);
     const change: MigrationShellChange = {
       file,
       block: blockText ?? 'legacy_path_export',
@@ -314,8 +316,6 @@ async function planShellCleanup(input: {
 
   return { shell, warnings };
 }
-
-const bufferName = (file: string): string => Buffer.from(file).toString('hex');
 
 /** Приватная копия исходных байтов до первой правки оболочки. */
 async function backupShell(change: MigrationShellChange): Promise<void> {
@@ -667,7 +667,7 @@ export async function prepareMigrationPlan(input: {
         to: target,
         dev: stat.dev,
         ino: stat.ino,
-        backup: path.join(directory, 'shims', bufferName(from)),
+        backup: path.join(directory, 'shims', sha256(from)),
       });
       kimi.target.footprint.push({
         path: from,

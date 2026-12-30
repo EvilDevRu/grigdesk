@@ -42,7 +42,7 @@ def runtime_pin(name):
 
 
 def runtime(directory, cache, name):
-    """Копируем закреплённый Node и его лицензию, без npm и заголовочных файлов.
+    """Копируем закреплённый Node и его лицензию. Настольные Windows и macOS также получают штатный npm.
     При повреждении кэша распаковка не начинается.
     """
     filename, digest = runtime_pin(name)
@@ -60,12 +60,37 @@ def runtime(directory, cache, name):
         with zipfile.ZipFile(file) as package:
             (directory / "bin/node.exe").write_bytes(package.read(file.stem + "/node.exe"))
             (directory / "LICENSE").write_bytes(package.read(file.stem + "/LICENSE"))
+            npm = file.stem + "/node_modules/npm/"
+            for entry in package.infolist():
+                if entry.filename.startswith(npm) and not entry.is_dir():
+                    relative = Path(entry.filename.removeprefix(npm))
+                    if relative.is_absolute() or ".." in relative.parts or relative.drive:
+                        raise ValueError("Недопустимый путь в архиве npm")
+                    if any(part.startswith(".") for part in relative.parts):
+                        continue
+                    output = directory / "node_modules/npm" / relative
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    with package.open(entry) as source, output.open("wb") as stream:
+                        shutil.copyfileobj(source, stream)
     else:
         with tarfile.open(file) as package:
             for relative in ("bin/node", "LICENSE"):
                 entry = package.extractfile(filename.removesuffix(".tar.xz") + "/" + relative)
                 with entry, (directory / relative).open("wb") as stream:
                     shutil.copyfileobj(entry, stream)
+            if name.startswith("darwin-"):
+                base = filename.removesuffix(".tar.xz") + "/"
+                for member in package:
+                    if member.isfile() and member.name.startswith(base + "lib/node_modules/npm/"):
+                        relative = Path(member.name.removeprefix(base))
+                        if relative.is_absolute() or ".." in relative.parts:
+                            raise ValueError("Недопустимый путь в архиве npm")
+                        if any(part.startswith(".") for part in relative.parts):
+                            continue
+                        output = directory / relative
+                        output.parent.mkdir(parents=True, exist_ok=True)
+                        with package.extractfile(member) as source, output.open("wb") as stream:
+                            shutil.copyfileobj(source, stream)
         (directory / "bin/node").chmod(0o755)
 
 

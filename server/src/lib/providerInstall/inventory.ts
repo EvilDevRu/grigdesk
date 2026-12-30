@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import { readContainedText } from '../../../../shared/node/readContainedText.ts';
-import { desktopCliEntry } from './desktopCli.ts';
+import { desktopCliEntry, windowsCliCandidates } from './desktopCli.ts';
 import type {
   ExternalCliInstallation,
   ExternalCliInventory,
@@ -73,7 +73,7 @@ async function manifestOf(root: string): Promise<Record<string, unknown> | null>
  * Файл с подходящим именем или ссылка за пределы package tree доказательством не является.
  */
 async function npmAt(root: string, physical: string | null, input: ExternalCliInventoryInput) {
-  const windows = process.platform === 'win32' && input.definition.binName === 'mcode';
+  const windows = process.platform === 'win32';
   const suffix = path.join(windows ? '' : 'lib', 'node_modules', input.definition.packageId);
 
   if (!root.endsWith(path.sep + suffix) || await fs.realpath(root).catch(() => null) !== root) {
@@ -86,7 +86,8 @@ async function npmAt(root: string, physical: string | null, input: ExternalCliIn
     return null;
   }
 
-  const bin = typeof manifest.bin === 'string' ? manifest.bin
+  const bin = typeof manifest.bin === 'string'
+    && input.definition.packageId.split('/').at(-1) === input.definition.binName ? manifest.bin
     : isRecord(manifest.bin) ? manifest.bin[input.definition.binName] : null;
 
   if (typeof bin !== 'string' || path.isAbsolute(bin)) {
@@ -96,7 +97,7 @@ async function npmAt(root: string, physical: string | null, input: ExternalCliIn
   const declared = path.resolve(root, bin);
   const resolved = await fs.realpath(declared).catch(() => null);
 
-  if (windows && (declared !== path.join(root, 'cli.js') || resolved && resolved !== declared)
+  if (windows && resolved && path.relative(resolved, declared) !== ''
     || !inside(declared, root)
     || resolved && (!inside(resolved, root) || physical && physical !== resolved)) {
     return null;
@@ -230,12 +231,23 @@ async function inspect(candidate: string, input: ExternalCliInventoryInput):
 }
 
 /**
+ * Windows проверяет entry пакета и конфликтующие команды по каталогам PATH.
+ * На Unix порядок и имена соответствуют командам самой оболочки.
+ */
+async function pathCandidates(input: ExternalCliInventoryInput): Promise<string[]> {
+  const directories = (input.env.PATH || '').split(path.delimiter).filter(path.isAbsolute);
+
+  return (await Promise.all(directories.map((directory) => process.platform === 'win32'
+    ? windowsCliCandidates(directory, input.definition)
+    : [desktopCliEntry(directory, input.definition.binName, process.platform)]))).flat();
+}
+
+/**
  * Кандидаты ограничены PATH, явной настройкой, штатными native entries и одним уровнем nvm.
  * Пользовательские проекты, история и произвольные подкаталоги HOME не сканируются.
  */
 async function candidatesOf(input: ExternalCliInventoryInput): Promise<string[]> {
-  const candidates = (input.env.PATH || '').split(path.delimiter).filter(path.isAbsolute)
-    .map((directory) => desktopCliEntry(directory, input.definition.binName, process.platform));
+  const candidates = await pathCandidates(input);
 
   if (path.isAbsolute(input.configuredBin)) {
     candidates.push(input.configuredBin);
@@ -255,6 +267,16 @@ async function candidatesOf(input: ExternalCliInventoryInput): Promise<string[]>
   }
 
   return [...new Set(candidates.filter(path.isAbsolute).map((item) => path.resolve(item)))];
+}
+
+/**
+ * Windows использует один ключ для разных разделителей и регистра.
+ * Публичный путь при этом сохраняется для вывода и физической проверки.
+ */
+function aliasKey(file: string): string {
+  const resolved = path.resolve(file);
+
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 /**
@@ -282,18 +304,17 @@ export async function discoverExternalCli(input: ExternalCliInventoryInput): Pro
       }
 
       existing.aliases = combinedAliases;
-      aliases.set(candidate, existing);
+      aliases.set(aliasKey(candidate), existing);
     } else {
       installations.set(found.resourceKey, found);
-      aliases.set(candidate, found);
+      aliases.set(aliasKey(candidate), found);
     }
   }
 
   let terminal: ExternalCliInstallation | undefined;
 
-  for (const directory of (input.env.PATH || '').split(path.delimiter).filter(path.isAbsolute)) {
-    const candidate = desktopCliEntry(directory, input.definition.binName, process.platform);
-    const item = aliases.get(candidate);
+  for (const candidate of await pathCandidates(input)) {
+    const item = aliases.get(aliasKey(candidate));
     const usable = await fs.stat(candidate).then((stat) => stat.isFile(), () => false)
       && await fs.access(candidate, constants.X_OK).then(() => true, () => false);
 
@@ -303,7 +324,8 @@ export async function discoverExternalCli(input: ExternalCliInventoryInput): Pro
     }
   }
 
-  const selected = path.isAbsolute(input.configuredBin) ? aliases.get(input.configuredBin) : terminal;
+  const selected = path.isAbsolute(input.configuredBin)
+    ? aliases.get(aliasKey(input.configuredBin)) : terminal;
 
   return {
     installations: [...installations.values()],

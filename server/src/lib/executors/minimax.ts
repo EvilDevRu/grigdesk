@@ -94,10 +94,10 @@ const adapter = {
   },
 
   /**
-   * Автоматическая установка зависит от проверок Bash и Linux. На настольных
-   * хостах карточка сразу показывает команду для терминала и версию для конвейера.
+   * Общий lifecycle выбирает и проверяет npm на машине сервера.
+   * Версия маршрута конвейера остаётся отдельной от цели установки из обзора.
    */
-  installation: DESKTOP ? undefined : (_config: unknown, context?: ProviderInstallationContext) => {
+  installation: (_config: unknown, context?: ProviderInstallationContext) => {
     const install = context?.npm
       ? npmInstallCommand(MINIMAX_PACKAGE_ID, context.npm, {
         binName: 'mcode',
@@ -114,7 +114,7 @@ const adapter = {
     return {
       install,
       update: { ...install },
-      manualInstallCommand: OFFICIAL_INSTALLER,
+      manualInstallCommand: DESKTOP ? NPM_INSTALL : OFFICIAL_INSTALLER,
       loginCommand: LOGIN_COMMAND,
       loginArgs: ['login', '--region', 'global'],
     };

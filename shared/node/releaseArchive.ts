@@ -24,14 +24,16 @@ export function releaseArtifactDiskBytes(artifact: ReleaseArtifact): number {
  * Частичный файл остаётся только в собственном staging и никогда не исполняется.
  */
 export async function downloadReleaseArtifact(input: {
-  artifact: ReleaseArtifact;
+  artifact: Pick<ReleaseArtifact, 'size' | 'url' | 'sha256'>;
   destination: string;
   fetcher?: typeof fetch;
   progress(bytes: number): Promise<void>;
+  signal?: AbortSignal;
 }): Promise<void> {
+  const timeout = AbortSignal.timeout(10 * 60_000);
   const response = await (input.fetcher ?? fetch)(input.artifact.url, {
     redirect: 'error',
-    signal: AbortSignal.timeout(10 * 60_000),
+    signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout,
   });
 
   if (!response.ok || !response.body) {

@@ -24,10 +24,10 @@ const success = (stdout = '') => ({
 
 /**
  * Fixture содержит только изолированные HOME/prefix/legacy-каталоги.
- * Короткий временный путь сохраняет запас для hex-имени файла резервной копии.
+ * Длинный HOME проверяет ограничение имени резервной копии одним компонентом пути.
  */
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-cli-migration-'));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-cli-migration-' + 'long-'.repeat(22)));
   const data = path.join(home, 'data');
   const prefix = path.join(home, 'user-prefix');
   const runtimeBin = path.join(home, 'runtime/bin');
@@ -206,6 +206,9 @@ test('preview показывает legacy-копию, rc-блок и ничег�
     item.path === stand.legacyRoot), true);
   assert.equal(plan.preview.shellChanges.length, 1);
   assert.equal(plan.preview.shellChanges[0].file, path.join(stand.home, '.bashrc'));
+  for (const change of [...plan.shell, ...plan.shims]) {
+    assert.ok(Buffer.byteLength(path.basename(change.backup)) <= 255);
+  }
   assert.equal(await fs.readFile(path.join(stand.legacyRoot, 'cli.js'), 'utf8'),
     '#!/bin/sh\necho fixture\n');
   assert.equal(await fs.readFile(stand.envPath, 'utf8'), `FIXTURE_BIN=${stand.legacyAlias}\n`);

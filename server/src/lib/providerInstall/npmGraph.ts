@@ -162,7 +162,7 @@ async function matchesReviewedNpmHooks(entry: NpmGraphPackage,
  */
 async function hasReviewedHookLayout(entry: NpmGraphPackage,
   profile: ReviewedNpmHookProfile): Promise<boolean> {
-  const files = new Set(Object.keys(profile.files));
+  const files = new Set(Object.keys(profile.files).map((file) => path.normalize(file)));
   const directories = new Set<string>();
 
   for (const file of files) {

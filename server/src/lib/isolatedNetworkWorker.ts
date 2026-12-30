@@ -40,8 +40,9 @@ async function runNetworkOperation(operation) {
 
     stdout.write(JSON.stringify({ error: safeCode }));
   } finally {
-    // Обычный process.exit может ждать зависший native getaddrinfo.
-    stdout.end(terminate);
+    // Windows возвращает числовой статус самосигнала вместо signalCode.
+    // После полной записи ответа выходим штатно. Сторож остаётся на случай зависания.
+    stdout.end(process.platform === 'win32' ? () => process.exit(0) : terminate);
   }
 }
 `;
@@ -65,6 +66,7 @@ export const envHttpProxyEnabled = process.env.NODE_USE_ENV_PROXY === '1'
 const inheritedKeys = [
   'PATH', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'NODE_USE_SYSTEM_CA',
   'RES_OPTIONS', 'LOCALDOMAIN', 'HOSTALIASES',
+  ...(process.platform === 'win32' ? ['SYSTEMROOT', 'WINDIR'] : []),
 ];
 const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];
 
@@ -99,6 +101,7 @@ export async function runIsolatedNetworkWorker<Value>({
     const child = spawn(nodeExecutable(), ['--input-type=module', '--eval', script], {
       stdio: ['pipe', 'pipe', 'ignore'],
       env,
+      windowsHide: true,
     });
     const chunks: Buffer[] = [];
     let size = 0;

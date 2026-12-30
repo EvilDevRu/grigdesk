@@ -18,6 +18,7 @@ export function createTripoAdapter(deps: TripoAccountDeps = {}): ExecutorAdapter
     order: 10,
     type: '3d',
     kind: 'api',
+    credentialConnection: true,
     studio3d: createTripoStudio({ env, fetchImpl: deps.fetchImpl }),
     bin: () => null,
     probe: () => ({ ok: true, version: null }),
@@ -41,8 +42,16 @@ export function createTripoAdapter(deps: TripoAccountDeps = {}): ExecutorAdapter
         kind: 'choice',
         label: 'Регион',
         options: [
-          { value: 'ov', label: 'Международный' },
-          { value: 'cn', label: 'Китай' },
+          {
+            value: 'ov',
+            label: 'Международный',
+            labelKey: 'prefCredentialGlobal',
+          },
+          {
+            value: 'cn',
+            label: 'Китай',
+            labelKey: 'prefCredentialChina',
+          },
         ],
       },
     ],

@@ -59,7 +59,7 @@ function assertBinaryPath(binary: string): void {
 function probeEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { NODE_V8_COVERAGE: '' };
 
-  for (const key of ['PATH', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR']) {
+  for (const key of ['PATH', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP']) {
     if (process.env[key]) {
       env[key] = process.env[key];
     }

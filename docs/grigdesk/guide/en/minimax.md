@@ -9,31 +9,18 @@ by the agent itself and continued by its session identifier.
 Install `mcode` on the computer running the **GrigDesk server**. Chat only needs the CLI
 and a signed-in account. Docker is required for pipeline stages on macOS and Windows.
 
-1. Open **Settings → Executors → MiniMax Code**.
-2. On Linux, click **Install**. Wait for the [installation plan](settings.md#update-an-agent-in-grigdesk-qt),
-   check the version and confirm the installation. Checking dependencies may take several minutes.
-   Automatic setup requires Bash, npm, Node.js with headers,
-   and access to the npm registry and `npmmirror.com`. GrigDesk checks SQLite with
-   an in-memory database. If npm or Node.js is unavailable, click **Open in terminal**
-   and run the official installer command shown.
-3. On macOS and Windows, install a current release of Node.js 24 with npm and run
-   the command on the card in a terminal on the server. On macOS, use
-   `npm install -g @minimax-ai/code@0.9.3 --include=optional "--allow-scripts=@minimax-ai/code,better-sqlite3"`.
-   In PowerShell, use `npm.cmd` in place of `npm`. Restart the server after changing PATH.
-4. Run `mcode login --region global` or `mcode.cmd login --region global` in PowerShell.
-   For an account in mainland China, use `--region cn`. Open the link printed in the
-   terminal and confirm the code.
-5. Refresh the card. It should show “Host CLI (mcode login)”. Refresh the card again
-   after signing out to see the current status.
+1. Open **Settings → Executors → Overview** for the selected server.
+2. Select **Install** in the MiniMax Code row. Wait for the [plan](settings.md#update-an-agent-in-grigdesk-qt),
+   review the target version, and confirm. Checking dependencies may take several minutes.
+   On Windows and macOS, GrigDesk can use its bundled Node.js and npm.
+3. GrigDesk verifies the installed version and SQLite with an in-memory database.
+   The card shows the version and sign-in state. If setup fails, read the reason and select **Retry**.
+4. GrigDesk checks the CLI profile for MiniMax sign-in. If the card asks you to sign in,
+   authorize the account in MiniMax Code on the server computer and refresh the card.
+   An existing signed-in profile can be reused.
 
-For a custom installation, set `GRIGDESK_MINIMAX_BIN` on the server. Provide the
-absolute path to `mcode` on macOS or to `node_modules\@minimax-ai\code\cli.js` under
-the global npm directory on Windows. The server needs `node.exe` on its PATH.
-
-If you set `GRIGDESK_MINIMAX_HOME` on the server, select the same folder before signing in
-with `export MINIMAX_DATA_DIR='/path/to/folder'` or `$env:MINIMAX_DATA_DIR = 'C:\MiniMax'`
-in PowerShell. Keep the profile on a local disk that supports hard links. If SQLite is busy,
-close other `mcode` sessions and check that the data folder is accessible.
+Keep the profile on a local disk that supports hard links. If SQLite is busy,
+close other MiniMax Code sessions and check that the data folder is accessible.
 
 ## Pipeline stages
 

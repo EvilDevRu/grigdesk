@@ -37,8 +37,8 @@ async function configureBuildReaders(work: string, directory: string): Promise<v
 }
 
 /**
- * Проверяем именно вложенный Node. В комплекте нет глобального npm, dev-зависимостей
- * или потребности в компиляторе на машине пользователя.
+ * Проверяем вложенный Node и Windows npm из одного закреплённого архива.
+ * Штатный npm используется без изменения глобальной установки Node.
  */
 async function runtimeInfo(directory: string) {
   const script = 'JSON.stringify({platform:process.platform,arch:process.arch,'
@@ -49,6 +49,14 @@ async function runtimeInfo(directory: string) {
   if (runtime.platform !== process.platform || runtime.arch !== process.arch ||
       runtime.node !== pin.version || runtime.abi !== '137') {
     throw new Error('Вложенный Node не соответствует целевой платформе');
+  }
+
+  if (suffix || process.platform === 'darwin') {
+    const modules = suffix ? 'node_modules' : 'lib/node_modules';
+
+    await execute(path.join(directory, node), [
+      path.join(directory, 'runtime/node', modules, 'npm/bin/npm-cli.js'), '--version',
+    ]);
   }
 
   return runtime;

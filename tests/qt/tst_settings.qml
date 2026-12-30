@@ -611,6 +611,21 @@ TestCase {
         compare(updated.count, 2)
     }
 
+    function test_providerEventDuringRead() {
+        form.load("providers")
+        form.syncProviders()
+        form.syncProviders()
+        compare(reads.calls.length, 1)
+
+        reads.received({items: [{id: "tripo", accessReady: false}]})
+        compare(reads.calls.length, 2)
+        compare(reads.calls[1].action, "sync")
+
+        reads.received({items: [{id: "tripo", accessReady: true}]})
+        compare(reads.calls.length, 2)
+        verify(form.page("providers").items[0].accessReady)
+    }
+
     // При повторе проверки версий не подменяем её обнаружением моделей.
     // Оповещение каталога приходит один раз, черновик остаётся на месте.
     function test_versionCheck() {

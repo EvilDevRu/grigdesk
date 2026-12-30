@@ -10,11 +10,12 @@ import {
 } from '../packageInstall/runCommand.ts';
 import { helperCommand } from '../runtimePaths.ts';
 import {
-  InstallEnvironmentError, npmInstallArgs, npmNodeArguments, type ExternalInstallRuntime,
+  InstallEnvironmentError, npmGlobalLayout, npmInstallArgs, npmNodeArguments, type ExternalInstallRuntime,
 } from './npmEnvironment.ts';
 import { inspectNpmGraph, assertReviewedNpmHooks, type NpmGraphPackage } from './npmGraph.ts';
 import reviewed from './npmReviewedHooks.json' with { type: 'json' };
 import { treeSnapshot } from './treeSnapshot.ts';
+import { windowsNpmAliases, windowsNpmBins, windowsNpmEntry, windowsNpmShim } from './windowsNpmEntry.ts';
 
 export interface NpmStrategyInput {
   providerId: string;
@@ -39,6 +40,7 @@ export interface PreparedNpmStrategy {
   packageRoot: string;
   alias: string;
   aliasLink: string | null;
+  windowsAliases?: string[];
   resourceKey: string;
   version: string | null;
   selectedVersion: string | null;
@@ -73,6 +75,10 @@ function npmOutput(result: PluginCommandResult): string {
     throw new InstallEnvironmentError('npm_command_timeout', 'Истекло время выполнения команды npm');
   }
   if (result.code !== 0 || result.aborted || result.stdoutTruncated) {
+    if (result.stderr?.includes('[MCode] Native SQLite installation failed')) {
+      throw new InstallEnvironmentError('sqlite_unverified', 'Не работает модуль SQLite новой копии');
+    }
+
     throw new InstallEnvironmentError('npm_command_failed', 'Команда npm не завершилась успешно');
   }
 
@@ -266,7 +272,7 @@ async function inspectNpmCandidate(input: Pick<NpmStrategyInput, 'runtime' | 'ru
   await npm(input, ['install', '--global', '--prefix', prefix, '--cache', cache,
     '--ignore-scripts', '--no-bin-links', '--no-audit', '--no-fund', `${packageId}@${version}`]);
 
-  const inspected = await inspectNpmGraph(path.join(prefix, 'lib/node_modules', packageId));
+  const inspected = await inspectNpmGraph(path.join(npmGlobalLayout(prefix).modules, packageId));
 
   if (inspected[0]?.name !== packageId || inspected[0].version !== version) {
     throw new InstallEnvironmentError('npm_graph_invalid', 'Получен другой npm-пакет');
@@ -302,6 +308,18 @@ async function prepareHeaders(input: NpmStrategyInput, directory: string,
 
   if (parts.some((part) => !part) || selected.code !== 0
     || selected.stdout.trim() !== `v${parts.join('.')}`) {
+    const prebuiltOnly = ['win32', 'darwin'].includes(process.platform) && input.definition.verifySqlite
+      && graph.filter((entry) => entry.bindingGyp).every((entry) => entry.name === 'better-sqlite3');
+
+    if (prebuiltOnly) {
+      // Не даём node-gyp незаметно скачивать заголовки при отказе prebuild.
+      const empty = path.join(directory, 'prebuilt-only');
+
+      await fs.mkdir(empty);
+
+      return empty;
+    }
+
     throw new InstallEnvironmentError('node_headers_unavailable',
       'Для native-зависимости нужны заголовки выбранной версии Node');
   }
@@ -327,7 +345,7 @@ async function rehearseNpmStrategy(input: NpmStrategyInput, cache: string, direc
     '--ignore-scripts', '--offline', '--no-audit', '--no-fund',
     `${input.definition.packageId}@${input.version}`]);
 
-  const inspected = await inspectNpmGraph(path.join(rehearsal, 'lib/node_modules',
+  const inspected = await inspectNpmGraph(path.join(npmGlobalLayout(rehearsal).modules,
     input.definition.packageId));
   const same = inspected.length === expected.length && inspected.every((entry, index) => {
     const value = expected[index];
@@ -387,7 +405,7 @@ async function toolchainIdentity(input: NpmStrategyInput): Promise<string> {
   const environment = TOOLCHAIN_ENV.map((key) => [key, input.runtime.env[key] ?? ''])
     .sort(([left], [right]) => String(left).localeCompare(String(right)));
   const userconfig = input.runtime.env.npm_config_userconfig
-    ?? input.runtime.env.NPM_CONFIG_USERCONFIG ?? '';
+    ?? input.runtime.env.NPM_CONFIG_USERCONFIG ?? path.join(input.runtime.home, '.npmrc');
   const npmrc = userconfig && path.isAbsolute(userconfig)
     ? await treeSnapshot(userconfig).catch(() => 'unreadable') : 'absent';
 
@@ -410,6 +428,10 @@ export async function prepareNpmStrategy(input: NpmStrategyInput): Promise<Prepa
   const selected = input.selected;
 
   if (selected && (selected.source !== 'npm' || !selected.root || !selected.prefix)) {
+    if (input.operation === 'install') {
+      throw new InstallEnvironmentError('installation_conflict', 'Имя команды занято другой установкой');
+    }
+
     throw new InstallEnvironmentError('exact_reinstall_unsupported',
       'Способ установки этой копии пока не поддерживает автоматическое обслуживание');
   }
@@ -430,9 +452,11 @@ export async function prepareNpmStrategy(input: NpmStrategyInput): Promise<Prepa
   await assertNoLegacyKimiShim(input);
 
   const prefix = selected?.prefix ?? input.prefix;
-  const packageRoot = path.join(prefix, 'lib/node_modules', input.definition.packageId);
-  const alias = path.join(prefix, 'bin', input.definition.binName);
-  const aliasStat = await fs.lstat(alias).catch(() => null);
+  const { bin, modules } = npmGlobalLayout(prefix);
+  const packageRoot = path.join(modules, input.definition.packageId);
+  const alias = path.join(bin, input.definition.binName);
+  const windows = process.platform === 'win32';
+  const aliasStat = windows ? null : await fs.lstat(alias).catch(() => null);
 
   if (aliasStat && (!aliasStat.isSymbolicLink()
     || !path.resolve(path.dirname(alias), await fs.readlink(alias)).startsWith(packageRoot + path.sep))) {
@@ -485,12 +509,19 @@ async function prepareNpmDirectory(input: NpmStrategyInput, directory: string,
     rehearsal = await rehearseNpmStrategy(input, cache, directory, graph);
   }
 
+  const windows = process.platform === 'win32';
+  const currentBins = windows && selected
+    ? await windowsNpmBins(packageRoot, input.definition.packageId) : new Map<string, string>();
+  const plannedBins = windows && rehearsal
+    ? await windowsNpmBins(path.join(npmGlobalLayout(rehearsal).modules, input.definition.packageId),
+      input.definition.packageId) : currentBins;
+  const windowsAliases = windows ? await checkWindowsAliases(input, currentBins, plannedBins) : undefined;
   const snapshots: Record<string, string> = {};
   const aliasLink = hasAlias ? await fs.readlink(alias).catch(() => null) : null;
 
   const files = [
     packageRoot,
-    alias,
+    ...(windowsAliases ?? [alias]),
     input.runtime.node,
     input.runtime.npm,
     await fs.realpath(input.runtime.node),
@@ -515,6 +546,7 @@ async function prepareNpmDirectory(input: NpmStrategyInput, directory: string,
     packageRoot,
     alias,
     aliasLink,
+    ...(windowsAliases ? { windowsAliases } : {}),
     resourceKey: selected?.resourceKey ?? createHash('sha256')
       .update(JSON.stringify([input.providerId, 'npm', packageRoot,
         input.definition.packageId])).digest('hex'),
@@ -528,6 +560,43 @@ async function prepareNpmDirectory(input: NpmStrategyInput, directory: string,
     kimiShims,
     backup: path.join(path.dirname(packageRoot), `.grigdesk-backup-${randomUUID()}`),
   };
+}
+
+/**
+ * Все затронутые имена проверяются по старому и новому manifest.
+ * Существующий alias допустим только как обёртка выбранного npm-пакета.
+ */
+async function checkWindowsAliases(input: NpmStrategyInput,
+  current: Map<string, string>, planned: Map<string, string>): Promise<string[]> {
+  if (!planned.has(input.definition.binName)) {
+    throw new InstallEnvironmentError('npm_graph_invalid', 'Пакет не объявляет исполняемый Windows entry');
+  }
+
+  const prefix = input.selected?.prefix ?? input.prefix;
+  const names = new Set([...current.keys(), ...planned.keys()]);
+  const aliases = windowsNpmAliases(prefix, names);
+
+  for (const file of aliases) {
+    const stat = await fs.lstat(file).catch((error) => {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+
+      return null;
+    });
+
+    if (!stat) {
+      continue;
+    }
+
+    const entry = current.get(path.basename(file, path.extname(file)));
+
+    if (!entry || !await windowsNpmShim(file, entry)) {
+      throw new InstallEnvironmentError('installation_conflict', 'Имя команды занято другой установкой');
+    }
+  }
+
+  return aliases;
 }
 
 /**
@@ -652,6 +721,10 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
   const prefix = input.selected?.prefix ?? input.prefix;
   const env = { ...input.runtime.env };
 
+  if (prepared.windowsAliases) {
+    env.PATH = [prefix, env.PATH ?? ''].join(path.delimiter);
+  }
+
   if (prepared.headers) {
     env.npm_config_nodedir = prepared.headers;
   }
@@ -668,6 +741,10 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
   await options.phase('backup');
 
   if (input.selected) {
+    if (prepared.windowsAliases) {
+      await saveWindowsShims(prepared);
+    }
+
     await fs.cp(packageRoot, prepared.backup, {
       recursive: true,
       verbatimSymlinks: true,
@@ -681,11 +758,10 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
 
   if (input.operation === 'reinstall') {
     await fs.rm(packageRoot, { recursive: true });
-    await fs.unlink(alias).catch((error) => {
-      if (error.code !== 'ENOENT') {
-        throw error;
-      }
-    });
+
+    for (const file of prepared.windowsAliases ?? [alias]) {
+      await fs.rm(file, { force: true });
+    }
   }
 
   await mutateNpm({
@@ -699,8 +775,10 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
   await options.phase('version');
 
   if (input.operation === 'uninstall') {
-    if (await fs.lstat(packageRoot).then(() => true, () => false)
-      || await fs.lstat(alias).then(() => true, () => false)) {
+    const paths = [packageRoot, ...(prepared.windowsAliases ?? [alias])];
+    const remaining = await Promise.all(paths.map((file) => fs.lstat(file).then(() => true, () => false)));
+
+    if (remaining.some(Boolean)) {
       throw new InstallEnvironmentError('uninstall_unverified', 'Удаление выбранной копии не подтверждено');
     }
 
@@ -719,7 +797,17 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
     throw new InstallEnvironmentError('npm_graph_changed', 'Установлен другой граф зависимостей');
   }
 
-  const probe = await (input.run ?? runCommand)(alias, ['--version'], {
+  const physical = prepared.windowsAliases
+    ? await windowsNpmEntry(packageRoot, input.definition.packageId, input.definition.binName) : alias;
+
+  if (!physical) {
+    throw new InstallEnvironmentError('version_unverified', 'Не найден исполняемый файл npm-пакета');
+  }
+
+  const javaScript = prepared.windowsAliases && path.extname(physical).toLowerCase() !== '.exe';
+  const program = javaScript ? input.runtime.node : physical;
+  const args = javaScript ? [physical, '--version'] : ['--version'];
+  const probe = await (input.run ?? runCommand)(program, args, {
     cwd: input.runtime.home,
     env: input.runtime.env,
     timeoutMs: 30_000,
@@ -727,7 +815,8 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
     ownership: options.ownership,
   });
 
-  if (probe.code !== 0 || !probe.stdout.includes(prepared.version!)) {
+  if (probe.code !== 0 || probe.aborted || probe.timedOut
+    || !probe.stdout.includes(prepared.version!)) {
     throw new InstallEnvironmentError('version_unverified', 'Установленная версия не подтверждена');
   }
 
@@ -749,7 +838,7 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
     });
 
     if (check.code !== 0 || check.aborted || check.timedOut) {
-      throw new InstallEnvironmentError('version_unverified', 'Не работает модуль SQLite новой копии');
+      throw new InstallEnvironmentError('sqlite_unverified', 'Не работает модуль SQLite новой копии');
     }
   }
 }
@@ -780,10 +869,15 @@ export async function restoreNpmStrategy(prepared: PreparedNpmStrategy):
     verbatimSymlinks: true,
     errorOnExist: true,
   });
-  await fs.unlink(prepared.alias).catch(() => {});
 
-  if (prepared.aliasLink !== null) {
-    await fs.symlink(prepared.aliasLink, prepared.alias);
+  if (prepared.windowsAliases) {
+    await restoreWindowsNpmShims(prepared.windowsAliases, prepared.backup + '-shims');
+  } else {
+    await fs.rm(prepared.alias, { force: true });
+
+    if (prepared.aliasLink !== null) {
+      await fs.symlink(prepared.aliasLink, prepared.alias);
+    }
   }
 
   const manifest = await fs.readFile(path.join(prepared.packageRoot, 'package.json'), 'utf8')
@@ -791,4 +885,42 @@ export async function restoreNpmStrategy(prepared: PreparedNpmStrategy):
 
   return manifest?.name === prepared.input.definition.packageId
     && manifest.version === prepared.selectedVersion ? 'restored' : 'unavailable';
+}
+
+/**
+ * Windows bin-links — обычные файлы рядом с node_modules.
+ * Журнал сохраняет оригиналы до первой мутации, включая факт отсутствия.
+ */
+async function saveWindowsShims(prepared: PreparedNpmStrategy): Promise<void> {
+  const directory = prepared.backup + '-shims';
+
+  await fs.mkdir(directory);
+
+  for (const file of prepared.windowsAliases ?? []) {
+    await fs.copyFile(file, path.join(directory, path.basename(file))).catch((error) => {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+    });
+  }
+}
+
+/**
+ * Восстанавливаем только перечисленные в плане имена. Неизвестный снимок
+ * не подтверждает восстановление, а значит оставляет журнал для повтора.
+ */
+export async function restoreWindowsNpmShims(aliases: string[], directory: string): Promise<void> {
+  if (!await fs.stat(directory).then((stat) => stat.isDirectory(), () => false)) {
+    throw new InstallEnvironmentError('lifecycle_recovery_required', 'Не найдена резервная копия команд npm');
+  }
+
+  for (const file of aliases) {
+    await fs.copyFile(path.join(directory, path.basename(file)), file).catch(async (error) => {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+
+      await fs.rm(file, { force: true });
+    });
+  }
 }

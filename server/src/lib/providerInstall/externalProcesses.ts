@@ -1,6 +1,9 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { windowsProcessHelper } from '../../../../shared/node/windowsProcessIdentity.ts';
 import { InstallEnvironmentError } from './npmEnvironment.ts';
 
 interface ProcEntryStat {
@@ -32,6 +35,12 @@ const defaultProcIo: ProcIo = {
  */
 export async function assertNoExternalCliProcess(root: string, aliases: string[],
   io: ProcIo = defaultProcIo): Promise<void> {
+  if (io === defaultProcIo && process.platform !== 'linux' && process.platform !== 'android') {
+    await assertDesktopCliIdle(root, aliases);
+
+    return;
+  }
+
   const uid = process.getuid?.();
   const inside = (file: string): boolean => file === root || file.startsWith(root + path.sep)
     || aliases.includes(file);
@@ -80,5 +89,47 @@ export async function assertNoExternalCliProcess(root: string, aliases: string[]
       throw new InstallEnvironmentError('process_state_unknown',
         'Не удалось проверить занятость выбранной копии');
     }
+  }
+}
+
+const execute = promisify(execFile);
+
+/**
+ * Для Windows проверку делает фабрика, а macOS предоставляет полный argv через ps.
+ * Ошибка получения снимка не даёт разрешения менять выбранную копию.
+ */
+async function assertDesktopCliIdle(root: string, aliases: string[]): Promise<void> {
+  const options = {
+    timeout: 5000,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true,
+  };
+
+  try {
+    if (process.platform === 'win32') {
+      await execute(windowsProcessHelper(), ['_windows-check-cli', root, ...aliases], options);
+
+      return;
+    }
+
+    const { stdout } = await execute('/bin/ps', ['-A', '-ww', '-o', 'uid=,pid=,command='], options);
+    const uid = process.getuid!();
+
+    for (const line of stdout.split('\n')) {
+      const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/u.exec(line);
+
+      if (match && Number(match[1]) === uid && Number(match[2]) !== process.pid
+        && (match[3]!.includes(root + '/') || aliases.some((alias) => match[3]!.includes(alias)))) {
+        throw new InstallEnvironmentError('provider_in_use', 'Выбранную копию удерживает внешний процесс');
+      }
+    }
+  } catch (error) {
+    if (error instanceof InstallEnvironmentError
+      || process.platform === 'win32' && (error as { code?: unknown }).code === 3) {
+      throw new InstallEnvironmentError('provider_in_use', 'Выбранную копию удерживает внешний процесс');
+    }
+
+    throw new InstallEnvironmentError('process_state_unknown',
+      'Не удалось проверить занятость выбранной копии');
   }
 }

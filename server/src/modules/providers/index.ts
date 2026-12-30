@@ -286,6 +286,7 @@ async function providersModule(
           const shell = await resolveExternalCliEnvironment({
             env: serviceEnv,
             cliName: external.binName,
+            definition: external,
             scratch: path.join(opts.providerInstall?.artifactsDir
               ?? artifactsPath({ env: serviceEnv, home }), 'provider-install-probes'),
           });
@@ -451,7 +452,10 @@ async function providersModule(
         // Свои ручки исполнителя для его плашки в настройках (см. контракт в executors/index.js).
         settings: await settingsOf(ex),
         // Ключи доступа: что задано и откуда. Значения секретов сюда не попадают.
-        credentials: credentialViews(await declaredCredentials(ex, config), serviceEnv, fileNames),
+        ...(ex.kind === 'api' && ex.credentialConnection && !ex.accessProfiles
+          && !ex.browserCredentials && config.envPath ? { credentialConnection: true } : {}),
+        credentials: credentialViews(await declaredCredentials(ex, config),
+          serviceEnv, fileNames, ex.credentialConnection),
         ...(ex.browserCredentials?.available(config) ? { browserCredentials: {
           name: ex.browserCredentials.name,
           origin: ex.browserCredentials.origin,

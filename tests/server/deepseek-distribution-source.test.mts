@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import rawHost from '../../server/deepseek-host-contract.json' with { type: 'json' };
+import { sha256 } from '../../shared/node/hash.ts';
+import { prepareWindowsHarness } from '../../server/src/lib/deepseek/windowsDelivery.ts';
+import type { DeepSeekRuntimeConfig } from '../../server/src/lib/deepseek/runtimeProcess.ts';
+import { readEnvFile } from '../../server/src/lib/envFile.ts';
 import { resolveHarnessRelease } from '../../server/src/lib/deepseek/distributionSource.ts';
 import { decodeDeepSeekHostContract } from '../../shared/chat/deepSeekBinary.ts';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
@@ -131,3 +138,84 @@ test('номер ELF должен совпасть с npm, а manifest — с т
   manifest.assets[0]!.sha256 = 'invalid';
   await assert.rejects(resolveHarnessRelease(options), { code: 'deepseek_release_manifest_invalid' });
 });
+
+test('Windows Harness подключает только проверенный EXE и отклоняет подмену до активации',
+  { skip: process.platform !== 'linux' }, async (t) => {
+    const { manifest, options } = source();
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'harness-win-fixture-'));
+    const bytes = 'fixture Windows executable';
+    const binKey = 'TEST_HARNESS_BIN';
+    const bindingKey = 'TEST_HARNESS_BINDING';
+    const dataHome = path.join(home, 'provider data with spaces');
+    const config: DeepSeekRuntimeConfig & { envPath: string } = {
+      envPath: path.join(home, '.env'),
+    };
+    const env: NodeJS.ProcessEnv = {};
+    let replacement = 'tampered';
+    let probes = 0;
+
+    t.after(() => fs.rm(home, { recursive: true, force: true }));
+    await fs.writeFile(config.envPath, 'OTHER=original\n');
+    Object.assign(manifest.assets[0]!, {
+      file: 'dsh-win32-x64.exe',
+      platform: 'win32',
+      size: Buffer.byteLength(bytes),
+      sha256: sha256(bytes),
+    });
+
+    const plan = await prepareWindowsHarness({
+      config,
+      request: { action: 'install' },
+      environment: {
+        env,
+        home,
+        scratch: path.join(home, 'scratch'),
+        roots: {
+          dataHome,
+          runtimeRoot: path.join(home, 'runtime'),
+          installationRoot: path.join(home, 'app'),
+        },
+        activeBindings: [],
+      },
+      defaultGlmMode: 'api',
+      binKey,
+      bindingKey,
+      resolveRelease: (tag, expectedTag, glmMode) => resolveHarnessRelease({
+        ...options,
+        platform: 'win32',
+        tag,
+        expectedTag,
+        glmMode,
+      }),
+    }, {
+      fetcher: async () => new Response(replacement),
+      probe: async () => {
+        probes += 1;
+
+        return {
+          ...runtimeInfoFixture(),
+          binaryVersion: '1.0.0',
+        };
+      },
+    });
+
+    assert.equal(plan.targetVersion, '1.0.0');
+    assert.match(plan.command, /dsh-win32-x64[.]exe$/u);
+    await assert.rejects(fs.stat(dataHome), { code: 'ENOENT' });
+    await assert.rejects(plan.run(AbortSignal.timeout(10_000), async () => {}),
+      /release_download_integrity/u);
+    assert.equal(probes, 0);
+    assert.equal((await readEnvFile(config.envPath))[binKey], undefined);
+    replacement = bytes;
+
+    const ready = await plan.run(AbortSignal.timeout(10_000), async () => {});
+
+    assert.equal(ready.version, '1.0.0');
+    assert.equal(probes, 1);
+    assert.equal(await fs.readFile(config.deepseekBin!, 'utf8'), bytes);
+    assert.equal(env[binKey], undefined);
+    assert.equal((await readEnvFile(config.envPath))[binKey], undefined);
+    assert.equal(config.deepseekNpmBinding?.kind, 'windows-release');
+    assert.deepEqual(JSON.parse(Buffer.from(env[bindingKey]!, 'base64url').toString('utf8')),
+      config.deepseekNpmBinding);
+  });

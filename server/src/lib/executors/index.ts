@@ -449,6 +449,7 @@ export interface ExecutorAdapter {
   directSshPolicy?: unknown;
   settings?: unknown;
   credentials?: unknown;
+  credentialConnection?: boolean;
   browserCredentials?: BrowserCredentialCapability;
   nativeSettings?: NativeSettingsCapability;
   prepareRuntime?: (

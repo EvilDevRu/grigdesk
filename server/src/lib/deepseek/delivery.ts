@@ -33,6 +33,7 @@ import {
   canManageDeepSeekBinary, findLegacyDeepSeekBinary, selectedDeepSeekBinary, type DeepSeekNpmBinding,
 } from './distribution.ts';
 import { probeDeepSeekBinary, probeDeepSeekBinaryCached } from './binaryProbe.ts';
+import { prepareWindowsHarness } from './windowsDelivery.ts';
 import { LATEST_RELEASE, resolveHarnessRelease } from './distributionSource.ts';
 import type { DeepSeekRuntimeConfig } from './runtimeProcess.ts';
 
@@ -221,6 +222,15 @@ function rollbackTag(state: PackageState | null, current?: string | null): strin
  */
 export async function deepSeekDistributionActions(config: DeliveryConfig) {
   const binding = canManageDeepSeekBinary(config) ? config.deepseekNpmBinding : null;
+
+  if (binding?.kind === 'windows-release') {
+    return {
+      packageUnavailable: !await fs.stat(binding.binary).then((stat) => stat.isFile(), () => false),
+      canUninstall: true,
+      canRollback: false,
+    };
+  }
+
   const state = binding ? await boundStatus(binding.packageRoot) : null;
   const current = state?.binary ? await probeDeepSeekBinaryCached(state.binary).catch(() => null) : null;
   const tag = current ? rollbackTag(state, current.info.binaryVersion) : undefined;
@@ -242,7 +252,7 @@ export async function deepSeekDistributionActions(config: DeliveryConfig) {
 export async function deepSeekCommandBindings(config: DeliveryConfig): Promise<ActiveBinding[]> {
   const binding = config.deepseekNpmBinding;
 
-  if (!binding || !canManageDeepSeekBinary(config)
+  if (!binding || binding.kind || !canManageDeepSeekBinary(config)
     || !await fs.stat(binding.packageRoot).then((stat) => stat.isDirectory(), () => false)) {
     return [];
   }
@@ -391,6 +401,23 @@ export async function prepareDeepSeekDistribution(
   config: DeliveryConfig, request: ProviderDistributionRequest, environment: DistributionEnvironment,
   resolveRelease = resolveHarnessRelease,
 ): Promise<DistributionPlan> {
+  if (process.platform === 'win32') {
+    return prepareWindowsHarness({
+      config,
+      request,
+      environment,
+      resolveRelease: async (tag, expectedTag, glmMode) => resolveRelease({
+        ...await releaseOptions(config.rootDir ?? runtimeRoot(), environment.signal),
+        tag,
+        expectedTag,
+        glmMode,
+      }),
+      defaultGlmMode: hostContract.glm.mode,
+      bindingKey,
+      binKey: npmBinding.envKey,
+    });
+  }
+
   const activePath = selectedDeepSeekBinary(config);
   const external = !canManageDeepSeekBinary(config);
   const binding = external ? null : config.deepseekNpmBinding;
@@ -437,7 +464,7 @@ export async function prepareDeepSeekDistribution(
   const glmMode = parseGlmAccessMode(environment.env.GRIGDESK_GLM_API_MODE)
     ?? (codingPlan ? 'coding-plan' : hostContract.glm.mode);
   const release = uninstall ? null : await resolveRelease({
-    ...await releaseOptions(config.rootDir ?? runtimeRoot()),
+    ...await releaseOptions(config.rootDir ?? runtimeRoot(), environment.signal),
     tag: action === 'update' ? undefined : tag,
     expectedTag: action === 'update' && tag !== LATEST_RELEASE ? tag : undefined,
     glmMode,

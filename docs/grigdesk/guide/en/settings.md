@@ -127,15 +127,20 @@ the update for that agent.
 The circular arrow on the right checks only the quota.
 
 In Agents → Overview, select **Check for updates** to check versions.
-The circular arrow beside it refreshes agent data and models. **Install** appears only
-when the program is missing and the server allows installation. If the agent needs
-you to sign in, the program is already installed. **Update** appears when a new
-version is available and the server allows the update.
+The circular arrow beside it refreshes agent data and models. Select **Install**
+beside a missing agent to review a plan for the selected server. MiniMax Code
+and Kimi Code can be installed from this window on Linux, Windows, and macOS.
+**Update** appears when a newer version is available and the server allows the update.
+
+For Tripo, **Install** opens a form for the key and region. After saving, use
+**Access** to edit the connection. Leave the key field blank to keep the current
+key when changing regions. To disconnect, select **Remove key** and confirm.
+**Install** reappears after the saved key is removed.
 
 Select the version to open the Installation tab. Agents that support manual updates
 offer **Update** here even without a dot. If you use an external copy of
 [Harness](deepseek.md), **Install** on this tab switches DeepSeek, GLM and Qwen
-to the shared npm package.
+to the shared Harness release for the server.
 
 Before an install, update or reinstall, the window waits up to 12 minutes for a plan.
 The server may download the package and check its dependencies during this time.
@@ -149,7 +154,7 @@ working. Reopen progress from the top bar or check the result on the Installatio
 The dot disappears when the server confirms the installed version is current.
 This works even when quota auto-refresh is off.
 
-If the plan expires, reopen the operation and review the new command.
+If an operation fails, check the reason and select **Retry**. Review and confirm the new plan.
 If you see a model list warning after a successful installation, select ↻ on the
 Overview tab. A PATH warning concerns running the agent from a terminal.
 

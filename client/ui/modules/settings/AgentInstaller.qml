@@ -16,6 +16,8 @@ QtObject {
     property string jobId: ""
     property string problem: ""
     property string readError: ""
+    property string selectedInstallation: ""
+    property bool retryPlan: false
 
     readonly property var active: snapshot?.active
     readonly property bool following: !!active && !readError
@@ -148,11 +150,30 @@ QtObject {
         }
         operation = action
         jobId = ""
+        retryPlan = false
         problem = ""
         readError = ""
 
-        send("prepare", {installationId: card.installation.inventory?.selectedId || ""})
+        selectedInstallation = action === "install" ? "" : card.installation.inventory?.selectedId || ""
+        send("prepare", {installationId: selectedInstallation})
         present()
+    }
+
+    // Повтор создаёт новый план и требует нового подтверждения. Неопределённый
+    // результат старта сначала сверяется опросом, чтобы не запустить дубликат.
+    function retry() {
+        if (!available || busy || !(retryPlan || result()?.status === "failed")) {
+            return
+        }
+
+        if (problem === "prefAgentPlanChanged") {
+            selectedInstallation = ""
+        }
+
+        problem = ""
+        jobId = ""
+        retryPlan = false
+        send("prepare", {installationId: selectedInstallation})
     }
 
     // Подтверждение одноразовое. После отправки ни повторный клик,
@@ -205,6 +226,8 @@ QtObject {
         jobId = ""
         problem = ""
         readError = ""
+        selectedInstallation = ""
+        retryPlan = false
     }
 
     function inspect() {
@@ -241,6 +264,7 @@ QtObject {
                 return
             }
         } else if (reply.error) {
+            retryPlan = step === "prepare" || step === "start" && !reply.unknown
             problem = reply.unknown && step === "start" ? "prefAgentUnknown"
                 : reply.error === "settingsConflict" ? "prefAgentPlanChanged" : reply.error
 

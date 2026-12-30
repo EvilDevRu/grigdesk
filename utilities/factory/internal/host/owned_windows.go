@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,10 @@ func PermitChild(args []string) (bool, int) {
 	if len(args) > 0 && args[0] == "_factory-permit-exec" {
 		return true, 126
 	}
-	if len(args) > 0 && args[0] == "_windows-cli-job" {
+	if len(args) > 0 && args[0] == "_windows-check-cli" {
+		return true, checkExternalCLI(args[1:])
+	}
+	if len(args) > 0 && (args[0] == "_windows-cli-job" || args[0] == "_windows-install-job") {
 		if len(args) < 3 || !filepath.IsAbs(args[1]) || filepath.Clean(args[1]) != args[1] {
 			return true, 2
 		}
@@ -35,9 +39,24 @@ func PermitChild(args []string) (bool, int) {
 		if err != nil || !Executable(args[1], stat) {
 			return true, 126
 		}
-		result := RunProcess(context.Background(), Process{
-			Path: args[1], Args: args[2:], Env: os.Environ(), Owned: true,
-			Stdin: os.Stdin, StdoutSink: os.Stdout, StderrSink: os.Stderr,
+		ctx := context.Background()
+		var input io.Reader = os.Stdin
+		if args[0] == "_windows-install-job" {
+			var cancel context.CancelFunc
+			ctx, cancel = installJobContext(input)
+			defer cancel()
+			if ctx.Err() != nil {
+				return true, 130
+			}
+			input = nil
+		}
+		cwd, err := os.Getwd()
+		if err != nil {
+			return true, 126
+		}
+		result := RunProcess(ctx, Process{
+			Path: args[1], Args: args[2:], Dir: cwd, Env: os.Environ(), Owned: true,
+			Stdin: input, StdoutSink: os.Stdout, StderrSink: os.Stderr,
 		})
 		if !result.OwnedTreeClosed {
 			return true, 78
@@ -46,6 +65,22 @@ func PermitChild(args []string) (bool, int) {
 	}
 
 	return false, 0
+}
+
+// installJobContext ждёт разрешение после сохранения журнала владельца.
+// Закрытый канал прерывает всё дерево, в том числе при выходе сервера.
+func installJobContext(input io.Reader) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var permit [1]byte
+	if _, err := io.ReadFull(input, permit[:]); err != nil || permit[0] != 1 {
+		cancel()
+		return ctx, cancel
+	}
+	go func() {
+		_, _ = io.Copy(io.Discard, input)
+		cancel()
+	}()
+	return ctx, cancel
 }
 
 // runOwnedProcess помещает приостановленный процесс в закрытый Job Object.

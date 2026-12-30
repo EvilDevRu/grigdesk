@@ -1,7 +1,7 @@
 # Сервер и доступ
 
 - [Установщики Windows и macOS](desktop-installers.md) — обслуживание компонентов, модули Go,
-  сверка копии DMG, лицензии, подписи и проверки GitHub Actions.
+  сверка копии DMG, Node.js и npm для установки исполнителей, подписи и проверки GitHub Actions.
 
 - [Профили доступа исполнителей: приватные ревизии, восстановление и сохранение прежнего .env](../chat/access-profile-rules.md)
 - [Чтение аудио и видео для клиента Qt с проверкой области чата](../chat/assistant-media-links.md)
@@ -27,7 +27,7 @@
   [таймаут SSH и удаление остановленной попытки из списка Qt](relay-setup.md#клиенты-одного-задания).
 
 - [Остановка до выхода ОС: независимые сторожа worker, потеря launcher, код 75 и поэтапный журнал](shutdown-watchdogs.md)
-- [Изоляция исходящих интеграций: буферизованный HTTP, DNS для потоков и восстановление](isolated-statistics-fetch.md)
+- [Изоляция исходящих интеграций: буферизованный HTTP, Windows-процесс и DNS для потоков](isolated-statistics-fetch.md)
 - [Предел попыток happy-eyeballs: переключение между IPv4 и IPv6 в сервере и Harness](network-family-attempt-timeout.md)
 - [Ротация stdout/stderr и проверка записей прежнего журнала окна](log-rotation.md)
 - [Сжатие HTTP-ответов: выбор кодека, исключения для файлов и привязок, тумблер без перезапуска](http-compression.md)
@@ -107,7 +107,7 @@
 - [Публикация ключа на диске, проверка UID и обмен на сессию](window-key.md)
 - [Программная правка .env — только через общий писатель lib/envFile.ts](env-file-writer.md)
 - [Проверка кандидата npm до переключения Harness и восстановление привязки](deepseek-binary-install.md)
-- [Поставка Harness: точная версия npm, манифест и допуск GLM](deepseek-distribution-source.md)
+- [Поставка Harness: точная версия npm, манифест и допуск GLM](deepseek-distribution-source.md), включая отдельный актив Windows
 - [Обновление GrigDesk и сохранение отдельно установленного DeepSeek](deepseek-binary-update.md)
 
 ## Грабли

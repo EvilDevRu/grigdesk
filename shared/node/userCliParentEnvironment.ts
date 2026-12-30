@@ -47,7 +47,8 @@ export function captureUserCliParent(env: NodeJS.ProcessEnv): string {
 
   const encoded = JSON.stringify({
     version: 1,
-    path: env.PATH ?? null,
+    path: env.PATH ?? (process.platform === 'win32'
+      ? Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] : undefined) ?? null,
     npmPrefixLower: env.npm_config_prefix ?? null,
     npmPrefixUpper: env.NPM_CONFIG_PREFIX ?? null,
   });

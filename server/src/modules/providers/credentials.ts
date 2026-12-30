@@ -137,7 +137,8 @@ export function registerProviderCredentials(
     return {
       ok: true,
       changed: result.changed,
-      credentials: credentialViews(declarations, env, await envFileNames(config.envPath)),
+      credentials: credentialViews(declarations, env, await envFileNames(config.envPath),
+        adapter.credentialConnection),
     };
   });
 }

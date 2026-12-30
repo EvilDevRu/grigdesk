@@ -9,6 +9,7 @@ ColumnLayout {
 
     required property var pane
     required property var agent
+    signal connectService()
     readonly property var labels: pane.labels
     readonly property var installer: pane.desk.agentInstaller
     readonly property var current: installer.active || installer.snapshot?.recent?.[agent?.id]
@@ -17,9 +18,27 @@ ColumnLayout {
 
     spacing: Skin.space.panel
 
-    Component.onCompleted: installer.inspect()
+    function inspectAgent() {
+        if (agent && !agent.connection && installer) {
+            installer.inspect()
+        }
+    }
+
+    onAgentChanged: inspectAgent()
+    Component.onCompleted: inspectAgent()
 
     SettingsCard {
+        visible: !!view.agent.connection
+        SettingsHint { text: view.labels.prefCredentialConnectNote }
+        DeskButton {
+            enabled: !view.pane.busy
+            text: view.agent.available ? view.labels.prefAccess : view.labels.prefAgentInstall
+            symbol: view.agent.available ? "key" : "download"
+            onClicked: view.connectService()
+        }
+    }
+    SettingsCard {
+        visible: !view.agent.connection
         SettingsDetail {
             title: view.labels.prefInstalledVersion
             value: view.agent?.version || view.labels.prefNotInstalled
@@ -57,7 +76,7 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: !!view.installer.readError || (view.installer.request === "read" && !view.current)
+        visible: !view.agent.connection && (!!view.installer.readError || (view.installer.request === "read" && !view.current))
         Caption {
             Layout.fillWidth: true
             text: view.installer.readError ? view.labels[view.installer.readError] || view.labels.invalid
@@ -75,14 +94,15 @@ ColumnLayout {
         }
     }
     SettingsHint {
-        visible: !!view.current && !view.installer.readError
+        visible: !view.agent.connection && !!view.current && !view.installer.readError
         title: view.installer.statusText(view.current)
-        text: [view.current?.providerId, view.current?.after].filter(Boolean).join(" · ")
+        text: [view.current?.providerId, view.current?.after, view.labels[view.current?.failure]]
+            .filter(Boolean).join(" · ")
         ink: view.installer.active ? Skin.colors.accent : view.current?.status === "succeeded"
             ? Skin.colors.ok : Skin.colors.warn
     }
     SettingsHint {
-        visible: !!text && !view.installer.readError
+        visible: !view.agent.connection && !!text && !view.installer.readError
         text: view.installer.warnings(view.current)
         ink: Skin.colors.pending
         symbol: "alert"

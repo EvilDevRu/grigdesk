@@ -4,6 +4,7 @@ import path from 'node:path';
 export interface DeepSeekNpmBinding {
   binary: string;
   packageRoot: string;
+  kind?: 'windows-release';
 }
 
 interface DeepSeekDeliveryConfig {
@@ -18,18 +19,41 @@ interface DeepSeekDeliveryConfig {
  */
 export function readDeepSeekNpmBinding(value?: string): DeepSeekNpmBinding | null {
   try {
-    const { binary, packageRoot } = JSON.parse(Buffer.from(value ?? '', 'base64url').toString('utf8'));
+    const { binary, packageRoot, kind } = JSON.parse(Buffer.from(value ?? '', 'base64url').toString('utf8'));
 
     if (typeof binary === 'string' && path.isAbsolute(binary)
       && typeof packageRoot === 'string' && path.isAbsolute(packageRoot)
-      && packageRoot.endsWith('/lib/node_modules/@grigdesk/dsh')) {
+      && typeof kind === 'undefined' && packageRoot.endsWith('/lib/node_modules/@grigdesk/dsh')) {
       return { binary, packageRoot };
+    }
+
+    if (kind === 'windows-release' && process.platform === 'win32'
+      && typeof binary === 'string' && path.isAbsolute(binary)
+      && typeof packageRoot === 'string' && path.isAbsolute(packageRoot)
+      && path.basename(packageRoot) === 'deepseek-windows'
+      && isWindowsHarnessPath(packageRoot, binary)) {
+      return {
+        binary,
+        packageRoot,
+        kind,
+      };
     }
   } catch {
     // Повреждённая привязка оставляет явный путь внешней копии.
   }
 
   return null;
+}
+
+/**
+ * Управляемый Windows-файл живёт непосредственно в каталоге поколения.
+ * Привязка не может дать удалению путь за пределы ожидаемого дерева.
+ */
+export function isWindowsHarnessPath(root: string, binary: string): boolean {
+  const relative = path.relative(root, binary).split(path.sep);
+
+  return relative.length === 2 && /^generation-[a-zA-Z0-9]+$/u.test(relative[0]!)
+    && relative[1] === 'deepseek.exe';
 }
 
 /**

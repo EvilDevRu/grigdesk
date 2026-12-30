@@ -70,6 +70,8 @@ export async function prepareLifecycleContext(input: {
   const shell = await resolveUserCliEnvironment({
     env: input.env,
     cliName: definition.binName,
+    definition,
+    roots: input.roots,
     scratch: input.scratch,
     signal: input.signal,
   });
@@ -244,13 +246,24 @@ export async function prepareLifecycleContext(input: {
     targetVersion: operation === 'uninstall' ? null : version,
     command,
     prefix,
-    footprint: [prepared.packageRoot, prepared.alias].map((file) => ({
+    footprint: [prepared.packageRoot, ...(prepared.method === 'npm' && prepared.windowsAliases
+      ? prepared.windowsAliases : [prepared.alias])].map((file) => ({
       path: file,
       action: operation === 'uninstall' ? 'remove' : selected ? 'replace' : 'install',
       reason: definition.packageId,
     })),
     shellChanges: [],
-    warnings: [],
+    warnings: [
+      ...(resolved?.warnings ?? []),
+      ...(resolved?.runtime.packaged ? [{
+        code: 'bundled_provider_node',
+        message: 'Для операции будет использован Node.js и npm из комплекта GrigDesk.',
+      }] : []),
+      ...(resolved?.fallback ? [{
+        code: 'npm_prefix_fallback',
+        message: 'В плане выбран доступный для записи пользовательский каталог npm.',
+      }] : []),
+    ],
   };
 
   if (selected) {

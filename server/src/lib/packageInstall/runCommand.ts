@@ -1,8 +1,11 @@
-import { fork } from 'node:child_process';
+import { fork, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 
 import { darwinProcessHelperEnvironment } from '../../../../shared/node/processIdentity.ts';
+import {
+  readWindowsProcessStart, windowsProcessHelper,
+} from '../../../../shared/node/windowsProcessIdentity.ts';
 import { helperCommand } from '../runtimePaths.ts';
 import { liveGroupMembers } from './workerIdentity.ts';
 
@@ -109,6 +112,10 @@ function emptyResult(): PluginCommandResult {
 export const runCommand: PluginCommandRunner = async (file, args, options) => {
   if (options.signal?.aborted) {
     return emptyResult();
+  }
+
+  if (process.platform === 'win32') {
+    return runWindowsCommand(file, args, options);
   }
 
   const probe = await darwinProcessHelperEnvironment().catch(() => null);
@@ -290,3 +297,98 @@ const runSupervisedCommand = (file: string, args: string[], options: PluginComma
     workspaceBudget: options.workspaceBudget,
   }, () => {});
 });
+
+/**
+ * Windows helper запускает команду в Job Object после записи владельца.
+ * EOF отменяет дерево при таймауте, abort и аварийном завершении сервера.
+ */
+async function runWindowsCommand(file: string, args: string[], options: PluginCommandOptions):
+  Promise<PluginCommandResult> {
+  const state = emptyResult();
+
+  state.aborted = false;
+  state.code = 1;
+
+  if (options.workspaceBudget) {
+    return state;
+  }
+
+  const child = spawn(windowsProcessHelper(), ['_windows-install-job', file, ...args], {
+    cwd: options.cwd,
+    env: options.env,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const stdout = new OutputTail();
+  const stderr = new OutputTail();
+  const commandId = randomUUID();
+  let registered = false;
+  let failed = false;
+  const done = new Promise<number>((resolve) => {
+    child.once('error', () => resolve(1));
+    child.once('close', (code) => resolve(code ?? 1));
+  });
+  const stop = () => child.stdin.end();
+  const abort = () => {
+    state.aborted = true;
+    stop();
+  };
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    stop();
+  }, options.timeoutMs);
+
+  child.stdin.on('error', () => {});
+  options.signal?.addEventListener('abort', abort, { once: true });
+  child.stdout.on('data', (data: Buffer) => stdout.append(data));
+  child.stderr.on('data', (data: Buffer) => stderr.append(data));
+
+  try {
+    if (options.ownership && child.pid) {
+      const pid = child.pid;
+      const identity = await readWindowsProcessStart(pid);
+
+      if (!identity.starttime) {
+        throw new Error('Владелец Job Object не подтверждён');
+      }
+
+      await options.ownership.started({
+        commandId,
+        supervisorPid: pid,
+        supervisorStartTime: identity.starttime,
+        pid,
+        pgid: pid,
+        startTime: identity.starttime,
+      });
+      registered = true;
+    }
+
+    if (options.signal?.aborted) {
+      abort();
+    } else if (!state.timedOut) {
+      child.stdin.write(Buffer.from([1]));
+    }
+  } catch {
+    failed = true;
+    stop();
+  }
+
+  const code = await done;
+
+  clearTimeout(timer);
+  options.signal?.removeEventListener('abort', abort);
+
+  if (registered) {
+    await options.ownership?.finished(commandId).catch(() => {
+      failed = true;
+    });
+  }
+
+  state.stdout = stdout.text();
+  state.stderr = stderr.text();
+  state.stdoutTruncated = stdout.truncated;
+  state.stderrTruncated = stderr.truncated;
+  state.code = failed ? 1 : code;
+
+  return state;
+}

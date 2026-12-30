@@ -33,6 +33,7 @@ import { externalVersion, readGlobalPrefix, type InstallRoots } from './npmEnvir
 import { isTransientInstallFailure } from './networkFailure.ts';
 import {
   readInstallState, writeInstallState, type LifecycleMigrationRecovery, type LifecycleNativeRecovery,
+  type LifecycleNpmRecovery,
   type ProviderInstallState,
 } from './stateStore.ts';
 import { setupBashTerminal } from './terminalSetup.ts';
@@ -45,11 +46,12 @@ import {
   prepareLifecycleContext, lifecycleEnvironmentHash, type LifecycleRecord,
 } from './lifecycleContext.ts';
 import {
-  executeNpmStrategy, revalidateNpmStrategy, restoreNpmStrategy,
+  executeNpmStrategy, revalidateNpmStrategy, restoreNpmStrategy, restoreWindowsNpmShims,
 } from './npmStrategy.ts';
 import {
   executeNativeStrategy, revalidateNativeStrategy, restoreNativeStrategy, probeNativeVersion,
 } from './nativeStrategy.ts';
+import { windowsNpmBins, windowsNpmEntry, windowsNpmShim } from './windowsNpmEntry.ts';
 import { treeSnapshot } from './treeSnapshot.ts';
 import {
   prepareMigrationPlan, revalidateMigration, executeMigration, rollbackMigrationActivation,
@@ -380,20 +382,41 @@ export class ProviderInstallService {
    * Npm recovery после рестарта не повторяет destructive-фазу.
    * Новый рабочий tree остаётся, повреждённый восстанавливается из собственного backup.
    */
-  private async recoverNpmLifecycle(recovery: {
-    backup: string;
-    packageRoot: string;
-    alias: string;
-    operation: string;
-    targetVersion?: string | null;
-    selectedVersion?: string | null;
-  }): Promise<void> {
+  private async recoverNpmLifecycle(recovery: LifecycleNpmRecovery): Promise<void> {
     const manifestVersion = async (root: string): Promise<string | null> =>
       fs.readFile(path.join(root, 'package.json'), 'utf8')
         .then((text) => JSON.parse(text) as { version?: unknown }, () => null)
         .then((value) => typeof value?.version === 'string' ? value.version : null);
     const backup = await fs.lstat(recovery.backup).catch(() => null);
     const current = await manifestVersion(recovery.packageRoot);
+
+    if (recovery.windowsAliases && recovery.operation !== 'uninstall') {
+      if (backup?.isDirectory() && recovery.selectedVersion
+        && await manifestVersion(recovery.backup) === recovery.selectedVersion) {
+        await assertNoExternalCliProcess(recovery.packageRoot, recovery.windowsAliases);
+        await fs.rm(recovery.packageRoot, { recursive: true, force: true });
+        await fs.cp(recovery.backup, recovery.packageRoot, { recursive: true, errorOnExist: true });
+        await restoreWindowsNpmShims(recovery.windowsAliases, recovery.backup + '-shims');
+        await fs.rm(recovery.backup, { recursive: true, force: true });
+        await fs.rm(recovery.backup + '-shims', { recursive: true, force: true });
+        this.state.lifecycleRecovery = null;
+        this.clearLifecycleBlock();
+      } else if (!recovery.selectedVersion && recovery.windowsPackage
+        && await this.clearWindowsFirstInstall(recovery.packageRoot, recovery.windowsPackage,
+          recovery.windowsAliases, recovery.targetVersion).catch(() => false)) {
+        this.state.lifecycleRecovery = null;
+        this.clearLifecycleBlock();
+      } else {
+        this.state.blockedReason = {
+          code: 'lifecycle_recovery_required',
+          message: 'Установка прервана до проверки версии и зависимостей',
+        };
+      }
+
+      await this.publish();
+
+      return;
+    }
 
     if (recovery.operation === 'uninstall') {
       const rootExists = await fs.lstat(recovery.packageRoot).then(() => true, () => false);
@@ -750,7 +773,7 @@ export class ProviderInstallService {
     try {
       if (adapter.prepareDistribution && adapter.installDistribution && this.ports.runDistribution) {
         return await this.prepareDistributionLifecycle(adapter, adapters, operation,
-          scope, installationId, tag);
+          scope, installationId, tag, signal);
       }
 
       if (operation === 'rollback' || tag) {
@@ -808,6 +831,7 @@ export class ProviderInstallService {
   private async prepareDistributionLifecycle(
     adapter: ExecutorAdapter, adapters: Map<string, ExecutorAdapter>,
     operation: DistributionOperation, scope: string, installationId?: string, tag?: string,
+    signal?: AbortSignal,
   ): Promise<ProviderLifecyclePreparation> {
     if (installationId) {
       throw new ProviderInstallError(400, 'unsupported_action', 'У поставки один управляемый путь');
@@ -819,7 +843,11 @@ export class ProviderInstallService {
       home: this.home,
       scratch: this.probeScratch,
       activeBindings: await this.activeBindings(),
+      signal,
     });
+
+    signal?.throwIfAborted();
+
     const group = adapter.distributionInstallGroup ?? adapter.id;
     const affectedProviderIds = [...adapters.values()]
       .filter((candidate) => (candidate.distributionInstallGroup ?? candidate.id) === group)
@@ -962,6 +990,7 @@ export class ProviderInstallService {
       const shellInput = {
         env: this.ports.env,
         cliName: prepared.input.definition.binName,
+        definition: prepared.input.definition,
         packageId: prepared.input.definition.packageId,
         scratch: this.probeScratch,
         roots: this.roots,
@@ -991,7 +1020,8 @@ export class ProviderInstallService {
         await revalidateNpmStrategy(prepared);
       }
 
-      await assertNoExternalCliProcess(prepared.packageRoot, [prepared.alias]);
+      await assertNoExternalCliProcess(prepared.packageRoot,
+        prepared.method === 'npm' && prepared.windowsAliases ? prepared.windowsAliases : [prepared.alias]);
 
       const now = Date.now();
       const job: ProviderLifecycleJob = {
@@ -1549,6 +1579,44 @@ export class ProviderInstallService {
   }
 
   /**
+   * Первая установка начиналась в пустом месте. Убираем её копию для повтора,
+   * если найденные обёртки подтверждены manifest и worker уже завершён.
+   */
+  private async clearWindowsFirstInstall(packageRoot: string, cli: { id: string; bin: string },
+    aliases: string[], version?: string | null) {
+    const bins = await windowsNpmBins(packageRoot, cli.id, version);
+    const files: string[] = [];
+
+    for (const file of aliases) {
+      if (!await fs.lstat(file).then(() => true, () => false)) {
+        continue;
+      }
+
+      const entry = bins.get(path.basename(file, path.extname(file)));
+
+      if (!entry || !await windowsNpmShim(file, entry)) {
+        return false;
+      }
+
+      files.push(file);
+    }
+
+    if (await fs.lstat(packageRoot).then(() => true, () => false)
+      && !bins.has(cli.bin)) {
+      return false;
+    }
+
+    await assertNoExternalCliProcess(packageRoot, files);
+    await fs.rm(packageRoot, { recursive: true, force: true });
+
+    for (const file of files) {
+      await fs.rm(file, { force: true });
+    }
+
+    return true;
+  }
+
+  /**
    * Durable intent записывается раньше backup/удаления; restart не повторяет destructive command.
    * Runtime invalidation и модели выполняются после release, поэтому probe не ждёт свой writer.
    */
@@ -1582,6 +1650,14 @@ export class ProviderInstallService {
               backup: prepared.backup,
               packageRoot: prepared.packageRoot,
               alias: prepared.alias,
+              ...(prepared.method === 'npm' && prepared.windowsAliases
+                ? {
+                  windowsAliases: prepared.windowsAliases,
+                  windowsPackage: {
+                    id: prepared.input.definition.packageId,
+                    bin: prepared.input.definition.binName,
+                  },
+                } : {}),
               operation: job.operation,
               targetVersion: prepared.version,
               selectedVersion: prepared.selectedVersion,
@@ -1611,10 +1687,14 @@ export class ProviderInstallService {
         const shell = await resolveUserCliEnvironment({
           env: this.ports.env,
           cliName: prepared.input.definition.binName,
+          definition: prepared.input.definition,
+          roots: this.roots,
           scratch: this.probeScratch,
         });
         const terminal = shell.cli.path ? await fs.realpath(shell.cli.path).catch(() => null) : null;
-        const expected = await fs.realpath(prepared.alias).catch(() => null);
+        const expected = prepared.method === 'npm' && prepared.windowsAliases
+          ? await windowsNpmEntry(prepared.packageRoot, prepared.input.definition.packageId,
+            prepared.input.definition.binName) : await fs.realpath(prepared.alias).catch(() => null);
 
         if (!terminal || terminal !== expected) {
           throw new InstallEnvironmentError('terminal_conflict', 'Новый терминал выбирает другую копию');
@@ -1632,12 +1712,14 @@ export class ProviderInstallService {
           }
         }
 
+        const bundled = prepared.method === 'npm' && prepared.input.runtime.packaged;
+
         job.after = prepared.version ?? '';
         job.terminal = {
-          status: 'ready',
-          reason: null,
+          status: bundled ? 'needs_setup' : 'ready',
+          reason: bundled ? 'terminal_setup_required' : null,
           binDirectory: path.dirname(prepared.alias),
-          shell: 'bash',
+          shell: ['win32', 'darwin'].includes(process.platform) ? 'other' : 'bash',
         };
       }
 
@@ -1649,6 +1731,11 @@ export class ProviderInstallService {
       await this.publish();
       await clearRemovedCliBinding(record.removedBinding, this.ports.config, this.ports.env);
       await fs.rm(prepared.backup, { recursive: true, force: true });
+
+      if (prepared.method === 'npm' && prepared.windowsAliases) {
+        await fs.rm(prepared.backup + '-shims', { recursive: true, force: true });
+      }
+
       this.state.lifecycleRecovery = null;
       job.status = 'succeeded';
     } catch (error) {
@@ -1664,7 +1751,7 @@ export class ProviderInstallService {
         message: error instanceof InstallEnvironmentError ? error.message : 'Обслуживание не завершено',
       };
 
-      if (prepared.method === 'native' && !mutated) {
+      if (!mutated) {
         this.state.lifecycleRecovery = null;
       }
 
@@ -1672,6 +1759,16 @@ export class ProviderInstallService {
         this.state.blockedReason = {
           code: 'lifecycle_recovery_required', message: 'Требуется проверка сохранённой копии после сбоя',
         };
+
+        if (!prepared.selectedVersion && prepared.method === 'npm' && prepared.windowsAliases
+          && !this.state.worker && await this.clearWindowsFirstInstall(prepared.packageRoot, {
+            id: prepared.input.definition.packageId,
+            bin: prepared.input.definition.binName,
+          }, prepared.windowsAliases, prepared.version).catch(() => false)) {
+          job.status = 'failed';
+          this.state.blockedReason = null;
+          this.state.lifecycleRecovery = null;
+        }
 
         // Повреждённая замена возвращает доказанную старую копию сразу.
         // Если restore не подтверждён, остаётся честный needs_attention с backup.

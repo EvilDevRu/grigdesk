@@ -116,7 +116,7 @@ Sheet {
                     visible: !dialog.plan && !dialog.waiting
                     title: dialog.problem ? "" : dialog.flow.statusText(dialog.result)
                     text: dialog.problem ? dialog.labels[dialog.problem] || dialog.labels.invalid
-                        : dialog.result?.after || ""
+                        : dialog.labels[dialog.result?.failure] || dialog.result?.after || ""
                     ink: !dialog.problem && dialog.result?.status === "succeeded"
                         ? Skin.colors.ok : Skin.colors.warn
                     symbol: !dialog.problem && dialog.result?.status === "succeeded" ? "check" : "alert"
@@ -159,7 +159,9 @@ Sheet {
                     model: dialog.plan?.warnings || []
                     SettingsHint {
                         required property var modelData
-                        text: modelData.message
+                        text: modelData.code === "bundled_provider_node" ? dialog.labels.prefAgentUsesBundled
+                            : modelData.code === "npm_prefix_fallback" ? dialog.labels.prefAgentUserPrefix
+                            : modelData.message
                         ink: Skin.colors.pending
                         symbol: "alert"
                     }
@@ -218,10 +220,11 @@ Sheet {
             }
             DeskButton {
                 objectName: "agentInstallRetry"
-                visible: !!dialog.flow.readError
+                visible: !!dialog.flow.readError || !dialog.waiting && !dialog.plan
+                    && (dialog.flow.retryPlan || dialog.result?.status === "failed")
                 enabled: !dialog.flow.request && dialog.flow.available
                 text: dialog.labels.retry
-                onClicked: dialog.flow.inspect()
+                onClicked: dialog.flow.readError ? dialog.flow.inspect() : dialog.flow.retry()
             }
         }
     }

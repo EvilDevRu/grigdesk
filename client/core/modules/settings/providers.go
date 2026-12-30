@@ -36,13 +36,27 @@ type provider struct {
 	Installation    *directory.Installation `json:"installation,omitempty"`
 	UpdateAvailable bool                    `json:"updateAvailable"`
 	Settings        []option                `json:"settings"`
+	Connection      *credentialConnection   `json:"connection,omitempty"`
 	Models          []directory.Model       `json:"models"`
 }
 
 type providerRecord struct {
 	provider
 	directory.QuotaAccess
-	Controls []setting `json:"settings"`
+	Controls          []setting `json:"settings"`
+	Kind              string
+	ConnectionEnabled bool `json:"credentialConnection"`
+	Credentials       []credentialField
+}
+
+// Один ответ описывает разные мастера доступа. Существующий контракт входа
+// для квот разбирается отдельно от полей декларативного подключения.
+func (p *providerRecord) UnmarshalJSON(data []byte) error {
+	type record providerRecord
+	if err := json.Unmarshal(data, (*record)(p)); err != nil {
+		return err
+	}
+	return json.Unmarshal(data, &p.QuotaAccess)
 }
 
 // Данные доступа, окружения, команд CLI и путей установки остаются в Go.
@@ -50,6 +64,7 @@ type providerRecord struct {
 func (p providerRecord) card(values fields) provider {
 	card := p.provider
 	card.QuotaLogin = p.QuotaAccess.QuotaLogin(p.ID)
+	card.Connection = p.connection()
 	card.Settings = nil
 	for _, control := range p.Controls {
 		if !identifier.MatchString(control.ID) || control.ID == "nativeSettings" ||

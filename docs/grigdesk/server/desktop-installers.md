@@ -71,6 +71,10 @@ npm в отдельной папке и собирает фабрику на Go.
 Тексты в `server/build/licenses/*.txt` извлекаются из Git с LF на всех системах.
 Их SHA-256 должен совпасть с описью `npm-fallbacks.json` и при включённом `core.autocrlf`.
 
+В поставку Windows и macOS включён npm из того же закреплённого архива Node.js.
+Он используется [установкой исполнителей](../chat/provider-desktop-setup.md)
+в пользовательский префикс. Сборка проверяет запуск npm вложенным Node.js.
+
 `package.py` собирает [клиент Qt](../overview/qt-client.md#окно-в-windows-и-macos)
 и Go-библиотеку, переносит зависимости Qt и модули QML. Установщик Windows использует
 `windows.iss`, на Mac `install.swift` раскрывает выбранные компоненты из образа

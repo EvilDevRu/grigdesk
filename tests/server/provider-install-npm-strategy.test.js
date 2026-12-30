@@ -343,7 +343,7 @@ test('проверка обязательной SQLite не даёт подтв�
   const prepared = await prepareNpmStrategy(input);
 
   await assert.rejects(executeNpmStrategy(prepared, { async phase() {} }), {
-    code: 'version_unverified',
+    code: 'sqlite_unverified',
   });
 });
 

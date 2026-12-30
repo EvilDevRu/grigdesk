@@ -268,6 +268,10 @@ export default {
    * Contained закрепляет runtime и не допускает обновления через карточку.
    */
   installation(config: KimiConfig, context?: ProviderInstallationContext) {
+    if (config.kimiLaunchMode === 'contained' && process.platform !== 'linux') {
+      return undefined;
+    }
+
     const command = 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash';
     const install = context?.npm ? npmInstallCommand('@moonshot-ai/kimi-code', context.npm, {
       binName: 'kimi',

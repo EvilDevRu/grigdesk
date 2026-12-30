@@ -90,5 +90,5 @@ export async function writeWindowsProtectedFile(
     child.kill();
   }
 
-  throw new Error('windows_private_write_failed');
+  throw Object.assign(new Error('windows_private_write_failed'), { code: 'windows_private_write_failed' });
 }

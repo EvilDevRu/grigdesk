@@ -17,6 +17,7 @@ export interface CredentialOption {
   value: string;
   label: string;
   hint?: string;
+  labelKey?: string;
   group?: { id: string; label: string };
 }
 
@@ -113,6 +114,8 @@ function normalizeDeclaration(raw: unknown): CredentialDeclaration | null {
   const options = (Array.isArray(item?.options) ? item.options : [])
     .map((option: Partial<CredentialOption> | null) => {
       const optionHint = boundedText(option?.hint, 200);
+      const labelKey = typeof option?.labelKey === 'string'
+        && /^prefCredential[A-Za-z]+$/u.test(option.labelKey) ? option.labelKey : '';
       const group = option?.group;
       const groupLabel = boundedText(group?.label, 120);
 
@@ -120,6 +123,7 @@ function normalizeDeclaration(raw: unknown): CredentialDeclaration | null {
         value: typeof option?.value === 'string' ? option.value : '',
         label: boundedText(option?.label, 120),
         ...(optionHint ? { hint: optionHint } : {}),
+        ...(labelKey ? { labelKey } : {}),
         ...(typeof group?.id === 'string' && OPTION_RE.test(group.id) && groupLabel
           ? { group: { id: group.id, label: groupLabel } }
           : {}),
@@ -210,6 +214,7 @@ export function credentialViews(
   declarations: readonly CredentialDeclaration[],
   env: NodeJS.ProcessEnv,
   fileNames: ReadonlySet<string> | null,
+  hideSecretPreview = false,
 ): CredentialView[] {
   return declarations.map((declaration) => {
     const current = env[declaration.env] || '';
@@ -219,7 +224,8 @@ export function credentialViews(
       ...declaration,
       set: current.length > 0,
       inFile: fileNames ? fileNames.has(declaration.env) : null,
-      preview: secret && current.length >= PREVIEW_MIN_LENGTH ? `…${current.slice(-4)}` : null,
+      preview: secret && !hideSecretPreview && current.length >= PREVIEW_MIN_LENGTH
+        ? `…${current.slice(-4)}` : null,
       value: secret ? null : current || null,
     };
   });

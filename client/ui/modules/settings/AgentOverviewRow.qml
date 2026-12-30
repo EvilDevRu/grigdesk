@@ -23,7 +23,8 @@ AbstractButton {
     readonly property bool update: installer.canUpdate(card)
     // У работающего Harness canInstall разрешает переход на npm.
     // В обзоре предлагаем только первую установку.
-    readonly property bool install: !card.installed && !!card.installation?.canInstall
+    readonly property bool connectService: !!card.connection && !card.available
+    readonly property bool install: connectService || (!card.installed && !!card.installation?.canInstall)
     readonly property bool actionable: update || install
     readonly property string name: card.name || card.id
     readonly property string status: agents.status(card)
@@ -189,7 +190,8 @@ AbstractButton {
                 objectName: "settingsAgentAction-" + row.card.id
                 anchors.right: parent.right
                 visible: row.actionable
-                enabled: !row.installer.busy && row.installer.available && !row.agents.pane.busy
+                enabled: !row.agents.pane.busy
+                    && (row.connectService || !row.installer.busy && row.installer.available)
                 symbol: "download"
                 flatStyle: false
                 primary: row.update
@@ -197,7 +199,11 @@ AbstractButton {
                 description: text + " · " + row.name
                 onClicked: {
                     row.agents.choose(row.card.id)
-                    row.installer.begin(row.card, row.update ? "update" : "install")
+                    if (row.connectService) {
+                        row.agents.openConnection(row.card)
+                    } else {
+                        row.installer.begin(row.card, row.update ? "update" : "install")
+                    }
                 }
             }
         }
@@ -207,12 +213,20 @@ AbstractButton {
             Layout.column: row.compact ? 2 : 4
             Layout.preferredWidth: row.full ? Skin.sizes.agentAccess : Skin.sizes.button
             enabled: !!row.card.accessProfiles?.supported || !!row.card.quotaLogin
+                || !!row.card.connection && !!row.card.available
             Accessible.ignored: !enabled
             opacity: enabled ? 1 : 0
             text: row.full ? row.labels.prefAccess : ""
             symbol: "key"
-            description: row.labels.prefProfileManage + " · " + row.name
-            onClicked: row.show(1)
+            description: (row.card.connection ? row.labels.prefAccess : row.labels.prefProfileManage)
+                + " · " + row.name
+            onClicked: {
+                if (row.card.connection) {
+                    row.agents.openConnection(row.card)
+                } else {
+                    row.show(1)
+                }
+            }
         }
         ShortcutButton {
             readonly property bool options: !!row.card.settings?.length

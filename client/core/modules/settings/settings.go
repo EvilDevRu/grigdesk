@@ -125,8 +125,23 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 		options.ErrorCodes["unavailable"] = "prefQuotaUnavailable"
 		options.ErrorCodes["unsupported"] = "prefQuotaUnavailable"
 	}
-	if strings.HasPrefix(path, "/api/providers/") && strings.HasSuffix(path, "/prepare") {
-		options.ErrorCodes["npm_command_timeout"] = "prefAgentPrepareTimeout"
+	installation := strings.HasPrefix(path, "/api/providers/") &&
+		(strings.HasSuffix(path, "/prepare") || strings.HasSuffix(path, "/start"))
+	if installation {
+		for code, label := range installationErrors {
+			options.ErrorCodes[code] = label
+		}
+	}
+	credentials := strings.HasPrefix(path, "/api/providers/") && strings.HasSuffix(path, "/credentials")
+	if credentials {
+		for _, code := range []string{"credentials_invalid", "credential_unknown", "credential_empty",
+			"credential_option_unknown", "no_credentials", "profile_access_required"} {
+			options.ErrorCodes[code] = "prefCredentialInvalid"
+		}
+		for _, code := range []string{"env_file_unsupported", "env_file_not_regular",
+			"env_file_too_large", "env_file_conflict", "env_file_unconfigured"} {
+			options.ErrorCodes[code] = "prefCredentialWriteFailed"
+		}
 	}
 
 	if strings.HasPrefix(path, storagePath) {
@@ -144,6 +159,12 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 	// Только явный expired_token означает истечение ссылки на вход.
 	if path == quotaLoginPath && reason == "expired" {
 		reason = "prefQuotaUnavailable"
+	}
+	if installation && reason == "expired" {
+		reason = "prefAgentInstallUnavailable"
+	}
+	if credentials && reason == "expired" {
+		reason = "prefCredentialWriteFailed"
 	}
 	if path == storagePath+"/settings" && reason == "expired" {
 		reason = "prefStorageUnavailable"

@@ -146,7 +146,12 @@ ApplicationWindow {
         reader: app.readers.registry
         watcher: app.localMode ? app.readers.catalogWatch : null
         workspaceReader: app.readers.workspace
-        onProvidersInvalidated: preferences.session.syncProviders()
+        onProvidersInvalidated: accessChanged => {
+            preferences.session.syncProviders()
+            if (accessChanged) {
+                limits.invalidateAccount(accessChanged)
+            }
+        }
     }
     State.WorkspaceContext {
         id: contextInfo

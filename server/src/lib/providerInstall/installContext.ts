@@ -120,7 +120,7 @@ async function effectivePrefix(runtime: ExternalInstallRuntime, report: BashProb
   scratch: string, signal?: AbortSignal): Promise<string> {
   const fromShell = report?.interactive?.prefix;
 
-  if (fromShell) {
+  if (fromShell && !fromShell.includes('***')) {
     return fromShell;
   }
 

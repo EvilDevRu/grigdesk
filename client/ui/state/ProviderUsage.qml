@@ -121,6 +121,24 @@ QtObject {
         })
     }
 
+    // Старый баланс сохраняется только до смены ключа. Отменяем ожидающий
+    // ответ и читаем снимок нового аккаунта через общий канал лимитов.
+    function invalidateAccount(id) {
+        if (!active || !id) {
+            return
+        }
+
+        reader.reset()
+        const next = new Map(readings)
+        next.delete(id)
+        readings = next
+        reading = false
+        checking = ""
+        errorId = ""
+        liveRevision += 1
+        load()
+    }
+
     function expired(row) {
         return !!row && (row.stale || row.expiresAt > 0 && row.expiresAt < now
             || !!row.lines?.some(line => line.resetsAt > 0 && line.resetsAt <= now))

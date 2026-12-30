@@ -31,6 +31,7 @@ export interface ExternalInstallRuntime {
   npmNodeOptions?: string[];
   env: Record<string, string>;
   home: string;
+  packaged?: boolean;
 }
 
 export interface PrefixSelection {
@@ -59,10 +60,10 @@ const NPM_PREFIX_ENV_UPPER = 'NPM_CONFIG_PREFIX';
 const PROTECTED_PREFIX = ['state', 'npm-global'];
 
 const isInside = (target: string, root: string): boolean => {
-  const resolvedTarget = path.resolve(target);
-  const resolvedRoot = path.resolve(root);
+  const relative = path.relative(root, target);
 
-  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(resolvedRoot + path.sep);
+  return relative === '' || !path.isAbsolute(relative) && relative !== '..'
+    && !relative.startsWith('..' + path.sep);
 };
 
 const insideRoots = (target: string, roots: InstallRoots): boolean =>
@@ -159,30 +160,86 @@ export async function resolveExternalRuntime(input: {
   home: string;
 }): Promise<ExternalInstallRuntime> {
   const env = externalNpmEnvironment(input);
-  const npm = await externalExecutable('npm', env, input.roots);
+  const windows = process.platform === 'win32';
+  const node = await externalExecutable(windows ? 'node.exe' : 'node', env, input.roots);
+  const npm = windows ? await windowsNpm(env, input.roots, node)
+    : await externalExecutable('npm', env, input.roots);
+
+  if ((windows || process.platform === 'darwin') && (!npm || !node)) {
+    const root = path.join(input.roots.runtimeRoot, 'runtime/node');
+    const bundledNode = path.join(root, windows ? 'bin/node.exe' : 'bin/node');
+    const bundledNpm = path.join(npmGlobalLayout(root).modules, 'npm/bin/npm-cli.js');
+
+    if (await Promise.all([bundledNode, bundledNpm].map((file) =>
+      fs.stat(file).then((stat) => stat.isFile(), () => false))).then((files) => files.every(Boolean))) {
+      return {
+        node: bundledNode,
+        npm: bundledNpm,
+        home: input.home,
+        env: runtimePath(env, bundledNode),
+        packaged: true,
+      };
+    }
+  }
 
   if (!npm) {
     throw new InstallEnvironmentError('npm_missing',
       'В пользовательском PATH нет исполняемого внешнего npm');
   }
 
-  const node = await externalExecutable('node', env, input.roots);
-
   if (!node) {
     throw new InstallEnvironmentError('npm_runtime_missing',
       'В пользовательском PATH нет исполняемого внешнего Node');
   }
 
-  const nodeDirectory = path.dirname(node);
-  const entries = (env.PATH ?? '').split(path.delimiter)
-    .filter((entry) => entry && path.resolve(entry) !== path.resolve(nodeDirectory));
-
   return {
     npm,
     node,
-    env: { ...env, PATH: [nodeDirectory, ...entries].join(path.delimiter) },
+    env: runtimePath(env, node),
     home: input.home,
   };
+}
+
+/**
+ * Windows npm.cmd выполняет строковую оболочку. Берём физический JS entry
+ * из штатной раскладки Node или npm, включая установку через пользовательский prefix.
+ */
+async function windowsNpm(env: Record<string, string>, roots: InstallRoots, node: string | null) {
+  const preferred = node ? path.dirname(node) : '';
+  const ordered = [preferred, ...(env.PATH ?? '').split(path.delimiter)];
+
+  for (const directory of new Set(ordered)) {
+    const file = await externalExecutable('node_modules/npm/bin/npm-cli.js', {
+      PATH: directory,
+    }, roots);
+
+    if (file) {
+      return file;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Скрипты npm используют тот же Node, что подготовил граф. Меняем PATH
+ * только в окружении дочерней команды, оставляя исходный PATH сервера.
+ */
+function runtimePath(env: Record<string, string>, node: string) {
+  const directory = path.dirname(node);
+  const entries = (env.PATH ?? '').split(path.delimiter)
+    .filter((entry) => entry && path.relative(entry, directory) !== '');
+
+  return { ...env, PATH: [directory, ...entries].join(path.delimiter) };
+}
+
+/** Глобальные каталоги npm зависят от ОС. Тот же расчёт используется
+ * при проверке prefix, подготовке пакета и чтении установленной копии.
+ */
+export function npmGlobalLayout(prefix: string, platform = process.platform) {
+  return platform === 'win32'
+    ? { modules: path.join(prefix, 'node_modules'), bin: prefix }
+    : { modules: path.join(prefix, 'lib/node_modules'), bin: path.join(prefix, 'bin') };
 }
 
 const execute = promisify(execFile);
@@ -216,6 +273,21 @@ export function npmNodeArguments(runtime: ExternalInstallRuntime, args: string[]
   return [...(runtime.npmNodeOptions ?? []), runtime.npm, ...args];
 }
 
+// Формат stdout у npm prefix предназначен для терминала. Новые npm маскируют
+// UUID в пути. Берём только свойство globalPrefix из той же конфигурации.
+const NPM_PREFIX_PROBE = [
+  "const {createRequire} = require('node:module');",
+  "const path = require('node:path');",
+  'const cli = process.argv[1];',
+  'const load = createRequire(cli);',
+  "const Config = load('@npmcli/config');",
+  "const definitions = load('@npmcli/config/lib/definitions');",
+  'const npmPath = path.dirname(path.dirname(cli));',
+  "const argv = [process.execPath, cli, 'prefix', '--global'];",
+  'const config = new Config({...definitions, npmPath, argv});',
+  'config.load().then(() => process.stdout.write(JSON.stringify(config.globalPrefix)));',
+].join('\n');
+
 /**
  * Effective global prefix узнаётся тем же внешним npm из безопасного cwd вне проекта.
  * Происхождение значения по одному ответу не выводится: политика применяется к нему.
@@ -225,7 +297,12 @@ export async function readGlobalPrefix(runtime: ExternalInstallRuntime, options:
   timeoutMs: number;
   signal?: AbortSignal;
 }): Promise<string> {
-  const { stdout } = await execute(runtime.npm, ['prefix', '-g'], {
+  const physical = await fs.realpath(runtime.npm).catch(() => runtime.npm);
+  const direct = process.platform === 'win32' || runtime.packaged
+    || path.basename(physical) === 'npm-cli.js' && path.basename(path.dirname(physical)) === 'bin';
+  const command = direct ? runtime.node : runtime.npm;
+  const args = direct ? ['--eval', NPM_PREFIX_PROBE, physical] : ['prefix', '-g'];
+  const { stdout } = await execute(command, args, {
     cwd: options.cwd,
     env: runtime.env,
     timeout: options.timeoutMs,
@@ -233,7 +310,23 @@ export async function readGlobalPrefix(runtime: ExternalInstallRuntime, options:
     signal: options.signal,
   });
 
-  return stdout.trim();
+  const prefix: unknown = direct ? JSON.parse(stdout) : stdout.trim();
+
+  if (typeof prefix !== 'string' || prefix.includes('\0')) {
+    throw new InstallEnvironmentError('npm_prefix_invalid', 'npm вернул недопустимый prefix');
+  }
+
+  const desktop = ['win32', 'darwin'].includes(process.platform);
+  const defaultNodePrefix = process.platform === 'win32' ? path.dirname(runtime.node)
+    : path.dirname(path.dirname(runtime.node));
+
+  if (desktop && (runtime.packaged || process.platform === 'win32')
+    && !runtime.env.npm_config_prefix && path.isAbsolute(prefix)
+    && path.relative(defaultNodePrefix, prefix) === '') {
+    return userInstallPrefix(runtime.home, runtime.env);
+  }
+
+  return prefix;
 }
 
 interface ResolvedTarget {
@@ -331,12 +424,8 @@ async function validatePrefix(prefix: string, input: {
     return 'invalid';
   }
 
-  const targets = [
-    resolved,
-    path.join(resolved, 'bin'),
-    path.join(resolved, 'lib', 'node_modules'),
-    path.join(resolved, 'lib', 'node_modules', ...input.packageId.split('/')),
-  ];
+  const { bin, modules } = npmGlobalLayout(resolved);
+  const targets = [resolved, bin, modules, path.join(modules, input.packageId)];
 
   for (const target of targets) {
     const result = await targetWritable(target, input.roots);
@@ -358,6 +447,21 @@ function nvmScoped(prefix: string, home: string, env: NodeJS.ProcessEnv): boolea
   const versions = path.join(nvmRoot, 'versions', 'node');
 
   return isInside(prefix, versions) && path.resolve(prefix) !== path.resolve(versions);
+}
+
+/**
+ * Пользовательские каталоги доступны через обычное окружение desktop.
+ * На Windows используем штатную раскладку npm в roaming home.
+ */
+function userInstallPrefix(home: string, env: NodeJS.ProcessEnv): string {
+  if (process.platform === 'win32') {
+    const roaming = env.APPDATA && path.isAbsolute(env.APPDATA)
+      ? env.APPDATA : path.join(home, 'AppData/Roaming');
+
+    return path.join(roaming, 'npm');
+  }
+
+  return path.join(path.resolve(home), '.local');
 }
 
 /**
@@ -406,7 +510,7 @@ export async function selectInstallPrefix(input: {
     };
   }
 
-  const fallback = path.join(path.resolve(input.home), '.local');
+  const fallback = userInstallPrefix(input.home, input.runtime.env);
   const fallbackState = path.resolve(fallback) === path.resolve(normalized)
     ? 'unwritable' : await validatePrefix(fallback, input);
 

@@ -48,7 +48,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Conversation working folder and worktree selection in Qt](chat-workdir.md)
 - [Chat list filters, project selection and bulk actions in Qt](chat-list-filters.md)
 - [Qwen on DeepSeek Harness: access, models, quotas, and night discounts](qwen.md)
-- [MiniMax Code in chat and pipelines on Linux, macOS, and Windows](minimax.md)
+- [Install MiniMax Code from Overview and use it in chat and pipelines](minimax.md)
 - [DeepSeek and GLM: Harness installation, updates, rollback, and access](deepseek.md)
 - [Usage forecasts](usage-forecast.md)
 - [Executor access profiles](access-profiles.md)

@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import path from 'node:path';
 
 import { isProviderLifecycleSnapshot, type ProviderLifecycleSnapshot }
   from '../../../../shared/chat/providerLifecycleContracts.ts';
@@ -15,6 +16,8 @@ import {
 
 export interface LifecycleNpmRecovery {
   kind?: 'npm';
+  windowsAliases?: string[];
+  windowsPackage?: { id: string; bin: string };
   backup: string;
   packageRoot: string;
   alias: string;
@@ -95,6 +98,11 @@ function isLifecycleRecovery(value: unknown): value is LifecycleRecovery {
   return (value.kind === undefined || value.kind === 'npm'
       || value.kind === 'native' && typeof value.providerId === 'string')
     && ['backup', 'packageRoot', 'alias', 'operation'].every((key) => typeof value[key] === 'string')
+    && (value.windowsAliases === undefined || Array.isArray(value.windowsAliases)
+      && value.windowsAliases.every((item) => typeof item === 'string' && path.isAbsolute(item)))
+    && (value.windowsPackage === undefined || isRecord(value.windowsPackage)
+      && /^(@[\w.-]+\/)?[\w.-]+$/u.test(String(value.windowsPackage.id))
+      && /^[\w-]+$/u.test(String(value.windowsPackage.bin)))
     && (value.targetVersion === undefined || value.targetVersion === null
       || typeof value.targetVersion === 'string')
     && (value.selectedVersion === undefined || value.selectedVersion === null

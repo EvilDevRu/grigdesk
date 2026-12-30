@@ -1,12 +1,15 @@
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 
 import {
   captureUserCliParent, decodeUserCliParent, USER_CLI_PARENT_KEY,
 } from '../../../../shared/node/userCliParentEnvironment.ts';
 import { resolveBashShell, runBashCommand, type BashCommandState } from './bashEnvironment.ts';
-import { desktopCliEnvironment } from './desktopCli.ts';
+import { runtimeInstallationRoot, runtimeRoot } from '../runtimePaths.ts';
+import type { ExternalCliDefinition } from './inventoryTypes.ts';
+import { desktopCliEnvironment, desktopCliDirectories } from './desktopCli.ts';
 import {
   InstallEnvironmentError, readGlobalPrefix, resolveExternalRuntime, resolveNpmNodeOptions,
   selectInstallPrefix, type InstallRoots,
@@ -15,6 +18,8 @@ import {
 export interface UserCliEnvironmentInput {
   env: NodeJS.ProcessEnv;
   cliName: string;
+  definition?: ExternalCliDefinition;
+  roots?: InstallRoots;
   scratch: string;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -65,7 +70,10 @@ function cleanEnvironment(input: NodeJS.ProcessEnv): Record<string, string> {
 
     if (value !== undefined && !DENY.has(name) && !name.startsWith('GRIGDESK_')
       && !name.startsWith('BASH_FUNC_')) {
-      env[key] = value;
+      const canonical = process.platform === 'win32'
+        ? name.startsWith('NPM_CONFIG_') ? name.toLowerCase() : name : key;
+
+      env[canonical] = value;
     }
   }
 
@@ -233,8 +241,21 @@ export async function resolveUserCliEnvironment(input: UserCliEnvironmentInput):
     throw new InstallEnvironmentError('parent_environment_invalid', 'Исходное окружение запуска неизвестно');
   }
 
+  if (!/^[a-zA-Z0-9_-]+$/u.test(input.cliName)) {
+    throw new InstallEnvironmentError('shell_probe_failed', 'Некорректное имя внешнего CLI');
+  }
+
+  const platform = process.platform;
+
+  if (platform === 'win32') {
+    return resolveDesktopEnvironment(input, platform);
+  }
+
   const bash = await resolveBashShell(input.env);
 
+  if (platform === 'darwin' && !bash) {
+    return resolveDesktopEnvironment(input, platform);
+  }
   if (!bash) {
     throw new InstallEnvironmentError('shell_unsupported', 'Автоматическая проверка поддерживает Bash');
   }
@@ -254,6 +275,15 @@ export async function resolveUserCliEnvironment(input: UserCliEnvironmentInput):
 
   if (interactiveFingerprint !== await shellSelectionFingerprint(login)) {
     throw new InstallEnvironmentError('shell_conflict', 'Интерактивная и login-оболочка выбирают разные CLI');
+  }
+
+  if (platform === 'darwin') {
+    // Профиль Bash сохраняет собственные exports. Для GUI и комплектного
+    // Node добавляются те же стандартные каталоги, что и при старте из Finder.
+    const preferred = await resolveDesktopEnvironment({ ...input, env: interactive.env }, platform);
+    const loginDesktop = await resolveDesktopEnvironment({ ...input, env: login.env }, platform);
+
+    return { ...preferred, loginEnv: loginDesktop.env };
   }
 
   return { ...interactive, loginEnv: login.env };
@@ -292,35 +322,49 @@ export function ptyStartEnvironment(input: NodeJS.ProcessEnv): Record<string, st
 }
 
 /**
- * Готовый MiniMax Code на настольном хосте не требует Bash. Доступ к нему
- * не меняет правила подтверждения окружения для установки и обновления CLI.
+ * На настольных ОС исходный PATH дополняется стандартными каталогами.
+ * Effective npm-prefix нужен также чтению уже установленной программы.
  */
-export async function resolveExternalCliEnvironment(input: UserCliEnvironmentInput) {
-  const platform = process.platform;
+async function resolveDesktopEnvironment(input: UserCliEnvironmentInput, platform: 'win32' | 'darwin') {
+  const env = ptyStartEnvironment(input.env);
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const roots = input.roots ?? {
+    dataHome: path.join(home, '.grigdesk'),
+    installationRoot: runtimeInstallationRoot(),
+    runtimeRoot: runtimeRoot(),
+  };
 
-  if (input.cliName === 'mcode' && (platform === 'win32'
-    || platform === 'darwin' && !await resolveBashShell(input.env))) {
-    const env = ptyStartEnvironment(input.env);
+  env.HOME = home;
+  env.PATH = desktopCliDirectories(env, env.PATH === '/usr/bin:/bin' && platform === 'win32'
+    ? '' : env.PATH ?? '', platform).join(path.delimiter);
 
-    if (platform === 'win32') {
-      // Копия process.env теряет нечувствительность к регистру ключей Windows.
-      const pathKey = Object.keys(input.env).find((key) => key.toUpperCase() === 'PATH');
-      const parent = decodeUserCliParent(input.env[USER_CLI_PARENT_KEY] ?? captureUserCliParent(input.env));
+  const runtime = await resolveExternalRuntime({
+    env,
+    roots,
+    home,
+  }).catch(() => null);
+  const prefix = runtime ? await readGlobalPrefix(runtime, {
+    cwd: home,
+    timeoutMs: input.timeoutMs ?? 5_000,
+    signal: input.signal,
+  }).catch(() => '') : '';
 
-      for (const key of Object.keys(env)) {
-        if (key.toUpperCase() === 'PATH' && key !== 'PATH') {
-          delete env[key];
-        }
-      }
+  input.signal?.throwIfAborted();
 
-      env.PATH = parent?.path ?? (pathKey ? input.env[pathKey] : '') ?? '';
-    }
+  const bin = platform === 'win32' ? prefix : path.join(prefix, 'bin');
+  const search = path.isAbsolute(prefix) ? env.PATH + path.delimiter + bin : env.PATH;
+  const snapshot = await desktopCliEnvironment(env, search, platform, input.cliName, input.definition);
 
-    return desktopCliEnvironment(env, env.PATH ?? '', platform);
+  if (runtime) {
+    snapshot.node = { kind: 'file', path: runtime.node };
+    snapshot.npm = { kind: 'file', path: runtime.npm };
+    snapshot.env.PATH = [path.dirname(runtime.node), snapshot.env.PATH].join(path.delimiter);
   }
 
-  return resolveUserCliEnvironment(input);
+  return snapshot;
 }
+
+export const resolveExternalCliEnvironment = resolveUserCliEnvironment;
 
 /**
  * Npm нужен установщику отдельно: чтение shell и запуск готового native CLI от него не зависят.
@@ -338,7 +382,7 @@ export async function resolveUserCliNpm(input: UserCliEnvironmentInput & {
     roots: input.roots,
     home,
   });
-  const loginRuntime = await resolveExternalRuntime({
+  const loginRuntime = shell.loginEnv === shell.env ? runtime : await resolveExternalRuntime({
     env: shell.loginEnv,
     roots: input.roots,
     home,
@@ -348,8 +392,18 @@ export async function resolveUserCliNpm(input: UserCliEnvironmentInput & {
     timeoutMs: input.timeoutMs ?? 15_000,
     signal: input.signal,
   };
-  const prefix = await readGlobalPrefix(runtime, options);
-  const loginPrefix = await readGlobalPrefix(loginRuntime, options);
+  /**
+   * Отказ npm при чтении конфигурации не подменяем ошибкой формата плана.
+   * Код ошибки сохраняется до окна, вывод команды остаётся на сервере.
+   */
+  const readPrefix = (selected: typeof runtime) => readGlobalPrefix(selected, options).catch(() => {
+    input.signal?.throwIfAborted();
+
+    throw new InstallEnvironmentError('npm_command_failed',
+      'Не удалось прочитать пользовательский prefix npm');
+  });
+  const prefix = await readPrefix(runtime);
+  const loginPrefix = loginRuntime === runtime ? prefix : await readPrefix(loginRuntime);
 
   if (prefix !== loginPrefix) {
     throw new InstallEnvironmentError('shell_conflict', 'Две формы оболочки используют разные prefix npm');
@@ -364,7 +418,7 @@ export async function resolveUserCliNpm(input: UserCliEnvironmentInput & {
     signal: input.signal,
   });
 
-  if (selected.fallback) {
+  if (selected.fallback && !['win32', 'darwin'].includes(process.platform)) {
     throw new InstallEnvironmentError('npm_prefix_unwritable',
       'Пользовательский prefix npm недоступен для записи');
   }
@@ -373,7 +427,9 @@ export async function resolveUserCliNpm(input: UserCliEnvironmentInput & {
 
   return {
     runtime: { ...runtime, npmNodeOptions },
-    prefix,
+    prefix: selected.prefix,
+    warnings: selected.warnings,
+    fallback: selected.fallback,
     shell,
   };
 }
