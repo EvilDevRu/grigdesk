@@ -195,11 +195,11 @@ func Models(data []byte) []directory.Model {
 	return directory.AvailableModels(reply.Providers)
 }
 
-// При холодном старте проверка локальных исполнителей может занять до двух минут.
-// Для чтения всего каталога оставляем запас на очередь и получение списка моделей.
+// Полный каталог ждёт запуска локальных исполнителей. Проекты и задачи
+// запрашиваются отдельно и не должны зависеть от длительности этих проверок.
 func Timeout(query Query) time.Duration {
 	if query.Kind == "list" {
-		return 3 * time.Minute
+		return directory.CatalogTimeout
 	}
 
 	return 15 * time.Second

@@ -293,8 +293,10 @@ func Timeout(q Query) time.Duration {
 	switch q.Kind {
 	case "list":
 		if q.Cursor == "" {
-			return 30 * time.Second
+			return directory.CatalogTimeout
 		}
+	case "new", "options":
+		return directory.CatalogTimeout
 	case "compact":
 		return 5 * time.Minute
 	case "transcribe":

@@ -11,6 +11,9 @@ The selection applies to conversations, service calls and pipelines.
 4. Wait for verification and Saved status. Opening a link does not prove sign-in succeeded.
 5. The first verified profile is selected automatically when the executor is idle.
    If the executor is busy or you add another profile, select Activate when it is idle.
+   You may see “Checking access…” while GrigDesk refreshes the executor list.
+   If you see “Access unconfirmed”, check the server connection and refresh the list.
+   There is no need to enter your key again.
    A check mark means the selected profile is ready to use. Removing the program changes this
    status to Not installed. Installing the program and signing in are separate steps.
    In the top-bar executor menu, connection buttons sit below limits and forecast in a shared segmented control.

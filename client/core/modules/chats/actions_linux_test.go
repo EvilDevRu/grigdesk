@@ -140,6 +140,9 @@ func (f *apiFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch route {
 	case "GET /api/providers":
+		if r.URL.RawQuery != "wait=1" {
+			f.t.Error("Выбор модели требует готового каталога", r.URL.RawQuery)
+		}
 		io.WriteString(w, sampleModels)
 	case "GET /api/chat/store/list":
 		io.WriteString(w, `{"serverHistoryProtocol":1}`)

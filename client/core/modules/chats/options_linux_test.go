@@ -32,6 +32,9 @@ func (f *switchFixture) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/providers":
+		if r.URL.RawQuery != "wait=1" {
+			f.t.Error("Выбор модели требует готового каталога", r.URL.RawQuery)
+		}
 		io.WriteString(w, sampleModels)
 	case "GET /api/chat/store/chat/thread":
 		window := object{

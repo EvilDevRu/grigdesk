@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
@@ -20,6 +21,10 @@ import (
 // Быстрый ответ при холодном старте ещё не содержит моделей. Проверяем
 // первое чтение без повторного запроса и без принудительного сброса кэша.
 func TestLoadColdModels(t *testing.T) {
+	if Timeout(Query{Kind: "list"}) != 5*time.Minute || Timeout(Query{Kind: "workspace"}) != 15*time.Second {
+		t.Fatal("Проверку исполнителей ждёт только запрос моделей")
+	}
+
 	var calls atomic.Int32
 	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
 		calls.Add(1)

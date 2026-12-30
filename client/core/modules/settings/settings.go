@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -51,6 +52,9 @@ func Timeout(q Query) time.Duration {
 	if q.Kind == "action" && q.Resource == "installation" && q.Action == "prepare" &&
 		oneOf("install", "update", "reinstall")(q.Target) {
 		return 12 * time.Minute
+	}
+	if q.Kind == "read" && q.Resource == "providers" {
+		return directory.CatalogTimeout
 	}
 	if q.Resource == "providers" || q.Resource == "speech" || q.Kind == "action" {
 		return 45 * time.Second

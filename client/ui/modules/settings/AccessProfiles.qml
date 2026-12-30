@@ -14,6 +14,8 @@ ColumnLayout {
     readonly property var methods: summary?.methods || []
     readonly property string provider: agent?.id || ""
     readonly property bool supported: !!agent?.accessProfiles.supported
+    readonly property bool checking: pane.session.loading("providers")
+    readonly property bool checkFailed: !!pane.session.problem("providers")
     readonly property bool compact: width < Skin.limits.panel
     readonly property string pending: actions.unresolved[pane.desk.port + "/" + provider] || ""
     readonly property bool enabledHere: pane.desk.localMode && profiles.ready && !profiles.problem
@@ -163,7 +165,7 @@ ColumnLayout {
                 readonly property bool ready: modelData.authState === "ready"
                 // Выбранный профиль остаётся защищён от удаления даже после удаления CLI.
                 // Зелёная отметка означает, что этим доступом уже можно воспользоваться.
-                readonly property bool active: current && ready && !!view.agent.available
+                readonly property bool active: current && ready && !!view.agent.available && !view.checkFailed
 
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -218,6 +220,8 @@ ColumnLayout {
                                     objectName: "profileStatus-" + item.modelData.id
                                     visible: item.current
                                     text: item.active ? view.labels.prefProfileActive
+                                        : view.checking ? view.labels.prefProfileChecking
+                                        : view.checkFailed ? view.labels.prefProfileUnknown
                                         : view.agent.installed ? view.labels.prefNeedsLogin
                                         : view.labels.prefNotInstalled
                                     color: item.active ? Skin.colors.ok : Skin.colors.pending

@@ -6,7 +6,9 @@ import test from 'node:test';
 
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { getExecutors } from '../../server/src/lib/executors/index.ts';
-import { getModelsRegistry } from '../../server/src/lib/modelsRegistry.ts';
+import {
+  getModelsRegistry, invalidateModelsRegistry, watchLiveModels,
+} from '../../server/src/lib/modelsRegistry.ts';
 
 const PROVIDER = 'test-live';
 const SETTLE_MS = 200;
@@ -176,6 +178,109 @@ async function registryFixture(t) {
     blockNextBuild,
   };
 }
+
+// Холодный запуск с долгой распаковкой не задерживает другие чаты. Смена
+// профиля во время пробы исключает публикацию ответа предыдущего аккаунта.
+test('ранний каталог содержит только стартовую модель, запрос нового профиля заменяет старый', async (t) => {
+  const { config } = await registryFixture(t);
+  const executors = await getExecutors();
+  const first = deferred();
+  const second = deferred();
+  const force = deferred();
+  const gates = [first, second, force];
+  let calls = 0;
+  let notifications = 0;
+  let scope = 'first';
+  let otherCalls = 0;
+
+  const stop = watchLiveModels(config.modelsPath, () => notifications++);
+
+  t.after(() => {
+    stop();
+
+    for (const gate of gates) {
+      gate.resolve();
+    }
+  });
+
+  executors.set(PROVIDER, {
+    id: PROVIDER,
+    probe: async () => ({ ok: true, version: '1' }),
+    catalogLive: true,
+    catalogInBackground: true,
+    seedModels: () => [{ id: 'flash', seed: true }, { id: 'not-a-seed' }],
+    catalogAccessScope: () => scope,
+    // Захватываем владельца до задержки, чтобы поздний ответ по старому
+    // доступу заведомо отличался от актуального каталога.
+    async catalog() {
+      const current = scope;
+      const gate = gates[calls++];
+
+      await gate.promise;
+
+      return [{ id: current + '-live' }];
+    },
+  });
+  executors.set('other', {
+    id: 'other',
+    probe: async () => ({ ok: true, version: '1' }),
+    catalogLive: true,
+    async catalog() {
+      otherCalls++;
+
+      return [{ id: 'other-model' }];
+    },
+  });
+
+  const early = getModelsRegistry(config);
+
+  assert.equal(await settle(early, WAIT_MS), 'resolved');
+  assert.deepEqual(ids(await early), ['flash']);
+  await waitFor(() => calls === 1);
+  assert.deepEqual(ids(await getModelsRegistry(config)), ['flash']);
+  scope = 'second';
+  invalidateModelsRegistry(config.modelsPath);
+
+  const changed = getModelsRegistry(config);
+
+  first.resolve();
+  assert.deepEqual(ids(await changed), ['flash']);
+  await waitFor(() => calls === 2);
+  assert.equal(notifications, 0);
+  second.resolve();
+  await waitFor(() => notifications === 1);
+  assert.deepEqual(ids(await getModelsRegistry(config)), ['second-live']);
+  assert.equal(otherCalls, 2);
+
+  const refreshed = getModelsRegistry(config, { refresh: true });
+
+  await waitFor(() => calls === 3);
+  assert.equal(await settle(refreshed), 'pending');
+  force.resolve();
+  assert.deepEqual(ids(await refreshed), ['second-live']);
+  assert.equal(notifications, 1);
+  assert.equal(otherCalls, 3);
+});
+
+test('без подписки разовая проверка дожидается полного каталога', async (t) => {
+  const { config } = await registryFixture(t);
+  const executors = await getExecutors();
+
+  executors.set(PROVIDER, {
+    id: PROVIDER,
+    probe: async () => ({ ok: true, version: '1' }),
+    catalogLive: true,
+    catalogInBackground: true,
+    seedModels: () => [{ id: 'flash', seed: true }],
+    catalogAccessScope: () => 'first',
+    catalog: async () => [{ id: 'live' }],
+  });
+
+  const stop = watchLiveModels(config.modelsPath, () => assert.fail('отписка не сработала'));
+
+  stop();
+  assert.deepEqual(ids(await getModelsRegistry(config)), ['live']);
+});
 
 test('при старте чатов независимые каталоги читаются параллельно с ограничением', async (t) => {
   const f = await registryFixture(t);

@@ -198,6 +198,8 @@ const deepSeekAdapter = {
   // состоянием, — контракт допускает и это.
   statusPage: 'https://status.deepseek.com',
   catalogLive: true,
+  // Распаковка поставки в Windows не должна задерживать первую карточку чата.
+  catalogInBackground: process.platform === 'win32',
   retryContract: RETRY_CONTRACT.PRE_PROMPT_ONLY,
   // Виды сбоя хода объявляет сам адаптер: ядро не знает имён вендора. Общие признаки
   // (статусы, слова) добавляет реестр — здесь только коды DSH из turn/end.reason.error.

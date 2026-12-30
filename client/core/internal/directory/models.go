@@ -9,7 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// CatalogTimeout включает холодную подготовку поставки в Windows (до 240 секунд)
+// и проверку остальных исполнителей. Все читатели ждут одну серверную сборку.
+const CatalogTimeout = 5 * time.Minute
 
 var taskPattern = regexp.MustCompile("^[0-9]{1,19}$")
 var colorPattern = regexp.MustCompile("^#[0-9a-fA-F]{6}$")

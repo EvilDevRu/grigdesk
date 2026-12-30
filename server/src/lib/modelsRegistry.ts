@@ -82,6 +82,7 @@ export type ModelsRegistry = Record<string, CatalogModel[]>;
 interface RegistryCacheEntry {
   generation: number;
   refreshRequired: boolean;
+  listeners: Set<() => void>;
   registry: ModelsRegistry | null;
   at: number;
   building: Promise<ModelsRegistry> | null;
@@ -91,6 +92,20 @@ interface RegistryCacheEntry {
 const registryCache = new Map<string, RegistryCacheEntry>();
 const CACHE_MS = 60_000;
 const CATALOG_CONCURRENCY = 3;
+
+/**
+ * Только сервер, который может обновить открытые окна, получает ранний снимок.
+ * Разовые вызовы утилит продолжают ждать готовый каталог при первом чтении.
+ */
+export function watchLiveModels(modelsPath: string, changed: () => void): () => void {
+  const { listeners } = registryCacheEntry(modelsPath);
+
+  listeners.add(changed);
+
+  return () => {
+    listeners.delete(changed);
+  };
+}
 
 /**
  * Смена доступа отзывает готовый каталог и публикацию уже идущей сборки.
@@ -188,6 +203,7 @@ export async function mergeCatalog(
   prov: string,
   ex: ExecutorAdapter,
   config: unknown,
+  deferred?: Set<string>,
 ): Promise<boolean> {
   if (typeof ex?.catalog !== 'function') return false;
   let version = '';
@@ -234,6 +250,28 @@ export async function mergeCatalog(
     || pm.catalogSchema !== CATALOG_SCHEMA
     || (hasCacheKey && (!cacheKeyVerified || pm.catalogCacheKey !== catalogCacheKey));
   if (!ex.catalogLive && list.length && !metadataChanged) return false;
+
+  // Сохранённый каталог подходит только при совпадении доступа и метаданных.
+  // После смены профиля разрешены те же стартовые записи, что при недоступности
+  // живого каталога. Пустое состояние без таких записей требует обычного запроса.
+  if (deferred && ex.catalogInBackground && ex.catalogLive && installed && accessScope) {
+    if (!metadataChanged && !accessChanged && list.length) {
+      deferred.add(prov);
+
+      return false;
+    }
+
+    if (!list.length && ex.seedModels) {
+      const seeds = (ex.seedModels() as CatalogModel[]).filter((model) => model.seed === true);
+
+      if (seeds.length) {
+        deferred.add(prov);
+        file[prov] = seeds;
+
+        return true;
+      }
+    }
+  }
 
   let catalog: CatalogModel[] | null = null;
   try { catalog = await ex.catalog(config) as CatalogModel[]; } catch { catalog = null; }
@@ -543,6 +581,7 @@ function registryCacheEntry(modelsPath: string): RegistryCacheEntry {
     entry = {
       generation: 0,
       refreshRequired: false,
+      listeners: new Set(),
       registry: null,
       at: 0,
       building: null,
@@ -563,14 +602,19 @@ function enqueueRegistryBuild(
   entry: RegistryCacheEntry,
   config: { modelsPath: string },
   refresh: boolean,
+  only?: ReadonlySet<string>,
 ): Promise<ModelsRegistry> {
   const generation = entry.generation;
   const isCurrent = () => entry.generation === generation;
+  const deferred = new Set<string>();
   const build = entry.queue.then(() => buildModelsRegistry(
     config, refresh || entry.refreshRequired, isCurrent,
+    !refresh && !only && !entry.registry && entry.listeners.size ? deferred : undefined,
+    only,
   ));
+  const queued = build.catch(() => undefined);
 
-  entry.queue = build.catch(() => undefined);
+  entry.queue = queued;
 
   return build.then((registry) => {
     if (!isCurrent()) {
@@ -580,6 +624,16 @@ function enqueueRegistryBuild(
     entry.registry = registry;
     entry.at = Date.now();
     entry.refreshRequired = false;
+
+    if (deferred.size) {
+      // Сначала освобождаем общую холодную сборку. Явное обновление в очереди
+      // или смена профиля отменяют отложенную проверку прежнего поколения.
+      setImmediate(() => {
+        if (isCurrent() && entry.queue === queued && entry.listeners.size) {
+          refreshInBackground(entry, config, deferred);
+        }
+      });
+    }
 
     return registry;
   });
@@ -592,12 +646,13 @@ function enqueueRegistryBuild(
 function sharedRegistryBuild(
   entry: RegistryCacheEntry,
   config: { modelsPath: string },
+  only?: ReadonlySet<string>,
 ): Promise<ModelsRegistry> {
   if (entry.building) {
     return entry.building;
   }
 
-  const building = enqueueRegistryBuild(entry, config, false);
+  const building = enqueueRegistryBuild(entry, config, false, only);
   const release = () => {
     if (entry.building === building) {
       entry.building = null;
@@ -615,14 +670,27 @@ function sharedRegistryBuild(
  * получили прежний реестр. Следующая попытка — не раньше CACHE_MS, чтобы сломанная
  * сборка не запускалась на каждом сохранении чата.
  */
-function refreshInBackground(entry: RegistryCacheEntry, config: { modelsPath: string }): void {
+function refreshInBackground(
+  entry: RegistryCacheEntry,
+  config: { modelsPath: string },
+  only?: ReadonlySet<string>,
+): void {
   if (entry.building) {
     return;
   }
 
   const generation = entry.generation;
 
-  sharedRegistryBuild(entry, config).catch(() => {
+  const previous = entry.registry;
+
+  sharedRegistryBuild(entry, config, only).then((next) => {
+    if (only && previous && entry.generation === generation && entry.registry === next
+      && [...only].some((id) => JSON.stringify(previous[id]) !== JSON.stringify(next[id]))) {
+      for (const changed of entry.listeners) {
+        changed();
+      }
+    }
+  }).catch(() => {
     if (entry.generation === generation) {
       entry.at = Date.now();
     }
@@ -637,6 +705,8 @@ async function buildModelsRegistry(
   config: { modelsPath: string },
   refresh: boolean,
   isCurrent: () => boolean,
+  deferred?: Set<string>,
+  only?: ReadonlySet<string>,
 ): Promise<ModelsRegistry> {
   const executors = await getExecutors();
   const file = await loadFile(config.modelsPath);
@@ -650,11 +720,15 @@ async function buildModelsRegistry(
   const length = Math.min(CATALOG_CONCURRENCY, executors.size);
   const checks = await Promise.allSettled(Array.from({ length }, async () => {
     for (const ex of pending) {
+      if (only && !only.has(ex.id)) {
+        continue;
+      }
+
       if (refresh) {
         delete meta?.[ex.id]?.catalogVersion;
       }
 
-      const catalogChanged = await mergeCatalog(file, ex.id, ex, config);
+      const catalogChanged = await mergeCatalog(file, ex.id, ex, config, deferred);
       const discovered = await mergeDiscovered(file, ex.id, ex, config);
 
       if (catalogChanged || discovered) {

@@ -13,7 +13,7 @@ import (
 func TestListTimeout(t *testing.T) {
 	for _, filter := range []string{"", "working"} {
 		q := Query{Kind: "list", Filter: filter}
-		if Timeout(q) != 30*time.Second {
+		if Timeout(q) != 5*time.Minute {
 			t.Fatal("Недостаточно времени для первой страницы", filter)
 		}
 
@@ -23,6 +23,11 @@ func TestListTimeout(t *testing.T) {
 		}
 	}
 
+	for _, kind := range []string{"new", "options"} {
+		if Timeout(Query{Kind: kind}) != 5*time.Minute {
+			t.Fatal("Недостаточно времени для проверки модели чата", kind)
+		}
+	}
 	if Timeout(Query{Kind: "history"}) != 15*time.Second {
 		t.Fatal("Изменился срок чтения переписки")
 	}

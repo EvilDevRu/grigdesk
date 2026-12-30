@@ -16,7 +16,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getProviderAdapters, isChatExecutor, supportsScopedWorkspace } from '../../lib/executors/index.ts';
 import { normalizeExecutorType } from '../../../../shared/chat/executorTypes.ts';
 import type { ExecutorAdapter } from '../../lib/executors/index.ts';
-import { getModelsRegistry, invalidateModelsRegistry } from '../../lib/modelsRegistry.ts';
+import { getModelsRegistry, invalidateModelsRegistry, watchLiveModels } from '../../lib/modelsRegistry.ts';
 import { writeOperationalEvent } from '../../lib/operationalLog.ts';
 import { parseInTurnCapability } from '../../../../shared/chat/chatInTurnContracts.ts';
 import { isOutdated, parseVersion } from '../../lib/executors/_npmLatest.ts';
@@ -539,6 +539,17 @@ async function providersModule(
       throw error;
     }
   }, { maxAgeMs: CACHE_MS });
+
+  // Когда стартовая модель заменяется полным списком, карточки и чаты
+  // одной машины получают новое поколение без ручного обновления.
+  if (!opts.getModelsRegistry && config.modelsPath) {
+    const unsubscribe = watchLiveModels(config.modelsPath, () => {
+      registryCache.expire();
+      fastify.sse?.broadcast?.('providers-update', {});
+    });
+
+    fastify.addHook('onClose', async () => unsubscribe());
+  }
 
   /**
    * Защищает выход HTTP и декоратора после ожидания общей загрузки реестра.

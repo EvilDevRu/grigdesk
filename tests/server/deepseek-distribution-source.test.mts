@@ -9,9 +9,22 @@ import { sha256 } from '../../shared/node/hash.ts';
 import { prepareWindowsHarness } from '../../server/src/lib/deepseek/windowsDelivery.ts';
 import type { DeepSeekRuntimeConfig } from '../../server/src/lib/deepseek/runtimeProcess.ts';
 import { readEnvFile } from '../../server/src/lib/envFile.ts';
-import { resolveHarnessRelease } from '../../server/src/lib/deepseek/distributionSource.ts';
+import {
+  compareHarnessVersions, resolveHarnessRelease,
+} from '../../server/src/lib/deepseek/distributionSource.ts';
 import { decodeDeepSeekHostContract } from '../../shared/chat/deepSeekBinary.ts';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
+
+// Местная предварительная версия не должна выводить из строя карточки
+// соседних исполнителей при обнаружении опубликованного стабильного выпуска.
+test('Harness: сравнение стабильных и предварительных версий независимо от версии GrigDesk', () => {
+  assert.equal(compareHarnessVersions('0.2.6', '0.2.7-rc.3'), -1);
+  assert.equal(compareHarnessVersions('0.2.7', '0.2.7-rc.3'), 1);
+  assert.equal(compareHarnessVersions('0.2.7-rc.11', '0.2.7-rc.3'), 1);
+  assert.equal(compareHarnessVersions('0.2.7-rc.3', '0.2.7-rc.3'), 0);
+  assert.equal(compareHarnessVersions('0.3.0', 'local'), null);
+  assert.equal(compareHarnessVersions('broken', '0.3.0'), null);
+});
 
 const hostContract = decodeDeepSeekHostContract(rawHost);
 const npmPath = '/%40grigdesk%2Fdsh/';

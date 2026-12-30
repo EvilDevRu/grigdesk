@@ -145,7 +145,7 @@ func deleteChat(ctx context.Context, port int, id string) Page {
 // Создание и выбор модели меняют только поля карточки. До смены исполнителя
 // проверяем протокол записи, чтобы старый сервер не успел сбросить сессию.
 func edit(ctx context.Context, port int, q Query) Page {
-	raw, err := transport.Get(ctx, port, "/api/providers")
+	raw, err := transport.Get(ctx, port, "/api/providers?wait=1")
 	if err != "" {
 		return Page{Error: err}
 	}

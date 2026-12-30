@@ -368,7 +368,8 @@ FocusScope {
         if (!starter.valid) {
             pendingChat = catalog.fetching ? origin : null
             if (!catalog.fetching) {
-                events.problem(catalog.models.length ? "noModel" : "noChatModels", false)
+                const reason = catalog.models.length ? "noModel" : "noChatModels"
+                events.problem(catalog.error || reason, false)
             }
             return
         }

@@ -44,8 +44,9 @@ ColumnLayout {
             spacing: Skin.space.lg
             Caption {
                 Layout.minimumWidth: 0
-                text: summary.labels.prefAgentReadyCount.replace("{ready}", summary.ready)
-                    .replace("{total}", summary.cards.length)
+                text: summary.providers.loading && !summary.checking ? summary.labels.prefAgentLoading
+                    : summary.labels.prefAgentReadyCount.replace("{ready}", summary.ready)
+                        .replace("{total}", summary.cards.length)
                 font.pixelSize: Skin.text.brand
                 font.weight: Skin.text.strong
             }

@@ -39,6 +39,11 @@ Review and resend messages that were still queued when the server stopped.
 
 ## Before you begin
 
+Checking executors may take time at first launch. Select New chat once.
+A clock in place of the plus sign means the chat will open when the check finishes.
+After you connect DeepSeek on Windows, Flash may appear first. Other available models
+will appear once Harness finishes checking the catalog.
+
 If New chat reports that there are no available models, open Settings → Executors.
 Check the installation, selected [access profile](access-profiles.md) and Models tab. Models and effort levels come from the installed CLI or live catalog
 and depend on your account and version. If an executor is missing from the model list, use the action

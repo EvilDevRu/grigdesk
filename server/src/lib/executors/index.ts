@@ -432,6 +432,8 @@ export interface ExecutorAdapter {
   statusPage?: string;
   updateCmd?: readonly string[];
   catalogLive?: boolean;
+  // При холодном старте разрешён снимок текущего доступа или явная стартовая модель.
+  catalogInBackground?: boolean;
   catalogOmissionGraceMs?: number;
   autoCompactEnv?: string;
   chatAutoCompact?: boolean;

@@ -1,3 +1,5 @@
+import semver from 'semver';
+
 import type { DeepSeekHostContract } from '../../../../shared/chat/deepSeekBinary.ts';
 import {
   assertDeepSeekReleaseHostContract,
@@ -20,6 +22,18 @@ const NPM_TIMEOUT_MS = 10_000;
 const NPM_PACKAGE = '@grigdesk/dsh';
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 const STABLE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
+
+/**
+ * Внешний Harness допускает версии-кандидаты, включая rc.N. Неизвестный
+ * номер не доказывает ни обновление, ни откат и не ломает каталог чатов.
+ * Ограничение minServerVersion по-прежнему проверяет версия GrigDesk.
+ */
+export function compareHarnessVersions(left: string, right: string): number | null {
+  const a = semver.parse(left);
+  const b = semver.parse(right);
+
+  return a && b ? a.compare(b) : null;
+}
 
 export interface DeepSeekReleaseResolveOptions {
   /** По умолчанию — EvilDevRu/grigdesk-dsh. */

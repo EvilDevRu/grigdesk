@@ -51,6 +51,7 @@
     "mysql2": "^3.24.3",
     "playwright-core": "^1.62.1",
     "qrcode-generator": "^2.0.4",
+    "semver": "7.8.5",
     "smol-toml": "1.4.2",
     "ssh2": "^1.17.0",
     "undici": "^7.28.0",
@@ -59,6 +60,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.1",
+    "@types/semver": "7.8.0",
     "@types/ws": "8.18.1",
     "esbuild": "0.25.12",
     "fflate": "0.8.3",

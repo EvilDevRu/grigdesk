@@ -93,6 +93,8 @@ TestCase {
             property var providerCard
             property int section: 0
             property var accessInfo
+            property bool loadingProviders: false
+            property string catalogProblem: ""
             pane: QtObject {
                 property int tab: page.section
                 property string provider: page.providerCard.id
@@ -103,9 +105,9 @@ TestCase {
                 property var actions: actionPort
                 property var session: ({
                     value: () => false,
-                    loading: () => false,
+                    loading: resource => resource === "providers" && page.loadingProviders,
                     ready: () => true,
-                    problem: () => "",
+                    problem: resource => resource === "providers" ? page.catalogProblem : "",
                     page: resource => resource === "providers"
                         ? {items: [page.providerCard]} : {info: page.accessInfo}
                 })
@@ -172,6 +174,12 @@ TestCase {
         compare(state.text, "prefNotInstalled")
         page.providerCard = Object.assign({}, card, {installed: true})
         compare(findChild(page, "profileStatus-a").text, "prefNeedsLogin")
+        page.loadingProviders = true
+        compare(findChild(page, "profileStatus-a").text, "prefProfileChecking")
+        page.loadingProviders = false
+        page.catalogProblem = "offline"
+        compare(findChild(page, "profileStatus-a").text, "prefProfileUnknown")
+        page.catalogProblem = ""
         page.providerCard = Object.assign({}, card, {installed: true, available: true})
         compare(findChild(page, "profileStatus-a").text, "prefProfileActive")
     }

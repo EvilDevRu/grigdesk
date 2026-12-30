@@ -34,7 +34,7 @@ import {
 } from './distribution.ts';
 import { probeDeepSeekBinary, probeDeepSeekBinaryCached } from './binaryProbe.ts';
 import { prepareWindowsHarness } from './windowsDelivery.ts';
-import { LATEST_RELEASE, resolveHarnessRelease } from './distributionSource.ts';
+import { compareHarnessVersions, LATEST_RELEASE, resolveHarnessRelease } from './distributionSource.ts';
 import type { DeepSeekRuntimeConfig } from './runtimeProcess.ts';
 
 export const deepSeekDeliveryGroup = 'deepseek-harness';
@@ -130,7 +130,8 @@ async function releaseOptions(root: string, signal?: AbortSignal) {
 export function availableDeepSeekRelease(config: DeliveryConfig, binaryVersion?: string) {
   const release = releaseChecks.get(config.rootDir ?? runtimeRoot())?.latest;
 
-  if (release && (!binaryVersion || compareProductVersions(release.asset.binaryVersion, binaryVersion) > 0)) {
+  if (release && (!binaryVersion
+    || (compareHarnessVersions(release.asset.binaryVersion, binaryVersion) ?? 0) > 0)) {
     return { availableVersion: release.asset.binaryVersion, availableTag: release.manifest.tag };
   }
 
@@ -212,8 +213,9 @@ function boundStatus(packageRoot: string): Promise<PackageState | null> {
 function rollbackTag(state: PackageState | null, current?: string | null): string | undefined {
   const version = current ?? state?.version;
 
-  return version ? state?.installedVersions.filter((tag) => compareProductVersions(tag.slice(1), version) < 0)
-    .sort((left, right) => compareProductVersions(right.slice(1), left.slice(1)))[0] : undefined;
+  return version ? state?.installedVersions
+    .filter((tag) => (compareHarnessVersions(tag.slice(1), version) ?? 0) < 0)
+    .sort((left, right) => compareHarnessVersions(right.slice(1), left.slice(1)) ?? 0)[0] : undefined;
 }
 
 /**
@@ -472,7 +474,7 @@ export async function prepareDeepSeekDistribution(
   const targetVersion = release?.manifest.tag.slice(1) ?? null;
 
   if (action === 'update' && fromVersion && targetVersion
-    && compareProductVersions(targetVersion, fromVersion) <= 0) {
+    && (compareHarnessVersions(targetVersion, fromVersion) ?? 0) <= 0) {
     throw failure('distribution_current', 'Уже установлен последний выпуск Harness');
   }
 

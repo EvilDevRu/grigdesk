@@ -47,6 +47,7 @@ type providerRecord struct {
 	Kind              string
 	ConnectionEnabled bool `json:"credentialConnection"`
 	Credentials       []credentialField
+	Distribution      struct{ InstalledVersion string }
 }
 
 // Один ответ описывает разные мастера доступа. Существующий контракт входа
@@ -63,6 +64,11 @@ func (p *providerRecord) UnmarshalJSON(data []byte) error {
 // Редактор общих настроек принимает только объявленные переключатели и числа.
 func (p providerRecord) card(values fields) provider {
 	card := p.provider
+	// Для общей поставки сравниваются версии пакета. Вложенный CLI имеет
+	// собственную версию, которую нельзя сопоставлять с доступным обновлением.
+	if card.Installed && p.Distribution.InstalledVersion != "" {
+		card.Version = p.Distribution.InstalledVersion
+	}
 	card.QuotaLogin = p.QuotaAccess.QuotaLogin(p.ID)
 	card.Connection = p.connection()
 	card.Settings = nil

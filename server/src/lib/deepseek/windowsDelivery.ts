@@ -5,7 +5,6 @@ import distribution from '../../../deepseek-distribution.json' with { type: 'jso
 import type { ProviderDistributionRequest } from '../../../../shared/chat/providersContracts.ts';
 import { DEEPSEEK_RELEASE_DOWNLOAD_ORIGIN } from '../../../../shared/node/deepSeekRelease.ts';
 import { downloadReleaseArtifact } from '../../../../shared/node/releaseArchive.ts';
-import { compareProductVersions } from '../../../../shared/runtime/productReleaseVersion.ts';
 import { applyEnvChanges, readEnvFile, updateEnvFile } from '../envFile.ts';
 import { parseGlmAccessMode } from '../glm/contract.ts';
 import type { DistributionEnvironment, DistributionPlan } from '../providerInstall/distributionPlan.ts';
@@ -15,7 +14,7 @@ import { probeDeepSeekBinary, probeDeepSeekBinaryCached } from './binaryProbe.ts
 import {
   canManageDeepSeekBinary, isWindowsHarnessPath, selectedDeepSeekBinary, type DeepSeekNpmBinding,
 } from './distribution.ts';
-import type { resolveHarnessRelease } from './distributionSource.ts';
+import { compareHarnessVersions, type resolveHarnessRelease } from './distributionSource.ts';
 import type { DeepSeekRuntimeConfig } from './runtimeProcess.ts';
 
 type GlmMode = 'api' | 'coding-plan';
@@ -80,7 +79,7 @@ export async function prepareWindowsHarness(input: WindowsHarnessInput,
   const targetVersion = release?.asset.binaryVersion ?? null;
 
   if (action === 'update' && fromVersion && targetVersion
-    && compareProductVersions(targetVersion, fromVersion) <= 0) {
+    && (compareHarnessVersions(targetVersion, fromVersion) ?? 0) <= 0) {
     throw new InstallEnvironmentError('distribution_current', 'Уже установлен последний выпуск Harness');
   }
 

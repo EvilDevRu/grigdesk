@@ -576,8 +576,9 @@ component Cell: Item {
         }
         DeskButton {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: conversation.labels.newChat
-            symbol: "plus"
+            text: conversation.desk.pendingChat ? conversation.labels.prefAgentLoading : conversation.labels.newChat
+            enabled: conversation.desk.connected && !conversation.desk.session.busy && !conversation.desk.pendingChat
+            symbol: conversation.desk.pendingChat ? "clock" : "plus"
             primary: true
             onClicked: conversation.desk.newChat()
         }

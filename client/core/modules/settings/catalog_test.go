@@ -116,6 +116,30 @@ func TestProviderControl(t *testing.T) {
 	expect(t, run(t, q, get(path, list), send("POST", path+"/agent/settings", payload, ack)), "")
 }
 
+// Версию общей поставки показывает только установленная карточка. После
+// удаления старое значение из привязки не подтверждает наличие программы.
+func TestDistributionVersions(t *testing.T) {
+	const list = `{"providers":[
+		{"id":"one","version":"0.2.3-alpha.2","installed":true,"distribution":{"installedVersion":"0.2.7-rc.3"}},
+		{"id":"two","installed":false,"distribution":{"installedVersion":"0.2.6"}},
+		{"id":"cli","installed":true,"version":"2.1.1"}]}`
+	q := Query{Kind: "read", Resource: "providers"}
+	for _, action := range []string{"", "check", "sync", "refresh"} {
+		q.Action = action
+		if Timeout(q) != 5*time.Minute {
+			t.Fatal("Слишком короткий срок загрузки каталога", action)
+		}
+	}
+
+	reply := run(t, q, get("/api/providers?refresh=1", list))
+	expect(t, reply, "")
+	cards := reply.Items.([]provider)
+	if len(cards) != 3 || cards[0].Version != "0.2.7-rc.3" || cards[1].Version != "" ||
+		cards[2].Version != "2.1.1" {
+		t.Fatal(cards)
+	}
+}
+
 // Ручная проверка не запускает установку и не вызывает принудительный опрос моделей.
 // Версии и разрешённые действия читаем из актуальной карточки после ответа реестра.
 func TestCheckProviderVersions(t *testing.T) {
@@ -286,7 +310,7 @@ func TestInstallationTimeout(t *testing.T) {
 		{Kind: "action", Resource: "installation", Target: "install", Action: "start"},
 		{Kind: "action", Resource: "installation", Target: "uninstall", Action: "prepare"},
 		{Kind: "action", Resource: "packages", Target: "install", Action: "prepare"},
-		{Kind: "read", Resource: "providers"},
+		{Kind: "write", Resource: "providers"},
 	} {
 		if got := Timeout(other); got != 45*time.Second {
 			t.Errorf("Срок изменился для %+v, получено %v", other, got)
