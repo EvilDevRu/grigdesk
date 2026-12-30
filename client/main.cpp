@@ -4,6 +4,23 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLocale>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+
+/**
+ * Под Wine цикл отрисовки D3D может замереть на первом кадре заставки.
+ * Выбираем растровый Qt Quick до создания приложения, сохраняя явный выбор пользователя.
+ */
+static void configureWineRendering() {
+    if (!qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND") || !qEnvironmentVariableIsEmpty("QSG_RHI_BACKEND")) {
+        return;
+    }
+    const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (ntdll && GetProcAddress(ntdll, "wine_get_version")) {
+        qputenv("QT_QUICK_BACKEND", "software");
+    }
+}
+#endif
 #ifdef GRIGDESK_DESKTOP
 #include <QApplication>
 using DesktopApplication = QApplication;
@@ -69,6 +86,9 @@ int main(int argc, char **argv) {
     if (argc == 2 && std::strcmp(argv[1], "--grigdesk-release-probe") == 0) {
         return releaseProbe(argc, argv);
     }
+#endif
+#ifdef Q_OS_WIN
+    configureWineRendering();
 #endif
     DesktopApplication app(argc, argv);
     app.setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));

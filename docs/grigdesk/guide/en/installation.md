@@ -27,6 +27,9 @@ to your trusted certificates.
   Open the image and run **Install GrigDesk**. The app is installed in
   `~/Applications/GrigDesk`. Keep the app and the `backend` directory together.
 
+When testing the Windows build in Wine, the window uses software rendering by default.
+If the splash screen freezes, check for a manual Qt rendering override.
+
 Both installers offer three modes.
 
 - **Local** is the default. Open **GrigDesk**. The client starts the bundled server
