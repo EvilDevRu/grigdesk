@@ -3,6 +3,7 @@
 from hashlib import sha256
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 from backend import runtime, runtime_pin
 from package import attach_image
-from provision import select_mac_drivers
+from provision import provide_go_modules, select_mac_drivers
 from verify import check_manifest, verify
 
 
@@ -63,6 +64,54 @@ class DesktopPackageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(self.root, mode, self.root / "home")
             self.assertFalse((self.root / "home").exists())
+
+    @patch("provision.sys.stderr", new_callable=StringIO)
+    @patch("provision.time.sleep")
+    @patch("provision.subprocess.run")
+    def test_provide_go_modules(self, execute, pause, messages):
+        """После тайм-аута DNS повторяем загрузку в ту же папку.
+        Проверка и следующие шаги сборки работают без сети для модулей.
+        """
+        cache = self.root / "go modules"
+        environment = self.root / "github-env"
+        timeout = "dial tcp: lookup proxy.golang.org: i/o timeout"
+        success = subprocess.CompletedProcess("go", 0, stderr="")
+        execute.side_effect = [subprocess.CompletedProcess("go", 1, stderr=timeout), success, success]
+        with patch.dict(os.environ, {"GITHUB_ENV": str(environment)}):
+            provide_go_modules(cache)
+        self.assertIn(timeout, messages.getvalue())
+        pause.assert_called_once_with(2)
+        self.assertEqual([call.args[0] for call in execute.call_args_list],
+                         [["go", "mod", "download"]] * 2 + [["go", "mod", "verify"]])
+        for call in execute.call_args_list:
+            self.assertEqual(call.kwargs["env"]["GOMODCACHE"], str(cache))
+        self.assertTrue(execute.call_args.kwargs["check"])
+        self.assertEqual(execute.call_args.kwargs["env"]["GOPROXY"], "off")
+        self.assertEqual(environment.read_text(encoding="utf-8").splitlines(),
+                         [f"GOMODCACHE={cache}", "GOPROXY=off"])
+
+    @patch("provision.sys.stderr", new_callable=StringIO)
+    @patch("provision.time.sleep")
+    @patch("provision.subprocess.run")
+    def test_reject_unverified_modules(self, execute, pause, messages):
+        """Непроверенный кэш не передаётся шагам с сертификатами.
+        У сетевых ошибок есть предел, ошибка контрольной суммы окончательна.
+        """
+        environment = self.root / "github-env"
+        with patch.dict(os.environ, {"GITHUB_ENV": str(environment)}):
+            for reason, attempts in (("checksum mismatch\ni/o timeout", 1), ("unknown revision", 1),
+                                     ("i/o timeout", 4)):
+                execute.reset_mock()
+                execute.return_value = subprocess.CompletedProcess("go", 1, stderr=reason)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    provide_go_modules(self.root)
+                self.assertEqual(execute.call_count, attempts)
+                self.assertIn(reason, messages.getvalue())
+            self.assertEqual([call.args[0] for call in pause.call_args_list], [2, 5, 10])
+            execute.side_effect = [subprocess.CompletedProcess("go", 0), subprocess.CalledProcessError(1, "go")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                provide_go_modules(self.root)
+            self.assertFalse(environment.exists())
 
     def test_select_mac_drivers(self):
         """Для SQLite достаточно библиотек самого Qt. Драйверы сторонних СУБД

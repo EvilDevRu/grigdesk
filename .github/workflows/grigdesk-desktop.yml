@@ -79,7 +79,13 @@ jobs:
             python3 tools/desktop/provision.py
           fi
           npm --prefix server ci --no-fund --no-audit
+      - name: Проверка Go без скачивания модулей
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GOPROXY" == off && -n "$GOMODCACHE" ]]
           go test ./client/core/platform/desktop
+          git diff --exit-code -- go.mod go.sum
       - name: Сертификат Windows
         if: inputs.signed && runner.os == 'Windows'
         shell: pwsh

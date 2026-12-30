@@ -228,7 +228,13 @@ test('RW-DESKTOP собирает три нативные цели на том �
   const doc = yaml.parse(source);
   const job = doc.jobs.desktop;
   const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+  const provision = job.steps.findIndex((step) => step.run?.includes('tools/desktop/provision.py'));
+  const offline = job.steps.findIndex((step) => step.run?.includes('go test ./client/core/platform/desktop'));
+  const signing = job.steps.findIndex((step) => step.name === 'Сертификат Windows');
 
+  assert.ok(provision > 0 && provision < offline && offline < signing);
+  assert.match(job.steps[offline].run, /"\$GOPROXY" == off && -n "\$GOMODCACHE"/u);
+  assert.match(job.steps[offline].run, /git diff --exit-code -- go[.]mod go[.]sum/u);
   assert.deepEqual(doc.permissions, { contents: 'read' });
   assert.equal(doc.on.workflow_dispatch.inputs.signed.default, false);
   assert.equal(doc.on.workflow_call.inputs.signed.default, false);
