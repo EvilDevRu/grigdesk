@@ -17,7 +17,7 @@ test('RW-1: workflow релиза запускается вручную, соб�
   assert.doesNotMatch(text, /^  push:/m);
   assert.match(await fs.readFile(path.join(repository, 'tools/releaseRecipe.json'), 'utf8'),
     /help-guide\.test\.mts/u);
-  assert.match(text, /group: grigdesk-release\s*\n/);
+  assert.ok(text.includes("format('grigdesk-rehearsal-{0}', github.sha) || 'grigdesk-release'"));
   assert.match(text, /server\/build\/node-runtime\.json/u);
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-server,prepare-build,server'));
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-qt,prepare-build,qt'));
@@ -75,7 +75,7 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   const inputs = workflow.on.workflow_dispatch.inputs;
   const { plan, server, qt, build, verify, publish } = workflow.jobs;
 
-  assert.deepEqual(inputs.channel.options, ['release', 'dev']);
+  assert.deepEqual(inputs.channel.options, ['release', 'dev', 'rehearsal']);
   assert.deepEqual(inputs.test_mode.options, ['full', 'skip']);
   assert.equal(inputs.test_mode.default, 'full');
   assert.equal(inputs.publish.default, false);
@@ -89,13 +89,16 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   const uploadStep = build.steps.findIndex((step) => step.id === 'artifacts');
 
   assert.ok(debStep >= 0 && debStep < zipStep && zipStep < uploadStep);
-  assert.equal(build.steps[zipStep].if, "$" + "{{ inputs.channel == 'release' }}");
+  assert.equal(build.steps[zipStep].if, "$" + "{{ inputs.channel != 'dev' }}");
   assert.equal(build.steps[zipStep].run, 'node tools/linuxOfflinePackage.mts release-artifacts');
 
   const proofUpload = verify.steps.find((step) => step.id === 'proof_upload');
 
   assert.equal(verify.outputs?.proof_artifact_id, '${{ steps.proof_upload.outputs.artifact-id }}');
-  assert.equal(proofUpload.with.path, 'release-artifacts/verified-proof.json');
+  assert.deepEqual(proofUpload.with.path.trim().split('\n'), [
+    'release-artifacts/verified-proof.json',
+    'release-artifacts/qt-transition.json',
+  ]);
 
   assert.deepEqual(verify.needs, ['plan', 'build']);
   assert.deepEqual(publish.needs, ['plan', 'build', 'verify']);
@@ -173,11 +176,30 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   assert.ok(runtimeStep >= 0 && runtimeStep < checkStep);
   assert.ok(verify.steps[runtimeStep].run.includes(qtPreparation));
 
+  const transition = verify.steps.findIndex((step) => step.run?.includes('runQtTransition.mts'));
+  const keyInstall = verify.steps.findIndex((step) => step.run?.includes('rehearsalKey.mts install'));
+
+  assert.ok(runtimeStep < transition && transition < keyInstall && keyInstall < checkStep);
+  assert.equal(verify.steps[transition].if, "needs.plan.outputs.platforms == 'stable-all'");
+  assert.equal(verify.steps[transition].env.LINUX_BUILD_ARTIFACT_ID,
+    '${{ needs.build.outputs.artifact_id }}');
+  assert.equal(verify.steps[transition].env.NODE_TEST_MAX_RSS_MB, '4096');
+  assert.equal(verify.steps[transition].run.trim(),
+    'bash tests/run-node-tests-safe.sh tools/ci/runQtTransition.mts');
+
+  const preview = verify.steps.find((step) => step.run?.includes('tools/release-publish.mts'));
+
+  assert.equal(preview.if, "inputs.channel == 'rehearsal'");
+  assert.match(preview.run, /--dry-run/u);
+  assert.deepEqual(preview.env, { RELEASE_SITE_PUBLIC_ORIGIN: 'https://rehearsal.invalid' });
+
   const provisioningQt = await fs.readFile(path.join(repository, qtPreparation), 'utf8');
 
   assert.match(provisioningQt, /prepare-appimage-runtime\.sh/u);
   assert.match(provisioningQt, /linux_gcc_arm64/u);
   assert.match(provisioningQt, /qtRuntimePackages/u);
+  assert.match(provisioningQt, /\bfonts-noto-core\b/u);
+  assert.match(provisioningQt, /\blibpipewire-0\.3-0t64\b/u);
   assert.match(provisioningQt, /--modules qtmultimedia/u);
   assert.match(localBundle, /prepare-appimage-runtime\.sh/u);
   assert.match(localBundle, /grigdesk-qt/u);
@@ -209,10 +231,18 @@ test('RW-DESKTOP собирает три нативные цели на том �
   const doc = yaml.parse(source);
   const job = doc.jobs.desktop;
   const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+  const provision = job.steps.findIndex((step) => step.run?.includes('tools/desktop/provision.py'));
+  const offline = job.steps.findIndex((step) => step.run?.includes('go test ./client/core/platform/desktop'));
+  const signing = job.steps.findIndex((step) => step.name === 'Сертификат Windows');
 
+  assert.ok(provision > 0 && provision < offline && offline < signing);
+  assert.match(job.steps[offline].run, /"\$GOPROXY" == off && -n "\$GOMODCACHE"/u);
+  assert.match(job.steps[offline].run, /git diff --exit-code -- go[.]mod go[.]sum/u);
   assert.deepEqual(doc.permissions, { contents: 'read' });
   assert.equal(doc.on.workflow_dispatch.inputs.signed.default, false);
   assert.equal(doc.on.workflow_call.inputs.signed.default, false);
+  assert.equal(doc.on.workflow_call.inputs.rehearsal.default, false);
+  assert.match(doc.jobs.authenticode.steps.at(-1).run, /osslsigncode verify -CAfile rehearsal.pem/u);
   assert.equal(checkout.with.ref, '$' + '{{ github.sha }}');
   assert.equal(checkout.with['persist-credentials'], false);
   assert.deepEqual(job.strategy.matrix.include, [
@@ -262,6 +292,154 @@ test('RW-PLATFORMS: переключатели задают сборку и во
   assert.deepEqual(doc.jobs.build.needs, ['plan', 'server', 'qt']);
   assert.deepEqual(doc.jobs.verify.needs, ['plan', 'build']);
   assert.match(doc.jobs.publish.if, /inputs.channel == 'dev'/u);
+});
+
+test('RW-QT-PID: сторож остаётся снаружи, отказ изоляции останавливает переход', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qt observer '));
+  const argv = path.join(root, 'args');
+  const legacy = path.join(root, 'legacy-linux');
+  const output = path.join(repository, 'release-artifacts');
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'bwrap'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS"\nexit 47\n',
+    { mode: 0o700 });
+
+  const result = spawnSync(process.execPath, ['tools/ci/runQtTransition.mts'], {
+    cwd: repository,
+    env: {
+      PATH: root,
+      ARGS: argv,
+      TMPDIR: root,
+      RUNNER_TEMP: root,
+    },
+    encoding: 'utf8',
+    timeout: 15_000,
+  });
+
+  assert.equal(result.status, 47, result.stderr);
+
+  const args = (await fs.readFile(argv, 'utf8')).trimEnd().split('\n');
+  const work = args[args.indexOf('TMPDIR') + 1];
+
+  assert.equal(path.dirname(work), root);
+  assert.deepEqual(args, [
+    '--unshare-pid', '--unshare-net', '--die-with-parent',
+    '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+    '--bind', work, work, '--setenv', 'TMPDIR', work,
+    '--bind', legacy, legacy, '--bind', output, output,
+    '--', process.execPath, path.join(repository, 'tools/ci/verifyQtTransition.mts'), output, legacy,
+  ]);
+  await assert.rejects(fs.lstat(work), { code: 'ENOENT' });
+});
+
+test('RW-REHEARSAL: полный прогон в отдельной ветке без ключей выпуска и публикации', async (t) => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+  const read = async (name) => {
+    const file = path.join(repository, '.github/workflows/grigdesk-' + name + '.yml');
+
+    return yaml.parse(await fs.readFile(file, 'utf8')).jobs;
+  };
+  const jobs = await read('release');
+  const native = await read('stable-native');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'rehearsal-'));
+  const output = path.join(directory, 'plan');
+  const env = {
+    CHANNEL: 'rehearsal',
+    GITHUB_REF: 'refs/heads/ci/rehearse-all',
+    GITHUB_OUTPUT: output,
+    BUILD_LINUX: 'true',
+    BUILD_LINUX_ARM64: 'true',
+    BUILD_ANDROID: 'true',
+    DESKTOP: 'true',
+    PUBLISH: 'false',
+    TEST_MODE: 'full',
+  };
+  const select = (patch) => spawnSync('/bin/bash', ['-e', '-c', jobs.plan.steps[0].run], {
+    env: { ...env, ...patch },
+  });
+
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  assert.equal(select({}).status, 0);
+
+  for (const patch of [
+    { GITHUB_REF: 'refs/heads/main' },
+    { GITHUB_REF: 'refs/heads/dev' },
+    { PUBLISH: 'true' },
+    { TEST_MODE: 'skip' },
+    { REUSE: '4' },
+    { SKIP_REASON: 'test' },
+    { BUILD_LINUX: 'false' },
+    { BUILD_LINUX_ARM64: 'false' },
+    { BUILD_ANDROID: 'false' },
+    { DESKTOP: 'false' },
+  ]) {
+    assert.notEqual(select(patch).status, 0);
+  }
+
+  assert.equal(await fs.readFile(output, 'utf8'), 'platforms=stable-all\n');
+
+  const desktop = {
+    BUILD_LINUX: 'false',
+    BUILD_LINUX_ARM64: 'false',
+    BUILD_ANDROID: 'false',
+  };
+
+  assert.equal(select(desktop).status, 0);
+  assert.notEqual(select({ ...desktop, PUBLISH: 'true' }).status, 0);
+  assert.match(await fs.readFile(output, 'utf8'), /platforms=desktop\n$/u);
+  assert.equal(jobs.plan.steps.find((s) => s.id === 'checks').if,
+    "steps.accepted.outputs.platforms != 'desktop'");
+  assert.match(jobs.desktop.with.rehearsal, /inputs\.channel == 'rehearsal'/u);
+  assert.match(jobs.publish.if, /inputs\.channel == 'dev'/u);
+  assert.equal(jobs.build.steps.find((s) => s.env?.SIGNING_KEY).if, "inputs.channel != 'rehearsal'");
+  assert.equal(jobs.build.steps.find((s) => s.id === 'test_key').if, "inputs.channel == 'rehearsal'");
+  assert.match(native.sign_android.if, /!inputs\.rehearsal/u);
+  assert.match(native.sign_test.if, /&& inputs\.rehearsal/u);
+  assert.doesNotMatch(JSON.stringify(native.sign_test), /secrets\.|environment|contents: write/u);
+  assert.match(native.verify.if, /needs\.sign_test\.result == 'success' && inputs\.rehearsal/u);
+  assert.match(jobs.stable_assets.steps.find((s) => s.id === 'proof').with.name, /'rehearsal'/u);
+});
+
+test('RW-APK-BOOT: чистый эмулятор получает проверенный APK только в репетиции', async () => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+  const source = path.join(repository, '.github/workflows/grigdesk-stable-native.yml');
+  const steps = yaml.parse(await fs.readFile(source, 'utf8')).jobs.verify.steps;
+  const native = steps.findIndex((step) => step.run?.includes('verifyStableNative.mts'));
+  const launch = steps.findIndex((step) => step.run?.includes('rehearse-android.sh'));
+  const screen = steps.findIndex((step) => step.with?.name?.includes('rehearsal-android-screen'));
+  const proof = steps.findIndex((step) => step.id === 'proof');
+
+  assert.ok(native >= 0 && native < launch && launch < screen && screen < proof);
+  assert.equal(steps[launch].if, "inputs.rehearsal && inputs.target == 'android'");
+  assert.equal(steps[screen].if, steps[launch].if);
+  assert.equal(steps[screen].with.path, 'android-launch.png');
+  assert.equal(steps[screen].with['retention-days'], 3);
+
+  const script = await fs.readFile(path.join(repository, 'tools/ci/rehearse-android.sh'), 'utf8');
+
+  assert.match(script, /launchable-activity: name=/u);
+  assert.match(script, /android\.intent\.category\.LAUNCHER -n "\$package\/\$activity"/u);
+  assert.doesNotMatch(script, /android\.intent\.category\.LAUNCHER -p/u);
+
+  for (const [runner, ref] of [
+    ['github-hosted', 'refs/heads/main'],
+    ['github-hosted', 'refs/heads/dev'],
+    ['self-hosted', 'refs/heads/ci/rehearse-all'],
+  ]) {
+    const result = spawnSync('bash', ['tools/ci/rehearse-android.sh'], {
+      cwd: repository,
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_ENVIRONMENT: runner,
+        GITHUB_REF: ref,
+      },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /android_rehearsal_requires_test_runner/u);
+  }
 });
 
 test('RELEASE-WORKFLOW-PIPELINE: тестовые и сборочные job-ы идут общим рецептом', async () => {
@@ -321,7 +499,11 @@ test('PROMOTE-WORKFLOW: продвижение не собирает и не п�
   assert.equal(doc.jobs.promote.steps[0].with.ref, '${{ inputs.commit }}');
 
   const publish = doc.jobs.promote.steps.find((step) => step.name === 'Публикация');
+  const native = doc.jobs.promote.steps.find((step) => step.run?.includes('verifyGoReleaseEvidence.mts'));
 
+  assert.ok(steps.indexOf(native.name) < steps.indexOf('Ключ сайта'));
+  assert.equal(native.env.GRIGDESK_STABLE_PROOF_DIR, publish.env.GRIGDESK_STABLE_PROOF_DIR);
+  assert.match(native.env.GRIGDESK_STABLE_PROOF_DIR, /stable-promotion-proof/u);
   assert.equal(publish.if, '${{ inputs.publish }}');
   assert.ok(workflow.includes('repos/${GITHUB_REPOSITORY}/actions/runs/'));
   assert.ok(workflow.includes('--artifact-id'));
@@ -533,6 +715,8 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   const nativeTargets = {
     linux_arm64_verify: ['linux-arm64', 'ubuntu-24.04-arm'],
     android_verify: ['android', 'ubuntu-24.04'],
+    linux_arm64_rehearsal: ['linux-arm64', 'ubuntu-24.04-arm'],
+    android_rehearsal: ['android', 'ubuntu-24.04'],
   };
 
   assert.ok(stable);
@@ -557,16 +741,19 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   for (const [name, [target, runner]] of Object.entries(nativeTargets)) {
     assert.equal(jobs[name].with.target, target);
     assert.equal(jobs[name].with.runner, runner);
-    assert.ok(ids.some((id) => id.includes(`needs.${name}.outputs.artifact_id`)));
+    assert.ok(stable.env.STABLE_NATIVE_ARTIFACTS.includes(`needs.${name}.outputs.artifact_id`));
+    assert.ok(stable.env.STABLE_NATIVE_ARTIFACTS.includes(`needs.${name}.outputs.proof_sha256`));
   }
 
+  assert.ok(ids.some((id) => id.includes("fromJSON(env.STABLE_NATIVE_ARTIFACTS)['linux-arm64'].id")));
+  assert.ok(ids.some((id) => id.includes('fromJSON(env.STABLE_NATIVE_ARTIFACTS).android.id')));
   assert.match(jobs.build.if, /stable-all/u);
   assert.match(jobs.verify.if, /stable-all/u);
 
   const native = yaml.parse(await fs.readFile(
     path.join(repository, '.github/workflows/grigdesk-stable-native.yml'), 'utf8'));
 
-  assert.deepEqual(native.jobs.verify.needs, ['build', 'sign_android']);
+  assert.deepEqual(native.jobs.verify.needs, ['build', 'sign_android', 'sign_test']);
   assert.doesNotMatch(JSON.stringify(native.jobs.verify), /secrets\./u);
   assert.match(JSON.stringify(native.jobs.build), /buildStableNative\.mts/u);
   assert.match(JSON.stringify(native.jobs.verify), /verifyStableNative\.mts/u);
@@ -578,7 +765,7 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   assert.equal(buildDownload.with['artifact-ids'], '${{ env.BUILD_ARTIFACT_ID }}');
   assert.match(native.jobs.verify.env.BUILD_ARTIFACT_ID, /linux-arm64.*needs.build.outputs.artifact_id/u);
   assert.match(native.jobs.verify.env.BUILD_ARTIFACT_ID, /needs.sign_android.outputs.artifact_id/u);
-  assert.match(bundle.with.name, /^grigdesk-stable-downloads-/u);
+  assert.match(bundle.with.name, /'rehearsal' \|\| 'stable' \}\}-downloads-/u);
   assert.equal(proof.with.path, 'stable-downloads/stable-assets-proof.json');
 
   const selection = jobs.plan.steps.find((step) => step.id === 'accepted');
@@ -627,6 +814,43 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   }
 });
 
+test('RW-NATIVE-KEYS: main передаёт только ключи своей цели, у репетиции нет секретов', async () => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+  const read = async (name) => yaml.parse(await fs.readFile(
+    path.join(repository, `.github/workflows/grigdesk-${name}.yml`), 'utf8'));
+  const { jobs } = await read('release');
+  const native = await read('stable-native');
+  const keys = {
+    linux_arm64: ['RELEASE_SIGNING_KEY'],
+    android: ['QT_KEYSTORE_BASE64', 'QT_STORE_PASSWORD', 'QT_KEY_PASSWORD'],
+  };
+
+  assert.deepEqual(Object.keys(native.on.workflow_call.secrets), Object.values(keys).flat());
+  assert.equal(native.on.workflow_call.inputs.rehearsal.default, false);
+
+  for (const [platform, expected] of Object.entries(keys)) {
+    const release = jobs[platform + '_verify'];
+    const testJob = jobs[platform + '_rehearsal'];
+
+    assert.deepEqual(release.needs, ['plan', 'server', 'qt']);
+    assert.ok(release.if.includes(
+      "success() && inputs.channel == 'release' && github.ref == 'refs/heads/main'"));
+    assert.equal(release.with.rehearsal, undefined);
+    assert.deepEqual(Object.keys(release.secrets), expected);
+
+    for (const key of expected) {
+      assert.equal(release.secrets[key], '${{ secrets.' + key + ' }}');
+      assert.equal(native.on.workflow_call.secrets[key].required, false);
+    }
+
+    assert.equal(testJob.needs, 'plan');
+    assert.equal(testJob.if, "inputs.channel == 'rehearsal' && needs.plan.outputs.platforms == 'stable-all'");
+    assert.equal(testJob.uses, release.uses);
+    assert.deepEqual(testJob.with, { ...release.with, rehearsal: true });
+    assert.doesNotMatch(JSON.stringify(testJob), /secrets|inherit/u);
+  }
+});
+
 test('RW-APK: компиляция, подпись и приёмка Android разделены по раннерам и правам', async () => {
   const yaml = await import('../../server/node_modules/yaml/dist/index.js');
   const readWorkflow = async (name) => {
@@ -645,7 +869,8 @@ test('RW-APK: компиляция, подпись и приёмка Android р�
   assert.equal(full.jobs.plan.steps.find((step) => step.id === 'stable_plan').env.QT_CERT_SHA256, pin);
   assert.ok(full.jobs.stable_assets.steps.some((step) => step.env?.QT_CERT_SHA256 === pin));
   assert.ok(build.steps.some((step) => step.run?.includes('runner.sh build stable')));
-  assert.equal(linuxBuild.if, "inputs.target == 'linux-arm64'");
+  assert.equal(linuxBuild.if, "inputs.target == 'linux-arm64' && !inputs.rehearsal && "
+    + "github.ref == 'refs/heads/main'");
   assert.doesNotMatch(JSON.stringify(build), /secrets\.QT_|sign-ci/u);
   assert.equal(sign.needs, 'build');
   assert.equal(sign.environment, 'qt-android-signing');

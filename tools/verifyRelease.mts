@@ -217,6 +217,11 @@ export async function verifyBuiltRelease(directory: string, expectedCommit: stri
   }
 
   const proof = {
+    source: {
+      runId: process.env.GRIGDESK_GO_SOURCE_RUN_ID,
+      attempt: process.env.GRIGDESK_GO_SOURCE_ATTEMPT,
+      artifactId: process.env.GRIGDESK_GO_LINUX_ARTIFACT_ID,
+    },
     channel: index.channel,
     version: index.latest.payload.version,
     commit: index.latest.payload.commit,

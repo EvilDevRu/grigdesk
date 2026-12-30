@@ -80,6 +80,10 @@ isolate_test_file "$TESTS_ROOT/server/chat-list-benchmark.test.mjs" 2048 benchma
 isolate_test_file "$TESTS_ROOT/server/deepseek-runtime-rollback.test.js" 1024 harness-rollback "$@"
 isolate_test_file "$TESTS_ROOT/server/deepseek-factory-settings.test.js" 1024 harness-factory "$@"
 isolate_test_file "$TESTS_ROOT/deepseek/suite-wiring.test.mts" 768 suite-wiring "$@"
+# Время цветовых отметок сверяется с кадрами записи с точностью до 100 мс.
+# Каждая проверка получает отдельную группу без соседнего браузера или кодировщика.
+isolate_test_file "$TESTS_ROOT/server/showcase-record-timing.test.js" 1024 showcase-timing "$@"
+isolate_test_file "$TESTS_ROOT/server/showcase-record-worker.test.js" 1024 showcase-worker "$@"
 
 HEAP_MB="${NODE_TEST_HEAP_MB:-1024}"
 MAX_RSS_MB="${NODE_TEST_MAX_RSS_MB:-2048}"

@@ -468,9 +468,14 @@ if [ "$migrate" = 1 ] && [ "$yes" = 0 ]; then
   expected_current_sha=$actual_current
   if [ ! -f "$root/update/go-cutover.json" ]; then
     printf 'GrigDesk → %s · %s · %s\n' "$release_version" "$mode" "$root" >&3
-    sed -n 's/.*"desktop"[[:space:]]*:[[:space:]]*"generations\/\([0-9.dev-]*\)\/desktop".*/desktop \1/p;
-      s/.*"server"[[:space:]]*:[[:space:]]*"generations\/\([0-9.dev-]*\)\/server".*/server \1/p' \
-      "$root/current.json" >&3
+    # В current.json версии 0.2.0 оба пути могут находиться на одной строке.
+    # Восстанавливаем её перед поиском сервера после подстановки версии клиента.
+    sed -n '
+      h
+      s/.*"desktop"[[:space:]]*:[[:space:]]*"generations\/\([0-9.dev-]*\)\/desktop".*/desktop \1/p
+      g
+      s/.*"server"[[:space:]]*:[[:space:]]*"generations\/\([0-9.dev-]*\)\/server".*/server \1/p
+    ' "$root/current.json" >&3
     message migrateConfirm >&3
     printf ' ' >&3
     IFS= read -r answer <&3 || die invalid

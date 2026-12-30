@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { androidNative } from './androidNative.mts';
 import { buildUnixNative, unixStableInputs } from './linuxNative.mts';
+import { isRehearsalRef } from '../release-identity.mts';
 
 const [target, planFile, output, ...extra] = process.argv.slice(2);
 
@@ -33,12 +34,18 @@ async function unixKeyFile(): Promise<string> {
 
 if (target === 'linux-arm64') {
   const input = await unixStableInputs(target, planFile);
-  const keyFile = await unixKeyFile();
+  const rehearsal = isRehearsalRef(process.env.GITHUB_REF ?? '');
+  const keyFile = rehearsal
+    ? path.join(process.env.RUNNER_TEMP!, 'release-signing.pem') : await unixKeyFile();
 
   try {
     await buildUnixNative(input.target, input.plan, path.resolve(output), keyFile);
   } finally {
-    await fs.rm(path.dirname(keyFile), { recursive: true, force: true });
+    if (rehearsal) {
+      await fs.unlink(keyFile);
+    } else {
+      await fs.rm(path.dirname(keyFile), { recursive: true, force: true });
+    }
   }
 } else if (target === 'android') {
   await androidNative(planFile, path.resolve(output), { stage: 'build' });

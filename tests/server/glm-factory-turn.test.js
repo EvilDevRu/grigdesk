@@ -416,6 +416,7 @@ test('SB10: обычный чат сохраняет политику grigdesk-w
     ssh: true,
     db: true,
     strictDb: false,
+    askBeforeChanges: true,
     search: false,
     image: false,
     planning: true,

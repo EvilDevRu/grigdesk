@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 
 import { sha256File } from '../../shared/node/hash.ts';
 import { assertRestored, startPty } from '../cli/helpers/pty.mts';
-import { createSandbox } from '../cli/helpers/sandbox.mts';
+import { completed, createSandbox } from '../cli/helpers/sandbox.mts';
 import { publishDistributionOutput } from '../../tools/distributionOutput.mts';
 
 const execute = promisify(execFile);
@@ -39,8 +39,9 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
     filter: (source) => !generated.includes(source) && !source.split(path.sep).includes('node_modules'),
   });
 
-  // Отпечаток рецепта читает версии Go и правила сборки окна из снимка источника.
-  for (const name of ['go.mod', 'go.sum', 'tests/run-go-utilities.sh',
+  // Отпечаток рецепта читает из снимка источника версии Go, оба сценария
+  // запуска тестов и правила сборки окна до выполнения пробных команд.
+  for (const name of ['go.mod', 'go.sum', 'tests/run-go-utilities.sh', 'tests/run-node-tests-safe.sh',
     'client/CMakeLists.txt', 'client/terminal/Terminal.cmake']) {
     await fs.mkdir(path.dirname(path.join(box.root, name)), { recursive: true });
     await fs.copyFile(path.join(repository, name), path.join(box.root, name));
@@ -140,12 +141,17 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
 
   // Go-ctl наследует PATH сборки; dist-сборке нужен Go 1.27.4 для resolveReleaseGoDirectory.
   const goRoot = (await execute('go', ['env', 'GOROOT'])).stdout.trim();
-  const result = await box.run(['dist', 'build'], {
+
+  // В обоих запусках до tests-a нужно распаковать настоящий Node и npm.
+  // При параллельной сборке ограничиваем время целого этапа отдельно от обычных команд CLI.
+  const buildTimeoutMs = 60_000;
+  const build = box.spawn(['dist', 'build'], {
     GRIGDESK_ARTIFACTS_DIR: artifacts,
     GRIGDESK_DIST_RUN_DIR: path.join(box.home, 'runs'),
     GRIGDESK_DIST_NODE_CACHE: cache,
     PATH: `${path.join(goRoot, 'bin')}:${box.environment.PATH}`,
   });
+  const result = await completed(build, buildTimeoutMs);
 
   assert.equal(result.code, 1, result.stderr);
   assert.match(result.stderr, /Проверочная ошибка стадии/u);
@@ -202,7 +208,7 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
   });
 
   await session.wait(/░+ 0%  Снимок исходников/u);
-  await session.wait(/\d+%  Сервер · tests-a(?: · \d+s)?  › Проверочная ошибка стадии/u, 12_000);
+  await session.wait(/\d+%  Сервер · tests-a(?: · \d+s)?  › Проверочная ошибка стадии/u, buildTimeoutMs);
 
   const terminalResult = await session.done;
   const terminalFolders = await fs.readdir(terminalArtifacts);

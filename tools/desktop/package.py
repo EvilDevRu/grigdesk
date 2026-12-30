@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from backend import ROOT, sign_mac, stage, target
 from verify import verify
@@ -63,6 +64,8 @@ def build_qt(work, qt):
     os.environ["PATH"] = str(qt / "bin") + os.pathsep + os.environ["PATH"]
     args = ["cmake", "-S", ROOT / "client", "-B", build, "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_PREFIX_PATH={qt}", "-DGRIGDESK_KSYNTAX=OFF"]
+    if "GRIGDESK_RELEASE_VERSION" in os.environ:
+        args.append("-DGRIGDESK_DESKTOP_VERSION=" + os.environ["GRIGDESK_RELEASE_VERSION"])
     if sys.platform == "win32":
         args.extend(["-DCMAKE_C_COMPILER=gcc", "-DCMAKE_CXX_COMPILER=g++"])
     else:
@@ -72,7 +75,7 @@ def build_qt(work, qt):
     return build
 
 
-def sign_windows(file):
+def sign_windows(file, rehearsal):
     """Подписываем приложение и установщик сертификатом издателя из личного хранилища.
     На проверку подписи передаётся готовый файл, без повторной сборки.
     """
@@ -81,9 +84,10 @@ def sign_windows(file):
         raise ValueError("Сертификат Windows не выбран")
     kit = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
     tool = sorted(kit.glob("10.*/x64/signtool.exe"))[-1]
-    run(tool, "sign", "/sha1", store, "/fd", "SHA256", "/td", "SHA256",
-        "/tr", "http://timestamp.digicert.com", file)
-    run(tool, "verify", "/pa", file)
+    timestamp = [] if rehearsal else ["/td", "SHA256", "/tr", "http://timestamp.digicert.com"]
+    run(tool, "sign", "/sha1", store, "/fd", "SHA256", *timestamp, file)
+    if not rehearsal:
+        run(tool, "verify", "/pa", file)
 
 
 def verify_windows_maintenance(installer, work):
@@ -109,7 +113,7 @@ def verify_windows_maintenance(installer, work):
         raise ValueError("Ошибка удаления программы по журналу Inno Setup")
 
 
-def windows(work, qt, build, output, version, signed):
+def windows(work, qt, build, output, version, signed, rehearsal):
     """Inno Setup собирает один EXE с тремя вариантами установки.
     Проверяем каждую комбинацию в собственной папке без запуска из меню.
     """
@@ -121,16 +125,18 @@ def windows(work, qt, build, output, version, signed):
     shutil.copyfile(build / library.name, library)
     run(qt / "bin/windeployqt.exe", "--qmldir", ROOT / "client/ui", "--release",
         "--include-plugins", "qoffscreen", "--no-translations", "--compiler-runtime", exe)
-    if signed:
-        sign_windows(library)
-        sign_windows(exe)
+    if signed or rehearsal:
+        sign_windows(library, rehearsal)
+        sign_windows(exe, rehearsal)
     compiler = shutil.which("ISCC.exe") or "ISCC.exe"
     windows_messages(work)
     run(compiler, "/Qp", f"/DStage={work}", f"/DOutput={output}", f"/DVersion={version}",
         HERE / "windows.iss")
     installer = output / f"GrigDesk-{version}-windows-x64-Setup.exe"
-    if signed:
-        sign_windows(installer)
+    if signed or rehearsal:
+        sign_windows(installer, rehearsal)
+    if rehearsal:
+        shutil.copyfile(Path(os.environ["RUNNER_TEMP"]) / "rehearsal.pem", output / "rehearsal.pem")
     for mode in MODES:
         folder = work / ("install " + mode)
         run(installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-",
@@ -200,7 +206,56 @@ def make_installer(work, bundle, version, identity):
     return image
 
 
-def mac(work, qt, build, output, version, identity):
+def file_sha256(path):
+    """Установщики занимают сотни мегабайт. Читаем одинаковыми порциями
+    и исходный образ, и копию для подключения, и файл итогового отчёта.
+    """
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def copy_image(installer, work, expected):
+    """При занятости файла создаём независимую копию в каталоге проверки.
+    Перед подключением сравниваем записанные на диск байты с подписанным DMG.
+    """
+    with tempfile.NamedTemporaryFile(dir=work, suffix=".dmg", delete=False) as dst:
+        with installer.open("rb") as src:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        dst.flush()
+        os.fsync(dst.fileno())
+        copy = Path(dst.name)
+    if file_sha256(copy) != expected:
+        raise ValueError("Копия DMG отличается от установщика")
+    return copy
+
+
+def attach_image(installer, mount):
+    """Повторяем только явный временный отказ до появления точки монтирования.
+    Каждый раз требуем от hdiutil проверки образа и подключения только для чтения.
+    """
+    command = ["hdiutil", "attach", "-verify", "-readonly", "-nobrowse", "-mountpoint", mount]
+    busy = "hdiutil: attach failed - Resource temporarily unavailable"
+    expected = file_sha256(installer)
+    image = installer
+    for attempt, delay in enumerate((1, 2, 4, 8, 15, 30, 0)):
+        result = subprocess.run([*command, image], env={**os.environ, "LC_ALL": "C"},
+                                stderr=subprocess.PIPE, text=True, timeout=120)
+        if result.stderr:
+            print(result.stderr.rstrip(), file=sys.stderr)
+        if result.returncode == 0:
+            return expected
+        if not delay or result.stderr.strip() != busy or mount.is_mount():
+            result.check_returncode()
+        if attempt in (0, 3):
+            image = copy_image(installer, mount.parent, expected)
+        print(f"Образ занят, повтор подключения через {delay} с.", file=sys.stderr)
+        time.sleep(delay)
+
+
+def mac(work, qt, build, output, version, identity, rehearsal):
     """Испытываем установщик именно с подключённого образа.
     Нотарификация подписанного DMG выполняется перед его проверкой.
     """
@@ -218,16 +273,24 @@ def mac(work, qt, build, output, version, identity):
         run("xcrun", "notarytool", "submit", installer, "--keychain-profile", "grigdesk", "--wait")
         run("xcrun", "stapler", "staple", installer)
         run("xcrun", "stapler", "validate", installer)
+    elif rehearsal:
+        sign_mac(installer, "-")
+        run("codesign", "--verify", "--strict", installer)
     mount = work / "mount"
-    run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer)
+    attached = False
     try:
+        checked = attach_image(installer, mount)
+        attached = True
         program = mount / "Install GrigDesk.app/Contents/MacOS/Install"
         for mode in MODES:
             folder = work / ("install " + mode)
             run(program, "--verify-install", mode, folder, timeout=180)
             verify(folder, mode, work / mode / "data")
     finally:
-        run("hdiutil", "detach", mount)
+        if attached or mount.is_mount():
+            run("hdiutil", "detach", mount)
+    if file_sha256(installer) != checked:
+        raise ValueError("Установщик DMG изменился за время проверки")
     return installer
 
 
@@ -238,11 +301,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qt", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--signed", action="store_true")
+    signing = parser.add_mutually_exclusive_group()
+    signing.add_argument("--signed", action="store_true")
+    signing.add_argument("--rehearsal", action="store_true")
     args = parser.parse_args()
     if sys.platform not in ("win32", "darwin"):
         parser.error("Нужна машина Windows или macOS")
-    version = (ROOT / "VERSION").read_text().strip()
+    version = os.environ.get("GRIGDESK_RELEASE_VERSION", (ROOT / "VERSION").read_text().strip())
     identity = os.environ["GRIGDESK_MAC_IDENTITY"] if sys.platform == "darwin" and args.signed else "-"
     if sys.platform == "darwin" and args.signed and not identity.startswith("Developer ID Application:"):
         parser.error("Нужен Developer ID Application")
@@ -255,13 +320,14 @@ def main():
         stage(work, work / "archives", identity)
         build = build_qt(work, qt)
         if sys.platform == "win32":
-            file = windows(work, qt, build, output, version, args.signed)
+            file = windows(work, qt, build, output, version, args.signed, args.rehearsal)
         else:
-            file = mac(work, qt, build, output, version, identity)
+            file = mac(work, qt, build, output, version, identity, args.rehearsal)
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         report = {"version": version, "platform": target(), "commit": commit, "modes": MODES,
-                  "signed": args.signed, "file": file.name, "bytes": file.stat().st_size,
-                  "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+                  "signed": args.signed, "rehearsal": args.rehearsal,
+                  "file": file.name, "bytes": file.stat().st_size,
+                  "sha256": file_sha256(file)}
         (output / (file.name + ".json")).write_text(json.dumps(report, indent=2) + "\n")
 
 

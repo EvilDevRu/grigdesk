@@ -11,7 +11,7 @@ import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
-import { setTimeout as pause } from 'node:timers/promises';
+import { EventEmitter, once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -28,7 +28,16 @@ async function apiFixture(t, executor = null) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-perm-'));
   const app = Fastify({ logger: false });
   const events = [];
-  app.decorate('sse', { broadcast(name, payload) { events.push({ name, payload }); } });
+  const feed = new EventEmitter();
+
+  app.decorate('sse', {
+    broadcast(name, payload) {
+      const event = { name, payload };
+
+      events.push(event);
+      feed.emit(name, event);
+    },
+  });
   const config = {
     chatsDir: path.join(root, 'chats'),
     chatStoreLegacyPath: path.join(root, 'legacy.json'),
@@ -60,27 +69,30 @@ async function apiFixture(t, executor = null) {
     await app.close();
     await fs.rm(root, { recursive: true, force: true });
   });
-  return { app, events };
+
+  // Подписываемся до POST. Число оборотов цикла событий не ограничивает время,
+  // необходимое серверу для подготовки каталога на загруженном раннере.
+  const next = (name) => once(feed, name, { signal: AbortSignal.timeout(15_000) })
+    .then(([event]) => event);
+
+  return {
+    app,
+    events,
+    next,
+  };
 }
 
 // Поднимает запрос разрешения (висит, как в бою), находит его pid в «SSE»-трансляции
 // и отвечает на него как браузер. Возвращает тело, которое получил агент, и ack фронту.
 async function answerPermission(t, { tool, input, answer }) {
-  const { app, events } = await apiFixture(t);
+  const { app, next } = await apiFixture(t);
+  const published = next('chat-permission');
   const pending = app.inject({
     method: 'POST',
     url: '/api/chat/permission-request',
     payload: { tool_name: tool, input, chatKey: 'c1' },
   });
-  let ev;
-  const deadline = Date.now() + 5_000;
-
-  while (!ev && Date.now() < deadline) {
-    await pause(10);
-    ev = events.find((e) => e.name === 'chat-permission');
-  }
-
-  assert.ok(ev, 'запрос разрешения дошёл до окон');
+  const ev = await published;
   const ack = await app.inject({
     method: 'POST',
     url: `/api/chat/permission/${ev.payload.pid}`,
@@ -153,20 +165,14 @@ async function askDirectly(t, { presentation, answer }) {
       return { reply: 'готово', sessionId: 'sess-1' };
     },
   };
-  const { app, events } = await apiFixture(t, executor);
+  const { app, next } = await apiFixture(t, executor);
+  const published = next(presentation.isQuestion ? 'chat-question' : 'chat-permission');
   const turn = app.inject({
     method: 'POST',
     url: '/api/chat',
     payload: { message: 'сделай', modelRef: { provider: 'fake', model: 'fake-1' } },
   });
-  const want = presentation.isQuestion ? 'chat-question' : 'chat-permission';
-  let ev;
-
-  for (let i = 0; i < 500 && !ev; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    ev = events.find((e) => e.name === want);
-  }
-  assert.ok(ev, `спрос дошёл до окон событием ${want}`);
+  const ev = await published;
   const ack = await app.inject({
     method: 'POST',
     url: `/api/chat/permission/${ev.payload.pid}`,
@@ -310,23 +316,8 @@ test('невалидный typed-ответ не снимает pending, пос�
       return { reply: 'готово', sessionId: 'sess-typed' };
     },
   };
-  const { app } = await apiFixture(t, executor);
-
-  await app.ready();
-
-  const broadcast = app.sse.broadcast;
-  const questionPublished = new Promise((resolve, reject) => {
-    const deadline = setTimeout(() => reject(new Error('вопрос не опубликован')), 15_000);
-
-    app.sse.broadcast = (name, payload) => {
-      broadcast(name, payload);
-
-      if (name === 'chat-question') {
-        clearTimeout(deadline);
-        resolve({ name, payload });
-      }
-    };
-  });
+  const { app, next } = await apiFixture(t, executor);
+  const questionPublished = next('chat-question');
 
   const turn = app.inject({
     method: 'POST',
@@ -399,20 +390,14 @@ test('serverRequest/resolved снимает прямой MCP-спрос и за�
       return { reply: 'запрос уже снят', sessionId: 'sess-resolved' };
     },
   };
-  const { app, events } = await apiFixture(t, executor);
+  const { app, events, next } = await apiFixture(t, executor);
+  const published = next('chat-question');
   const turn = app.inject({
     method: 'POST',
     url: '/api/chat',
     payload: { message: 'открой макет', modelRef: { provider: 'fake', model: 'fake-1' } },
   });
-  let event;
-  const deadline = Date.now() + 2000;
-
-  while (!event && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    event = events.find((entry) => entry.name === 'chat-question');
-  }
-  assert.ok(event);
+  const event = await published;
 
   controller.abort();
   assert.deepEqual(await asked, {
@@ -434,7 +419,7 @@ test('serverRequest/resolved снимает прямой MCP-спрос и за�
 });
 
 test('висящий спрос называет чат: waiting отдаёт название и задачу из истории', async (t) => {
-  const { app, events } = await apiFixture(t);
+  const { app, next } = await apiFixture(t);
   // Клиент сохраняет чат до model POST, поэтому к моменту спроса шапка уже на диске.
   const saved = await seedChatFile(app, {
         id: 'c-named',
@@ -446,6 +431,7 @@ test('висящий спрос называет чат: waiting отдаёт н
       });
   assert.equal(saved.statusCode, 200);
 
+  const published = next('chat-question');
   const pending = app.inject({
     method: 'POST',
     url: '/api/chat/permission-request',
@@ -455,15 +441,12 @@ test('висящий спрос называет чат: waiting отдаёт н
       chatKey: 'c-named',
     },
   });
-  let ev;
-  for (let i = 0; i < 10 && !ev; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-    ev = events.find((e) => e.name === 'chat-question');
-  }
-  assert.ok(ev);
+  const ev = await published;
 
   const waiting = (await app.inject({ method: 'GET', url: '/api/chat/waiting' })).json().waiting;
   const item = waiting.find((w) => w.pid === ev.payload.pid);
+
+  assert.ok(item);
   assert.equal(item.chatTitle, 'Телеграм-пульт мусор', 'внешнему пульту неоткуда узнать имя чата');
   assert.equal(item.taskId, '4187');
   assert.equal(item.questions[0].header, 'Объём');
@@ -473,19 +456,18 @@ test('висящий спрос называет чат: waiting отдаёт н
 });
 
 test('спрос по неизвестному чату не выдумывает названия', async (t) => {
-  const { app, events } = await apiFixture(t);
+  const { app, next } = await apiFixture(t);
+  const published = next('chat-permission');
   const pending = app.inject({
     method: 'POST',
     url: '/api/chat/permission-request',
     payload: { tool_name: 'Bash', input: { command: 'ls' }, chatKey: 'c-unknown' },
   });
-  let ev;
-  for (let i = 0; i < 10 && !ev; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-    ev = events.find((e) => e.name === 'chat-permission');
-  }
+  const ev = await published;
   const item = (await app.inject({ method: 'GET', url: '/api/chat/waiting' })).json()
     .waiting.find((w) => w.pid === ev.payload.pid);
+
+  assert.ok(item);
   assert.equal(item.chatTitle, '');
   assert.equal(item.taskId, null);
 

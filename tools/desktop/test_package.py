@@ -1,13 +1,18 @@
 """Проверки поставки, которым не нужна конкретная настольная ОС."""
 
 from hashlib import sha256
+from io import StringIO
 import json
+import os
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from backend import runtime, runtime_pin
-from package import MAINTENANCE, MODES, installer_texts, windows_messages
+from package import MAINTENANCE, MODES, attach_image, installer_texts, windows_messages
+from provision import provide_go_modules, select_mac_drivers
 from verify import check_manifest, verify
 
 
@@ -73,6 +78,130 @@ class DesktopPackageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(self.root, mode, self.root / "home")
             self.assertFalse((self.root / "home").exists())
+
+    @patch("provision.sys.stderr", new_callable=StringIO)
+    @patch("provision.time.sleep")
+    @patch("provision.subprocess.run")
+    def test_provide_go_modules(self, execute, pause, messages):
+        """После тайм-аута DNS повторяем загрузку в ту же папку.
+        Проверка и следующие шаги сборки работают без сети для модулей.
+        """
+        cache = self.root / "go modules"
+        environment = self.root / "github-env"
+        timeout = "dial tcp: lookup proxy.golang.org: i/o timeout"
+        success = subprocess.CompletedProcess("go", 0, stderr="")
+        execute.side_effect = [subprocess.CompletedProcess("go", 1, stderr=timeout), success, success]
+        with patch.dict(os.environ, {"GITHUB_ENV": str(environment)}):
+            provide_go_modules(cache)
+        self.assertIn(timeout, messages.getvalue())
+        pause.assert_called_once_with(2)
+        self.assertEqual([call.args[0] for call in execute.call_args_list],
+                         [["go", "mod", "download"]] * 2 + [["go", "mod", "verify"]])
+        for call in execute.call_args_list:
+            self.assertEqual(call.kwargs["env"]["GOMODCACHE"], str(cache))
+        self.assertTrue(execute.call_args.kwargs["check"])
+        self.assertEqual(execute.call_args.kwargs["env"]["GOPROXY"], "off")
+        self.assertEqual(environment.read_text(encoding="utf-8").splitlines(),
+                         [f"GOMODCACHE={cache}", "GOPROXY=off"])
+
+    @patch("provision.sys.stderr", new_callable=StringIO)
+    @patch("provision.time.sleep")
+    @patch("provision.subprocess.run")
+    def test_reject_unverified_modules(self, execute, pause, messages):
+        """Непроверенный кэш не передаётся шагам с сертификатами.
+        У сетевых ошибок есть предел, ошибка контрольной суммы окончательна.
+        """
+        environment = self.root / "github-env"
+        with patch.dict(os.environ, {"GITHUB_ENV": str(environment)}):
+            for reason, attempts in (("checksum mismatch\ni/o timeout", 1), ("unknown revision", 1),
+                                     ("i/o timeout", 4)):
+                execute.reset_mock()
+                execute.return_value = subprocess.CompletedProcess("go", 1, stderr=reason)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    provide_go_modules(self.root)
+                self.assertEqual(execute.call_count, attempts)
+                self.assertIn(reason, messages.getvalue())
+            self.assertEqual([call.args[0] for call in pause.call_args_list], [2, 5, 10])
+            execute.side_effect = [subprocess.CompletedProcess("go", 0), subprocess.CalledProcessError(1, "go")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                provide_go_modules(self.root)
+            self.assertFalse(environment.exists())
+
+    def test_select_mac_drivers(self):
+        """Для SQLite достаточно библиотек самого Qt. Драйверы сторонних СУБД
+        не должны попасть в пакет с отсутствующими на целевой машине зависимостями.
+        """
+        drivers = self.root / "plugins/sqldrivers"
+        drivers.mkdir(parents=True)
+        for driver in ("sqlite", "sqlodbc", "sqlpsql", "sqlmimer"):
+            (drivers / f"libq{driver}.dylib").touch()
+        select_mac_drivers(self.root)
+        select_mac_drivers(self.root)
+        self.assertEqual([p.name for p in drivers.iterdir()], ["libqsqlite.dylib"])
+
+    @patch("package.sys.stderr", new_callable=StringIO)
+    @patch("package.time.sleep")
+    @patch("package.subprocess.run")
+    def test_attach_image_busy(self, execute, pause, messages):
+        """Временная занятость допускает новую попытку с побайтной копией DMG.
+        Ошибку формата и постоянный отказ передаём вызывающему коду.
+        """
+        installer = self.root / "candidate.dmg"
+        image = b"signed" * 200000
+        installer.write_bytes(image)
+        mount = self.root / "mount"
+        busy = "hdiutil: attach failed - Resource temporarily unavailable\n"
+        transient = subprocess.CompletedProcess("hdiutil", 1, stderr=busy)
+        success = subprocess.CompletedProcess("hdiutil", 0, stderr="")
+        execute.side_effect = [transient, success]
+        self.assertEqual(attach_image(installer, mount), sha256(image).hexdigest())
+        self.assertEqual(execute.call_count, 2)
+        pause.assert_called_once_with(1)
+        self.assertIn(busy, messages.getvalue())
+        first, retry = [invocation.args[0] for invocation in execute.call_args_list]
+        self.assertEqual(first[:-1], ["hdiutil", "attach", "-verify", "-readonly", "-nobrowse",
+                                      "-mountpoint", mount])
+        self.assertEqual(first[-1], installer)
+        self.assertEqual(retry[:-1], first[:-1])
+        self.assertFalse(retry[-1].samefile(installer))
+        self.assertEqual(retry[-1].parent, mount.parent)
+        self.assertEqual(retry[-1].read_bytes(), image)
+        execute.reset_mock()
+        pause.reset_mock()
+        execute.side_effect = [subprocess.CompletedProcess("hdiutil", 1, stderr="no mountable file systems")]
+        with self.assertRaises(subprocess.CalledProcessError):
+            attach_image(installer, mount)
+        self.assertEqual(execute.call_count, 1)
+        pause.assert_not_called()
+        execute.reset_mock()
+        execute.side_effect = [transient] * 7
+        with self.assertRaises(subprocess.CalledProcessError):
+            attach_image(installer, mount)
+        self.assertEqual(execute.call_count, 7)
+        self.assertEqual(len({call.args[0][-1] for call in execute.call_args_list}), 3)
+        self.assertEqual([invocation.args[0] for invocation in pause.call_args_list], [1, 2, 4, 8, 15, 30])
+        execute.reset_mock()
+        execute.side_effect = [transient, success]
+        with patch("package.shutil.copyfileobj"), self.assertRaisesRegex(ValueError, "Копия DMG"):
+            attach_image(installer, mount)
+        self.assertEqual(execute.call_count, 1)
+
+    @patch("package.sys.stderr", new_callable=StringIO)
+    @patch("package.time.sleep")
+    @patch("package.subprocess.run")
+    def test_never_attach_over_existing_mount(self, execute, pause, messages):
+        """Если команда успела подключить том, повтор поверх него исключён.
+        Ошибка первой операции остаётся видна даже при занятом устройстве.
+        """
+        busy = "hdiutil: attach failed - Resource temporarily unavailable"
+        execute.return_value = subprocess.CompletedProcess("hdiutil", 1, stderr=busy)
+        (self.root / "candidate.dmg").write_bytes(b"image")
+        with patch.object(Path, "is_mount", return_value=True):
+            with self.assertRaises(subprocess.CalledProcessError):
+                attach_image(self.root / "candidate.dmg", self.root / "mount")
+        self.assertEqual(execute.call_count, 1)
+        pause.assert_not_called()
+        self.assertIn(busy, messages.getvalue())
 
 
 if __name__ == "__main__":

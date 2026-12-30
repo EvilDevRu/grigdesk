@@ -23,9 +23,11 @@ if [[ ${2:-} == --runtime-only ]]; then
   sudo apt-get install -y --no-install-recommends "${packages[@]}"
   exit 0
 fi
+# Тесты геометрии используют шрифт Typography.qml. Без PipeWire Qt Multimedia
+# выводит предупреждение до строки --version даже при запуске с offscreen.
 sudo apt-get install -y --no-install-recommends "${packages[@]}" \
   build-essential cmake ninja-build python3-venv squashfs-tools desktop-file-utils \
-  libgl-dev libegl-dev libxkbcommon-dev
+  libgl-dev libegl-dev libxkbcommon-dev fonts-noto-core libpipewire-0.3-0t64
 
 base=$(mktemp -d "$RUNNER_TEMP/grigdesk-qt-XXXXXXXX")
 python3 -m venv "$base/aqt"

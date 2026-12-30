@@ -8,6 +8,7 @@
 // приёмки человек гоняет его руками.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { promises as fs } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,17 +43,28 @@ echo "набор проходов: СОВПАДАЕТ"
 
 const SLOW_ACTION_STUB = `#!/usr/bin/env bash
 set -euo pipefail
+while [[ -d "$STATE_DIR" && ! -f "$STATE_DIR/t$1.action-exec" ]]; do
+  sleep 0.02
+done
+exec bash -eu -c '
 echo "жду отмашки"
-while [[ ! -f "$STATE_DIR/t$1.action-continue" ]]; do
+while [[ -d "$STATE_DIR" && ! -f "$STATE_DIR/t$1.action-continue" ]]; do
   sleep 0.02
 done
 echo "готово"
+' action "$1"
 `;
 
 const FAILING_ACTION_STUB = `#!/usr/bin/env bash
 echo "ИТОГ: есть РАСХОЖДЕНИЯ с расписанием"
 exit 1
 `;
+
+const RUN_INPUT = {
+  task: '990001',
+  action: 'scan-schedule',
+  args: { project: '1' },
+};
 
 const MANIFEST = [
   {
@@ -142,14 +154,20 @@ async function fixture(t, { action = ACTION_STUB, manifest = MANIFEST } = {}) {
   };
 }
 
-async function settled(service, task, timeoutMs = 10000) {
+/**
+ * Чтение файла может опередить отправку события после атомарной замены.
+ * В проверке уведомлений дожидаемся и записи на диске, и соответствующего события.
+ */
+async function settled(service, task, events = null) {
+  const timeoutMs = 10000;
   const deadline = Date.now() + timeoutMs;
 
   for (;;) {
     const overview = await service.overview();
     const job = overview.jobs.find((item) => item.task === task);
 
-    if (job && job.state !== 'running') {
+    if (job && job.state !== 'running' && (!events || events.some(([name, data]) =>
+      name === 'sandbox-progress' && data.task === task && data.state === job.state))) {
       return job;
     }
 
@@ -249,17 +267,23 @@ test('прогон уходит скриптом профиля с argv, пиш�
 });
 
 test('идущий прогон показывает последнюю строку вывода шагом и держит снос', async (t) => {
-  const { service, stateDir } = await fixture(t, { action: SLOW_ACTION_STUB });
+  const { service, stateDir, events } = await fixture(t, { action: SLOW_ACTION_STUB });
   const guard = createSandboxActivityGuard({ stateDir, timeoutMs: 10 });
 
   await registryEntry(stateDir, '990001');
-  await service.run({ task: '990001', action: 'scan-schedule', args: { project: '1' } });
+  await service.run(RUN_INPUT);
+
+  // Скрипт передаёт управление другой команде через exec после снимка процесса.
+  // Командная строка меняется, но итог своего дочернего процесса сервер ещё не получил.
+  await writeFile(path.join(stateDir, 't990001.action-exec'), '', 'utf8');
 
   // Шаг подхватывается обходом живых заданий: ждём, пока он прочитает журнал.
   const deadline = Date.now() + 5000;
 
   for (;;) {
     const job = (await service.overview()).jobs.find((item) => item.task === '990001');
+
+    assert.equal(job.state, 'running', JSON.stringify(job));
 
     if (job.label === 'жду отмашки') {
       break;
@@ -278,7 +302,7 @@ test('идущий прогон показывает последнюю стро
     (error) => error.code === 'SANDBOX_ACTIVITY_BUSY',
   );
   await assert.rejects(
-    () => service.run({ task: '990001', action: 'scan-schedule', args: { project: '1' } }),
+    () => service.run(RUN_INPUT),
     (error) => error.code === 'job_running',
   );
 
@@ -288,20 +312,58 @@ test('идущий прогон показывает последнюю стро
 
   await writeFile(path.join(stateDir, 't990001.action-continue'), '', 'utf8');
 
-  const job = await settled(service, '990001');
+  const job = await settled(service, '990001', events);
 
-  assert.equal(job.state, 'done');
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.match(job.message, /готово/);
 
   const lease = await guard.acquireLifecycle('990001');
 
   await lease.release();
+
+  const outcomes = events.filter(([name, data]) => name === 'sandbox-progress' && data.state !== 'running');
+
+  assert.deepEqual(outcomes.map(([, data]) => data.state), ['done']);
+});
+
+test('после разовой ошибки записи журнал получает прежний итог без повторного запуска', async (t) => {
+  const { service, stateDir, journalDir, events } = await fixture(t);
+  const file = path.join(journalDir, 't990001.json');
+  const rename = fs.rename;
+  const attempts = [];
+
+  t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === file) {
+      const body = await fs.readFile(from, 'utf8');
+
+      if (JSON.parse(body).state === 'done') {
+        attempts.push(body);
+
+        if (attempts.length === 1) {
+          throw new Error('журнал временно занят');
+        }
+      }
+    }
+
+    return rename(from, to);
+  });
+
+  await registryEntry(stateDir, '990001');
+  await service.run(RUN_INPUT);
+
+  const job = await settled(service, '990001', events);
+
+  assert.equal(job.state, 'done');
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1], attempts[0]);
+  assert.equal(events.filter(([, data]) => data.state === 'done').length, 1);
 });
 
 test('упавший скрипт — отказ с хвостом вывода, а не «выполнено»', async (t) => {
   const { service, stateDir } = await fixture(t, { action: FAILING_ACTION_STUB });
 
   await registryEntry(stateDir, '990001');
-  await service.run({ task: '990001', action: 'scan-schedule', args: { project: '1' } });
+  await service.run(RUN_INPUT);
 
   const job = await settled(service, '990001');
 

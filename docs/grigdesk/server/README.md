@@ -1,6 +1,7 @@
 # Сервер и доступ
 
-- [Установщики Windows и macOS, обслуживание компонентов и проверки GitHub Actions](desktop-installers.md)
+- [Установщики Windows и macOS](desktop-installers.md) — обслуживание компонентов, модули Go,
+  сверка копии DMG, лицензии, подписи и проверки GitHub Actions.
 
 - [Профили доступа исполнителей: приватные ревизии, восстановление и сохранение прежнего .env](../chat/access-profile-rules.md)
 - [Чтение аудио и видео для клиента Qt с проверкой области чата](../chat/assistant-media-links.md)
@@ -41,9 +42,9 @@
 - [Установка и обслуживание в Linux, офлайн-ZIP, .deb и проверка кандидата](lightweight-installer.md)
 - [Darwin: проверка сервера, владение сессией Go-раннера и допуск обновления](darwin-process-identity.md)
 - [История автономного установщика: потоковый хвост архивов, ограничение postject и проверка ELF](installer-archive-tail.md)
-- [Подписанный канал сайта, защита от отката, офлайн-приёмка и справка RU/EN](site-release-channel.md)
+- [Подписанный канал сайта, защита от отката и подготовка справки RU/EN без SSH](site-release-channel.md)
 - [Ручной выбор full/skip, причина, identity и запись решения в выпуске](release-test-selection.md)
-- [Рецепт выпуска, проверка AppImage, подпись двух APK и общий комплект Linux и Android](release-workflow-validation.md)
+- [Репетиция семи целей, подпись, переход на Qt и запуск APK на эмуляторе](release-workflow-validation.md)
 - [Stable из проверенных исходников: полный run, проверка пакетов и сверка Git-дерева](release-validation-reuse.md)
 - [Фоновый реестр исполнителей: бюджет 1,2 с, сохранение карточек при переименовании, wait и refresh](providers-background-read.md)
 - [Сборка на экране меню, отмена, итог и полный журнал](cli-build-interaction.md)
@@ -130,7 +131,8 @@
 
 ## История решений
 
-- [Обновление Local, Remote и Server, совместимость API и подтверждение запуска Qt](installed-release-updates.md)
+- [Обновление Local, Remote и Server](installed-release-updates.md) — версии компонентов при переходе
+  с 0.2.0, совместимость API и подтверждение запуска Qt.
 - [Общая настройка chatTitle и отдельный запрос названия чата](../chat/automatic-titles.md)
 - [Среда профиля и сверка условий запуска с доски](../pipeline/qt-client.md#запуск-из-задачи)
 - [Карта маршрутов и выбор текущей публикации или черновика](../pipeline/route-editor.md#просмотр-из-qt)

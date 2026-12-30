@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
@@ -132,6 +133,75 @@ test('AP12_cli_cancel_starting: отмена подготовки не оста�
   assert.ok(selected, 'допуск возвращается после остановки позднего child');
   await selected.release();
   assert.equal((await profiles(f, 'codex')).profiles.length, f.list.profiles.length);
+});
+
+test('AP12_cli_drain: остановка CLI ждёт уже принятого ответа мастера', async (t) => {
+  for (const state of ['cancelled', 'expired', 'interrupted']) {
+    await t.test(state, { timeout: 15_000 }, async (t) => {
+      const f = await cliFixture(t, 'codex');
+      const service = f.app.accessProfiles;
+      const update = service.updateAttempt.bind(service);
+      const entered = deferred();
+      const release = deferred();
+      const closed = deferred();
+      const order = [];
+
+      // Задерживаем первый ответ до закрытия каналов именно этого CLI.
+      // Следующий оборот цикла даёт завершиться обработчикам события close.
+      const children = channel('child_process');
+      const executable = path.join(f.root, 'login-cli.mjs');
+      const observe = ({ process: child }) => {
+        child.once('spawn', () => {
+          if (child.spawnfile === executable && child.spawnargs.includes('app-server')) {
+            child.once('close', () => setImmediate(closed.resolve));
+          }
+        });
+      };
+
+      children.subscribe(observe);
+      service.updateAttempt = async (...args) => {
+        entered.resolve();
+        await release.promise;
+        await update(...args);
+        order.push('step');
+      };
+
+      try {
+        const attempt = await createAttempt(f, 'codex', f.method);
+
+        await entered.promise;
+
+        const driver = service.drivers.get(attempt.id);
+        const finished = driver.finished.then(() => order.push('finished'));
+
+        let stopping;
+
+        if (state === 'expired') {
+          service.options.now = () => Date.parse(attempt.expiresAt) + 1;
+          stopping = service.attempt('codex', attempt.id);
+        } else if (state === 'interrupted') {
+          stopping = f.app.close();
+        } else {
+          stopping = service.cancel('codex', attempt.id, {
+            operationId: operationId(),
+            expectedRevision: attempt.revision,
+          });
+        }
+
+        await closed.promise;
+        release.resolve();
+        await Promise.all([finished, stopping.then(() => order.push('stopped'))]);
+
+        const manifest = await service.store.read('codex');
+
+        assert.deepEqual(order, ['step', 'finished', 'stopped']);
+        assert.equal(manifest.attempts.find((row) => row.id === attempt.id).state, state);
+      } finally {
+        release.resolve();
+        children.unsubscribe(observe);
+      }
+    });
+  }
 });
 
 test('AP12_cli_isolation: login B не меняет A, неизвестный протокол не принимает сырой ввод', async (t) => {

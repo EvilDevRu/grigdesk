@@ -67,6 +67,7 @@ interface StablePromotionInput {
 }
 
 interface StablePromotionProof {
+  qtTransition?: unknown;
   runId: string;
   commit: string;
   version: string;

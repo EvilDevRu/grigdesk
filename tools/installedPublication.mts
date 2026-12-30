@@ -385,14 +385,9 @@ export async function publishInstalledRelease(
     }
   }
 
-  if (dryRun) {
-    process.stdout.write(`Проверен ${index.channel}/${index.latest.payload.version};`
-      + ' публикация не выполнялась.\n');
-
-    return;
+  if (!dryRun) {
+    await verifyGoReleaseEvidence(directory);
   }
-
-  await verifyGoReleaseEvidence(directory);
 
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-publish-'));
 
@@ -429,6 +424,18 @@ export async function publishInstalledRelease(
 
     const expectedSHA = Object.fromEntries(await Promise.all(upload.map(async (file) =>
       [path.basename(file), await sha256File(file)] as const)));
+
+    // В репетиции проверяем и содержимое справки, и точный перечень файлов.
+    // До создания каталога на сайте и запуска транспортных команд не доходим.
+    if (dryRun) {
+      process.stdout.write(JSON.stringify({
+        dryRun: true,
+        releaseId: index.latest.payload.releaseId,
+        files: expectedSHA,
+      }) + '\n');
+
+      return;
+    }
 
     for (const [number, target] of targets.entries()) {
       const staging = `${target.dir}/.grigdesk-publish-${randomUUID()}`;

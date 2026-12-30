@@ -47,7 +47,9 @@ verified versions are accepted immediately, a new version after comparing its ap
 A changed protocol or unavailable schemas show a reason and preserve previous access.
 Failed executor sign-in does not sign you out of GrigDesk or automatically choose another account.
 When an old GLM key fails and accounts cannot be compared, replacing it requires confirmation after key verification.
-After cancelling CLI sign-in, wait for its process to exit; turns, switching and another sign-in may remain unavailable until then.
+After cancelling CLI sign-in, wait for confirmation in the wizard. The server stops the process
+and finishes handling replies it already received. A late reply cannot undo your cancellation.
+Until the process exits, new turns, profile switching and another sign-in may be unavailable.
 
 A lost response is resolved before the next action. Another profile cannot inherit an unresolved attempt.
 Unknown outcomes survive window reload without saving secret input.

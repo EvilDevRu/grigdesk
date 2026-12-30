@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { configureDarwinProcessHelper } from '../../shared/node/processIdentity.ts';
 import { readProductBuildVersion } from '../../shared/node/releaseBuild.ts';
+import { configureWindowsProcessIdentity } from '../../shared/node/windowsProcessIdentity.ts';
 import { buildReleaseUtility } from '../../tools/goReleaseUtility.mts';
 import { FACTORY_GO_DESCRIPTOR, FACTORY_PROFILE_ABI, factoryGoBinaryPath }
   from '../src/lib/factoryGoDescriptor.ts';
@@ -19,6 +21,20 @@ const sourceRoot = path.resolve(import.meta.dirname, '../..');
 const suffix = process.platform === 'win32' ? '.exe' : '';
 const node = 'runtime/node/bin/node' + suffix;
 const entry = 'server/desktop.cjs';
+
+/**
+ * Чтение исходников справки требует тех же нативных проверок путей, что и установленный сервер.
+ * Помощники к этому моменту уже собраны для целевой ОС в приватной папке сборки.
+ */
+async function configureBuildReaders(work: string, directory: string): Promise<void> {
+  if (process.platform === 'win32') {
+    configureWindowsProcessIdentity(path.join(work, 'factory.exe'));
+  } else if (process.platform === 'darwin') {
+    const helper = path.join(directory, 'server/runtime/darwin-tools/process-identity');
+
+    await configureDarwinProcessHelper(helper, await fs.readFile(helper + '.sha256', 'utf8'));
+  }
+}
 
 /**
  * Проверяем именно вложенный Node. В комплекте нет глобального npm, dev-зависимостей
@@ -80,6 +96,9 @@ async function stageDesktop(work: string) {
   const directory = path.join(work, 'backend');
   const runtime = await runtimeInfo(directory);
   const version = await readProductBuildVersion(sourceRoot);
+
+  await configureBuildReaders(work, directory);
+
   const assets = await prepareServerResources({
     sourceRoot,
     work,

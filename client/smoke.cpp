@@ -5759,9 +5759,18 @@ private slots:
         snapshot("projects");
         click("project-chats-0");
         QTRY_COMPARE(item("sidebar")->property("project").toString(), "atlas");
-        QTRY_VERIFY(!itemBounds("chatProjectTitle").isEmpty());
-        QVERIFY(itemBounds("searchChats").bottom() <= itemBounds("chatProjectTitle").top());
-        QVERIFY(itemBounds("chatProjectTitle").bottom() <= itemBounds("active").top());
+
+        // При выборе проекта заголовок уже виден, пока ColumnLayout ещё меняет
+        // его положение. Проверяем границы всех трёх строк в одном кадре.
+        const auto projectRowsPlaced = [this] {
+            const auto search = itemBounds("searchChats");
+            const auto title = itemBounds("chatProjectTitle");
+            const auto active = itemBounds("active");
+
+            return !search.isEmpty() && !title.isEmpty() && !active.isEmpty()
+                && search.bottom() <= title.top() && title.bottom() <= active.top();
+        };
+        QTRY_VERIFY(projectRowsPlaced());
         snapshot("search-project", "sidebar");
         QTRY_VERIFY(item("conversation")->isVisible());
         click("rail-tools");

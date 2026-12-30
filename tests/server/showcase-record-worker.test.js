@@ -261,8 +261,11 @@ test('задание записи доходит до опубликованны
     });
 
     assert.ok(timing, `журнал «${scene.title}» проходит codec/hash`);
-    assert.equal(timing.status, 'calibrated');
-    if (timing.status !== 'calibrated') continue;
+
+    if (timing.status !== 'calibrated') {
+      assert.fail(`Сцена «${scene.title}». ${timing.calibration.reason}`);
+    }
+
     assert.equal(timing.actions.length, scene.actions.length);
     assert.ok(timing.calibration.errorMs <= 100);
   }
@@ -522,10 +525,11 @@ test('цепочка сцен пишется одним состоянием э�
   });
 
   assert.ok(continuationTiming, 'журнал продолжения читается относительно своего клипа');
-  assert.equal(continuationTiming.status, 'calibrated');
+
   if (continuationTiming.status !== 'calibrated') {
     assert.fail(continuationTiming.calibration.reason);
   }
+
   assert.ok(continuationTiming.sceneReadyMs > 0, 'готовность продолжения не прижата к нулю');
   assert.equal(continuationTiming.actions[0].kind, 'highlight');
   assert.equal(
