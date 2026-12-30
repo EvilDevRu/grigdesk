@@ -116,7 +116,9 @@ protected:
 
         if (panel) {
             const auto rect = panel->mapRectToScene(panel->boundingRect());
-            const auto scale = frame.devicePixelRatio();
+            // Программная отрисовка может вернуть кадр без метки масштаба.
+            // Координаты сцены переводим в пиксели по масштабу самого окна.
+            const auto scale = window->devicePixelRatio();
             const auto crop = QRectF(rect.topLeft() * scale, rect.size() * scale).toAlignedRect();
             QVERIFY(frame.copy(crop).save(QDir(path).filePath(name + "-panel.png")));
         }
