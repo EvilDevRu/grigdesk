@@ -71,12 +71,18 @@ func (e execution) runCommand(
 	return e.commitCommand(ctx, cursor, runKey, verdict, visit)
 }
 
-// attemptInvocation закрепляет каталог попытки для доверенных артефактов хуков.
-// Базовое окружение профиля остаётся доступно другим вызовам без изменений.
+// attemptInvocation передаёт команде и проверке сдачи ту же ревизию, что использует движок.
+// При продолжении каталог уже мог смениться. Последние значения из попытки замещают
+// одноимённые переменные хоста, не меняя базовое окружение остальных вызовов.
 func (e execution) attemptInvocation() hooks.Invocation {
 	invocation := e.invoke
 	attemptDir := filepath.Dir(filepath.Dir(e.artifacts.ticket))
-	invocation.Env = slices.Concat(invocation.Env, []string{"ROUTE_V2_ATTEMPT_DIR=" + attemptDir})
+	invocation.Env = slices.Concat(invocation.Env, []string{
+		"ROUTE_V2_ATTEMPT_DIR=" + attemptDir,
+		"ROUTE_V2_ROUTES_DIR=" + e.attempt.RoutesDir,
+		"ROUTE_V2_PROFILE=" + e.attempt.Profile,
+		"ROUTE_V2_ROUTE_HASH=" + e.attempt.RouteHash,
+	})
 	return invocation
 }
 

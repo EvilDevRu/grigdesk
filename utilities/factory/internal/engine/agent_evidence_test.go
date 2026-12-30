@@ -71,6 +71,14 @@ func TestAgentProfileEvidence(t *testing.T) {
 			if _, err := os.Stat(string(contextPath)); !os.IsNotExist(err) {
 				t.Fatalf("контекст остался после хука: %v", err)
 			}
+			active, err := f.store.ReadAttempt(testTask, attempt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			revision := filepath.Join(
+				active.RoutesDir, active.Profile, active.RouteID, "revisions", active.RouteHash,
+			)
+			f.readEqual(t, filepath.Join(f.dir, "evidence.route"), revision)
 			f.expectCount(t, "runner", "1\n")
 		})
 	}
@@ -175,6 +183,9 @@ profile_route_node_evidence_check() {
   [[ "$6" == "$(cat "$FIXTURE_ROOT/run.id")" && -r "$7" ]] || return 93
   [[ "$ROUTE_V2_ATTEMPT_DIR" == "$FIXTURE_ROOT/control/protocol-v2/tasks/t7101/attempts/"a_* ]] || return 94
   [[ -f "$ROUTE_V2_ATTEMPT_DIR/artifacts/ticket.json" ]] || return 95
+  local revision="$ROUTE_V2_ROUTES_DIR/$ROUTE_V2_PROFILE/$2/revisions/$ROUTE_V2_ROUTE_HASH"
+  [[ -f "$revision/route.json" && -r "$revision/prompts/$3.base.md" ]] || return 96
+  printf '%s' "$revision" >"$FIXTURE_ROOT/evidence.route"
   printf '%s' "$7" >"$FIXTURE_ROOT/evidence.context"
   printf 'промежуточная строка\n'
   printf 'manifest: лишний тест\n\n' >&2

@@ -43,6 +43,8 @@ func TestHoldStart(t *testing.T) {
 	if revised == f.catalog {
 		t.Fatal("фикстура не сменила current")
 	}
+	f.extraEnv = append(f.extraEnv, "ROUTE_V2_ROUTES_DIR=/other", "ROUTE_V2_PROFILE=other",
+		"ROUTE_V2_ROUTE_HASH="+strings.Repeat("0", 64))
 	if rc, out := f.run(t, "resume", "--attempt", id); rc != 0 {
 		t.Fatalf("resume rc=%d: %s", rc, out)
 	}
@@ -51,6 +53,10 @@ func TestHoldStart(t *testing.T) {
 	if err != nil || attempt.CatalogHash != f.catalog {
 		t.Fatalf("подменён pin: %+v, %v", attempt, err)
 	}
+	revision := filepath.Join(
+		attempt.RoutesDir, attempt.Profile, attempt.RouteID, "revisions", attempt.RouteHash,
+	)
+	f.readEqual(t, filepath.Join(f.dir, "command.route"), revision)
 }
 
 func TestGuardRollback(t *testing.T) {
@@ -118,6 +124,9 @@ profile_route_command() {
   [[ "$1:$2:$3:$4:$5" == '7101:command:verify:VERIFY:fixture-verify' && -r "$6" ]] || return 91
   [[ "$ROUTE_V2_ATTEMPT_DIR" == "$FIXTURE_ROOT/control/protocol-v2/tasks/t7101/attempts/"a_* ]] || return 92
   [[ -f "$ROUTE_V2_ATTEMPT_DIR/artifacts/ticket.json" ]] || return 93
+  local revision="$ROUTE_V2_ROUTES_DIR/$ROUTE_V2_PROFILE/$2/revisions/$ROUTE_V2_ROUTE_HASH"
+  [[ -f "$revision/route.json" ]] || return 94
+  printf '%s' "$revision" >"$FIXTURE_ROOT/command.route"
   printf '1\n' >>"$FIXTURE_ROOT/command.count"
   DAMAGE_LINE
   printf '%s\n' '{"schema":1,"outcome":"done","comment":"fixture","failureOwner":null,"findings":[]}'
