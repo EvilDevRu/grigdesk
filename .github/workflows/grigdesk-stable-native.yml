@@ -17,6 +17,15 @@ on:
       rehearsal:
         type: boolean
         default: false
+    secrets:
+      RELEASE_SIGNING_KEY:
+        required: false
+      QT_KEYSTORE_BASE64:
+        required: false
+      QT_STORE_PASSWORD:
+        required: false
+      QT_KEY_PASSWORD:
+        required: false
     outputs:
       artifact_id:
         value: ${{ jobs.verify.outputs.artifact_id }}

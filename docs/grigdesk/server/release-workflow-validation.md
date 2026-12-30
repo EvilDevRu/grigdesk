@@ -139,6 +139,8 @@ gh workflow run grigdesk-release.yml --ref ci/rehearse-all \
 опубликованному 0.2.0, только в окружении
 репетиции действует версия 0.2.1. Новые версии проверяются без поправки.
 Проверки сервера и Qt, сборка, установка Linux и проверка обоих APK совпадают с общим выпуском.
+После успешного плана задания `linux_arm64_rehearsal` и `android_rehearsal` запускаются
+параллельно с общими тестами. Они вызывают те же сборщики без передачи секретов.
 При отказе тестов репетиция всё равно показывает результат сборок ARM64 и Android.
 Для выдачи общего комплекта по-прежнему нужен успех всех обязательных проверок.
 Windows x64, Mac Intel и Apple Silicon используют [проверочные установщики](desktop-installers.md).
@@ -172,8 +174,15 @@ Windows x64, Mac Intel и Apple Silicon используют [проверочн
 для Android — APK по одному на ARM64 и x86_64. Установщик Linux выбирает архивы
 для своей архитектуры, а Android использует собственную упаковку и подпись.
 
-Задания `linux_arm64_verify` и `android_verify` используют
-`.github/workflows/grigdesk-stable-native.yml`. `stable_assets` принимает
+После успешных тестов в `main` задания `linux_arm64_verify` и `android_verify` используют
+`.github/workflows/grigdesk-stable-native.yml`. Каждый вызов
+[передаёт по имени](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
+только нужные ему секреты. Linux ARM64 получает `RELEASE_SIGNING_KEY` того же выпуска,
+что и Linux x64. Если одноимённый ключ задан в `platform-candidate`, он имеет приоритет
+и должен соответствовать тому же открытому ключу. Android использует секреты
+окружения `qt-android-signing` в отдельном задании подписи.
+
+`stable_assets` принимает
 только подтверждённые результаты того же запуска, связанные с точным планом.
 Два выходных артефакта имеют имена `grigdesk-stable-downloads-<run>-1`
 и `grigdesk-stable-proof-<run>-1`. У каждого собственный идентификатор.

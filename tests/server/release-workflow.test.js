@@ -624,6 +624,8 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   const nativeTargets = {
     linux_arm64_verify: ['linux-arm64', 'ubuntu-24.04-arm'],
     android_verify: ['android', 'ubuntu-24.04'],
+    linux_arm64_rehearsal: ['linux-arm64', 'ubuntu-24.04-arm'],
+    android_rehearsal: ['android', 'ubuntu-24.04'],
   };
 
   assert.ok(stable);
@@ -648,9 +650,12 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
   for (const [name, [target, runner]] of Object.entries(nativeTargets)) {
     assert.equal(jobs[name].with.target, target);
     assert.equal(jobs[name].with.runner, runner);
-    assert.ok(ids.some((id) => id.includes(`needs.${name}.outputs.artifact_id`)));
+    assert.ok(stable.env.STABLE_NATIVE_ARTIFACTS.includes(`needs.${name}.outputs.artifact_id`));
+    assert.ok(stable.env.STABLE_NATIVE_ARTIFACTS.includes(`needs.${name}.outputs.proof_sha256`));
   }
 
+  assert.ok(ids.some((id) => id.includes("fromJSON(env.STABLE_NATIVE_ARTIFACTS)['linux-arm64'].id")));
+  assert.ok(ids.some((id) => id.includes('fromJSON(env.STABLE_NATIVE_ARTIFACTS).android.id')));
   assert.match(jobs.build.if, /stable-all/u);
   assert.match(jobs.verify.if, /stable-all/u);
 
@@ -715,6 +720,43 @@ test('RW-STABLE-ALL: стабильный комплект зависит от �
     });
 
     assert.equal(bad.status, 1);
+  }
+});
+
+test('RW-NATIVE-KEYS: main передаёт только ключи своей цели, у репетиции нет секретов', async () => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+  const read = async (name) => yaml.parse(await fs.readFile(
+    path.join(repository, `.github/workflows/grigdesk-${name}.yml`), 'utf8'));
+  const { jobs } = await read('release');
+  const native = await read('stable-native');
+  const keys = {
+    linux_arm64: ['RELEASE_SIGNING_KEY'],
+    android: ['QT_KEYSTORE_BASE64', 'QT_STORE_PASSWORD', 'QT_KEY_PASSWORD'],
+  };
+
+  assert.deepEqual(Object.keys(native.on.workflow_call.secrets), Object.values(keys).flat());
+  assert.equal(native.on.workflow_call.inputs.rehearsal.default, false);
+
+  for (const [platform, expected] of Object.entries(keys)) {
+    const release = jobs[platform + '_verify'];
+    const testJob = jobs[platform + '_rehearsal'];
+
+    assert.deepEqual(release.needs, ['plan', 'server', 'qt']);
+    assert.ok(release.if.includes(
+      "success() && inputs.channel == 'release' && github.ref == 'refs/heads/main'"));
+    assert.equal(release.with.rehearsal, undefined);
+    assert.deepEqual(Object.keys(release.secrets), expected);
+
+    for (const key of expected) {
+      assert.equal(release.secrets[key], '${{ secrets.' + key + ' }}');
+      assert.equal(native.on.workflow_call.secrets[key].required, false);
+    }
+
+    assert.equal(testJob.needs, 'plan');
+    assert.equal(testJob.if, "inputs.channel == 'rehearsal' && needs.plan.outputs.platforms == 'stable-all'");
+    assert.equal(testJob.uses, release.uses);
+    assert.deepEqual(testJob.with, { ...release.with, rehearsal: true });
+    assert.doesNotMatch(JSON.stringify(testJob), /secrets|inherit/u);
   }
 });
 

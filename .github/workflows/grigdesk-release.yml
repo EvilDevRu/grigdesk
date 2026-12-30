@@ -692,12 +692,13 @@ jobs:
     name: Стабильный пакет Linux ARM64
     needs: [plan, server, qt]
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.platforms == 'stable-all' &&
-          (success() || inputs.channel == 'rehearsal') }}
+      ${{ success() && inputs.channel == 'release' && github.ref == 'refs/heads/main' &&
+          needs.plan.outputs.platforms == 'stable-all' }}
     uses: ./.github/workflows/grigdesk-stable-native.yml
+    secrets:
+      RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
     with:
       target: linux-arm64
-      rehearsal: ${{ inputs.channel == 'rehearsal' }}
       runner: ubuntu-24.04-arm
       plan_id: ${{ needs.plan.outputs.artifact_id }}
       plan_digest: ${{ needs.plan.outputs.stable_plan_sha256 }}
@@ -706,12 +707,41 @@ jobs:
     name: Стабильный пакет Android
     needs: [plan, server, qt]
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.platforms == 'stable-all' &&
-          (success() || inputs.channel == 'rehearsal') }}
+      ${{ success() && inputs.channel == 'release' && github.ref == 'refs/heads/main' &&
+          needs.plan.outputs.platforms == 'stable-all' }}
+    uses: ./.github/workflows/grigdesk-stable-native.yml
+    secrets:
+      QT_KEYSTORE_BASE64: ${{ secrets.QT_KEYSTORE_BASE64 }}
+      QT_STORE_PASSWORD: ${{ secrets.QT_STORE_PASSWORD }}
+      QT_KEY_PASSWORD: ${{ secrets.QT_KEY_PASSWORD }}
+    with:
+      target: android
+      runner: ubuntu-24.04
+      plan_id: ${{ needs.plan.outputs.artifact_id }}
+      plan_digest: ${{ needs.plan.outputs.stable_plan_sha256 }}
+
+  # Репетиция вызывает те же сборщики без передачи секретов. Ожидать общих тестов
+  # для одноразовых ключей не требуется. Выдача комплекта всё равно зависит от verify.
+  linux_arm64_rehearsal:
+    name: Репетиция Linux ARM64
+    needs: plan
+    if: inputs.channel == 'rehearsal' && needs.plan.outputs.platforms == 'stable-all'
+    uses: ./.github/workflows/grigdesk-stable-native.yml
+    with:
+      target: linux-arm64
+      rehearsal: true
+      runner: ubuntu-24.04-arm
+      plan_id: ${{ needs.plan.outputs.artifact_id }}
+      plan_digest: ${{ needs.plan.outputs.stable_plan_sha256 }}
+
+  android_rehearsal:
+    name: Репетиция Android
+    needs: plan
+    if: inputs.channel == 'rehearsal' && needs.plan.outputs.platforms == 'stable-all'
     uses: ./.github/workflows/grigdesk-stable-native.yml
     with:
       target: android
-      rehearsal: ${{ inputs.channel == 'rehearsal' }}
+      rehearsal: true
       runner: ubuntu-24.04
       plan_id: ${{ needs.plan.outputs.artifact_id }}
       plan_digest: ${{ needs.plan.outputs.stable_plan_sha256 }}
@@ -724,13 +754,17 @@ jobs:
       - verify
       - linux_arm64_verify
       - android_verify
+      - linux_arm64_rehearsal
+      - android_rehearsal
     if: >-
       ${{ !cancelled() && needs.plan.outputs.platforms == 'stable-all' &&
           needs.plan.result == 'success' &&
           needs.build.result == 'success' &&
           needs.verify.result == 'success' &&
-          needs.linux_arm64_verify.result == 'success' &&
-          needs.android_verify.result == 'success' }}
+          ((inputs.channel == 'release' && needs.linux_arm64_verify.result == 'success' &&
+            needs.android_verify.result == 'success') ||
+           (inputs.channel == 'rehearsal' && needs.linux_arm64_rehearsal.result == 'success' &&
+            needs.android_rehearsal.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     outputs:
@@ -744,12 +778,16 @@ jobs:
       STABLE_NATIVE_ARTIFACTS: >-
         {
           "linux-arm64": {
-            "id": "${{ needs.linux_arm64_verify.outputs.artifact_id }}",
-            "digest": "${{ needs.linux_arm64_verify.outputs.proof_sha256 }}"
+            "id": "${{ needs.linux_arm64_verify.outputs.artifact_id ||
+                        needs.linux_arm64_rehearsal.outputs.artifact_id }}",
+            "digest": "${{ needs.linux_arm64_verify.outputs.proof_sha256 ||
+                            needs.linux_arm64_rehearsal.outputs.proof_sha256 }}"
           },
           "android": {
-            "id": "${{ needs.android_verify.outputs.artifact_id }}",
-            "digest": "${{ needs.android_verify.outputs.proof_sha256 }}"
+            "id": "${{ needs.android_verify.outputs.artifact_id ||
+                        needs.android_rehearsal.outputs.artifact_id }}",
+            "digest": "${{ needs.android_verify.outputs.proof_sha256 ||
+                            needs.android_rehearsal.outputs.proof_sha256 }}"
           }
         }
     steps:
@@ -794,13 +832,13 @@ jobs:
       - name: Проверенный пакет Linux ARM64
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: ${{ needs.linux_arm64_verify.outputs.artifact_id }}
+          artifact-ids: ${{ fromJSON(env.STABLE_NATIVE_ARTIFACTS)['linux-arm64'].id }}
           path: stable-input/native/linux-arm64
           merge-multiple: true
       - name: Проверенный пакет Android
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: ${{ needs.android_verify.outputs.artifact_id }}
+          artifact-ids: ${{ fromJSON(env.STABLE_NATIVE_ARTIFACTS).android.id }}
           path: stable-input/native/android
           merge-multiple: true
       - name: Инструменты ZIP
@@ -819,9 +857,9 @@ jobs:
       - name: Проверка шести файлов с одноразовыми ключами без публикации
         if: inputs.channel == 'rehearsal'
         env:
-          QT_CERT_SHA256: ${{ needs.android_verify.outputs.certificate }}
+          QT_CERT_SHA256: ${{ needs.android_rehearsal.outputs.certificate }}
           REHEARSAL_PUBLIC_KEY: ${{ needs.build.outputs.public_key }}
-          REHEARSAL_ARM_KEY: ${{ needs.linux_arm64_verify.outputs.public_key }}
+          REHEARSAL_ARM_KEY: ${{ needs.linux_arm64_rehearsal.outputs.public_key }}
         run: |
           node tools/ci/rehearsalKey.mts install
           node tools/collectStableAssets.mts rehearse release-plan/stable-plan.json \
