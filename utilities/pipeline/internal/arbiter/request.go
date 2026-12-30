@@ -12,6 +12,14 @@ import (
 // Исходный requestId и связанные identity передаются серверу без подстановок.
 func Validate(command, task string, value any) error {
 	failure := control.Usage("Некорректное exact намерение арбитра.")
+	if command == "arbiter-retry" {
+		row, err := control.Exact(value, "expectedMobile retryUntil", "")
+		if err != nil || !control.Whole(row["retryUntil"]) || row["retryUntil"] == float64(0) {
+			return failure
+		}
+		_, err = control.Mobile(row["expectedMobile"])
+		return err
+	}
 	if command == "arbiter-stop" {
 		row, err := control.Exact(value, "operationId", "")
 		if err != nil || !control.InputText(row["operationId"], 500) {

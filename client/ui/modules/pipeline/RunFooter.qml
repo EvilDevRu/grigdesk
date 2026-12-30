@@ -27,10 +27,18 @@ Rectangle {
         : card?.command || ""
     readonly property string main: primaryAction()
     readonly property string secondary: main === "approve" ? "reject"
+        : main === "retryAuto" && (pane.retryRead || !doc?.id) ? "start"
         : pane.canJump && (main === "current" || main === "arbiter" && feed.tab === "result") ? "goto"
-        : arbitrate && custom && ["apply", "diagnose"].includes(main) ? "custom" : ""
+        : arbitrate && custom && (["apply", "diagnose"].includes(main)
+            || main === "start" && pane.retryRead) ? "custom" : ""
     readonly property string title: heading()
     readonly property string detail: description()
+    // Для разбора показываем действие рядом с тем предложением, к которому
+    // оно относится. Срок авторазбора, ошибки и возврат остаются внизу.
+    readonly property bool inlineReview: standalone && arbitrate && feed.tab === "arbiter"
+        && !busy && !feed.rechecking && !feed.conversation.error && main !== "reload"
+        && !pane.reviewDelayed && !pane.reviewPending
+        && (pane.busy || !compact && ["apply", "diagnose", "custom", "discuss"].includes(main))
     readonly property bool stacked: compact && !pane.tiny
     readonly property var verbs: ({
         approve: labels.pipeApprove,
@@ -38,7 +46,9 @@ Rectangle {
         resume: card?.held ? labels.pipeStart : labels.pipeResume,
         stop: labels.stop,
         answer: labels.pipeAnswer,
-        start: labels.pipeAnalyze,
+        start: pane.reviewDelayed ? labels.pipeManualReview
+            : pane.retryRead ? labels.pipeRepeatAnalysis : labels.pipeAnalyze,
+        retryAuto: labels.pipeAutoRetryNow,
         custom: labels.pipeCustom,
         discuss: labels.pipeDiscuss,
         apply: compact ? labels.pipeApplyShort : labels.pipeApply,
@@ -50,7 +60,7 @@ Rectangle {
         reload: labels.reload
     })
 
-    visible: !!main || !!secondary || !!title
+    visible: !inlineReview && (!!main || !!secondary || !!title)
     color: Skin.colors.side
     implicitHeight: pane.tiny || busy ? Skin.sizes.button + Skin.space.md * 2
         : Math.max(Skin.sizes.pipelineDecision, layout.implicitHeight + Skin.space.xl * 2)
@@ -88,11 +98,17 @@ Rectangle {
         if (!doc || pane.busy || doc.readOnly || !feed.writable) {
             return ""
         }
+        if (pane.retryAuto) {
+            return "retryAuto"
+        }
         if (!doc.id) {
             return doc.state === "idle" ? "start" : ""
         }
-        if (!pane.discuss) {
+        if (!pane.discuss || pane.reviewPending) {
             return ""
+        }
+        if (pane.retryRead) {
+            return "start"
         }
         if (proposal?.kind === "diagnose") {
             return "diagnose"
@@ -137,11 +153,20 @@ Rectangle {
         if (gate) {
             return gateQuestion()
         }
+        if (arbitrate && pane.reviewDelayed) {
+            return labels.pipeAutoScheduled
+        }
         if (arbitrate && main === "apply") {
             return labels.pipeApplyQuestion.replace("{stage}", pane.destination.label)
         }
         if (pane.busy) {
-            return doc.state === "applying" ? labels.pipeApplying : labels.pipeAnalysis
+            return doc?.state === "applying" ? labels.pipeApplying : labels.pipeAnalysis
+        }
+        if (arbitrate && pane.reviewPending) {
+            return labels.pipeAutoDecision
+        }
+        if (arbitrate && feed.tab === "arbiter" && doc?.state === "interrupted") {
+            return labels.pipeInterrupted
         }
         if (card?.readOnly) {
             return labels.pipeReadOnly
@@ -162,6 +187,16 @@ Rectangle {
             return labels.pipeApproveHint
         }
         if (arbitrate) {
+            if (pane.reviewDelayed) {
+                return pane.rebind ? labels.pipeRebindFirst : pane.fmt.retryNotice(pane.retry)
+            }
+            if (pane.reviewPending) {
+                return doc.nextAutoReview === "diagnosis" ? labels.pipeAutoDiagnosis
+                    : doc.nextAutoReview === "repair" ? labels.pipeAutoRepair : labels.pipeAutoReview
+            }
+            if (doc?.state === "interrupted") {
+                return pane.retryRead && feed.tab === "arbiter" ? labels.pipeRepeatAnalysisHint : ""
+            }
             return pane.busy || !doc?.id || feed.tab !== "arbiter" ? "" : labels.pipeNoAction
         }
         return action === "stop" ? feed.current?.label || "" : action === "resume"
@@ -222,7 +257,7 @@ Rectangle {
                 color: Qt.alpha(bar.pane.tone, 0.11)
                 Glyph {
                     anchors.centerIn: parent
-                    name: bar.gate ? "person" : bar.arbitrate ? "spark"
+                    name: bar.gate ? "person" : bar.arbitrate ? "scales"
                         : bar.pane.fmt.icon(bar.pane.row?.group)
                     ink: bar.pane.tone
                 }
@@ -259,7 +294,7 @@ Rectangle {
             Layout.maximumWidth: bar.compact ? layout.width : layout.width * 0.61
             spacing: Skin.space.lg
             Repeater {
-                model: [bar.secondary, bar.main]
+                model: bar.inlineReview ? [] : [bar.secondary, bar.main]
                 DeskButton {
                     required property string modelData
                     required property int index

@@ -189,6 +189,52 @@ test('GET без создания; POST даёт durable 202 до заверше
   assert.equal(fx.calls(), 1);
 });
 
+test('ручной повтор после ошибки ответа проверяет ревизию и не даёт прав на применение', async (t) => {
+  const fx = await fixture(t, { replies: [{ summary: 'Нет полей результата' }, result] });
+  const url = '/api/tasks/7/arbiter-conversations';
+  const first = await fx.service.start('7', { requestId: randomUUID(), expectedStop: identity }, true);
+
+  fx.finish();
+  await first.completion;
+
+  const current = (await fx.app.inject({ url: url + '/current' })).json();
+  const doc = await fx.store.read('7', first.conversationId);
+
+  assert.equal(current.state, 'interrupted');
+  assert.equal(current.canRetryRead, true);
+  assert.equal(doc.operations[0].error, 'bad_model_reply');
+
+  const payload = {
+    requestId: randomUUID(),
+    expectedStop: identity,
+    decisionRevision: doc.decisionRevision,
+  };
+  const send = (change) => fx.app.inject({
+    method: 'POST',
+    url,
+    payload: { ...payload, ...change },
+  });
+
+  assert.equal((await send({ autoReview: 'decision' })).statusCode, 400);
+  assert.equal((await send({ decisionRevision: doc.decisionRevision + 1 })).statusCode, 409);
+
+  const reply = await send({});
+
+  assert.equal(reply.statusCode, 202);
+  assert.equal(reply.json().conversationId, doc.id);
+  await fx.service.wait('7');
+  assert.equal((await send({})).json().operationId, reply.json().operationId);
+  assert.equal((await send({ requestId: randomUUID() })).statusCode, 409);
+  assert.equal(fx.calls(), 2);
+  assert.match(fx.prompts[1], /Исправление выбирает человек/);
+
+  const after = await fx.store.read('7', doc.id);
+
+  assert.equal(after.state, 'awaiting_user');
+  assert.equal(after.operations.at(-1).autoReview, undefined);
+  assert.equal(fx.store.readSummary('7', identity.attempt).nextAutoReview, undefined);
+});
+
 test('остановка прерывает exact ход, сохраняет реплики и не принимает поздний ответ', async (t) => {
   const fx = await fixture(t);
   const started = await fx.service.start('7', { requestId: randomUUID(), expectedStop: identity }, true);
@@ -224,6 +270,7 @@ test('остановка прерывает exact ход, сохраняет р�
   assert.equal(fx.live.read('7'), null);
   assert.equal(saved.state, 'interrupted');
   assert.equal(saved.result, null);
+  assert.equal(fx.store.readSummary('7', identity.attempt).nextAutoReview, undefined);
   assert.equal(saved.operations[0].error, 'cancelled');
   assert.match(saved.operations[0].message, /остановлен человеком/);
   assert.equal(saved.messages.find((row) => row.text === 'Уже прочитал журнал')?.status, 'interrupted');

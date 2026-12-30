@@ -62,8 +62,16 @@ expectedCatalogHash. Пагинацию arbiter-show продолжает выз
   expectedRun,catalogRevision,requestId,mode=next|restart,selection.
 - `pipeline bootstrap-answer <task>`: profile,attempt,phase=bootstrap,node=scout,
   visitId,stopHash,answer. Это сохранение ответа; продолжение — отдельный resume.
-- `pipeline runtime-rebind <task>`: expectedMobile.
-- `pipeline arbiter-start <task>`: requestId UUID,expectedStop из arbiter-current.
+- `pipeline runtime-rebind <task>` принимает expectedMobile. Для автоматического
+  решения [перепривязка](runtime-rebind.md) готовит движок без запуска процесса
+  и возвращает `arbiterPrepared: true`, если подготовка удалась.
+- `pipeline arbiter-start <task>` принимает requestId UUID и expectedStop из arbiter-current.
+  Это ручной разбор. Его результат требует отдельного решения о применении.
+- `pipeline arbiter-retry <task>` принимает expectedMobile из state и retryUntil
+  из `stall.arbiterRetry.until` при сбое или `arbiterGate.arbiterRetry.until` на воротах.
+  В обоих случаях graph должен показать `canRetryNow: true`. Команда снимает отсрочку
+  подготовки для этого события, сохраняя разрешения автоматического режима.
+  Ответ `outcome=scheduled` подтверждает очередь. При 409 заново прочитайте состояние.
 - `pipeline arbiter-message <task> <conversation>`: requestId,expectedStop,decisionRevision,
   text либо questionId с optionId/customAnswer.
 - `pipeline arbiter-diagnose <task> <conversation>`: те же основы и proposalId диагностики.

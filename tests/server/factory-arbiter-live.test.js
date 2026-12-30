@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { FactoryArbiterLive } from '../../server/src/lib/factoryArbiterLive.ts';
+import { ArbiterCooldown } from '../../server/src/lib/arbiterCooldown.ts';
+import { hasArbiterWork } from '../../server/src/lib/factoryArbiterWatch.ts';
 
 // Пока арбитр работает, задача снаружи выглядит вставшей: та же плашка затыка, та же
 // кнопка. Прежний признак занятости жил только в нажавшем окне, поэтому обход вотчера
@@ -81,7 +83,9 @@ test('завершение старого runId не снимает отметк
 test('watcher ждёт completion после 202 и сохраняет один глобальный auto job', async () => {
   const { FactoryArbiterWatch } = await import('../../server/src/lib/factoryArbiterWatch.ts');
   let finish;
-  const completion = new Promise((resolve) => { finish = resolve; });
+  const completion = new Promise((resolve) => {
+    finish = resolve;
+  });
   const calls = [];
   const watch = new FactoryArbiterWatch({
     sse: { subscribe: () => () => {} },
@@ -119,6 +123,20 @@ test('дешёвый фильтр отсекает обход, пока никт
 
   await watch.tick();
   assert.equal(listed, 0, 'полный список задач не читался');
+});
+
+test('фильтр учитывает занятость задачи и не скрывает остановку из-за старого PID', async () => {
+  const state = {
+    listTaskIds: async () => ['1', '2'],
+    readRegistry: async (id) => ({
+      registry: { STALLED_HUMAN: id === '2' ? '1' : '0', ORCH_PID: '77' },
+    }),
+    isRunLive: (pid, task) => pid === '77' && task === '2',
+  };
+
+  assert.equal(await hasArbiterWork(state), false);
+  state.isRunLive = () => false;
+  assert.equal(await hasArbiterWork(state), true);
 });
 
 test('появление остановленной задачи обход запускает', async () => {
@@ -231,4 +249,169 @@ test('снятый арбитром тупик не запрещает след�
 
   await watch.tick();
   assert.deepEqual(attempts, ['42']);
+});
+
+test('смена настроек будит обход, а пауза после отказа действует только на этот визит', async (t) => {
+  const { FactoryArbiterWatch } = await import('../../server/src/lib/factoryArbiterWatch.ts');
+  const settings = { auto: false, autoGates: false };
+  const gate = {
+    task: '7',
+    arbiterHead: 'first',
+    arbiterGate: { started: false },
+  };
+  const calls = [];
+  let notify;
+  const watch = new FactoryArbiterWatch({
+    sse: {
+      subscribe: (fn) => {
+        notify = fn;
+
+        return () => {};
+      },
+    },
+    prefs: { read: () => ({ arbiter: settings }) },
+    listTasks: async () => [
+      { task: '1', stall: { arbitrable: true } },
+      { ...gate, manualStop: 'stopped' },
+      { ...gate, holdPending: true },
+      { ...gate, arbiterGate: { started: true } },
+      gate,
+    ],
+    arbitrate: async (id, reply, head) => {
+      calls.push([id, head]);
+      reply.code(409).send({ error: 'no_model' });
+
+      return null;
+    },
+    log: {},
+  });
+
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  watch.start();
+  t.after(() => watch.stop());
+  settings.autoGates = true;
+  notify('arbiter-settings');
+  t.mock.timers.tick(9000);
+  await new Promise((resolve) => setImmediate(resolve));
+  await watch.tick();
+  assert.deepEqual(calls, [['7', 'first']]);
+  gate.arbiterHead = 'second';
+  await watch.tick();
+  assert.deepEqual(calls.at(-1), ['7', 'second']);
+  notify('arbiter-settings');
+  t.mock.timers.tick(9000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 3);
+});
+
+test('повтор запускается по сроку, явная перепривязка не ждёт таймера и сохраняет очередь', async (t) => {
+  const { FactoryArbiterWatch } = await import('../../server/src/lib/factoryArbiterWatch.ts');
+  const calls = [];
+  let notify;
+  let finish;
+  const completion = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const cooldown = new ArbiterCooldown((retryTask) => notify('arbiter-live', { retryTask }));
+  const watch = new FactoryArbiterWatch({
+    cooldown,
+    sse: {
+      subscribe: (fn) => {
+        notify = fn;
+
+        return () => {};
+      },
+    },
+    prefs: { read: () => ({ arbiter: { auto: true, autoApply: true } }) },
+    listTasks: async () => ['7', '8', '9'].map((task) => ({
+      task,
+      arbiterHead: task,
+      stall: { arbitrable: true },
+    })),
+    arbitrate: async (id, reply) => {
+      calls.push(id);
+
+      if (calls.length <= 3) {
+        reply.code(409).send({ error: 'runtime_unsupported' });
+
+        return null;
+      }
+
+      return { conversationId: id, completion };
+    },
+    log: {},
+  });
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.now() });
+  watch.start();
+  t.after(() => watch.stop());
+  await advance(8000);
+  assert.deepEqual(calls, ['7', '8', '9']);
+  await advance(29_999);
+  assert.equal(calls.length, 3);
+  await advance(1);
+  assert.deepEqual(calls, ['7', '8', '9', '7']);
+  cooldown.hold('9', '9', 'runtime_unsupported');
+  cooldown.runtimeRebound('9', '9');
+  await advance(1);
+  assert.equal(calls.length, 4);
+  finish();
+  await advance(0);
+  await advance(1);
+  assert.deepEqual(calls, ['7', '8', '9', '7', '9']);
+  await advance(8000);
+  assert.equal(calls.at(-1), '8');
+});
+
+test('завершение диагностики после включения применения будит обход без события движка', async (t) => {
+  const { FactoryArbiterWatch } = await import('../../server/src/lib/factoryArbiterWatch.ts');
+  const arbiter = { auto: true, autoApply: false };
+  const conversation = { started: true };
+  const stall = { arbitrable: true, conversation };
+  const calls = [];
+  let notify;
+  const watch = new FactoryArbiterWatch({
+    sse: {
+      subscribe: (fn) => {
+        notify = fn;
+
+        return () => {};
+      },
+    },
+    prefs: { read: () => ({ arbiter }) },
+    listTasks: async () => [{
+      task: '71',
+      arbiterHead: 'same',
+      stall,
+    }],
+    arbitrate: async (id) => {
+      calls.push(id);
+      delete conversation.nextAutoReview;
+
+      return { conversationId: 'offline' };
+    },
+    log: {},
+  });
+
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  watch.start();
+  t.after(() => watch.stop());
+  arbiter.autoApply = true;
+  notify('arbiter-settings');
+  t.mock.timers.tick(9000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+  conversation.nextAutoReview = 'repair';
+  notify('arbiter-live');
+  t.mock.timers.tick(9000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ['71']);
+  notify('arbiter-live');
+  t.mock.timers.tick(9000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ['71']);
 });

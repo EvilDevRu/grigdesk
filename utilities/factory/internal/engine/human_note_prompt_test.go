@@ -104,6 +104,13 @@ func TestHumanNoteReachesAgentPrompt(t *testing.T) {
 		t.Fatalf("resume rc=%d: %s", rc, out)
 	}
 	second := capturePrompt(t, f, "2")
+	// В обоих заходах Codex должен знать, как сдать результат текущего запуска.
+	for _, prompt := range []string{first, second} {
+		if strings.Count(prompt, `"$FACTORY_STATUS_BIN" stage-result`) != 1 {
+			t.Fatal("ожидалась одна команда сдачи результата для Codex")
+		}
+	}
+
 	if !strings.Contains(second, "## Указание человека при возврате на этот узел") {
 		t.Fatalf("блок указания не доехал до промпта: %s", second)
 	}

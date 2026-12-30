@@ -81,6 +81,10 @@ type graph struct {
 	ServiceHost          string
 	ArbiterConversations []History
 	ArbiterLog           []Record
+	ArbiterGate          *struct {
+		Started      bool
+		ArbiterRetry *ArbiterRetry
+	}
 }
 
 type Timing struct {
@@ -133,6 +137,7 @@ type Card struct {
 	Loop      *Loop         `json:"loop"`
 	Progress  *LoopProgress `json:"progress"`
 	Stall     *Stall        `json:"stall"`
+	GateRetry *ArbiterRetry `json:"gateRetry,omitempty"`
 	Stand     string        `json:"stand"`
 	Closure   *Closure      `json:"closure,omitempty"`
 	History   []History     `json:"history"`
@@ -255,6 +260,9 @@ func (g graph) project(port int) *Card {
 		Stand:     g.stand(port),
 		Closure:   g.closure(),
 		Edges:     []Edge{},
+	}
+	if g.ArbiterGate != nil && !g.ArbiterGate.Started && g.Stall == nil {
+		card.GateRetry = g.ArbiterGate.ArbiterRetry
 	}
 	nodes := map[string]bool{}
 	for _, pos := range g.Pos {

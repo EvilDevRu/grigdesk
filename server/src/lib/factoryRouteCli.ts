@@ -344,21 +344,28 @@ export function routeBootstrapAnswerArgs(config: RouteConfig, {
 }
 
 /**
- * `gate` — фиксация решения человека. `--commit-only` обязателен: без него gate сам
+ * `gate` — фиксация решения человека или арбитра. `--commit-only` обязателен: без него gate сам
  * ведёт маршрут дальше и держит команду столько, сколько работает следующий узел,
  * а вызывающий по HTTP упирается в свой таймаут. Продолжение — отдельным resume.
  */
 export function routeGateArgs(config: RouteConfig, {
-  task, profile, attempt, node, decision, comment, expectedStage,
+  task, profile, attempt, node, decision, comment, expectedStage, actor,
 }: RouteIdentityArgs & {
   node: string;
   decision: string;
   comment?: string;
+  actor?: 'grigdesk-arbiter';
   expectedStage?: { sequence: number; headEventHash: string };
 }): string[] {
   const args = [String(task), 'gate', '--profile', profile, '--attempt', attempt,
     '--node', node, '--decision', decision, '--commit-only'];
-  if (comment) args.push('--comment', comment);
+
+  if (comment) {
+    args.push('--comment', comment);
+  }
+  if (actor) {
+    args.push('--actor', actor);
+  }
   if (expectedStage) {
     args.push('--expected-stage', `${expectedStage.sequence}:${expectedStage.headEventHash}`);
   }

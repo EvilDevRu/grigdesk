@@ -16,6 +16,8 @@ import {
   sameStop,
 } from '../../../shared/pipeline/arbiterConversation.ts';
 import { EMPTY_HUMAN_REWIND_REASON } from './factoryRouteCli.ts';
+import { ARBITER_ACTOR } from './factoryArbiter.ts';
+import { nextAutomaticReview } from './arbiterAutomaticReview.ts';
 import type {
   ArbiterCapabilities,
   ArbiterConversation,
@@ -110,11 +112,16 @@ function decodeDocument(value: unknown): ArbiterConversation {
     arbiterRecord(operation, ['id', 'requestId', 'fingerprint', 'kind', 'outcome', 'createdAt', 'updatedAt'],
       ['error', 'message', 'action', 'originalProposal', 'receipt', 'reason', 'originalStage',
         'observedSequence', 'observation', 'nextStop', 'result', 'answeredQuestion',
-        'applyOperationId', 'acceptedEvent', 'expectedCurrentStage']);
+        'applyOperationId', 'acceptedEvent', 'expectedCurrentStage', 'actor', 'gate', 'autoReview']);
     arbiterText(operation.id, 500);
     arbiterText(operation.requestId, 500);
 
-    if (!['start', 'discuss', 'diagnose', 'apply', 'resume'].includes(operation.kind)
+    if (!['start', 'discuss', 'diagnose', 'apply', 'resume', 'gate'].includes(operation.kind)
+      || (operation.autoReview !== undefined && (operation.kind !== 'start'
+        || !doc.automatic || doc.identity.stop === 'gate'
+        || !['decision', 'diagnosis', 'repair'].includes(operation.autoReview)))
+      || (operation.actor !== undefined && (operation.actor !== ARBITER_ACTOR
+        || !doc.automatic || !['apply', 'gate'].includes(operation.kind)))
       || !['queued', 'running', 'completed', 'accepted', 'resumed', 'resume_failed', 'failed', 'unknown']
         .includes(operation.outcome)
       || requestIds.has(operation.requestId) || operationIds.has(operation.id)
@@ -126,6 +133,22 @@ function decodeDocument(value: unknown): ArbiterConversation {
 
     requestIds.add(operation.requestId);
     operationIds.add(operation.id);
+
+    if (operation.kind === 'gate' || operation.gate !== undefined) {
+      const gate = arbiterRecord(operation.gate, ['decision', 'basisHash'], ['event']);
+
+      if (operation.kind !== 'gate' || doc.identity.stop !== 'gate' || operation.actor !== ARBITER_ACTOR
+        || (gate.decision !== 'approved' && gate.decision !== 'rejected')
+        || gate.basisHash !== operation.fingerprint
+        || operation.action || operation.receipt || !operation.reason
+        || operation.originalStage?.sequence !== doc.identity.stageSequence
+        || operation.originalStage.headEventHash !== doc.identity.stageHeadHash
+        || (gate.event !== undefined
+          && decodeStageIdentity(gate.event).sequence !== doc.identity.stageSequence + 1)
+        || (!gate.event && ['accepted', 'resumed', 'resume_failed'].includes(operation.outcome))) {
+        throw new Error('Повреждено решение арбитра на воротах.');
+      }
+    }
 
     if (operation.answeredQuestion !== undefined) {
       const answer = arbiterRecord(operation.answeredQuestion,
@@ -521,6 +544,8 @@ export class ArbiterConversationStore {
   }
 
   private remember(doc: ArbiterConversation) {
+    const nextAutoReview = nextAutomaticReview(doc);
+
     this.summaries.set(doc.id, {
       conversationId: doc.id,
       identity: doc.identity,
@@ -528,6 +553,7 @@ export class ArbiterConversationStore {
       state: doc.state,
       automatic: doc.automatic,
       started: doc.operations.length > 0,
+      ...(nextAutoReview ? { nextAutoReview } : {}),
     });
   }
 

@@ -27,6 +27,7 @@ Rectangle {
     readonly property var dialog: [confirm, map, queue.dialog, detail?.dialog]
         .find(item => item?.visible) || null
     property string notice: ""
+    property string queuedReview: ""
     property bool warning: false
     property string selectedFile: ""
     property real savedY: memory.offset || 0
@@ -49,11 +50,22 @@ Rectangle {
         id: dataFeed
         host: root.host
         onListed: root.sync(true)
+        // Подтверждение постановки в очередь нужно до первого живого ответа.
+        // Остальные уведомления и сообщения для другой попытки не снимаем.
+        onAnalyzingChanged: {
+            if (analyzing && root.queuedReview && root.queuedReview === root.wanted) {
+                root.notice = ""
+                root.queuedReview = ""
+            }
+        }
         onWritten: (query, result) => {
             const code = writer.reason(result.error || result.notice)
             const message = root.labels[code] || root.labels.invalid
             const title = ["#" + query.task, query.stageLabel, message].filter(Boolean).join(" · ")
             root.notify(title, !!result.error || code === "pipeSavedPaused")
+            if (code === "pipeQueued" && owns(query)) {
+                root.queuedReview = root.wanted
+            }
         }
     }
 
@@ -103,13 +115,14 @@ Rectangle {
     }
 
     function notify(text, problem = false) {
+        queuedReview = ""
         notice = text
         warning = problem
         hide.restart()
     }
 
     function ask(action, fields = {}) {
-        if (matched && feed.writable) {
+        if (matched && (action === "stopArbiter" ? feed.canStopArbiter : feed.writable)) {
             confirm.show(action, fields)
         }
     }

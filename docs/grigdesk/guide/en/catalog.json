@@ -264,6 +264,8 @@
       "gate",
       "acceptance",
       "arbiter",
+      "automatic recovery",
+      "scheduled gates",
       "stop",
       "return",
       "Qt confirmation"

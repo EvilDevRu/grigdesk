@@ -5,14 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { FactoryArbiterWatch } from '../../server/src/lib/factoryArbiterWatch.ts';
 import { FactoryStateAdapter } from '../../server/src/adapters/factoryState.ts';
 
-// Исчерпанный бюджет повторов: узел коммитится `exhausted` с `action.stop: human`, но
-// вердикта агента в событии нет — результата не было ни у одного захода. В сводке такой
-// остановке нельзя предлагать арбитра: гейт ответил бы `arc_unknown`, а кнопка, за которой
-// стоит отказ, хуже отсутствующей (t7989: «отдать арбитру» рядом с «раннер не получил
-// результат»). Вид остановки при этом остаётся `human`, а исход — `exhausted`.
-test('сводка исчерпанной остановки не предлагает арбитра и называет исход', async (t) => {
+// Запись старой проекции и строка журнала объясняют остановку человеку.
+// Для обращения к арбитру нужен подтверждённый исход текущего события.
+test('исчерпание лишь в журнале остановок не запускает арбитра', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-stall-exhausted-'));
 
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -54,7 +52,7 @@ test('сводка исчерпанной остановки не предлаг
   assert.equal(stall.stop, 'human');
   assert.equal(stall.outcome, 'exhausted');
   assert.equal(stall.comment, reason);
-  assert.equal(stall.arbitrable, false, 'без вердикта арбитру разбирать нечего');
+  assert.equal(stall.arbitrable, false, 'событие не подтверждено');
 });
 
 // Проверяем текущее событие без проекции, включая остановки прежней сборки Go.
@@ -100,7 +98,7 @@ test('сводка и граф находят исчерпание в текущ
     keys: { astra_build: 'ASTRA_BUILD', astra_review: 'ASTRA_REVIEW' },
     runnerKeys: {},
     optional: [],
-    nodes: {},
+    nodes: { astra_build: ['agent', 'Сборка', ''] },
   });
 
   for (const comment of [reason, null]) {
@@ -142,7 +140,50 @@ test('сводка и граф находят исчерпание в текущ
     assert.equal(stall.node, 'astra_build');
     assert.equal(stall.stage, 'ASTRA_BUILD');
     assert.equal(stall.outcome, 'exhausted');
-    assert.equal(stall.arbitrable, false);
+    assert.equal(stall.arbitrable, true);
+    assert.equal(graph.stall.arbitrable, true);
+    assert.equal(graph.nodeMeta.astra_build.stall.arbitrable, true);
+
+    const calls = [];
+    let auto = false;
+    const watch = new FactoryArbiterWatch({
+      prefs: { read: () => ({ arbiter: { auto } }) },
+      sse: { subscribe: () => () => {} },
+      listTasks: async () => [{ task, stall }],
+      arbitrate: async (id) => {
+        calls.push(id);
+
+        return { conversationId: 'test' };
+      },
+    });
+
+    await watch.tick();
+    assert.deepEqual(calls, []);
+    auto = true;
+    await watch.tick();
+    await watch.tick();
+    assert.deepEqual(calls, [task]);
+
+    const loop = await adapter.summaryStall({
+      ...input,
+      registry: { ...registry, LOOP_MODE: '1' },
+    });
+
+    assert.equal(loop.arbitrable, false);
+
+    const routeDef = adapter.routeDef;
+
+    adapter.routeDef = async () => ({
+      ...await routeDef(),
+      loop: { lead: 'astra_review', worker: 'astra_build' },
+    });
+    assert.equal((await adapter.summaryStall(input)).arbitrable, false);
+    assert.equal((await adapter.getTaskGraph(task)).stall.arbitrable, false);
+
+    adapter.routeDef = async () => ({ ...await routeDef(), nodes: {} });
+    assert.equal((await adapter.summaryStall(input)).arbitrable, false);
+    adapter.routeDef = routeDef;
+
     assert.equal(stall.comment, comment);
     assert.equal(stall.since, at);
     assert.equal(graph.stall.node, stall.node);
@@ -159,6 +200,7 @@ test('сводка и граф находят исчерпание в текущ
 
     const untrusted = await adapter.summaryStall(input);
 
+    assert.equal(untrusted.arbitrable, false);
     assert.equal(untrusted.node, null);
     assert.equal(untrusted.outcome, undefined);
   }

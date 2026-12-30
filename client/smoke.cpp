@@ -2711,7 +2711,13 @@ private slots:
         click("pipeline-map-close");
         click("section-row-2");
         QTRY_VERIFY(item("pipeline-action-apply"));
+        QCOMPARE(item("pipeline-tab-arbiter")->property("symbol").toString(), "scales");
+        QTRY_VERIFY(item("pipeline-technical") && !item("pipeline-evidence")->isVisible());
         snapshot("pipeline-stop");
+        click("pipeline-technical");
+        QTRY_VERIFY(item("pipeline-evidence")->isVisible());
+        snapshot("pipeline-evidence");
+        click("pipeline-technical");
         click("pipeline-tab-result");
         click("pipeline-action-goto");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
@@ -3238,6 +3244,264 @@ private slots:
     }
 
     /**
+     * У прерванной диагностики возможен новый автоматический ход. После его
+     * исчерпания показываем ручной повтор, привязанный к прочитанной ревизии.
+     */
+    void pipelineArbiterRecovery() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.keepEvents = true;
+
+        const QByteArray base = "/api/tasks/71/";
+        const QByteArray start = base + "arbiter-conversations";
+        const QByteArray current = start + "/current";
+        const QByteArray id = "c_11111111111111111111111111111111";
+        const QByteArray stop = R"({
+            "task":"71","profile":"sample","attempt":"a_11111111111111111111111111111111",
+            "node":"tests","stop":"human","stageSequence":9,
+            "stageHeadHash":"1111111111111111111111111111111111111111111111111111111111111111"
+        })";
+        QHash<QByteArray, QByteArray> reads;
+        reads["/api/tasks"] = R"({"tasks":[{
+            "task":"71","title":"Проверить сборку приложения","profile":"sample","route":"feature",
+            "attempt":"a_11111111111111111111111111111111","stalledHuman":true,
+            "stages":["PLAN","TESTS","BUILD"],"stageMap":{"TESTS":{"status":"failed"}},
+            "stall":{"node":"tests","stage":"TESTS","arbitrable":true}
+        }]})";
+        reads[base + "mobile-state"] = R"({"running":false,"identity":{
+            "profile":"sample","attempt":"a_11111111111111111111111111111111","sequence":9,
+            "headEventHash":"1111111111111111111111111111111111111111111111111111111111111111",
+            "node":null,"state":"stopped","stop":"human","orchPid":0,"terminal":null
+        }})";
+        reads[base + "graph"] = R"({
+            "task":"71","profile":"sample","route":"feature","readOnly":false,"workspaceMode":"isolated",
+            "nodes":{"plan":["agent","План"],"tests":["agent","Тесты до кода"],"build":["agent","Сборка"]},
+            "pos":{"plan":[0,0],"tests":[1,0],"build":[2,0]},"keys":{"tests":"TESTS"},
+            "edges":[["plan","tests","","plain","h"],["tests","build","","plain","h"]],
+            "statuses":{"plan":"done","tests":"stall"},"progress":{"current":"tests"},
+            "stall":{"node":"tests","stage":"TESTS","arbitrable":true,"title":"Отказ среды исполнителя",
+                "detail":"Рабочая папка доступна только для чтения."}
+        })";
+        reads[current] = QByteArray(R"({
+            "identity":STOP,"state":"interrupted","conversationId":"ID",
+            "nextAutoReview":"repair","canRetryRead":true,
+            "capabilities":{"status":"supported","targets":[{"node":"tests","label":"Тесты до кода",
+                "executorKind":"agent","acceptsInstruction":true,"resetNodes":["tests","build"]}]}
+        })").replace("STOP", stop).replace("ID", id);
+        reads[start + "/" + id] = QByteArray(R"({
+            "identity":STOP,"id":"ID","state":"interrupted","revision":6,"decisionRevision":3,
+            "messages":[{"author":"node","text":"Не удалось записать результат тестов."}],
+            "operations":[{"kind":"diagnose","outcome":"failed","error":"bad_model_reply"}]
+        })").replace("STOP", stop).replace("ID", id);
+        QJsonObject posted;
+        QJsonObject retryPosted;
+        QJsonObject rebindPosted;
+        QJsonObject stopped;
+        const auto initialGraph = reads[base + "graph"];
+        const auto initialQueue = reads["/api/tasks"];
+        const auto conversation = start + "/" + id;
+        const auto interrupted = reads[current];
+
+        // После ручного повтора проверяем живой ход на длинном маршруте.
+        // Вторая операция того же обсуждения должна отозвать старое подтверждение.
+        const auto analyzing = [&] {
+            reads["/api/tasks"].replace("\"stalledHuman\":true", "\"arbitrating\":{\"actor\":\"human\"}");
+            reads[current].replace("\"interrupted\"", "\"analyzing\"");
+            reads[conversation] = QByteArray(R"({
+                "identity":STOP,"id":"ID","state":"analyzing","revision":7,"decisionRevision":5,
+                "operations":[{"id":"one","kind":"start","outcome":"running"}],
+                "messages":[{"author":"node","text":"Рабочая папка доступна только для чтения."},
+                    {"author":"arbiter","text":"Тесты готовы. Проверяю, почему их не удалось сохранить."}]
+            })").replace("STOP", stop).replace("ID", id);
+            reads[base + "graph"] = R"({
+                "task":"71","profile":"sample","route":"feature","readOnly":false,"fePort":"4303",
+                "workspaceMode":"isolated",
+                "nodes":{
+                    "plan":["agent","План"],"review":["agent","Критика"],"gate_plan":["human","Утверждение"],
+                    "sandbox":["code","Песочница"],"tests":["agent","Тесты до кода"],
+                    "implement":["agent","Реализация"],"build":["code","Проверки"],
+                    "browser":["agent","Проверка стенда"],"audit":["agent","Аудит"],
+                    "gate_accept":["human","Приёмка"],"ship":["agent","Публикация"]
+                },
+                "pos":{"plan":[0,0],"review":[1,0],"gate_plan":[2,0],"sandbox":[3,0],"tests":[4,0],
+                    "implement":[5,0],"build":[6,0],"browser":[7,0],"audit":[8,0],"gate_accept":[9,0],
+                    "ship":[10,0]},
+                "keys":{"tests":"TESTS"},"edges":[["sandbox","tests","готов","plain","h"]],
+                "statuses":{"plan":"done","review":"done","gate_plan":"done",
+                    "sandbox":"done","tests":"stall"},
+                "nodeMeta":{
+                    "plan":{"runner":{"actual":"codex","model":"GPT-5.3","speed":"fast"}},
+                    "review":{"runner":{"actual":"claude","model":"Sonnet 4.6"}},
+                    "tests":{"runner":{"actual":"codex","model":"GPT-5.3","speed":"fast"}},
+                    "implement":{"runner":{"primary":"codex","models":{"codex":{"exact":"GPT-5.3"}}}},
+                    "browser":{"runner":{"primary":"claude","models":{"claude":{"exact":"Sonnet 4.6"}}}},
+                    "audit":{"runner":{"primary":"codex","models":{"codex":{"exact":"GPT-5.3"}}}},
+                    "ship":{"runner":{"primary":"codex","models":{"codex":{"exact":"GPT-5.3"}}}}
+                },
+                "progress":{"current":"tests"},
+                "stall":{"node":"tests","stage":"TESTS","arbitrable":true,"outcome":"failed",
+                    "owner":"environment","since":"2026-01-21T11:24:00Z",
+                    "title":"TESTS — не удалось записать файлы тестов",
+                    "hint":"Не удалось создать каталог для тестов. Папка доступна только для чтения.",
+                    "detail":"Рабочая папка доступна только для чтения."}
+            })";
+        };
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (path == start + "/stop" && request.startsWith("POST ")) {
+                stopped = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+                reads["/api/tasks"] = initialQueue;
+                reads[current] = interrupted;
+                reads[current].replace("\"nextAutoReview\":\"repair\",", "");
+                reads[conversation].replace("\"analyzing\"", "\"interrupted\"");
+                reads[conversation].replace("\"running\"", "\"failed\",\"error\":\"cancelled\"");
+                return R"({"ok":true,"outcome":"stopped"})";
+            }
+            if (path == base + "runtime-rebind" && request.startsWith("POST ")) {
+                rebindPosted = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+                reads[base + "graph"] = initialGraph;
+                return R"({"ok":true,"unpinned":true,"arbiterPrepared":true})";
+            }
+            if (path == start + "/retry" && request.startsWith("POST ")) {
+                retryPosted = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+                reads[base + "graph"] = initialGraph;
+                return R"({"ok":true,"outcome":"scheduled"})";
+            }
+            if (path == start && request.startsWith("POST ")) {
+                analyzing();
+                posted = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+                return QByteArray(R"({"operationId":"one","conversationId":"ID","operation":{
+                    "id":"one","requestId":"REQUEST","kind":"start","outcome":"running"}})")
+                    .replace("ID", id).replace("REQUEST", posted["requestId"].toString().toUtf8());
+            }
+            return reads.value(path);
+        };
+        fixture.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1280, 800);
+        QTRY_VERIFY(item("rail-pipeline") && item("rail-pipeline")->isEnabled());
+        click("rail-pipeline");
+        QTRY_VERIFY(item("pipeline-review-problem") && item("pipeline-review-problem")->isVisible());
+        QVERIFY(item("pipeline-review-problem")->property("text").toString().contains("формате"));
+        QTRY_VERIFY(item("pipeline-footer")->property("detail").toString().contains("повторит"));
+        QVERIFY(!item("pipeline-action-start"));
+        snapshot("pipeline-arbiter-pending");
+
+        QTRY_VERIFY(fixture.events);
+        const auto until = QDateTime::currentMSecsSinceEpoch() + 120000;
+        const auto showDelay = [&](qint64 deadline) {
+            auto graph = QJsonDocument::fromJson(initialGraph).object();
+            auto stall = graph["stall"].toObject();
+            stall["arbiterRetry"] = QJsonObject{
+                {"reason", "runtime"}, {"until", deadline}, {"canRetryNow", true}
+            };
+            graph["stall"] = stall;
+            reads[base + "graph"] = QJsonDocument(graph).toJson();
+            fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        };
+        showDelay(until);
+        QTRY_VERIFY(item("pipeline-action-retryAuto") && item("pipeline-action-retryAuto")->isEnabled());
+        QCOMPARE(item("pipeline-footer")->property("title").toString(), "Авторазбор запланирован");
+        QVERIFY(item("pipeline-footer")->property("detail").toString().contains("Перепривязать движок"));
+        QCOMPARE(item("pipeline-action-start")->property("text").toString(), "Вручную");
+        snapshot("pipeline-arbiter-delayed");
+        click("pipeline-action-retryAuto");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        showDelay(until + 1000);
+        QTRY_VERIFY(!item("pipeline-confirm")->isEnabled());
+        QVERIFY(retryPosted.isEmpty());
+        click("pipeline-cancel");
+        click("pipeline-action-retryAuto");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        click("pipeline-confirm");
+        QTRY_COMPARE(retryPosted["retryUntil"].toInteger(), until + 1000);
+        QCOMPARE(retryPosted.size(), 2);
+        QCOMPARE(retryPosted["expectedMobile"].toObject()["sequence"].toInt(), 9);
+        QVERIFY(posted.isEmpty());
+        QTRY_VERIFY(item("pipeline-footer")->property("detail").toString().contains("повторит"));
+
+        showDelay(until + 2000);
+        QTRY_VERIFY(item("pipeline-action-rebind") && item("pipeline-action-rebind")->isVisible());
+        click("section-row-0");
+        window->resize(360, 760);
+        QTRY_VERIFY(item("pipeline-back") && item("pipeline-back")->isVisible());
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-action-retryAuto")));
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-action-rebind")));
+        snapshot("pipeline-arbiter-delayed-phone");
+        click("pipeline-action-rebind");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Перепривязать движок");
+        snapshot("pipeline-arbiter-rebind-phone");
+        click("pipeline-confirm");
+        QTRY_COMPARE(rebindPosted["retryUntil"].toInteger(), until + 2000);
+        QCOMPARE(rebindPosted.size(), 2);
+        QCOMPARE(rebindPosted["expectedMobile"], retryPosted["expectedMobile"]);
+        QTRY_VERIFY(item("pipeline-footer")->property("detail").toString().contains("повторит"));
+        window->resize(1280, 800);
+
+        reads[current].replace("\"nextAutoReview\":\"repair\",", "");
+        fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        QTRY_VERIFY(item("pipeline-action-start") && item("pipeline-action-start")->isEnabled());
+        QCOMPARE(item("pipeline-action-start")->property("text").toString(), "Повторить разбор");
+        QVERIFY(item("pipeline-action-custom"));
+        snapshot("pipeline-arbiter-retry");
+        click("section-row-0");
+        window->resize(360, 760);
+        QTRY_VERIFY(item("pipeline-back") && item("pipeline-back")->isVisible());
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-action-start")));
+        QVERIFY(itemBounds("pipeline-action-custom").right() <= itemBounds("pipeline-action-start").left());
+        snapshot("pipeline-arbiter-retry-phone");
+        click("pipeline-action-start");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Повторить разбор");
+        reads[start + "/" + id].replace("\"decisionRevision\":3", "\"decisionRevision\":4");
+        fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        QTRY_VERIFY(!item("pipeline-confirm")->isEnabled());
+        QVERIFY(posted.isEmpty());
+        click("pipeline-cancel");
+        click("pipeline-action-start");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        click("pipeline-confirm");
+        QTRY_COMPARE(posted["decisionRevision"].toInt(), 4);
+        QCOMPARE(posted["expectedStop"].toObject(), QJsonDocument::fromJson(stop).object());
+        QCOMPARE(posted.size(), 3);
+
+        QTRY_VERIFY(item("pipeline-stop-arbiter") && item("pipeline-stop-arbiter")->isVisible());
+        QTRY_VERIFY(!item("pipeline-footer")->isVisible());
+        QTRY_VERIFY(item("pipeline-step-tests")->property("active").toBool());
+        QTRY_VERIFY(itemBounds("pipeline-diagram").contains(itemBounds("pipeline-step-tests")));
+        snapshot("pipeline-analyzing-phone");
+        window->resize(1920, 1080);
+        QTRY_VERIFY(item("pipeline-models")->isVisible());
+        QTRY_VERIFY(!item("pipeline-step-review-caption")->property("truncated").toBool());
+        snapshot("pipeline-analyzing");
+        click("pipeline-stop-arbiter");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        reads[conversation].replace("\"one\"", "\"two\"");
+        fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        QTRY_VERIFY(!item("pipeline-confirm")->isEnabled());
+        QVERIFY(stopped.isEmpty());
+        click("pipeline-cancel");
+        click("pipeline-stop-arbiter");
+        click("pipeline-confirm");
+        QTRY_COMPARE(stopped["operationId"].toString(), "two");
+        QCOMPARE(stopped.size(), 1);
+        QTRY_VERIFY(item("pipeline-action-start") && item("pipeline-action-start")->isEnabled());
+        QTRY_VERIFY(!item("pipeline-stop-arbiter")->isVisible());
+    }
+
+    /**
      * Два ряда этапов приходят с настоящего HTTP-входа тестовой установки.
      * При смене визита через SSE уже открытая форма теряет право отправки.
      * Новое решение отправляет проверенный отчёт и отдельно обрабатывает
@@ -3332,6 +3596,9 @@ private slots:
         reads[base + "doc/ship"] = R"({"text":"Публикация ещё не началась."})";
         reads[base + "diff"] = R"({"repos":[]})";
 
+        const auto initialGate = reads[base + "graph"];
+        QJsonObject gateRetry;
+        QJsonObject gateRebind;
         int decisions = 0;
         int removals = 0;
         // Снос адресуется ровно той попытке, которую показало окно.
@@ -3377,6 +3644,16 @@ private slots:
         };
         fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
             if (request.startsWith("POST ")) {
+                if (path == base + "arbiter-conversations/retry" || path == base + "runtime-rebind") {
+                    const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4));
+                    reads[base + "graph"] = initialGate;
+                    if (path == base + "runtime-rebind") {
+                        gateRebind = body.object();
+                        return R"({"ok":true,"arbiterPrepared":true})";
+                    }
+                    gateRetry = body.object();
+                    return R"({"ok":true,"outcome":"scheduled"})";
+                }
                 if (path == base + "sandbox/down") {
                     removeStand(request);
                     return R"({"ok":true,"archived":["pipeline"],"attempt":"abandoned"})";
@@ -3417,7 +3694,58 @@ private slots:
         QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-title")));
         QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-more")));
         snapshot("pipeline-long-narrow");
+
+        // Перепривязка и повтор на воротах сохраняют доступ к решению человека.
+        // При смене срока уже открытая форма теряет право отправки.
+        const auto until = QDateTime::currentMSecsSinceEpoch() + 120000;
+        const auto gateDelay = [&](const QString &reason, qint64 deadline) {
+            auto graph = QJsonDocument::fromJson(initialGate).object();
+            graph["arbiterGate"] = QJsonObject{
+                {"document", "report"},
+                {"started", false},
+                {"arbiterRetry", QJsonObject{
+                    {"reason", reason}, {"until", deadline}, {"canRetryNow", true}
+                }}
+            };
+            reads[base + "graph"] = QJsonDocument(graph).toJson();
+            fixture.events->write("event: arbiter-live\ndata: {}\n\n");
+        };
+        window->resize(360, 760);
+        gateDelay("runtime", until);
+        QTRY_VERIFY(item("pipeline-gate-retry") && item("pipeline-gate-retry")->isVisible());
+        QTRY_VERIFY(item("pipeline-action-rebind") && item("pipeline-action-rebind")->isVisible());
+        QTRY_VERIFY(item("pipeline-action-approve")->isEnabled());
+        QTRY_VERIFY(item("pipeline-action-reject")->isEnabled());
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-action-rebind")));
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-gate-retry")));
+        snapshot("pipeline-gate-retry-phone");
+        click("pipeline-action-rebind");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        gateDelay("runtime", until + 1000);
+        QTRY_VERIFY(!item("pipeline-confirm")->isEnabled());
+        click("pipeline-cancel");
+        QVERIFY(gateRebind.isEmpty());
+        QTRY_VERIFY(item("pipeline-action-rebind") && item("pipeline-action-rebind")->isVisible());
+        click("pipeline-action-rebind");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        click("pipeline-confirm");
+        QTRY_COMPARE(gateRebind["retryUntil"].toInteger(), until + 1000);
+        QCOMPARE(gateRebind.size(), 2);
+        QCOMPARE(gateRebind["expectedMobile"], QJsonDocument::fromJson(reads[state]).object()["identity"]);
+        QTRY_VERIFY(!item("pipeline-gate-retry") || !item("pipeline-gate-retry")->isVisible());
         window->resize(1440, 900);
+        gateDelay("model", until + 2000);
+        QTRY_VERIFY(item("pipeline-gate-retry") && item("pipeline-gate-retry")->isVisible());
+        QTRY_VERIFY(!item("pipeline-action-rebind") || !item("pipeline-action-rebind")->isVisible());
+        snapshot("pipeline-gate-retry");
+        click("pipeline-gate-retry");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        click("pipeline-confirm");
+        QTRY_COMPARE(gateRetry["retryUntil"].toInteger(), until + 2000);
+        QCOMPARE(gateRetry.size(), 2);
+        QCOMPARE(gateRetry["expectedMobile"], gateRebind["expectedMobile"]);
+        QCOMPARE(decisions, 0);
+        QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
         QTRY_VERIFY(item("pipeline-expand") && item("pipeline-expand")->isVisible());
         click("pipeline-expand");
         QTRY_VERIFY(item("pipeline-map-audit"));
@@ -5742,6 +6070,104 @@ private slots:
         QTRY_VERIFY(item("pref-pipelineAutoStart") && item("pref-pipelineAutoStart")->isVisible());
         QCOMPARE(item("pref-pipelineAutoStart")->property("checked").toBool(), !first);
         click("pref-pipelineAutoStart");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    // Ворота можно доверить арбитру без разбора остановок. Применение
+    // исправления зависит от авторазбора и требует отдельного подтверждения.
+    void settingsArbiter() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        click("section-automation");
+        settingsTab(2);
+        QTRY_VERIFY(item("pref-arbiterAutoGates") && item("pref-arbiterAutoGates")->isVisible());
+        QVERIFY(!item("pref-arbiterAutoGates")->isEnabled());
+        QVERIFY(!item("pref-arbiterAuto")->isEnabled());
+        QVERIFY(!item("pref-arbiterAutoApply")->isEnabled());
+        QVERIFY(!item("pref-arbiterSpeed")->isVisible());
+        click("pref-arbiterModel");
+        QTRY_VERIFY(item("modelSearch") && item("modelSearch")->hasActiveFocus());
+        item("modelSearch")->setProperty("text", "sonnet");
+        QTRY_VERIFY(item("pickModel-Claude/Sonnet 4.6"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item("modelSearch") && item("modelSearch")->property("text").toString().isEmpty());
+        click("modelGroup-all");
+        click("pickModel-Codex/GPT-5.3");
+        QTRY_VERIFY(item("pref-arbiterSpeed")->isVisible());
+        choose("pref-arbiterEffort", Qt::Key_End);
+        choose("pref-arbiterSpeed", Qt::Key_End);
+        QCOMPARE(item("pref-arbiterSpeed")->property("value").toString(), "fast");
+        QTRY_VERIFY(item("pref-arbiterAutoGates")->isEnabled());
+        QVERIFY(item("pref-arbiterAuto")->isEnabled());
+        QVERIFY(!item("pref-arbiterAutoApply")->isEnabled());
+        click("pref-arbiterAutoGates");
+        click("settings-confirm");
+        QVERIFY(!item("pref-arbiterAuto")->property("checked").toBool());
+        click("pref-arbiterAuto");
+        click("pref-arbiterAutoApply");
+        click("settings-cancel");
+        QVERIFY(!item("pref-arbiterAutoApply")->property("checked").toBool());
+        click("pref-arbiterAutoApply");
+        click("settings-confirm");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("settings");
+        click("section-automation");
+        settingsTab(2);
+        QTRY_VERIFY(item("pref-arbiterAutoApply") && item("pref-arbiterAutoApply")->isVisible());
+        QVERIFY(item("pref-arbiterAutoApply")->property("checked").toBool());
+        QVERIFY(item("pref-arbiterAutoGates")->property("checked").toBool());
+        QCOMPARE(item("pref-arbiterSpeed")->property("value").toString(), "fast");
+        snapshot("preferences-arbiter", "settingsSurface");
+
+        // Если модель исчезла, сохраняется точная пара. Ускорение всё ещё
+        // можно сбросить, даже когда из доступных вариантов осталось умолчание.
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("models");
+        QVERIFY(catalog->setProperty("models", QVariantList{}));
+        QTRY_COMPARE(item("pref-arbiterModel")->property("displayText").toString(), "Codex/GPT-5.3");
+        QTRY_VERIFY(item("pref-arbiterSpeed")->isVisible());
+        QVERIFY(item("prefHint-arbiterSpeed")->property("text").toString().contains("недоступно"));
+        choose("pref-arbiterSpeed", Qt::Key_Home);
+        QTRY_VERIFY(!item("pref-arbiterSpeed")->isVisible());
+        QVERIFY(catalog->setProperty("models", initial));
+        QTRY_VERIFY(item("pref-arbiterSpeed")->isVisible());
+        choose("pref-arbiterSpeed", Qt::Key_End);
+
+        click("pref-arbiterModel");
+        QTRY_VERIFY(item("modelGroup-all"));
+        click("modelGroup-all");
+        snapshot("preferences-arbiter-picker", "settingsSurface");
+        click("modelGroup-provider:Qwen");
+        click("pickModel-Qwen/Qwen Max");
+        QTRY_VERIFY(!item("pref-arbiterSpeed")->isVisible());
+        QCOMPARE(item("pref-arbiterEffort")->property("value").toString(), "");
+        click("reviewSettings");
+        QTRY_VERIFY(item("undo-arbiterModel") && item("undo-arbiterSpeed"));
+        click("undo-arbiterModel");
+        QTRY_VERIFY(!item("undo-arbiterSpeed") && !item("undo-arbiterEffort"));
+        click("section-automation");
+        settingsTab(2);
+        QTRY_VERIFY(item("pref-arbiterSpeed") && item("pref-arbiterSpeed")->isVisible());
+        QCOMPARE(item("pref-arbiterSpeed")->property("value").toString(), "fast");
+        QCOMPARE(item("pref-arbiterEffort")->property("value").toString(), "high");
+        click("pref-arbiterAuto");
+        QVERIFY(item("pref-arbiterAutoApply")->isEnabled());
+        click("pref-arbiterAutoApply");
+        QVERIFY(!item("pref-arbiterAutoApply")->isEnabled());
+        QVERIFY(item("pref-arbiterAutoGates")->property("checked").toBool());
+        click("pref-arbiterAutoGates");
+        click("pref-arbiterModel");
+        click("resetModel");
+        QTRY_VERIFY(!item("pref-arbiterSpeed")->isVisible());
         click("applySettings");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
     }

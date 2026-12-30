@@ -9,13 +9,19 @@ import (
 // В обсуждении допустим только вопрос или ответ. Отдельная команда
 // изменения требует номера решения, цели либо ровно одного предложения.
 func (q Query) validIntent() bool {
-	if q.Kind == "start" {
-		return q.Conversation == "" && q.Decision == nil && q.Text == ""
+	if q.Kind == "stopArbiter" {
+		return conversationPattern.MatchString(q.Conversation) && validText(q.OperationID, 500) &&
+			q.Decision == nil && q.Text == "" && q.Proposal == "" && q.Target == "" && q.Key == ""
+	}
+	if q.Kind == "start" && q.Conversation == "" {
+		return q.Decision == nil && q.Text == ""
 	}
 	if !conversationPattern.MatchString(q.Conversation) || q.Decision == nil || !positiveOrZero(*q.Decision) {
 		return false
 	}
 	switch q.Kind {
+	case "start":
+		return q.Text == "" && q.Proposal == "" && q.Target == "" && q.Question == "" && q.Option == ""
 	case "discuss":
 		if q.Question == "" {
 			return q.Option == "" && validText(q.Text, 16000)
@@ -41,6 +47,9 @@ func (q Query) intentBody(identity stop, caps Capabilities) (string, payload) {
 		"expectedStop": identity,
 	}
 	if q.Kind == "start" {
+		if q.Decision != nil {
+			body["decisionRevision"] = *q.Decision
+		}
 		return arbiterPath, body
 	}
 
@@ -99,8 +108,31 @@ func (c connection) intent(h head) (mutation, string) {
 	if failure != "" {
 		return mutation{}, failure
 	}
+	if c.Kind == "stopArbiter" {
+		if current.ID != c.Conversation || current.State != "analyzing" {
+			return mutation{}, "expired"
+		}
+
+		// В одном диалоге бывает несколько разборов одной остановки.
+		// Не подставляем ID нового хода вместо подтверждённого человеком.
+		doc, failure := c.snapshot(current.ID)
+		if failure != "" {
+			return mutation{}, failure
+		}
+		if doc.Identity != identity || doc.ReadingID != c.OperationID {
+			return mutation{}, "expired"
+		}
+
+		return mutation{
+			suffix: arbiterPath + "/stop",
+			body:   payload{"operationId": c.OperationID},
+		}, ""
+	}
+
 	ready := current.State == "awaiting_user" || current.State == "interrupted"
-	if current.ID != c.Conversation || c.Kind == "start" && current.State != "idle" ||
+	start := current.ID == "" && current.State == "idle"
+	repeat := current.ID != "" && current.State == "interrupted" && current.CanRetry
+	if current.ID != c.Conversation || c.Kind == "start" && !start && !repeat ||
 		c.Kind != "start" && !ready {
 		return mutation{}, "expired"
 	}

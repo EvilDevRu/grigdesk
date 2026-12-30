@@ -232,3 +232,90 @@ test('API настроек отдаёт выбор названий и откл�
   assert.equal(await readFile(prefsPath, 'utf8'), before);
   assert.deepEqual(new PrefsStore({ prefsPath }).read().chatTitle, { ...chatTitle, enabled: false });
 });
+
+test('API арбитра сохраняет два отдельных разрешения и будит обход после записи', async (t) => {
+  const { prefs, prefsPath } = await withPrefs(t);
+  const Fastify = createRequire(new URL('../../server/package.json', import.meta.url))('fastify');
+  const app = Fastify({ logger: false });
+  const url = '/api/settings/prefs';
+  const events = [];
+  const legacy = {
+    modelRef: { provider: 'fixture', model: 'review' },
+    effort: 'high',
+    auto: true,
+  };
+
+  t.after(() => app.close());
+  await writeFile(prefsPath, JSON.stringify({ arbiter: legacy }));
+  app.decorate('sse', {
+    broadcast: (name, data) => events.push([name, data, prefs.read().arbiter.autoGates]),
+  });
+  await app.register(settingsModule, { prefs, factoryDebug: {} });
+  assert.deepEqual((await app.inject(url)).json().arbiter, {
+    ...legacy,
+    speed: '',
+    autoApply: false,
+    autoGates: false,
+  });
+
+  const modes = [[false, false, true], [true, true, false], [true, true, true]];
+
+  for (const [auto, autoApply, autoGates] of modes) {
+    const arbiter = {
+      ...legacy,
+      speed: 'ultrafast',
+      auto,
+      autoApply,
+      autoGates,
+    };
+    const response = await app.inject({
+      method: 'POST',
+      url,
+      payload: { arbiter },
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    assert.deepEqual(response.json().arbiter, arbiter);
+    assert.deepEqual(new PrefsStore({ prefsPath }).read().arbiter, arbiter);
+    assert.deepEqual(events.at(-1), ['arbiter-settings', {}, autoGates]);
+  }
+
+  const updated = await app.inject({
+    method: 'POST',
+    url,
+    payload: { arbiter: { autoGates: false } },
+  });
+
+  assert.equal(updated.statusCode, 200);
+  assert.deepEqual(updated.json().arbiter, {
+    ...legacy,
+    speed: 'ultrafast',
+    autoApply: true,
+    autoGates: false,
+  });
+  assert.deepEqual(prefs.write({ arbiter: legacy }).arbiter, updated.json().arbiter);
+
+  for (const speed of [true, null, 'priority', 'turbo']) {
+    const invalid = await app.inject({
+      method: 'POST',
+      url,
+      payload: { arbiter: { speed, auto: false } },
+    });
+
+    assert.equal(invalid.statusCode, 400);
+    assert.deepEqual(prefs.read().arbiter, updated.json().arbiter);
+  }
+
+  const modelRef = { provider: 'fixture', model: 'other' };
+  const changed = prefs.write({ arbiter: { modelRef } }).arbiter;
+
+  assert.deepEqual(changed, {
+    ...updated.json().arbiter,
+    modelRef,
+    effort: '',
+    speed: '',
+  });
+  assert.equal(prefs.write({ arbiter: { speed: 'standard' } }).arbiter.speed, 'standard');
+  assert.equal(prefs.write({ arbiter: { modelRef: null } }).arbiter.speed, '');
+  assert.throws(() => prefs.write({ arbiter: { speed: 'fast' } }), /скорость арбитра/);
+});

@@ -58,7 +58,8 @@ An older server that only provides Russian articles displays a language notice i
 - [Starting and running pipelines](pipelines.md), including counts beside the board timer,
   the Qt queue, per-stage models, the full route diagram, and list and tree views of changed files
 - [Pipeline widget on your phone](pipeline-widget.md)
-- [Human decisions and stops](gates.md), including confirmation in Qt
+- [Human decisions and stops](gates.md), including automatic recovery, scheduled gates,
+  stopping the arbiter and confirming a decision in Qt
 - [Routes: graph, properties and stage list](routes.md)
 - [Plugins](plugins.md)
 - [Code and Git in Qt, files, working tree and index](code.md)

@@ -6,6 +6,19 @@
 проверки используют [сторож памяти](happy-dom-assert-memory.md). Заметки с пометкой
 «История» описывают проверку прежних выпусков.
 
+[Автоматические решения арбитра](../pipeline/arbiter-automatic-decisions.md) проверяют
+`tests/server/arbiter-automatic-gates.test.mts` с настоящим Go-движком и локальными
+подменами исполнителей и тесты `Arbiter` пакетов `engine` и `state` фабрики.
+`qt_smoke settingsArbiter` проверяет выбор модели, усилия и скорости, а `qt_smoke pipelineArbiterRecovery`
+проверяет повтор после ошибки ответа и остановку анализа на данных изолированного
+HTTP-сервера. `TestStopArbiterRead` проверяет передачу выбранного хода и отказ
+при смене операции до подтверждения.
+Общий выбор в [настройках Qt](../overview/qt-client.md#модели-в-настройках) также проверяют
+`settingsDraft`, `settingsAlignment`, `settingsChatTitles` и `settingsPluginModel`.
+Последний сверяет HTTP-запись поля плагина с усилием и скоростью. Узкая раскладка
+проверяется в изолированном окне Qt. Проверка на физическом Android и платные запросы
+в эти сценарии не входят.
+
 [MiniMax Code](../../engine/minimax.md#проверки-и-границы) проверяют
 `tests/server/minimax-desktop.test.mts`, `tests/server/minimax-docker.test.mts`
 и `tests/server/factory-go-stage-settings.test.mts`. Интеграционный запуск Docker

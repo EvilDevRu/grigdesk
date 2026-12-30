@@ -7,17 +7,32 @@ import "../../theme"
 RunScroll {
     id: page
     objectName: "pipeline-arbiter"
+
     readonly property var doc: feed.discussion
     readonly property var stall: feed.history ? null : feed.card?.stall
-    readonly property var proposal: pane.proposal
-    readonly property var destination: pane.destination
-    readonly property var command: pane.targets.find(item => item.canRetryUnchanged
-        && item.executorKind === "command" && item.node === doc?.node)
-    readonly property bool split: width >= Skin.limits.pipelineResult
+    readonly property var stageNode: feed.card?.nodes.find(item => item.id === (doc?.node || stall?.node))
+    readonly property string stageName: stageNode?.label || doc?.node || feed.current?.label || ""
+    readonly property string hint: stall?.hint || (!stall?.detail ? stall?.comment : "") || ""
+    readonly property var review: fmt.reviewText(stall, doc, hint)
+    readonly property string issue: fmt.stopTitle(stall)
+    readonly property string context: [stall?.owner === "environment"
+        && !issue.startsWith(labels.pipeEnvironment) && labels.pipeEnvironment,
+        fmt.stopTime(stall, true)].filter(Boolean).join("   ·   ")
+    readonly property string visit: JSON.stringify([feed.revision, feed.history, stageName])
+    property bool expanded: false
+
+    inset: pane.readingInset
+    verticalInset: pane.condensed ? Skin.space.xl : Skin.space.gutter + Skin.space.md
+    contentSpacing: pane.condensed ? Skin.space.xl : Skin.space.gutter
+
+    onVisitChanged: {
+        expanded = false
+        contentY = 0
+    }
 
     function author(id) {
         return id === "human" ? labels.pipeYou : id === "arbiter" ? labels.pipeArbiter
-            : id === "node" ? doc?.node : labels.pipeline
+            : id === "node" ? stageName : labels.pipeline
     }
 
     ReadProblem {
@@ -25,151 +40,102 @@ RunScroll {
         channel: page.feed.conversation
         onAgain: page.feed.loadDiscussion()
     }
-    GridLayout {
+    Column {
         width: parent.width
-        columns: page.split ? 3 : 1
-        columnSpacing: Skin.space.section
-        rowSpacing: Skin.space.lg
-        Column {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.alignment: Qt.AlignTop
-            Layout.preferredWidth: page.width * 0.49
-            spacing: Skin.space.lg
+        spacing: page.pane.condensed ? Skin.space.sm : Skin.space.md
 
-            RunText {
-                heading: true
-                color: page.pane.small ? Skin.colors.warn : Skin.colors.ink
-                text: page.stall?.title || page.labels.pipePrevious
-            }
-            RunText {
-                visible: !!text
-                text: page.stall?.hint || page.stall?.comment || ""
-            }
-            Rectangle {
-                visible: !!evidence.text
-                width: parent.width
-                implicitHeight: evidence.implicitHeight + 2 * Skin.space.panel
-                color: Skin.colors.side
-                border.color: Skin.colors.line
-                radius: Skin.radius.card
-                RunText {
-                    id: evidence
-                    anchors.centerIn: parent
-                    width: parent.width - Skin.space.panel * 2
-                    font.family: Skin.text.mono
-                    compact: true
-                    text: page.stall?.detail || page.stall?.comment || ""
-                }
-            }
-            RunText {
-                visible: !!text
-                text: page.doc?.result?.technicalDetails || ""
-                compact: true
-            }
-            DeskButton {
-                text: page.labels.pipeJournal
-                symbol: "history"
-                flatStyle: true
-                ink: Skin.colors.accent
-                onClicked: page.feed.show("journal")
-            }
-        }
-        Separator {
-            vertical: page.split
-            Layout.fillHeight: page.split
-            Layout.fillWidth: !page.split
-        }
-        Column {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.alignment: Qt.AlignTop
-            Layout.preferredWidth: page.width * 0.45
-            spacing: Skin.space.lg
+        GridLayout {
+            width: parent.width
+            columns: page.pane.small ? 1 : 2
+            columnSpacing: Skin.space.lg
+            rowSpacing: Skin.space.xs
 
             RowLayout {
-                width: parent.width
-                spacing: Skin.space.md
-                Glyph {
-                    name: "spark"
-                    ink: Skin.colors.accent
-                }
-                RunText {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    heading: true
-                    text: page.pane.busy ? page.doc?.state === "applying"
-                        ? page.labels.pipeApplying : page.labels.pipeAnalysis
-                        : page.proposal ? page.labels.pipeProposed : page.labels.pipeArbiter
-                }
-            }
-            RunText {
-                visible: !!text
-                text: page.doc?.result?.summary || ""
-            }
-            RunText {
-                visible: !!text
-                color: Skin.colors.warn
-                text: page.doc?.state === "interrupted" ? page.labels.pipeInterrupted
-                    : page.doc?.lastOutcome === "resume_failed" ? page.labels.pipeSavedPaused
-                    : page.doc?.capabilities.status !== "supported"
-                        ? page.doc?.capabilities.message || "" : ""
-            }
-            Choice {
-                width: parent.width
-                visible: page.pane.proposals.length > 1
-                items: page.pane.proposals
-                label: page.labels.pipeProposed
-                value: page.proposal?.id || ""
-                onPicked: id => page.feed.proposalId = id
-            }
-            RunText {
-                visible: !!text
-                text: page.proposal?.explanation || ""
-            }
-            RunText {
-                visible: !!text
-                text: page.proposal?.expectedResult || ""
-                color: Skin.colors.muted
-                compact: true
-            }
-            Separator {
-                width: parent.width
-                visible: !!page.destination
-            }
-            RunFact {
-                label: page.labels.pipeDestination
-                value: page.destination?.label || ""
-                tone: Skin.colors.accent
-                multiline: true
-            }
-            RunFact {
-                label: page.labels.pipeRecalculate
-                value: (page.destination?.resetLabels || page.destination?.resetNodes || []).join(", ")
-                multiline: true
-            }
-            Flow {
-                width: parent.width
+                Layout.fillWidth: page.pane.small || !page.context
+                Layout.minimumWidth: 0
                 spacing: Skin.space.sm
-                DeskButton {
-                    objectName: "pipeline-discuss"
-                    visible: page.pane.discuss
-                    text: page.labels.pipeDiscuss
-                    symbol: "chat"
-                    flatStyle: true
-                    ink: Skin.colors.accent
-                    onClicked: page.panel.ask("discuss")
+                Glyph {
+                    name: page.feed.history ? "history" : "alert"
+                    size: Skin.sizes.iconSmall
+                    ink: page.feed.history ? Skin.colors.muted : Skin.colors.warn
+                }
+                Caption {
+                    Layout.minimumWidth: 0
+                    Layout.fillWidth: true
+                    text: page.stageName
+                    wrapMode: Text.Wrap
+                    color: page.feed.history ? Skin.colors.muted : Skin.colors.warn
+                    font.pixelSize: Skin.text.label
+                }
+            }
+            Caption {
+                visible: !!page.context
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: page.pane.small ? page.context : "·   " + page.context
+                color: Skin.colors.muted
+                wrapMode: Text.Wrap
+                font.pixelSize: Skin.text.label
+            }
+        }
+        RunText {
+            objectName: "pipeline-issue-title"
+            heading: true
+            font.pixelSize: page.pane.condensed ? Skin.text.pageTitle : Skin.text.resourceValue
+            text: page.feed.history ? page.labels.pipePrevious
+                : page.issue || page.labels.pipeStopped
+        }
+        RunText {
+            visible: !!text
+            text: page.hint
+            font.pixelSize: page.pane.condensed ? Skin.text.label : Skin.text.compactTitle
+        }
+        RunRetry {
+            pane: page.pane
+        }
+        DeskButton {
+            objectName: "pipeline-technical"
+            visible: !!page.review.evidence
+            text: page.labels.pipeTechnical + (page.review.count > 1 ? "  " + page.review.count : "")
+            symbol: page.expanded ? "arrow" : "right"
+            leftPadding: 0
+            iconSize: Skin.sizes.iconDetail
+            flatStyle: true
+            Accessible.checkable: true
+            Accessible.checked: page.expanded
+            onClicked: page.expanded = !page.expanded
+        }
+        Rectangle {
+            visible: page.expanded && !!page.review.evidence
+            width: parent.width
+            implicitHeight: details.implicitHeight + 2 * Skin.space.panel
+            color: Skin.colors.side
+            radius: Skin.radius.card
+            Column {
+                id: details
+                anchors.centerIn: parent
+                width: parent.width - Skin.space.panel * 2
+                spacing: Skin.space.md
+
+                RunText {
+                    objectName: "pipeline-evidence"
+                    font.family: Skin.text.mono
+                    compact: true
+                    text: page.review.evidence
                 }
                 DeskButton {
-                    objectName: "pipeline-retry"
-                    visible: page.pane.apply && !!page.command
-                    text: page.labels.pipeRepeat
-                    symbol: "refresh"
+                    text: page.labels.pipeJournal
+                    symbol: "history"
                     flatStyle: true
-                    onClicked: page.panel.ask("retry", {target: page.command})
+                    ink: Skin.colors.accent
+                    onClicked: page.feed.show("journal")
                 }
             }
         }
+    }
+
+    ReviewCard {
+        pane: page.pane
     }
     Repeater {
         model: page.doc?.result?.questions || []
@@ -206,32 +172,79 @@ RunScroll {
             }
         }
     }
-    RunText {
-        visible: !!page.doc?.messages?.length
-        text: page.labels.pipeDiscussHistory
-        heading: true
-    }
-    Repeater {
-        model: page.doc?.messages || []
-        Column {
-            id: message
-            required property var modelData
+    Column {
+        width: parent.width
+        visible: !!page.review.messages.length || page.pane.discuss
+        spacing: Skin.space.md
+        RowLayout {
             width: parent.width
-            spacing: Skin.space.sm
-            RunText {
-                compact: true
-                heading: true
-                color: Skin.colors.accent
-                text: page.author(message.modelData.author)
+            Caption {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: page.labels.pipeDiscussHistory
+                font.weight: Skin.text.strong
+                font.pixelSize: page.pane.small ? Skin.text.compactTitle : Skin.text.panelTitle
             }
-            RunText {
-                text: message.modelData.text
+            DeskButton {
+                objectName: "pipeline-discuss"
+                visible: page.pane.discuss && page.pane.actions.main !== "discuss"
+                text: page.labels.pipeAsk
+                description: page.labels.pipeDiscuss
+                symbol: "chat"
+                flatStyle: true
+                ink: Skin.colors.accent
+                onClicked: page.panel.ask("discuss")
             }
         }
-    }
-    RunText {
-        text: page.labels.pipePartial
-        visible: page.doc?.hasMore || false
-        color: Skin.colors.muted
+        Separator {
+            width: parent.width
+        }
+        Repeater {
+            model: page.review.messages
+            RowLayout {
+                id: message
+                required property var modelData
+                readonly property string author: modelData.author
+                readonly property color tone: author === "arbiter" ? Skin.colors.accent : Skin.colors.muted
+                width: parent.width
+                spacing: Skin.space.lg
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: Skin.space.md
+                    implicitWidth: Skin.sizes.avatarRow
+                    implicitHeight: width
+                    radius: width / 2
+                    color: Qt.alpha(message.tone, 0.13)
+                    Glyph {
+                        anchors.centerIn: parent
+                        name: message.author === "arbiter" ? "scales" : message.author === "human"
+                            ? "person" : message.author === "node" ? "terminal" : "info"
+                        size: Skin.sizes.iconSmall
+                        ink: message.tone
+                    }
+                }
+                Column {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.topMargin: Skin.space.lg
+                    spacing: Skin.space.xs
+                    RunText {
+                        font.pixelSize: Skin.text.label
+                        heading: true
+                        text: page.author(message.author)
+                    }
+                    RunText {
+                        text: message.modelData.text
+                        font.pixelSize: page.pane.small ? Skin.text.label : Skin.text.brand
+                    }
+                }
+            }
+        }
+        RunText {
+            text: page.labels.pipePartial
+            visible: page.doc?.hasMore || false
+            color: Skin.colors.muted
+        }
     }
 }

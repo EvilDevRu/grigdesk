@@ -18,7 +18,7 @@ import (
 	"grigdesk.local/tools/utilities/factory/internal/runner"
 )
 
-const baseCapabilities = `"goto-expected-stage-v1","native-subcommands"`
+const baseCapabilities = `"goto-expected-stage-v1","native-subcommands","arbiter-decisions-v1"`
 
 // Run обрабатывает публичный запрос, начиная с проверки аргументов.
 // Описание возможностей доступно серверу без загрузки профиля или состояния.

@@ -23,6 +23,7 @@ pipeline — управление конвейерами GrigDesk.
   pipeline arbiter-show <task> <conversation> <afterSequence> <knownRevision>
   pipeline arbiter-journal <task> <conversation>
   pipeline arbiter-start <task>
+  pipeline arbiter-retry <task>   — повтор авторазбора по expectedMobile и retryUntil из паузы подготовки
   pipeline arbiter-message <task> <conversation>
   pipeline arbiter-diagnose <task> <conversation>
   pipeline arbiter-apply <task> <conversation>

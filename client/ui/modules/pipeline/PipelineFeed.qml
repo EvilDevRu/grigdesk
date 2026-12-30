@@ -22,12 +22,17 @@ QtObject {
     readonly property var discussion: conversation.reply?.discussion
     readonly property bool arbiter: card?.command === "arbiter"
     readonly property bool gate: card?.command === "gate"
-    readonly property bool ready: active && online && !writer.running && !rechecking
+    readonly property bool verified: active && online && !writer.running && !rechecking
         && !queue.error && !graph.error
         && !!card && !card.blocked && !card.readOnly && !card.preparing
-        && !!owner && !owner.readOnly && !owner.arbitrating && !owner.preparing
+        && !!owner && !owner.readOnly && !owner.preparing
         && owner.manual !== "stopping" && owner.live === card.live
+    readonly property bool ready: verified && !owner.arbitrating
     readonly property bool writable: ready && !!card.command && !card.terminal && !owner.terminal
+    readonly property bool canStopArbiter: verified && !card.terminal && !owner.terminal
+        && arbiter && following && !history && tab === "arbiter" && !conversation.error
+        && discussion?.state === "analyzing" && !!discussion.id && !!discussion.readingId
+        && !discussion.readOnly
     readonly property var closure: owner && !owner.readOnly && !card?.readOnly ? card?.closure : null
     readonly property bool canClose: ready && !!closure && !!revision && !history && !card.live
         && (owner.terminal ? owner.state === card.terminal : !card.terminal)

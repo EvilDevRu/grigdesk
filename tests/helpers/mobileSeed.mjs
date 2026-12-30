@@ -127,7 +127,7 @@ async function writeContentAddressedJson(dir, prefix, value) {
 // Полный trusted ledger попытки; runtime.json пишется, только если cursor задан.
 // Синтетическое состояние воспроизводит trusted контракт движка во временном каталоге.
 // Помощник не обращается к пользовательским прогонам или внешним аккаунтам.
-export async function seedFactory(t, { cursor = null, rootDirectory = null } = {}) {
+export async function seedFactory(t, { cursor = null, rootDirectory = null, unitActive = true } = {}) {
   const root = rootDirectory || (await mkdtemp(path.join(os.tmpdir(), 'grigdesk-gate-cursor-')));
   const stateDir = path.join(root, 'state');
   const controlDir = path.join(root, 'control');
@@ -265,7 +265,10 @@ export async function seedFactory(t, { cursor = null, rootDirectory = null } = {
     await writeFile(path.join(binDir, 'systemd-run'), '#!/usr/bin/env bash\nexit 0\n', {
       mode: 0o755,
     });
-    await writeFile(path.join(binDir, 'systemctl'), '#!/usr/bin/env bash\necho active\nexit 0\n', {
+
+    const state = unitActive ? 'echo active\nexit 0' : 'echo inactive\nexit 3';
+
+    await writeFile(path.join(binDir, 'systemctl'), '#!/usr/bin/env bash\n' + state + '\n', {
       mode: 0o755,
     });
   }
@@ -320,9 +323,7 @@ export async function seedFactory(t, { cursor = null, rootDirectory = null } = {
 
 // Синтетическое состояние воспроизводит trusted контракт движка во временном каталоге.
 // Помощник не обращается к пользовательским прогонам или внешним аккаунтам.
-export async function seedFactoryServer(t, fx) {
-  const app = Fastify({ logger: false });
-
+export async function seedFactoryServer(t, fx, app = Fastify({ logger: false })) {
   await app.register(factoryModule, {
     factoryState: fx.adapter,
     config: fx.config,

@@ -10,11 +10,16 @@ import (
 	"time"
 )
 
+// ArbiterActor отличает автоматические решения от подтверждений человека
+// и технических переходов движка. Значение сохраняется в журнале попытки.
+const ArbiterActor = "grigdesk-arbiter"
+
 // CommitGate проводит решение под тем же CAS, что остальные события.
 // Повтор совпавшего решения над предыдущим head не добавляет второе событие.
 func (s Store) CommitGate(input StageCommit) (StageSnapshot, bool, error) {
 	if !attemptPattern.MatchString(input.Attempt) || !stagePattern.MatchString(input.Node) ||
 		(input.Outcome != "approved" && input.Outcome != "rejected") ||
+		(input.GateActor != "" && (input.GateActor != ArbiterActor || input.ExpectedHead == "")) ||
 		(input.Reason != "" && !validReason(input.Reason)) {
 		return StageSnapshot{}, false, fmt.Errorf("gate: неверная identity решения")
 	}
@@ -32,18 +37,17 @@ func (s Store) CommitGate(input StageCommit) (StageSnapshot, bool, error) {
 	}
 	current := ledger.snapshot()
 	last := ledger.events[len(ledger.events)-1].Data
+	replay := last["kind"] == "commit" && last["node"] == input.Node && last["outcome"] == input.Outcome &&
+		stringField(last, "reason") == input.Reason && stringField(last, "actor") == input.GateActor
 	if input.ExpectedHead != "" && (current.Sequence != input.ExpectedSequence ||
 		current.HeadEventHash != input.ExpectedHead) {
-		if current.Sequence == input.ExpectedSequence+1 && last["previousEventHash"] == input.ExpectedHead &&
-			last["kind"] == "commit" && last["node"] == input.Node && last["outcome"] == input.Outcome &&
-			stringField(last, "reason") == input.Reason {
+		if replay && current.Sequence == input.ExpectedSequence+1 &&
+			last["previousEventHash"] == input.ExpectedHead {
 			return current, true, nil
 		}
 		return current, false, fmt.Errorf("%w: FACTORY_ERROR=stale_stage", ErrConflict)
 	}
-	if input.ExpectedHead == "" && current.CurrentNode != input.Node &&
-		last["kind"] == "commit" && last["node"] == input.Node && last["outcome"] == input.Outcome &&
-		stringField(last, "reason") == input.Reason {
+	if input.ExpectedHead == "" && current.CurrentNode != input.Node && replay {
 		return current, true, nil
 	}
 	if current.State != "paused" || current.CurrentNode != input.Node {
@@ -67,7 +71,8 @@ type RewindRequest struct {
 // Закреплённая машина определяет порядок сбрасываемых узлов.
 func (s Store) RewindStage(input RewindRequest) (StageSnapshot, error) {
 	if !attemptPattern.MatchString(input.Attempt) || !stagePattern.MatchString(input.Node) ||
-		!validReason(input.Reason) || (input.Actor != "" && !stagePattern.MatchString(input.Actor)) {
+		!validReason(input.Reason) || (input.Actor != "" && !stagePattern.MatchString(input.Actor)) ||
+		(input.Actor == ArbiterActor && input.ExpectedHead == "") {
 		return StageSnapshot{}, fmt.Errorf("goto: неверная identity возврата")
 	}
 	t, err := s.openTask(input.Task, true)
@@ -110,7 +115,12 @@ func isDuplicateRewind(events []StageEvent, current StageSnapshot, input RewindR
 	if current.State != "ready" || current.CurrentNode != input.Node {
 		return false
 	}
-	return humanRewindNote(events, input.Node, true) == input.Reason
+	note := rewindNote(events, input.Node, true)
+	actor := input.Actor
+	if actor == "human" {
+		actor = ""
+	}
+	return note.Text == input.Reason && note.Actor == actor
 }
 
 func appendHumanRewind(

@@ -18,6 +18,7 @@ import type { FactoryCleanupAction } from '../../../shared/runtime/factoryOwners
 import { parseStagesLog } from './stagesParse.ts';
 import { runnerPreflightDetail } from './factoryRunnerHandoff.ts';
 import type { BootstrapStop } from './factoryBootstrapLedger.ts';
+import type { NodeVerdictEntry } from './factoryNodeVerdicts.ts';
 
 // Событие журнала в том минимуме, который нужен разбору: когда и что напечатал движок.
 export interface StallEvent {
@@ -79,7 +80,7 @@ const EXHAUSTED_FAILURE_KEYS = new Map([
  * агент не писал (t7989: три захода по 30 минут, план записан за 50 секунд до обрыва
  * третьего). Черновик хода при этом лежит в state и достанется следующему заходу.
  */
-function exhaustedCause(stage: string | null, reason: string | null): HaltMatch {
+export function exhaustedCause(stage: string | null, reason: string | null): HaltMatch {
   const named = stage ? `${stage}: ` : '';
   // Приставка в заголовке лишняя: «раннер не получил результат» уже сказало то же самое,
   // а место в строке нужно цифрам. В комментарии узла она остаётся — там свой контекст.
@@ -97,10 +98,8 @@ function exhaustedCause(stage: string | null, reason: string | null): HaltMatch 
   const attempts = rawDetail.match(/(\d+) заход(?:а|ов)? без результата/u)?.[1];
   const missingResult = failure === 'no_result';
   const returnToNode = translate('core.runnerFailureReturnForStageResult');
-  const genericHint = 'агент не успел отчитаться в лимит этапа или лежал провайдер; если черновик хода'
-    + ' (.checkpoint.md) записан, он передаётся следующему заходу; «продолжить прогон»'
-    + ' переиграет узел; при повторных таймаутах подними класс времени этапа в профиле';
-  const genericAction = 'Продолжите прогон; при повторных таймаутах увеличьте время этапа в профиле.';
+  const genericHint = translate('core.runnerFailureRetryHint');
+  const genericAction = translate('core.runnerFailureRetryAction');
   const cause = missingResult
     ? lastFailure
     : 'Агент мог исчерпать время этапа или столкнуться с отказом провайдера.';
@@ -148,6 +147,11 @@ export interface StallInput {
   logText?: string;
   daemonAlive: boolean;
   cleanupAction?: FactoryCleanupAction | null;
+  failure?: {
+    stage: string;
+    verdict: NodeVerdictEntry;
+    rejection: string | null;
+  } | null;
   exhausted?: {
     stage: string;
     reason: string | null;
@@ -158,8 +162,40 @@ export interface StallInput {
 // Ответ классификатора. `kind` отделяет объявленную остановку от молчаливого обрыва.
 export interface StallInfo extends StallCause {
   kind: 'human' | 'crashed';
+  owner?: string | null;
   fails: number | null;
   comment: string | null;
+}
+
+/**
+ * Показываем только блокирующие замечания этого захода. Комментарий из реестра
+ * может принадлежать прошлому запуску или описывать отвергнутую хостом сдачу.
+ */
+function submittedFailure({ stage, verdict, rejection }: NonNullable<StallInput['failure']>): StallInfo {
+  const environment = verdict.owner === 'environment';
+  const findings = verdict.findings.filter((row) => row.severity === 'blocking');
+  const comment = rejection || findings.map((row) => row.summary).join('\n').slice(0, 4000) || null;
+  const title = rejection ? translate('core.pipelineStageRejected', { stage })
+    : environment ? translate('core.pipelineStageEnvironment', { stage })
+      : translate('core.pipelineStageFailed', { stage });
+  const hint = environment ? translate('core.pipelineStageEnvironmentHint')
+    : translate('core.pipelineStageReviewHint');
+  const reason = environment ? translate('core.pipelineStageEnvironmentReason') : title;
+
+  return {
+    kind: 'human',
+    stop: 'human',
+    outcome: 'failed',
+    stage,
+    title,
+    hint,
+    owner: verdict.owner,
+    comment,
+    detail: comment,
+    since: verdict.at,
+    fails: null,
+    presentation: presentation(reason, comment || title, hint),
+  };
 }
 
 /**
@@ -366,12 +402,13 @@ const HALT_RULES: readonly HaltRule[] = [
     re: /^([A-Z][A-Z0-9_]*): маршрут остановлен: human — (исчерпан бюджет повторов.*)$/,
     build: (m) => exhaustedCause(m[1] ?? null, m[2] ?? null),
   },
+  // Совместимость с текстовыми журналами без подтверждённого события.
   // Узел отчитался failed/environment, и движок НЕ стал повторять заход: тот же
   // исполнитель в той же среде даст тот же отказ (инцидент 07.11.2026: пять заходов
   // xhigh подряд на SHIP с codex, ни один повтор ничего не вылечил — песочница не
   // пишет git-метаданные linked worktree). Причину движок кладёт в строку остановки
   // суффиксом «отказ среды: …» и в комментарий узла поверх отчёта агента.
-  // Арбитру не отдаётся: stop=human, вердикта у остановки нет.
+  // Возможность разбора устанавливает отдельно адаптер по журналу попытки.
   {
     re: /^([A-Z][A-Z0-9_]*): маршрут остановлен: human — (отказ среды.*)$/,
     build: (m) => ({
@@ -607,7 +644,7 @@ const AFTER_FINISH = /^(?:route:\s+)?(?:отложено находок: |выг
  * null — конвейер не стоит: идёт, доделан или ждёт решения на воротах.
  */
 export function detectStall(
-  { registry = {}, timeline, logText, daemonAlive, cleanupAction, exhausted }: StallInput,
+  { registry = {}, timeline, logText, daemonAlive, cleanupAction, exhausted, failure }: StallInput,
 ): StallInfo | null {
   if (cleanupAction) {
     const title = 'Очистка остановки ещё не подтверждена';
@@ -626,6 +663,10 @@ export function detectStall(
       comment: null,
       presentation: presentation(title, title, hint),
     };
+  }
+
+  if (failure) {
+    return submittedFailure(failure);
   }
 
   const events = timeline || (logText ? parseStagesLog(logText) : []);

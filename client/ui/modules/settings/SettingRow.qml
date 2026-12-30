@@ -33,8 +33,18 @@ Item {
     readonly property var speeds: kind === "modelSpeed" ? pane.book.choices(field) : []
     readonly property bool unavailableSpeed: kind === "modelSpeed"
         && pane.book.unavailableSpeed(speeds, value)
+    readonly property bool reviewModelMissing: resource === "prefs"
+        && (key === "arbiterAuto" || key === "arbiterAutoApply")
+        && !session.value("prefs", "arbiterModel")
+    readonly property bool reviewDisabled: resource === "prefs" && key === "arbiterAutoApply"
+        && !session.value("prefs", "arbiterAuto")
+    readonly property bool gateModelMissing: resource === "prefs" && key === "arbiterAutoGates"
+        && !pane.desk.catalog.modelByKey(session.value("prefs", "arbiterModel"))?.untrustedText
     readonly property string hint: omitted ? labels.prefMissing : invalid ? problem()
-        : unavailableSpeed ? labels.prefSpeedUnavailable : field.hint || ""
+        : unavailableSpeed ? labels.prefSpeedUnavailable
+        : reviewModelMissing ? labels.prefArbiterChoose
+        : reviewDisabled ? labels.prefArbiterApplyDisabled
+        : gateModelMissing ? labels.prefArbiterGateModel : field.hint || ""
     readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
         ? Skin.sizes.editorMin : Math.min(width * 0.49, inputWidth)
     readonly property real captionWidth: stacked ? width : Math.max(0, width - controlWidth - Skin.space.xl)
@@ -90,6 +100,9 @@ Item {
         }
         if (resource === "prefs" && key === "arbiterEffort") {
             return !!value || pane.book.choices(field).length > 1
+        }
+        if (reviewModelMissing || reviewDisabled || gateModelMissing) {
+            return !!value
         }
         if (resource === "prefs" && ["chatTitleModel", "chatTitleSpeed", "chatTitleEffort"].includes(key)) {
             return !!session.value("prefs", "chatTitleEnabled")

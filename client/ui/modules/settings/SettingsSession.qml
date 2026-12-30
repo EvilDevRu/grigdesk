@@ -280,7 +280,7 @@ QtObject {
         if (key === "chatTitleModel") {
             return ["chatTitleEffort", "chatTitleSpeed"]
         }
-        return key === "arbiterModel" ? ["arbiterEffort"] : []
+        return key === "arbiterModel" ? ["arbiterEffort", "arbiterSpeed"] : []
     }
 
     // Скорость и усилие зависят от пары, которую видел человек. При смене

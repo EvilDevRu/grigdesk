@@ -18,8 +18,10 @@ Preparing a large [sandbox](sandboxes.md) can take more than ten minutes.
 The pipeline waits for the setup script to finish without a time limit.
 Check the log for progress. To interrupt setup, select Stop and confirm.
 
-To resume a stopped attempt pinned to a retired factory, choose Rebind runtime and then Resume.
-The Go factory uses the same attempt, route and accepted results.
+To resume a stopped attempt pinned to a retired factory, ask the agent to run
+`pipeline runtime-rebind` with the current `identity` from `pipeline state` as `expectedMobile`.
+The Go factory uses the same attempt, route and accepted results. If the run is waiting
+to start, select Resume.
 
 To end that attempt, select Close task in its card. If it has a running stand of its own,
 select Tear down environment. The Go factory closes the attempt using its pinned route and keeps its history.
@@ -46,8 +48,10 @@ missing comments means the agent received the ticket without them.
    Change executor on the Executors tab or repair the environment, then use Go here with an explanation.
 5. For rework, use the offered transition or Go here and check which results will be recalculated.
    Leave the explanation empty when returning to a command node.
-   If the same environment refusal persists after rebuilding and restarting GrigDesk, Rebind runtime in the stage
-   dialog lets the next execution continue this attempt on the current server distribution.
+   Updating and restarting the server keeps an open attempt on its previous engine.
+   If the engine did not confirm support for automatic decisions, open [Arbiter](gates.md) for a failure
+   or **Result** at a scheduled gate. Confirm **Rebind engine**. The arbiter checks whether it can continue
+   on the current build. In other cases, you can ask the agent to rebind the attempt.
 6. Select Stop to pause the attempt. The card shows “Stopping”, then “Stopped manually”
    or “Could not confirm the stop”. After confirmation, use Resume on the same attempt.
 

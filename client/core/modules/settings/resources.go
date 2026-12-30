@@ -61,8 +61,11 @@ var prefRules = map[string]rule{
 	"stageAutoCompactWindow":   number(0, 2147483647),
 	"runSilenceWindow":         number(0, 2147483647),
 	"arbiterAuto":              boolean,
+	"arbiterAutoApply":         boolean,
+	"arbiterAutoGates":         boolean,
 	"arbiterModel":             modelKey,
 	"arbiterEffort":            text(32),
+	"arbiterSpeed":             modelSpeed,
 }
 
 // Разделителем служит только первая косая черта. Пустое значение
@@ -120,15 +123,20 @@ func preferences(raw []byte) Reply {
 		return failure("invalid")
 	}
 	arbiter, ok := data["arbiter"].(map[string]any)
-	for _, key := range []string{"arbiterAuto", "arbiterEffort", "arbiterModel",
-		"chatTitleEnabled", "chatTitleModel", "chatTitleEffort", "chatTitleSpeed"} {
+	for _, key := range []string{
+		"arbiterAuto", "arbiterAutoApply", "arbiterAutoGates", "arbiterEffort", "arbiterSpeed", "arbiterModel",
+		"chatTitleEnabled", "chatTitleModel", "chatTitleEffort", "chatTitleSpeed",
+	} {
 		delete(data, key)
 	}
 	if ok && boolean(arbiter["auto"]) && text(32)(arbiter["effort"]) {
 		ref, exists := arbiter["modelRef"]
 		if key, valid := preferenceModel(ref); exists && valid {
 			data["arbiterAuto"] = arbiter["auto"]
+			data["arbiterAutoApply"] = arbiter["autoApply"]
+			data["arbiterAutoGates"] = arbiter["autoGates"]
 			data["arbiterEffort"] = arbiter["effort"]
+			data["arbiterSpeed"] = arbiter["speed"]
 			data["arbiterModel"] = key
 		}
 	}
@@ -171,11 +179,23 @@ func preferencesPatch(before, patch fields) fields {
 			result[key] = value
 			continue
 		}
-		result["arbiter"] = fields{
+		arbiter := fields{
 			"auto":     all["arbiterAuto"],
 			"modelRef": preferenceRef(all["arbiterModel"]),
 			"effort":   all["arbiterEffort"],
 		}
+		// Не подставляем отсутствующие поля старого сервера. Незатронутые
+		// значения этих полей берём из свежего снимка перед отправкой.
+		if value, ok := all["arbiterSpeed"].(string); ok {
+			arbiter["speed"] = value
+		}
+		if value, ok := all["arbiterAutoApply"].(bool); ok {
+			arbiter["autoApply"] = value
+		}
+		if value, ok := all["arbiterAutoGates"].(bool); ok {
+			arbiter["autoGates"] = value
+		}
+		result["arbiter"] = arbiter
 	}
 	if len(title) > 0 {
 		result["chatTitle"] = title

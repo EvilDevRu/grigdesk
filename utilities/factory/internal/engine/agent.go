@@ -240,25 +240,32 @@ func (e execution) stagePrompt(
 	if err != nil {
 		return "", err
 	}
-	note, err := e.request.Store.StageHumanNote(e.attempt.Task, e.attempt.ID, cursor.CurrentNode)
+	note, err := e.request.Store.StageInstruction(e.attempt.Task, e.attempt.ID, cursor.CurrentNode)
 	if err != nil {
-		return "", fmt.Errorf("чтение указания человека: %w", err)
+		return "", fmt.Errorf("чтение указания при возврате: %w", err)
 	}
-	if note != "" {
-		prompt += "\n\n" + humanNoteBlock(note)
+	if note.Text != "" {
+		prompt += "\n\n" + instructionBlock(note)
 	}
 	return prompt, nil
 }
 
-// humanNoteBlock оформляет указание человека финальным блоком промпта захода.
+// instructionBlock сохраняет различие между поручением человека и выводом модели.
 // Markdown-цитата держится, только пока префикс стоит в начале КАЖДОЙ строки,
 // включая пустые: без него второй абзац выпадал из цитаты и читался как текст движка.
-func humanNoteBlock(note string) string {
+func instructionBlock(note state.StageNote) string {
 	var quoted strings.Builder
-	for _, line := range strings.Split(note, "\n") {
+	for _, line := range strings.Split(note.Text, "\n") {
 		quoted.WriteString("> ")
 		quoted.WriteString(line)
 		quoted.WriteString("\n")
+	}
+	if note.Actor == state.ArbiterActor {
+		return "---\n\n## Указание арбитра при возврате на этот узел\n\n" +
+			"Арбитр принял решение автоматически. Проверь его по фактам задачи.\n\n" +
+			quoted.String() +
+			"Сохрани требования задачи, указания человека, обязательные проверки и границы доступа.\n" +
+			"Если решение им противоречит, зафиксируй причину в результате этапа."
 	}
 	body := "---\n\n## Указание человека при возврате на этот узел\n\n" +
 		"Узел не пришёл сюда сам: человек вернул на него курсор и оставил указание.\n\n" +

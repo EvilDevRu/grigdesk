@@ -202,6 +202,7 @@ func (e execution) commitGate(input DecisionRequest) (int, error) {
 	next, replay, err := input.Store.CommitGate(state.StageCommit{
 		Task: input.Task, Attempt: input.Attempt, Node: input.Node, Outcome: input.Decision,
 		ExpectedSequence: sequence, ExpectedHead: head, Reason: reason,
+		GateActor: input.Actor,
 	})
 	if err != nil {
 		rc, err := projectResult(err)
@@ -257,9 +258,10 @@ func (e execution) rewind(input DecisionRequest) (int, error) {
 	sequence, hash := sequenceHash(input.ExpectedStage)
 	// Непустое указание доезжает только до исполнителя-агента: command не читает
 	// промпт. Служебная причина сохраняет возврат из GrigDesk без комментария.
-	// Возврат с actor — механика движка, её причина остаётся в журнале.
+	// Указанию арбитра так же нужен получатель. Причины движка остаются в журнале.
 	hasNote := input.Reason != "" && input.Reason != state.EmptyHumanRewindReason
-	if hasNote && input.Actor == "" && e.findNode(input.Node)["executor"] != "agent" {
+	withInstruction := input.Actor == "" || input.Actor == state.ArbiterActor
+	if hasNote && withInstruction && e.findNode(input.Node)["executor"] != "agent" {
 		return 78, fmt.Errorf("указание возврата нельзя доставить: узел %s не agent", input.Node)
 	}
 	_, err := input.Store.RewindStage(state.RewindRequest{

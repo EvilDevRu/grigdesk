@@ -81,7 +81,8 @@ import { InboxCoordinator } from './lib/inbox/coordinator.ts';
 import { InboxAttachmentAnalyzer } from './lib/inbox/attachmentAnalysis.ts';
 import { InboxTaskService } from './lib/inbox/taskService.ts';
 import { InboxAutoTasks } from './lib/inbox/autoTasks.ts';
-import { FactoryArbiterWatch } from './lib/factoryArbiterWatch.ts';
+import { ArbiterCooldown } from './lib/arbiterCooldown.ts';
+import { arbiterRetryReader, FactoryArbiterWatch, hasArbiterWork } from './lib/factoryArbiterWatch.ts';
 import { FactoryArbiterLive } from './lib/factoryArbiterLive.ts';
 import { runInboxTriage } from './lib/inbox/triage.ts';
 import { FactoryDebugSettings } from './lib/factoryDebug.ts';
@@ -333,6 +334,9 @@ async function build(desktopParent: DesktopParent | null) {
   const arbiterLive = new FactoryArbiterLive({
     onChange: (task) => fastify.sse?.broadcast?.('arbiter-live', { task, at: Date.now() }),
   });
+  const arbiterCooldown = new ArbiterCooldown((retryTask) => {
+    fastify.sse?.broadcast?.('arbiter-live', { at: Date.now(), retryTask });
+  });
   const factoryState = new FactoryStateAdapter({
     stateDir: config.stateDir,
     routesDir: config.routesDir,
@@ -340,6 +344,7 @@ async function build(desktopParent: DesktopParent | null) {
     controlDir: config.factoryControlDir,
     factoryBin: config.factoryBin,
     workTimeReader: (identity) => readRouteWorkTime(config, identity),
+    arbiterRetry: arbiterRetryReader(prefs, arbiterCooldown),
     arbiterCards,
     arbiterConversations,
   });
@@ -1132,6 +1137,7 @@ async function build(desktopParent: DesktopParent | null) {
     internalToken,
     arbiterCards,
     arbiterLive,
+    arbiterCooldown,
     arbiterConversations,
   });
   await fastify.register(trackerModule, { tracker });
@@ -1556,10 +1562,11 @@ async function build(desktopParent: DesktopParent | null) {
   // Крутиться вхолостую ему нечем — выключенный плагин и невыбранная модель
   // отсеиваются в первых строках захода.
   // Автоматический разбор типизированных остановок конвейера. Заводится безусловно и
-  // гейтится живьём (prefs `arbiter.auto`, по умолчанию выключено), как вотчер пульта:
+  // читает живые настройки arbiter.auto и arbiter.autoGates (по умолчанию выключены):
   // включение не должно требовать рестарта. Своего опроса состояния у него нет — он
   // просыпается по той же шине `state-change`, что и окна.
   const arbiterWatch = new FactoryArbiterWatch({
+    cooldown: arbiterCooldown,
     // Ленивая ссылка, как у вотчера пульта рядом: порядок регистрации плагинов не должен
     // становиться скрытым условием работы вотчера.
     sse: {
@@ -1581,20 +1588,10 @@ async function build(desktopParent: DesktopParent | null) {
       }
       return response.json().tasks || [];
     },
-    // Дешёвый фильтр перед дорогим обходом: реестр — плоский KEY=VALUE, остановку в нём
-    // видно без журналов попыток, вердиктов и графов. Пока остановленных задач нет,
-    // короткая пауза вотчера ничего не стоит.
-    hasStopped: async () => {
-      const ids = await factoryState.listTaskIds().catch(() => []);
-      for (const id of ids) {
-        const { registry } = await factoryState.readRegistry(id).catch(() => ({ registry: null }));
-        if (registry?.STALLED_HUMAN === '1' && !registry.ORCH_PID) return true;
-      }
-      return false;
-    },
+    hasStopped: () => hasArbiterWork(factoryState),
     arbitrate: asPort(
-      (task: string, reply: Parameters<NonNullable<typeof fastify.factoryArbitrate>>[1]) =>
-        fastify.factoryArbitrate?.(task, reply, { actor: 'auto' }),
+      (task: string, reply: Parameters<NonNullable<typeof fastify.factoryArbitrate>>[1], head?: string) =>
+        fastify.factoryArbitrate?.(task, reply, { actor: 'auto', head }),
     ),
     log: fastify.log,
   });

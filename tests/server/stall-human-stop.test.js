@@ -251,7 +251,8 @@ test('исчерпанный бюджет повторов не выдаётся
   );
   assert.equal(stall.hint.includes('замечание'), false);
   assert.equal(stall.hint.includes('checkpoint.md'), true);
-  assert.equal(stall.hint.includes('продолжить прогон'), true);
+  assert.match(stall.hint, /Перейти сюда/);
+  assert.match(stall.presentation.details.action, /Перейти сюда/);
   assert.equal(stall.comment, reason);
 });
 

@@ -11,6 +11,9 @@ RunScroll {
     readonly property var card: feed.card
     readonly property var verdict: node?.verdict
     readonly property var stall: feed.following ? card?.stall : null
+    readonly property bool reasonsListed: !!stall?.comment && stall.outcome === "failed"
+        && (verdict?.findings || []).filter(row => row.severity === "blocking")
+            .map(row => row.summary).join("\n") === stall.comment
     readonly property bool acceptance: node?.id === "gate_accept"
     readonly property bool split: width >= Skin.limits.pipelineResult
     readonly property var diff: feed.diff
@@ -25,6 +28,10 @@ RunScroll {
     readonly property bool details: !acceptance && !feed.gate || !feed.following
     readonly property var history: card?.history || []
     readonly property var records: card?.records || []
+    // Срок авторазбора на этой вкладке показываем при тех же условиях,
+    // что и кнопку повтора на вкладке арбитра: ручная остановка, история
+    // и доступ только для чтения исключают автоматический повтор.
+    readonly property bool retryVisible: !pane.row?.manual && !feed.history && feed.writable
 
     GridLayout {
         width: parent.width
@@ -45,8 +52,18 @@ RunScroll {
                     : page.fmt.documents[page.feed.docName] || page.node?.label || "")
             }
             RunText {
+                objectName: "pipeline-stop-notice"
                 visible: !!text
-                text: page.stall?.comment || page.stall?.hint || page.node?.comment || ""
+                compact: true
+                text: page.fmt.stopNotice(page.stall, page.retryVisible)
+            }
+            RunRetry {
+                pane: page.pane
+            }
+            RunText {
+                visible: !!text
+                text: page.reasonsListed ? page.stall.hint || ""
+                    : page.stall?.comment || page.stall?.hint || page.node?.comment || ""
             }
             RunText {
                 visible: !!text && text !== page.stall?.comment

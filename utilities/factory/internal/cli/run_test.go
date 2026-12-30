@@ -10,7 +10,7 @@ func TestCapabilities(t *testing.T) {
 	var out, diagnostic bytes.Buffer
 
 	rc := Run([]string{"capabilities", "--format", "json"}, &out, &diagnostic)
-	expected := `{"schema":1,"features":["goto-expected-stage-v1","native-subcommands"`
+	expected := `{"schema":1,"features":["goto-expected-stage-v1","native-subcommands","arbiter-decisions-v1"`
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		expected += `,"stage-runner-settings-v1"`
 	}

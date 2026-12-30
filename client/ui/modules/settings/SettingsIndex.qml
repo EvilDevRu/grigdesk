@@ -141,7 +141,12 @@ QtObject {
         group("automation", 2, "prefs", [
             ["arbiterModel", "prefArbiterModel", "modelKey"],
             ["arbiterEffort", "prefArbiterEffort", "choice"],
+            ["arbiterSpeed", "prefArbiterSpeed", "modelSpeed", "prefTitleSpeedHint"],
             ["arbiterAuto", "prefAnalyze", "toggle", "prefAnalyzeHint"],
+            ["arbiterAutoApply", "prefArbiterApply", "toggle", "prefArbiterApplyHint",
+                null, null, "prefArbiterApplyConfirm"],
+            ["arbiterAutoGates", "prefArbiterGates", "toggle", "prefArbiterGatesHint",
+                null, null, "prefArbiterGatesConfirm"]
         ]),
         group("automation", 3, "prefs", [
             ["runSilenceWindow", "prefSilence", "number", "prefSilenceHint"]
@@ -380,10 +385,13 @@ QtObject {
         }))
     }
 
-    // У названий пустая пара оставляет выбор самому чату.
+    // У названий пустая пара оставляет выбор самому чату. У арбитра
+    // нет запасной модели, поэтому его поле приглашает выбрать исполнителя.
     function modelEmpty(key) {
+        if (key === "arbiterModel") {
+            return labels.prefArbiterChoose
+        }
         return key === "chatTitleModel" ? labels.prefTitleCurrent : labels.defaults
-    }
     }
 
     function levels(model, empty = labels.defaults) {
@@ -467,6 +475,8 @@ QtObject {
             return options(hours, hours.map(v => String(v).padStart(2, "0") + ":00"))
         case "arbiterEffort":
             return levels(desk.catalog.modelByKey(session.value("prefs", "arbiterModel")))
+        case "arbiterSpeed":
+            return speeds(desk.catalog.modelByKey(session.value("prefs", "arbiterModel")))
         case "host":
             return [{id: "", label: l.prefChooseNetwork}].concat((session.page("direct").items || [])
                 .map(row => ({id: row.host, label: row.name + " · " + row.host})))

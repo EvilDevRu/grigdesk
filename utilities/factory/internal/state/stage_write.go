@@ -14,7 +14,7 @@ import (
 type StageCommit struct {
 	Task, Attempt, Node, Outcome, ExpectedHead string
 	ExpectedSequence                           int64
-	Reason, FailureOwner                       string
+	Reason, FailureOwner, GateActor            string
 	Verdict                                    map[string]any
 	RewindLimit, NoProgressLimit, TargetBudget int64
 	LoopMaxRounds                              int64
@@ -85,7 +85,7 @@ func (s Store) CommitStage(input StageCommit) (StageSnapshot, error) {
 // В тесте реальный publisher можно остановить на выбранной границе, не меняя production argv.
 func (s Store) commitStage(input StageCommit, publish stagePublisher) (StageSnapshot, error) {
 	if !attemptPattern.MatchString(input.Attempt) || !digestPattern.MatchString(input.ExpectedHead) ||
-		input.ExpectedSequence < 0 || !stagePattern.MatchString(input.Node) {
+		input.ExpectedSequence < 0 || !stagePattern.MatchString(input.Node) || input.GateActor != "" {
 		return StageSnapshot{}, fmt.Errorf("stage: нужны exact attempt и expected head")
 	}
 	t, err := s.openTask(input.Task, true)
@@ -135,6 +135,9 @@ func (l stageLedger) makeCommit(input StageCommit) (record, error) {
 	})
 	if input.Reason != "" {
 		event["reason"] = input.Reason
+	}
+	if input.GateActor != "" {
+		event["actor"] = input.GateActor
 	}
 	if input.Verdict != nil {
 		event["verdict"] = input.Verdict

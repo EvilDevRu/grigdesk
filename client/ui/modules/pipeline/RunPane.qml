@@ -44,6 +44,19 @@ ColumnLayout {
     readonly property var targets: discussion?.capabilities?.targets || []
     readonly property var destination: targets.find(item => item.node === proposal?.action?.targetNode)
     readonly property bool busy: ["analyzing", "applying"].includes(discussion?.state)
+    readonly property bool reviewScheduled: !!discussion?.nextAutoReview && discuss && !row?.manual
+        && feed.following && feed.tab === "arbiter"
+    readonly property var retry: feed.gate ? card?.gateRetry : card?.stall?.arbiterRetry
+    readonly property bool delayVisible: feed.gate ? feed.tab === "result"
+        : feed.arbiter && feed.tab === "arbiter" && !feed.conversation.error
+            && (reviewScheduled || discussion?.state === "idle" && !discussion.id && !discussion.readOnly)
+    readonly property bool reviewDelayed: retry?.until > fmt.now && !row?.manual && feed.following
+        && !feed.history && feed.writable && delayVisible
+    readonly property bool retryAuto: reviewDelayed && !!retry.canRetryNow
+    readonly property bool rebind: retryAuto && retry.reason === "runtime"
+    readonly property bool reviewPending: reviewScheduled && !reviewDelayed
+    readonly property bool retryRead: !!discussion?.canRetryRead && discussion.state === "interrupted"
+        && !reviewPending && discuss && feed.following && feed.tab === "arbiter"
     readonly property bool discuss: !!discussion?.id && !discussion.readOnly
         && ["awaiting_user", "interrupted"].includes(discussion.state)
         && !feed.conversation.error && !feed.history && feed.writable

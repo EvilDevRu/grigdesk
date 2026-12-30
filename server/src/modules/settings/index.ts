@@ -4,6 +4,7 @@
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { FactoryDebugInputError } from '../../lib/factoryDebug.ts';
+import { ArbiterSettingsError } from '../../lib/factoryArbiter.ts';
 import { TitleSettingsError } from '../../lib/chat/titleSettings.ts';
 import { DiagnosticLoggingPolicy } from '../../lib/diagnosticLogging.ts';
 import { ModelJobError } from '../../lib/speech/modelJobs.ts';
@@ -204,6 +205,10 @@ async function settingsModule(
     try {
       const next = prefs.write(body);
 
+      if ('arbiter' in body) {
+        fastify.sse?.broadcast?.('arbiter-settings', {});
+      }
+
       if ('providerUsageAutoRefresh' in body) {
         fastify.syncProvidersUsagePolicy?.(
           next.providerUsageAutoRefresh === true,
@@ -218,7 +223,7 @@ async function settingsModule(
 
       return publicPrefsView(next);
     } catch (err) {
-      if (err instanceof TitleSettingsError) {
+      if (err instanceof TitleSettingsError || err instanceof ArbiterSettingsError) {
         return reply.code(400).send({ error: 'bad_preference', message: err.message });
       }
 

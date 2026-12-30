@@ -24,7 +24,9 @@ type Query struct {
 	Key          string
 	Text         string
 	Conversation string
+	OperationID  string
 	Decision     *int64
+	RetryUntil   int64
 	Proposal     string
 	Target       string
 	Question     string
@@ -115,7 +117,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 	case "document", "journal", "changes", "discussion":
 		return client.extra()
 	case "approve", "reject", "stop", "resume", "close", "down", "answer", "goto", "runnerSave",
-		"start", "discuss", "diagnose", "apply", "custom", "retry":
+		"start", "discuss", "diagnose", "apply", "custom", "retry", "retryAuto", "rebind", "stopArbiter":
 		return client.write()
 	default:
 		return Page{Error: "invalid"}

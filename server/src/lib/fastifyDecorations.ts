@@ -75,7 +75,7 @@ declare module 'fastify' {
     factoryArbitrate?(
       task: string,
       reply: { code: (status: number) => { send: (body: unknown) => unknown } },
-      options?: { actor?: string },
+      options?: { actor?: string; head?: string },
     ): Promise<ConversationAck | null>;
     telegramDiscussion?(text: unknown, options?: Record<string, unknown>): Promise<unknown>;
     // Сервис раздела «Проекты»: им пользуется и сам раздел, и ручка /api/profiles.

@@ -72,7 +72,7 @@
 - [Guard данных, внешние команды payload и выбор ELF Harness](server-binary-placement.md)
 - [CJS payload и ленивый запуск приложения](server-binary-entry.md)
 - [Ресурсы payload, документы маршрутов и пути установки](server-binary-paths.md)
-- [Кэш payload: проверка состава, leases, чтение графа, закрепление runtime и закрытие старых попыток](server-binary-cache.md)
+- [Кэш payload, leases, чтение графа, перепривязка для арбитра и закрытие старых попыток](server-binary-cache.md)
 - [Лишний `__pycache__` в поколении мешает подготовке сервера после запуска конвейера](stray-pycache-in-package.md)
 - [Контракт metadata и CLI автономного сервера](server-binary-contract.md)
 - [Внешний DeepSeek: опись SEA, обычный Node Factory и граница исходников](sea-deepseek-boundary.md)

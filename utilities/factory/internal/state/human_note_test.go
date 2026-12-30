@@ -14,6 +14,49 @@ func snapshotExpected(t *testing.T, fixture historicalFixture, attempt string) (
 	return stage.Sequence, stage.HeadEventHash
 }
 
+// TestArbiterGateNote проверяет возврат на доработку через переход ворот.
+// Повтор от человека сохраняет авторство даже при дословном совпадении текста.
+func TestArbiterGateNote(t *testing.T) {
+	fixture := seedHistoricalAttempt(t)
+	seedHistoricalStage(t, fixture)
+	sequence, head := snapshotExpected(t, fixture, fixture.active)
+	if _, err := fixture.store.CommitStage(StageCommit{
+		Task: "51", Attempt: fixture.active, Node: "check", Outcome: "done",
+		ExpectedSequence: sequence, ExpectedHead: head,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := fixture.store.PauseStage("51", fixture.active,
+		mustSnapshot(t, fixture), "human gate: gate_plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "Сверь журнал с критерием приёмки"
+	decision := StageCommit{
+		Task: "51", Attempt: fixture.active, Node: "gate_plan", Outcome: "rejected",
+		GateActor: ArbiterActor, Reason: text, ExpectedSequence: gate.Sequence, ExpectedHead: gate.HeadEventHash,
+	}
+	next, replay, err := fixture.store.CommitGate(decision)
+	if err != nil || replay || next.CurrentNode != "instrument" {
+		t.Fatalf("возврат на доработку: %+v, повтор=%v, %v", next, replay, err)
+	}
+	note, err := fixture.store.StageInstruction("51", fixture.active, next.CurrentNode)
+	if err != nil || note.Actor != ArbiterActor || note.Text != text {
+		t.Fatalf("указание ворот: %+v %v", note, err)
+	}
+	human, err := fixture.store.RewindStage(RewindRequest{
+		Task: "51", Attempt: fixture.active, Node: next.CurrentNode, Reason: text,
+		ExpectedSequence: next.Sequence, ExpectedHead: next.HeadEventHash,
+	})
+	if err != nil || human.Sequence != next.Sequence+1 {
+		t.Fatalf("смена автора потеряна: %+v %v", human, err)
+	}
+	actual, err := fixture.store.StageHumanNote("51", fixture.active, next.CurrentNode)
+	if err != nil || actual != text {
+		t.Fatalf("человек не стал автором: %q %v", actual, err)
+	}
+}
+
 // TestStageHumanNote проверяет полный жизненный цикл указания человека:
 // возврат кладёт, повторное слово обновляет, обычный коммит узла снимает,
 // rejected-ворота адресуют цель перехода, recovery-коммит и actor движка

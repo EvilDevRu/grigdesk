@@ -19,6 +19,7 @@ export type ConversationState = 'idle' | 'analyzing' | 'awaiting_user' | 'applyi
 export type OperationOutcome = 'queued' | 'running' | 'completed' | 'accepted' | 'resumed'
   | 'resume_failed' | 'failed' | 'unknown';
 export type IntentKind = 'start' | 'discuss' | 'diagnose' | 'apply' | 'resume';
+export type AutomaticReview = 'decision' | 'diagnosis' | 'repair';
 
 export interface StopIdentity {
   task: string;
@@ -118,7 +119,14 @@ export interface ArbiterOperation {
   id: string;
   requestId: string;
   fingerprint: string;
-  kind: IntentKind;
+  kind: IntentKind | 'gate';
+  autoReview?: AutomaticReview;
+  actor?: 'grigdesk-arbiter';
+  gate?: {
+    decision: 'approved' | 'rejected';
+    basisHash: string;
+    event?: StageIdentity;
+  };
   outcome: OperationOutcome;
   createdAt: string;
   updatedAt: string;
@@ -191,6 +199,7 @@ export interface ArbiterConversationSummary {
   state: ConversationState;
   automatic: boolean;
   started: boolean;
+  nextAutoReview?: AutomaticReview;
 }
 
 const { record, wholeNumber, boolean } = contractDecoders((field) => {
@@ -199,14 +208,24 @@ const { record, wholeNumber, boolean } = contractDecoders((field) => {
 
 /**
  * Закрывает набор ключей для сетевого запроса и канонического документа.
- * Произвольные исполняемые поля не могут пройти вместе с известными полями.
+ * Для исправления ответа называем только обязательные ключи схемы. Имена
+ * посторонних полей и содержимое отклонённого объекта остаются за пределами ошибки.
  */
 export function arbiterRecord(value: unknown, required: string[], optional: string[] = []) {
   const source = record(value, 'object');
   const allowed = new Set([...required, ...optional]);
+  const missing = required.filter((key) => !(key in source));
 
-  if (required.some((key) => !(key in source)) || Object.keys(source).some((key) => !allowed.has(key))) {
-    throw new ArbiterConversationError('invalid_request', 'Набор полей разбора не соответствует контракту.');
+  if (missing.length) {
+    throw new ArbiterConversationError('invalid_request',
+      `В разборе пропущены обязательные поля ${missing.join(', ')}.`);
+  }
+
+  if (Object.keys(source).some((key) => !allowed.has(key))) {
+    const hint = optional.length ? 'Обязательные поля' : 'Допустимы только';
+
+    throw new ArbiterConversationError('invalid_request',
+      `В разборе есть лишние поля. ${hint} ${required.join(', ')}.`);
   }
 
   return source;

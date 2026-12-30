@@ -19,11 +19,15 @@ import type {
   IntentKind,
   StopIdentity,
 } from '../../../shared/pipeline/arbiterConversation.ts';
-import { addRunnerMessage, runArbiterConversation } from './arbiterConversationRunner.ts';
-import type { PreparedArbiterInput } from './arbiterConversationRunner.ts';
+import { ARBITER_TURN_LIMIT_MS, addRunnerMessage, runArbiterConversation }
+  from './arbiterConversationRunner.ts';
+import type { PreparedArbiterRun } from './arbiterConversationRunner.ts';
 import type { ArbiterConversationStore } from './arbiterConversationStore.ts';
 import type { ArbiterStopContext } from './arbiterStopContext.ts';
-import type { ArbiterExecutor } from './factoryArbiter.ts';
+import { ARBITER_ACTOR } from './factoryArbiter.ts';
+import { nextAutomaticReview } from './arbiterAutomaticReview.ts';
+import type { ArbiterSettings } from './factoryArbiter.ts';
+import type { ArbiterGate, GateContext, GateDecision } from './arbiterGate.ts';
 import type { FactoryArbiterLive } from './factoryArbiterLive.ts';
 import { FactoryLaunchAdmissionError, type FactoryAdmissionReference, type FactoryLaunchAdmission }
   from './factoryLaunchAdmission.ts';
@@ -36,15 +40,30 @@ export interface ConversationAck {
   completion: Promise<void>;
 }
 
+export interface ArbiterAutomation {
+  settings: () => ArbiterSettings;
+  withLock: (task: string, action: () => Promise<void>) => Promise<void>;
+  verify: (identity: StopIdentity) => Promise<string | null>;
+  gate: Pick<ArbiterGate, 'read' | 'apply' | 'recover'>;
+  prepareGate: (settings: ArbiterSettings) =>
+    Promise<(prompt: string, signal: AbortSignal) => Promise<GateDecision>>;
+}
+
+interface AutomaticTurn {
+  settings: ArbiterSettings;
+  gate?: { context: GateContext; decision?: GateDecision };
+}
+
 export interface ConversationServiceDeps {
   store: ArbiterConversationStore;
+  automation?: ArbiterAutomation;
   factoryAdmission?: FactoryLaunchAdmission;
   readContext: (task: string) => Promise<ArbiterStopContext | null>;
   capabilities: (context: ArbiterStopContext) => Promise<ArbiterCapabilities>;
-  prepareRun: (context: ArbiterStopContext) => Promise<{
-    executor: ArbiterExecutor;
-    input: PreparedArbiterInput;
-  }>;
+  prepareRun: (
+    context: ArbiterStopContext,
+    mode: { automatic: boolean; autoApply: boolean },
+  ) => Promise<PreparedArbiterRun>;
   live?: FactoryArbiterLive;
   onError?: (error: unknown) => void;
   apply?: (
@@ -64,6 +83,17 @@ export interface ConversationServiceDeps {
   turnTimeoutMs?: number;
 }
 
+/**
+ * Ручной повтор начинает только новый читающий ход. Прерванное применение
+ * или неподтверждённое решение требует отдельной сверки с движком.
+ */
+function canRetryRead(doc: ArbiterConversation) {
+  const last = doc.operations.at(-1);
+
+  return doc.state === 'interrupted' && last?.outcome === 'failed'
+    && ['start', 'discuss', 'diagnose'].includes(last.kind);
+}
+
 export class ArbiterConversationService {
   readonly store: ArbiterConversationStore;
 
@@ -74,10 +104,12 @@ export class ArbiterConversationService {
   private readonly jobs = new Map<string, {
     completion: Promise<void>;
     controller: AbortController;
-    kind: IntentKind;
+    kind: ArbiterOperation['kind'];
     operationId: string;
     execution?: Promise<unknown>;
   }>();
+
+  private readonly continuations = new Set<Promise<void>>();
 
   private closed = false;
 
@@ -96,7 +128,9 @@ export class ArbiterConversationService {
     }
 
     for (const doc of await this.store.list()) {
-      if (doc.state === 'applying') {
+      if (doc.state === 'applying' && doc.identity.stop === 'gate') {
+        await this.deps.automation?.gate.recover(doc);
+      } else if (doc.state === 'applying') {
         await this.deps.recoverApply?.(doc);
       } else if (doc.state === 'analyzing') {
         await this.interruptRead(doc, 'interrupted',
@@ -166,13 +200,20 @@ export class ArbiterConversationService {
     }
 
     const capabilities = await this.deps.capabilities(context);
-    const doc = (await this.store.list(task)).find((row) => sameStop(row.identity, context.identity));
+    // У отказа подготовки ещё нет хода. Пустая запись из прежней версии
+    // не должна скрывать кнопки первого запуска и досрочного авторазбора.
+    const doc = (await this.store.list(task)).find((row) =>
+      row.operations.length && sameStop(row.identity, context.identity));
+    const review = doc && nextAutomaticReview(doc);
+    const settings = review ? this.deps.automation?.settings() : null;
 
     return {
       identity: context.identity,
       conversationId: doc?.id || null,
       revision: doc?.revision || 0,
       state: doc?.state || 'idle',
+      ...(settings?.auto && settings.autoApply ? { nextAutoReview: review } : {}),
+      ...(doc && canRetryRead(doc) ? { canRetryRead: true } : {}),
       capabilities,
       summary: doc?.result?.summary || null,
     };
@@ -180,6 +221,107 @@ export class ArbiterConversationService {
 
   start(task: string, body: unknown, automatic = false) {
     return this.submit(task, null, 'start', body, automatic);
+  }
+
+  /**
+   * Этот вход доступен только наблюдателю. Клиент не может объявить свой запрос
+   * автоматическим или прислать готовый ответ на ворота от имени модели.
+   */
+  startGate(task: string, head: string) {
+    return this.admit(task, () => {
+      const accept = () => this.acceptGate(task, head);
+
+      return this.deps.factoryAdmission ? this.acceptWithFactoryAdmission(task, accept) : accept();
+    });
+  }
+
+  /**
+   * Для каждого визита проверяем исходный документ и сохраняем отдельный ход.
+   * Повтор обхода уже разобранных ворот возвращает прежний результат без вызова модели.
+   */
+  private async acceptGate(task: string, head: string) {
+    const port = this.deps.automation;
+    const settings = port?.settings();
+
+    if (!port || !settings?.autoGates || this.closed || this.jobs.has(task)) {
+      throw new ArbiterConversationError('not_arbitrable', 'Разбор ворот недоступен.', 409);
+    }
+
+    const context = await port.gate.read(task);
+
+    if (context.identity.stageHeadHash !== head) {
+      throw new ArbiterConversationError('stale_stop', 'Ворота изменились.', 409);
+    }
+
+    const refusal = await port.verify(context.identity);
+
+    if (refusal) {
+      throw new ArbiterConversationError('runtime_unsupported', refusal, 409);
+    }
+
+    const review = await port.prepareGate(settings);
+
+    if (this.closed || canonicalJson(port.settings()) !== canonicalJson(settings)) {
+      throw new ArbiterConversationError('automation_disabled', 'Настройки арбитра изменились.', 409);
+    }
+
+    const doc = await this.store.create(context.identity, {
+      status: 'supported',
+      message: '',
+      targets: [],
+    }, true);
+
+    if (doc.operations.length) {
+      return this.ack(doc, doc.operations.at(-1)!);
+    }
+
+    const operation = this.operation('start', randomUUID(), context.basisHash);
+    const started = await this.store.update(task, doc.id, (latest) => {
+      latest.state = 'analyzing';
+      latest.operations.push(operation);
+      addRunnerMessage(latest, 'system', 'Арбитр сверяет документ этапа с заданием.', operation.id);
+    });
+    const gate: NonNullable<AutomaticTurn['gate']> = { context };
+
+    return this.launchRead(started, operation, true, async (controller, onExecution) => {
+      const { signal } = controller;
+      const deadline = setTimeout(() => controller.abort(), this.deps.turnTimeoutMs ?? ARBITER_TURN_LIMIT_MS);
+
+      try {
+        signal.throwIfAborted();
+
+        const cancelled = new Promise<never>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+        const execution = review(context.prompt, signal);
+
+        onExecution(execution);
+
+        const decision = await Promise.race([execution, cancelled]);
+        const verdict = decision.decision === 'approved' ? 'Принять' : 'Вернуть на доработку';
+
+        await this.store.update(task, doc.id, (latest) => {
+          signal.throwIfAborted();
+
+          const saved = latest.operations.at(-1)!;
+
+          saved.outcome = 'completed';
+          saved.updatedAt = new Date().toISOString();
+          latest.state = 'awaiting_user';
+          addRunnerMessage(latest, 'arbiter', verdict + '. ' + decision.reason, saved.id);
+        });
+        gate.decision = decision;
+      } catch (error) {
+        const code = error instanceof ArbiterConversationError ? error.code
+          : signal.aborted ? 'interrupted' : 'model_failed';
+
+        await this.interruptRead(started, code, signal.aborted
+          ? 'Разбор ворот прерван. Решение не применено.'
+          : 'Не удалось получить решение арбитра. Проверьте ворота вручную.');
+      } finally {
+        clearTimeout(deadline);
+      }
+    }, { settings, gate });
   }
 
   /**
@@ -200,7 +342,8 @@ export class ArbiterConversationService {
 
         kind === 'discuss' ? ['text', 'questionId', 'optionId', 'customAnswer']
           : kind === 'apply' ? ['proposalId', 'customAction', 'originalProposalId']
-            : kind === 'diagnose' ? ['proposalId'] : []
+            : kind === 'diagnose' ? ['proposalId']
+              : kind === 'start' && !automatic ? ['decisionRevision'] : []
       );
 
       const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -309,12 +452,32 @@ export class ArbiterConversationService {
       throw new ArbiterConversationError('stale_stop', 'Остановка уже изменилась. Откройте текущую.', 409);
     }
 
-    if (automatic && !doc) {
+    const retryRead = kind === 'start' && raw.decisionRevision !== undefined;
+
+    if ((automatic || retryRead) && !doc) {
       doc = documents.find((row) => sameStop(row.identity, context.identity)) || null;
     }
 
-    if (automatic && doc?.operations.length) {
+    if (retryRead && (!doc || !canRetryRead(doc) || doc.decisionRevision !== raw.decisionRevision)) {
+      throw new ArbiterConversationError('stale_decision', 'Прерванный разбор уже изменился.', 409);
+    }
+
+    const settings = automatic && kind === 'start' ? this.deps.automation?.settings() : null;
+    const turn = settings?.auto && settings.autoApply ? { settings } : undefined;
+    const review = doc?.operations.length ? nextAutomaticReview(doc) : 'decision';
+
+    if (automatic && doc?.operations.length && !(turn && review)) {
       return this.ack(doc, doc.operations.at(-1)!);
+    }
+
+    // Проверяем закреплённый движок и до первого платного хода. Иначе на
+    // старой поставке разбор уже потрачен, а применить его после перепривязки нельзя.
+    if (turn) {
+      const refusal = await this.deps.automation!.verify(context.identity);
+
+      if (refusal) {
+        throw new ArbiterConversationError('runtime_unsupported', refusal, 409);
+      }
     }
 
     const capabilities = await this.deps.capabilities(context);
@@ -351,7 +514,19 @@ export class ArbiterConversationService {
       return this.launchApply(doc, raw, fingerprint, capabilities);
     }
 
-    const prepared = await this.deps.prepareRun(context);
+    if (settings && !settings.auto) {
+      throw new ArbiterConversationError('automation_disabled', 'Авторазбор выключен.', 409);
+    }
+
+    const prepared = await this.deps.prepareRun(context, { automatic, autoApply: Boolean(turn) });
+
+    if (settings && canonicalJson(settings) !== canonicalJson(this.deps.automation!.settings())) {
+      throw new ArbiterConversationError('automation_disabled', 'Настройки арбитра изменились.', 409);
+    }
+
+    if (turn && !prepared.assignment) {
+      throw new ArbiterConversationError('arbiter_task_unavailable', 'Нет исходного задания попытки.', 409);
+    }
 
     if (this.closed) {
       throw new ArbiterConversationError('server_restarting', 'Сервер завершает работу.', 503);
@@ -360,6 +535,10 @@ export class ArbiterConversationService {
     const operation = this.operation(kind, String(raw.requestId), fingerprint);
     const previous = doc.result;
 
+    if (turn && review) {
+      operation.autoReview = review;
+    }
+
     if (answeredQuestion) {
       operation.answeredQuestion = answeredQuestion;
     }
@@ -367,7 +546,11 @@ export class ArbiterConversationService {
     doc = await this.store.update(task, doc.id, (latest) => {
       Object.assign(latest, invalidateDecision(latest));
       latest.state = 'analyzing';
-      latest.automatic ||= automatic;
+
+      if (!latest.operations.length) {
+        latest.automatic = automatic;
+      }
+
       latest.capabilities = capabilities;
       latest.operations.push(operation);
 
@@ -381,24 +564,20 @@ export class ArbiterConversationService {
       if (humanText) {
         addRunnerMessage(latest, 'human', humanText, operation.id);
       }
+
+      if (operation.autoReview && latest.operations.length > 1) {
+        const notice = operation.autoReview === 'repair'
+          ? 'Арбитр повторно проверяет остановку после ошибки формата ответа.'
+          : operation.autoReview === 'diagnosis' ? 'Арбитр проверяет предложенную причину остановки.'
+            : 'Включено автоматическое продолжение. Арбитр заново проверяет остановку перед решением.';
+
+        addRunnerMessage(latest, 'system', notice, operation.id);
+      }
     });
 
-    const controller = new AbortController();
-
-    if (this.closed) {
-      controller.abort(new Error('Сервер завершает работу.'));
-    }
-
-    const doneLive = this.deps.live?.begin(
-      task,
-      {
-        actor: automatic ? 'auto' : 'human',
-        runId: operation.id
-      }
-    );
     const runDoc = { ...doc, result: previous };
 
-    const completion = Promise.resolve().then(() => runArbiterConversation({
+    return this.launchRead(doc, operation, automatic, (controller, onExecution) => runArbiterConversation({
       store: this.store,
       doc: runDoc,
       context,
@@ -408,21 +587,181 @@ export class ArbiterConversationService {
       controller,
       timeoutMs: this.deps.turnTimeoutMs,
       readCurrent: () => this.deps.readContext(task),
-      onExecution: (execution) => {
-        const job = this.jobs.get(task);
+      onExecution,
+    }), turn);
+  }
 
-        if (job?.operationId === operation.id) {
-          job.execution = execution;
-        }
-      },
+  /**
+   * Остановка ждёт только чтение. Переход к записи получает блокировку задачи после
+   * освобождения читающего job, иначе ручное продолжение ждало бы само себя.
+   */
+  private launchRead(
+    doc: ArbiterConversation,
+    operation: ArbiterOperation,
+    automatic: boolean,
+    run: (controller: AbortController, track: (execution: Promise<unknown>) => void) => Promise<void>,
+    turn?: AutomaticTurn,
+  ) {
+    const { task } = doc.identity;
+    const controller = new AbortController();
+
+    if (this.closed) {
+      controller.abort(new Error('Сервер завершает работу.'));
+    }
+
+    const doneLive = this.deps.live?.begin(task, {
+      actor: automatic ? 'auto' : 'human',
+      runId: operation.id,
+    });
+    const read = Promise.resolve().then(() => run(controller, (execution) => {
+      const job = this.jobs.get(task);
+
+      if (job?.operationId === operation.id) {
+        job.execution = execution;
+      }
     })).finally(() => {
       doneLive?.();
       this.jobs.delete(task);
     });
 
-    this.track(task, operation, controller, completion);
+    this.track(task, operation, controller, read);
 
-    return this.ack(doc, operation);
+    const ack = this.ack(doc, operation);
+
+    if (turn) {
+      ack.completion = read.then(async () => {
+        if (this.closed || controller.signal.aborted) {
+          return;
+        }
+
+        await this.deps.automation!.withLock(task, async () => {
+          const mutation = await this.admit(task, () => this.continueAutomatically(doc, operation, turn));
+
+          await mutation?.completion;
+        });
+      });
+      this.continuations.add(ack.completion);
+      void ack.completion.finally(() => this.continuations.delete(ack.completion))
+        .catch((error) => this.deps.onError?.(error));
+    }
+
+    return ack;
+  }
+
+  /**
+   * Учитывается лишь результат последнего автоматического хода.
+   * Флаг automatic в истории не даёт прав ни ручной реплике, ни восстановлению после сбоя.
+   */
+  private async continueAutomatically(
+    doc: ArbiterConversation,
+    operation: ArbiterOperation,
+    turn: AutomaticTurn,
+  ): Promise<ConversationAck | null> {
+    const { task } = doc.identity;
+    const port = this.deps.automation!;
+    const current = await this.store.read(task, doc.id);
+    const last = current?.operations.at(-1);
+
+    if (this.closed || this.jobs.has(task) || current?.state !== 'awaiting_user'
+      || last?.id !== operation.id || last.outcome !== 'completed') {
+      return null;
+    }
+
+    const enabled = () => !this.closed && canonicalJson(port.settings()) === canonicalJson(turn.settings);
+    const decline = async (message: string) => {
+      await this.store.update(task, doc.id, (latest) => {
+        addRunnerMessage(latest, 'system', message, operation.id);
+      });
+
+      return null;
+    };
+    const refusal = await port.verify(current.identity).catch((error: unknown) =>
+      error instanceof ArbiterConversationError && error.code === 'not_arbitrable'
+        ? error.message : 'Не удалось сверить текущую остановку. Решение не применено.');
+
+    if (refusal || !enabled()) {
+      return decline(refusal || 'Настройки арбитра изменились. Решение не применено.');
+    }
+
+    if (turn.gate) {
+      return this.launchGate(current, turn.gate, enabled);
+    }
+
+    const result = current.result;
+    const choices = result?.proposals.filter((row) => row.recommended) || [];
+    const proposal = choices[0];
+
+    if (nextAutomaticReview(current) === 'diagnosis') {
+      return null;
+    }
+
+    if (!result || result.questions.length || choices.length !== 1 || proposal?.kind !== 'apply') {
+      return decline('Нет одного рекомендованного исправления без открытых вопросов. Выберите решение.');
+    }
+
+    const context = await this.deps.readContext(task);
+
+    if (!context || !sameStop(context.identity, current.identity)) {
+      return decline('Остановка изменилась. Решение не применено.');
+    }
+
+    const target = context.targets.find((row) => row.node === proposal.action.targetNode);
+
+    if (!target?.resetNodes.includes(context.identity.node)) {
+      return decline('Автоматический возврат не может пропустить этапы. Выберите решение.');
+    }
+
+    if (context.limitedTargets.includes(target.node)) {
+      if (context.recovery?.repeated && target.node === context.identity.node) {
+        return decline('Повторная проверка уже прошла, но следующий этап снова вернул задачу. '
+          + 'Нужно устранить причину отказа.');
+      }
+
+      return decline('Достигнут предел автоматических возвратов на этот этап. Выберите решение.');
+    }
+
+    const capabilities = await this.deps.capabilities(context);
+
+    if (capabilities.status !== 'supported' || !enabled()) {
+      return decline(capabilities.message || 'Настройки арбитра изменились. Решение не применено.');
+    }
+
+    const raw = { requestId: randomUUID(), proposalId: proposal.id };
+    const fingerprint = createHash('sha256').update(canonicalJson(raw)).digest('hex');
+
+    return this.launchApply(current, raw, fingerprint, capabilities, enabled);
+  }
+
+  /**
+   * Сохраняет выбор на воротах до команды движку. Автор и основание берутся
+   * из контекста сервера, ответ модели задаёт только вердикт и пояснение.
+   */
+  private async launchGate(
+    doc: ArbiterConversation,
+    gate: NonNullable<AutomaticTurn['gate']>,
+    enabled: () => boolean,
+  ) {
+    if (!gate.decision) {
+      return null;
+    }
+
+    const { decision, reason } = gate.decision;
+    const operation = this.operation('gate', randomUUID(), gate.context.basisHash);
+
+    operation.actor = ARBITER_ACTOR;
+    operation.gate = { decision, basisHash: gate.context.basisHash };
+    operation.reason = reason;
+    operation.originalStage = {
+      sequence: doc.identity.stageSequence,
+      headEventHash: doc.identity.stageHeadHash,
+    };
+
+    doc = await this.store.update(doc.identity.task, doc.id, (latest) => {
+      latest.state = 'applying';
+      latest.operations.push(operation);
+    });
+
+    return this.mutation(doc, operation, () => this.deps.automation!.gate.apply(doc, operation, enabled));
   }
 
   /**
@@ -441,7 +780,13 @@ export class ArbiterConversationService {
         'Разбор прерван при сохранении. История доступна; повторите разбор явно.');
     }
 
-    await this.deps.observe?.(doc);
+    if (doc.identity.stop === 'gate') {
+      if (doc.operations.some((row) => row.kind === 'gate' && row.outcome === 'unknown')) {
+        await this.deps.automation?.gate.recover(doc);
+      }
+    } else {
+      await this.deps.observe?.(doc);
+    }
 
     const current = await this.deps.readContext(task).catch(() => null);
     const snapshot = await this.store.snapshot(task, id, query);
@@ -492,7 +837,7 @@ export class ArbiterConversationService {
       throw new ArbiterConversationError('stale_operation', 'Ход арбитра уже изменился.', 409);
     }
 
-    if (job.kind === 'apply' || job.kind === 'resume') {
+    if (job.kind === 'apply' || job.kind === 'resume' || job.kind === 'gate') {
       if (operationId) {
         throw new ArbiterConversationError('conversation_busy', 'Выполняется применение решения.', 409);
       }
@@ -518,7 +863,9 @@ export class ArbiterConversationService {
       job.controller.abort(new Error('Сервер завершает работу.'));
     }
 
-    await Promise.allSettled([...this.jobs.values()].map((job) => job.completion));
+    const active = [...this.jobs.values()].map((job) => job.completion);
+
+    await Promise.allSettled([...this.continuations, ...active]);
   }
 
   /**
@@ -551,7 +898,11 @@ export class ArbiterConversationService {
     };
   }
 
-  private operation(kind: IntentKind, requestId: string, fingerprint: string): ArbiterOperation {
+  private operation(
+    kind: ArbiterOperation['kind'],
+    requestId: string,
+    fingerprint: string,
+  ): ArbiterOperation {
     const now = new Date().toISOString();
 
     return {
@@ -621,6 +972,7 @@ export class ArbiterConversationService {
     raw: Record<string, unknown>,
     fingerprint: string,
     capabilities: ArbiterCapabilities,
+    automatic?: () => boolean,
   ): Promise<ConversationAck> {
     if (capabilities.status !== 'supported' || !this.deps.apply) {
       throw new ArbiterConversationError('runtime_unsupported', capabilities.message, 409);
@@ -651,9 +1003,14 @@ export class ArbiterConversationService {
     );
     const operation = this.operation('apply', String(raw.requestId), fingerprint);
 
+    if (automatic) {
+      operation.actor = ARBITER_ACTOR;
+    }
+
     operation.action = action;
     operation.reason = action.kind === 'retry_command'
-      ? 'По выбору человека: повторить прежнюю проверку с теми же параметрами.'
+      ? automatic ? 'Арбитр выбрал повтор проверки с теми же параметрами.'
+        : 'По выбору человека: повторить прежнюю проверку с теми же параметрами.'
       : action.instruction;
     operation.originalStage = {
       sequence: doc.identity.stageSequence,
@@ -669,11 +1026,11 @@ export class ArbiterConversationService {
       latest.capabilities = capabilities;
       latest.state = 'applying';
       latest.operations.push(operation);
-      addRunnerMessage(latest, 'human', action.kind === 'retry_command'
-        ? operation.reason! : action.instruction, operation.id);
+      addRunnerMessage(latest, automatic ? 'arbiter' : 'human', operation.reason!, operation.id);
     });
 
-    return this.mutation(doc, operation, (controller) => this.deps.apply!(doc, operation, controller));
+    return this.mutation(doc, operation, (controller) => this.deps.apply!(doc, operation, controller),
+      automatic);
   }
 
   /**
@@ -708,6 +1065,7 @@ export class ArbiterConversationService {
     doc: ArbiterConversation,
     operation: ArbiterOperation,
     action: (controller: AbortController) => Promise<void>,
+    enabled?: () => boolean,
   ) {
     const task = doc.identity.task;
     const controller = new AbortController();
@@ -715,6 +1073,10 @@ export class ArbiterConversationService {
     const completion = Promise.resolve().then(() => {
       if (this.closed || controller.signal.aborted) {
         throw new ArbiterConversationError('server_restarting', 'Сервер завершает работу.', 503);
+      }
+
+      if (enabled && !enabled()) {
+        throw new ArbiterConversationError('automation_disabled', 'Настройки арбитра изменились.', 409);
       }
 
       invoked = true;
@@ -725,10 +1087,12 @@ export class ArbiterConversationService {
         const saved = latest.operations.find((row) => row.id === operation.id)!;
 
         if (saved.outcome === 'running') {
-          saved.outcome = operation.kind === 'apply' && invoked ? 'unknown' : 'failed';
+          const decision = operation.kind === 'apply' || operation.kind === 'gate';
+
+          saved.outcome = decision && invoked ? 'unknown' : 'failed';
           saved.error = error instanceof ArbiterConversationError ? error.code : 'operation_failed';
 
-          if (operation.kind === 'apply' && !invoked) {
+          if (decision && !invoked) {
             latest.state = 'interrupted';
           }
 

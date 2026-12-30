@@ -40,11 +40,14 @@ Sheet {
         reject: labels.pipeReject,
         resume: subject?.held ? labels.pipeStart : labels.pipeResume,
         stop: labels.stop,
+        stopArbiter: labels.pipeStopArbiter,
         close: labels.pipeClose,
         down: labels.pipeDown,
         answer: labels.pipeAnswer,
         goto: labels.pipeJump,
-        start: labels.pipeAnalyze,
+        start: request?.conversation ? labels.pipeRepeatAnalysis : labels.pipeAnalyze,
+        retryAuto: labels.pipeAutoRetryNow,
+        rebind: labels.pipeRebind,
         custom: labels.pipeApplyShort,
         discuss: labels.send,
         apply: labels.pipeApply,
@@ -56,12 +59,15 @@ Sheet {
         reject: labels.pipeRejectHint,
         stop: closure ? labels.pipeStopFirstHint.replace("{action}", verbs[closure.kind])
             : labels.pipeStopHint,
+        stopArbiter: labels.pipeStopArbiterHint,
         close: closure?.shared ? labels.pipeSharedHint : labels.pipeCloseHint,
         down: labels.pipeDownHint,
         resume: subject?.held ? labels.pipeStartHint : labels.pipeResumeHint,
         answer: labels.pipeAnswerHint,
         goto: rewindAgent ? labels.pipeJumpHint : labels.pipeRewindCode,
-        start: labels.pipeAnalyzeHint,
+        start: request?.conversation ? labels.pipeRepeatAnalysisHint : labels.pipeAnalyzeHint,
+        retryAuto: subject?.gate ? labels.pipeGateRetryHint : labels.pipeAutoRetryNowHint,
+        rebind: subject?.gate ? labels.pipeGateRebindHint : labels.pipeRebindHint,
         discuss: labels.pipeDiscussHint,
         diagnose: labels.pipeDiagnoseHint,
         retry: labels.pipeRepeatHint
@@ -86,6 +92,7 @@ Sheet {
             closure: fields.closure || null,
             site: run.card.stand || "",
             held: run.card.held,
+            gate: run.gate,
             stage: stage.label,
             node: stage.id,
             agent: stage.kind === "agent",
@@ -110,7 +117,13 @@ Sheet {
         } else if (action === "goto") {
             msg.key = stage.key
             msg.target = stage.id
-        } else if (["discuss", "diagnose", "apply", "custom", "retry"].includes(action)) {
+        } else if (action === "stopArbiter") {
+            msg.conversation = doc.id
+            msg.operationId = doc.readingId
+        } else if (action === "retryAuto" || action === "rebind") {
+            msg.retryUntil = view.retry.until
+        } else if (["discuss", "diagnose", "apply", "custom", "retry"].includes(action)
+                || action === "start" && view.retryRead) {
             msg.conversation = doc.id
             msg.decision = doc.decisionRevision
             msg.proposal = proposal?.id || ""
@@ -140,6 +153,10 @@ Sheet {
                 && closure.shared === feed.closure.shared
                 && (closing ? feed.canClose && kind === closure.kind : kind === "stop" && feed.canStopFirst)
         }
+        if (kind === "stopArbiter") {
+            return feed.canStopArbiter && subject.node === feed.node?.id
+                && request.conversation === doc.id && request.operationId === doc.readingId
+        }
         if (!feed.writable || subject?.node !== feed.node?.id) {
             return false
         }
@@ -154,6 +171,11 @@ Sheet {
         if (kind === "start") {
             return feed.arbiter && !feed.history && !feed.conversation.error
                 && doc?.state === "idle" && !doc.id
+        }
+        if (kind === "retryAuto" || kind === "rebind") {
+            return subject.gate === feed.gate && panel.detail?.retryAuto
+                && request.retryUntil === panel.detail.retry.until
+                && (kind !== "rebind" || panel.detail.rebind)
         }
         if (kind === "goto") {
             return panel.detail?.canJump && request.key === feed.node.key
@@ -171,6 +193,9 @@ Sheet {
         }
         if (proposal && JSON.stringify(view.proposal) !== JSON.stringify(proposal)) {
             return false
+        }
+        if (kind === "start") {
+            return view.retryRead
         }
         if (kind === "diagnose" || kind === "discuss") {
             return true
@@ -201,6 +226,9 @@ Sheet {
         }
         if (kind === "apply" && destination) {
             return labels.pipeApplyQuestion.replace("{stage}", destination.label)
+        }
+        if (kind === "stopArbiter") {
+            return labels.pipeStopArbiterQuestion
         }
         return kind === "stop" ? labels.pipeStop : kind === "discuss" ? labels.pipeDiscuss
             : kind === "reject" ? labels.pipeRevise : verbs[kind] || ""

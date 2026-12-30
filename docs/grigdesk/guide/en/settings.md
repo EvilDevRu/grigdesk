@@ -57,6 +57,11 @@ Demo mode does not connect accounts or install software.
   On the MCP tab, wait for the selected agent's server list. A message tells you if
   the agent does not provide a list.
 - Under Automation, configure pipeline start, context compaction and the arbiter.
+  On the Arbiter tab, choose a model, effort and speed for reviewing stops and scheduled gates.
+  Decide whether the arbiter may apply a fix after reviewing a stop.
+  Enabling this option lets the arbiter revisit open stops it reviewed automatically
+  if you have not started a discussion.
+  Enable [decisions at scheduled gates](gates.md) separately. Both options are off by default.
 - Under Automation → Chat titles, keep Chat model or select a dedicated model and its options.
   Turn off Generate chat titles with AI to keep the start of the first message as the title
   and skip the additional request.

@@ -101,8 +101,11 @@ func examplePage(resource string) Reply {
 			"runSilenceWindow":         float64(900),
 			"httpCompression":          true,
 			"arbiterAuto":              false,
+			"arbiterAutoApply":         false,
+			"arbiterAutoGates":         false,
 			"arbiterModel":             "",
 			"arbiterEffort":            "",
+			"arbiterSpeed":             "",
 		}}
 	case "plugins":
 		return examplePlugins()

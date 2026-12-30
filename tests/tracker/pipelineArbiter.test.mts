@@ -2,6 +2,44 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pipelineFixture } from './helpers/pipelineFixture.mts';
 
+test('PIPE-ARBITER-RETRY: повтор авторазбора сохраняет срок и снимок попытки', async (t) => {
+    const expectedMobile = {
+        profile: 'demo',
+        attempt: 'a_' + 'a'.repeat(32),
+        node: null,
+        state: 'stopped',
+        stop: 'human',
+        sequence: 9,
+        headEventHash: 'b'.repeat(64),
+        orchPid: 0,
+        terminal: null,
+    };
+    const payload = {
+        expectedMobile,
+        retryUntil: 1800000000123,
+    };
+    const fx = await pipelineFixture(t, (_seen, response) => {
+        response.statusCode = 202;
+        response.setHeader('Content-Type', 'application/json');
+        response.end('{"ok":true,"outcome":"scheduled"}');
+    });
+    const args = ['arbiter-retry', '7'];
+    const result = await fx.run(args, payload);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).outcome, 'scheduled');
+    assert.equal(fx.requests[0]?.url, '/api/tasks/7/arbiter-conversations/retry');
+    assert.deepEqual(JSON.parse(fx.requests[0]!.body.toString()), payload);
+
+    for (const bad of [0, -1, 0.1, '100', null, undefined]) {
+        assert.equal((await fx.run(args, { ...payload, retryUntil: bad })).code, 2);
+    }
+
+    assert.equal((await fx.run(args, { ...payload, proposalId: 'old' })).code, 2);
+    assert.equal((await fx.run(args, { ...payload, expectedMobile: {} })).code, 2);
+    assert.equal(fx.requests.length, 1);
+});
+
 test('PIPE-ARBITER: read/discuss/diagnose/apply/resume адресуют один conversation', async (t) => {
     const conversation = 'c_' + 'c'.repeat(32);
     const expectedStop = {

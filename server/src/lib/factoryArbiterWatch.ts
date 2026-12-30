@@ -5,17 +5,14 @@
 // 59.7 часа, и 53 часа из них дают ПЯТЬ ночных стоянок по 8–14 часов. Кнопку в это время
 // никто не нажимает: человек спит, а стенд и слот заняты.
 //
-// Поэтому у арбитра есть автоматический путь. Он выключен по умолчанию (prefs
-// `arbiter.auto`) и включается человеком, когда тот прочитал несколько решений и им верит.
-//
-// Что вотчер НЕ делает и почему:
-//   - не заводит свой опрос состояния: он просыпается по уже существующему SSE
-//     `state-change` (та же шина, что будит окна) и по редкой страховке;
-//   - не решает, можно ли арбитрировать: это решает общий `runArbitration` — у него уже
-//     есть проверка вида остановки, потолок арбитражей на попытку и граница задачи.
-//     Вторая копия правил разошлась бы с первой;
-//   - не повторяет отказ: у каждой задачи свой cooldown, иначе детерминированный отказ
-//     (нет модели, нет рабочего дерева) крутился бы на каждом событии шины.
+// Читающий разбор, применение его результата и решения на плановых воротах имеют
+// отдельные разрешения. Здесь отбираются кандидаты, а право на действие и точный
+// визит проверяются ещё раз сервисом арбитра под блокировкой задачи.
+import { normalizeArbiterSettings } from './factoryArbiter.ts';
+import type { ArbiterSettings } from './factoryArbiter.ts';
+import { ArbiterCooldown, isArbiterSetupRefusal } from './arbiterCooldown.ts';
+import type { AutomaticReview } from '../../../shared/pipeline/arbiterConversation.ts';
+import type { FactoryStateAdapter, FactoryStateAdapterOptions } from '../adapters/factoryState.ts';
 
 // `state-change` приходит пачками (движок пишет реестр часто), поэтому короткая пауза
 // нужна: обход не должен запускаться на каждый чих файловой системы.
@@ -33,45 +30,82 @@ const SETTLE_MS = 8 * 1000;
 // в момент рестарта). Редкая: обычный путь — это шина.
 const SWEEP_MS = 15 * 60 * 1000;
 
-// Задача, которую только что не удалось разобрать, не должна проверяться на каждом событии.
-const FAILURE_COOLDOWN_MS = 60 * 60 * 1000;
-
-// Отказы, случившиеся ДО обращения к модели. Они ничего не стоили, поэтому обход идёт
-// дальше: десять задач без выбранной модели — это десять дешёвых отказов, а не повод
-// закончить обход на первой. Всё остальное (упавший ход, неразобранный ответ, отклонённый
-// возврат) обошлось в минуты живого агента, и продолжать обход после такого нельзя:
-// десять задач подряд сожгли бы час.
-const PRE_MODEL_REFUSALS = new Set([
-  'not_found',
-  'legacy_task_read_only',
-  'attempt_integrity_failed',
-  'attempt_terminal',
-  'ledger_unreadable',
-  'not_arbitrable',
-  'arc_unknown',
-  'arbiter_budget_spent',
-  'no_model',
-  'registry_failed',
-  'executor_unavailable',
-  'arbiter_plan_unavailable',
-  'unknown_model',
-  'arbiter_workspace_unavailable',
-]);
-
 // Задача в списке обхода ровно в тех полях, по которым вотчер решает, брать ли её.
 // Полную форму задачи знает сам поставщик списка.
 interface WatchedTask {
   task?: unknown;
   readOnly?: unknown;
   daemonAlive?: unknown;
+  arbiterHead?: string;
+  arbiterGate?: { started?: boolean };
+  manualStop?: unknown;
+  held?: unknown;
+  holdPending?: unknown;
+  cleanupAction?: unknown;
   stall?: {
     arbitrable?: unknown;
     node?: unknown;
     stop?: unknown;
     arbiter?: { verdict?: unknown; node?: unknown; stop?: unknown } | null;
-    conversation?: { started?: boolean } | null;
+    conversation?: { started?: boolean; nextAutoReview?: AutomaticReview } | null;
     conversationHistory?: boolean;
   } | null;
+}
+
+/**
+ * До обхода журналов читаем только реестры. Учитываем передачу хода после решения
+ * и проверяем живость процесса, чтобы оставшийся после сбоя PID не скрыл остановку.
+ */
+export async function hasArbiterWork(
+  state: Pick<FactoryStateAdapter, 'listTaskIds' | 'readRegistry' | 'isRunLive'>,
+) {
+  const tasks = await state.listTaskIds();
+
+  for (const task of tasks) {
+    const data = await state.readRegistry(task).catch(() => null);
+
+    if (data?.registry.STALLED_HUMAN === '1' && !state.isRunLive(data.registry.ORCH_PID, task)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Обычная остановка и плановые ворота выбираются разными переключателями.
+ * Старую карточку с вопросом человеку также считаем законченным разбором этого узла.
+ */
+export function automaticCandidate(
+  task: WatchedTask,
+  settings: Pick<ArbiterSettings, 'auto' | 'autoGates' | 'autoApply'>,
+  started = false,
+) {
+  if (task.readOnly || task.daemonAlive || task.manualStop || task.held
+    || task.holdPending || task.cleanupAction) {
+    return false;
+  }
+
+  if (task.arbiterGate) {
+    return settings.autoGates && (started || !task.arbiterGate.started);
+  }
+
+  const stall = task.stall;
+
+  if (!settings.auto || !stall?.arbitrable) {
+    return false;
+  }
+
+  if (!started && stall.conversation?.started
+    && !(settings.autoApply && stall.conversation.nextAutoReview)) {
+    return false;
+  }
+
+  const decided = stall.arbiter;
+  const otherNode = decided?.node && stall.node && decided.node !== stall.node;
+
+  return Boolean(stall.conversationHistory || decided?.verdict !== 'human'
+    || decided.stop !== stall.stop || otherNode);
 }
 
 // Заглушка ответа: общий `runArbitration` писался под HTTP, и вотчер подставляет
@@ -88,10 +122,11 @@ interface WatchLog {
 }
 
 export interface FactoryArbiterWatchDeps {
-  sse: { subscribe: (fn: (name: string) => void) => () => void };
+  cooldown?: ArbiterCooldown;
+  sse: { subscribe: (fn: (name: string, data?: unknown) => void) => () => void };
   prefs: { read: () => unknown };
   listTasks: () => Promise<readonly WatchedTask[] | null | undefined>;
-  arbitrate: (taskId: string, reply: ArbitrationReply) => Promise<{
+  arbitrate: (taskId: string, reply: ArbitrationReply, head?: string) => Promise<{
     resolved?: unknown;
     node?: unknown;
     conversationId?: string;
@@ -99,6 +134,42 @@ export interface FactoryArbiterWatchDeps {
   } | null>;
   hasStopped?: (() => Promise<unknown>) | null;
   log?: WatchLog;
+}
+
+/**
+ * Наблюдатель и карточка проверяют одни и те же разрешения на авторазбор.
+ * Недоступные настройки запрещают запуск, сохраняя возможность читать остановку.
+ */
+export function readArbiterSettings(source: FactoryArbiterWatchDeps['prefs']) {
+  try {
+    const prefs = source.read() as { arbiter?: unknown } | null;
+
+    return normalizeArbiterSettings(prefs?.arbiter);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Показываем срок и быстрый повтор только для разрешённого сейчас вида разбора.
+ * На воротах достаточно собственного разрешения, оба переключателя сбоев могут быть выключены.
+ */
+export function arbiterRetryReader(
+  prefs: FactoryArbiterWatchDeps['prefs'],
+  cooldown: ArbiterCooldown,
+): NonNullable<FactoryStateAdapterOptions['arbiterRetry']> {
+  return (task, head, mode) => {
+    const settings = readArbiterSettings(prefs);
+
+    if (!settings) {
+      return null;
+    }
+
+    const enabled = mode === 'gate' ? settings.autoGates
+      : settings.auto && (mode === 'analysis' || settings.autoApply);
+
+    return enabled ? cooldown.retry(task, head, settings.modelRef?.provider) : null;
+  };
 }
 
 export class FactoryArbiterWatch {
@@ -125,11 +196,18 @@ export class FactoryArbiterWatch {
 
   private running = false;
 
-  private readonly cooldown = new Map<string, number>();
+  private readonly requested = new Set<string>();
+
+  private readonly cooldown: ArbiterCooldown;
+
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private retryAt = 0;
 
   constructor({
-    sse, prefs, listTasks, arbitrate, hasStopped = null, log = console,
+    sse, prefs, listTasks, arbitrate, hasStopped = null, log = console, cooldown = new ArbiterCooldown(),
   }: FactoryArbiterWatchDeps) {
+    this.cooldown = cooldown;
     this.sse = sse;
     this.prefs = prefs;
     this.listTasks = listTasks;
@@ -138,10 +216,34 @@ export class FactoryArbiterWatch {
     this.log = log;
   }
 
+  /**
+   * После смены настроек снова проверяем остановившиеся задачи, включая
+   * оставшиеся без модели. При перезапуске выполняется один стартовый обход.
+   */
   start() {
-    if (this.unsubscribe) return;
-    this.unsubscribe = this.sse.subscribe((name: string) => {
-      if (name === 'state-change') this.schedule();
+    if (this.unsubscribe) {
+      return;
+    }
+
+    this.unsubscribe = this.sse.subscribe((name, data) => {
+      const task = (data as { retryTask?: unknown } | null)?.retryTask;
+
+      if (name === 'arbiter-settings') {
+        this.cancelRetry();
+        this.requested.clear();
+        this.cooldown.clear();
+        this.schedule();
+      } else if (name === 'arbiter-live' && typeof task === 'string' && task) {
+        this.requested.add(task);
+
+        if (!this.running) {
+          this.schedule(true);
+        }
+      } else if (name === 'state-change' || name === 'arbiter-live') {
+        // Диагностика, запрошенная до включения применения, может закончиться
+        // уже после первого обхода. Сам читающий ход не меняет реестр движка.
+        this.schedule();
+      }
     });
     this.sweepTimer = setInterval(() => this.schedule(), SWEEP_MS);
     this.sweepTimer.unref?.();
@@ -155,33 +257,86 @@ export class FactoryArbiterWatch {
     this.schedule();
   }
 
+  /**
+   * После закрытия сервера ни отложенный повтор, ни очередной обход
+   * не должны инициировать новый вызов исполнителя.
+   */
   stop() {
+    this.cancelRetry();
+    this.requested.clear();
     this.unsubscribe?.();
     this.unsubscribe = null;
-    if (this.settleTimer) clearTimeout(this.settleTimer);
+
+    if (this.settleTimer) {
+      clearTimeout(this.settleTimer);
+    }
+
     this.settleTimer = null;
-    if (this.sweepTimer) clearInterval(this.sweepTimer);
+
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+    }
+
     this.sweepTimer = null;
   }
 
-  /** Ждём тишины на шине: остановка — это состояние, а не мгновение. */
-  schedule() {
-    if (!this.enabled() || this.settleTimer) return;
-    this.settleTimer = setTimeout(() => {
-      this.settleTimer = null;
-      this.tick().catch((err: unknown) => this.log?.warn?.({ err }, 'арбитр: обход не состоялся'));
-    }, SETTLE_MS);
+  private cancelRetry() {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+    }
+
+    this.retryTimer = null;
+    this.retryAt = 0;
+  }
+
+  /**
+   * Будим обход по ближайшей отсрочке. Обычные события шины продолжают
+   * действовать сразу, поэтому новая остановка не ждёт этого таймера.
+   */
+  private scheduleRetry(until: number) {
+    if (!this.unsubscribe || (this.retryTimer && this.retryAt <= until)) {
+      return;
+    }
+
+    this.cancelRetry();
+    this.retryAt = until;
+    this.retryTimer = setTimeout(() => {
+      this.cancelRetry();
+      this.runScheduled();
+    }, Math.max(0, until - Date.now()));
+    this.retryTimer.unref?.();
+  }
+
+  /**
+   * Объединяем пачку событий в один обход. Непрерывная запись журналов
+   * соседней задачи не отодвигает уже назначенное время проверки.
+   */
+  schedule(immediate = false) {
+    const settings = readArbiterSettings(this.prefs);
+
+    if ((!settings?.auto && !settings?.autoGates) || (this.settleTimer && !immediate)) {
+      return;
+    }
+
+    if (this.settleTimer) {
+      clearTimeout(this.settleTimer);
+    }
+
+    this.settleTimer = setTimeout(() => this.runScheduled(), immediate ? 0 : SETTLE_MS);
     this.settleTimer.unref?.();
   }
 
-  /** Настройка читается на КАЖДОМ заходе: выключатель обязан действовать сразу. */
-  enabled() {
-    try {
-      const prefs = this.prefs?.read() as { arbiter?: { auto?: unknown } } | null;
-      return prefs?.arbiter?.auto === true;
-    } catch {
-      return false;
+  /**
+   * Таймер повтора уже выдержал паузу. Один обход по наступившему сроку
+   * захватит и события шины, которые ещё ждали объединения.
+   */
+  private runScheduled() {
+    if (this.settleTimer) {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = null;
     }
+
+    this.tick().catch((err: unknown) => this.log?.warn?.({ err }, 'арбитр: обход не состоялся'));
   }
 
   /**
@@ -191,57 +346,76 @@ export class FactoryArbiterWatch {
    * агента, и две параллельных попытки на одной машине спорят за исполнителя.
    */
   async tick() {
-    if (!this.enabled() || this.running) return;
+    const settings = readArbiterSettings(this.prefs);
+
+    if (this.running || (!settings?.auto && !settings?.autoGates)) {
+      return;
+    }
+
     this.running = true;
+
+    const priority = this.requested.values().next().value;
+
+    if (priority) {
+      this.requested.delete(priority);
+    }
+
     try {
-      if (this.hasStopped && !await this.hasStopped()) return;
+      if (this.hasStopped && !await this.hasStopped()) {
+        return;
+      }
 
-      const tasks = await this.listTasks();
-      const now = Date.now();
-      for (const task of tasks || []) {
-        if (task?.readOnly || task?.daemonAlive) continue;
-        // Тот же признак, что зажигает кнопку в карточке: считает его сервер одним
-        // правилом вместе с гейтом арбитра. Своя копия сравнения с `no-progress`
-        // разъехалась бы с ними при первом же расширении набора остановок.
-        if (!task?.stall?.arbitrable) continue;
-        if (task.stall.conversation?.started) {
-          continue;
-        }
-        // Арбитр уже разбирал ЭТУ остановку и честно вернул решение человеку. Второй
-        // заход не бесплатен и не безобиден: вход не изменился, а ответ у модели не
-        // детерминирован. Замер 28.08.2026 (задача 8507, узел `build`, остановка `human`):
-        // в 22:33 арбитр вернул решение человеку, в 23:42 после часового cooldown взял ту
-        // же остановку снова и в 23:47 решил её САМ, пометив `deferred`, — то есть отменил
-        // собственный вопрос и сдвинул курсор задачи, о которой человека только что
-        // спросили. Плюс 6 мин 51 с живого opus-5 на max effort за каждый такой заход.
-        //
-        // Карточка привязана к попытке, поэтому новая попытка снимает запрет сама. Узел
-        // снимает его тоже, но ТОЛЬКО когда известен с обеих сторон: человек мог вернуть
-        // курсор, и маршрут встал уже в другом месте — это другая остановка, её разбирать
-        // надо. Неизвестный узел трактуем как «та же остановка»: лишний запрет стоит
-        // одного нажатия кнопки, лишний разбор — часа агента и чужого решения.
-        const stall = task.stall;
-        const decided = stall?.arbiter;
-        const otherNode = Boolean(decided?.node && stall?.node
-          && decided.node !== stall.node);
+      const tasks = await this.listTasks() || [];
+      const first = priority && tasks.find((task) => String(task.task) === priority);
+      const ordered = first ? [first, ...tasks.filter((task) => task !== first)] : tasks;
 
-        if (!stall.conversationHistory && decided?.verdict === 'human'
-          && decided.stop === stall?.stop
-          && !otherNode) {
+      this.cooldown.prune();
+
+      for (const task of ordered) {
+        const id = String(task?.task || '');
+
+        if (!id || !automaticCandidate(task, settings)) {
           continue;
         }
 
-        const id = String(task.task || '');
-        if (!id) continue;
-        const until = this.cooldown.get(id) || 0;
-        if (until > now) continue;
-        const outcome = await this.attempt(id);
-        // Дальше по списку идём только после дешёвого отказа. Всё, что дошло до модели,
-        // заканчивает обход: следующее событие шины разбудит заново.
-        if (outcome !== 'cheap-skip') break;
+        // Защита от устаревшей сводки не должна задерживать новый ход. Отказы
+        // подготовки и ограничение провайдера продолжают действовать.
+        const nextReview = Boolean(task.stall?.conversation?.nextAutoReview);
+        const cooldown = this.cooldown.active(id, task.arbiterHead, settings.modelRef?.provider, nextReview);
+
+        if (cooldown) {
+          if (cooldown.reason) {
+            this.scheduleRetry(cooldown.until);
+          }
+
+          continue;
+        }
+
+        const outcome = await this.attempt(id, task.arbiterHead);
+        const retry = this.cooldown.active(id, task.arbiterHead, settings.modelRef?.provider);
+
+        if (retry?.reason) {
+          this.scheduleRetry(retry.until);
+        }
+
+        if (outcome !== 'cheap-skip') {
+          // Пока шла модель, могла остановиться другая задача или закончиться следующий
+          // этап этой же. В отсутствие новых записей в реестре повторяем один обход сами.
+          if (this.unsubscribe) {
+            this.schedule();
+          }
+
+          break;
+        }
       }
     } finally {
       this.running = false;
+
+      // Запрос во время работы модели ждёт только её завершения. Второй
+      // автоматический ход параллельно с первым не запускаем.
+      if (this.unsubscribe && this.requested.size) {
+        this.schedule(true);
+      }
     }
   }
 
@@ -249,7 +423,7 @@ export class FactoryArbiterWatch {
    * Один арбитраж. Ответ собирается в заглушку reply: общий `runArbitration` писался под
    * HTTP, и подсовывать ему другой контракт значило бы держать две ветки одного пути.
    */
-  async attempt(id: string) {
+  async attempt(id: string, head?: string) {
     // Взятие задачи в разбор обязано быть видно. Раньше вотчер писал строку только по
     // ИСХОДУ, поэтому вопрос «он вообще просыпался?» упирался в пустой журнал: молчание
     // одинаково означало и «кандидатов не было», и «разбор идёт прямо сейчас», и
@@ -264,34 +438,39 @@ export class FactoryArbiterWatch {
     let result: Awaited<ReturnType<FactoryArbiterWatchDeps['arbitrate']>> = null;
 
     try {
-      result = await this.arbitrate(id, reply);
+      result = await this.arbitrate(id, reply, head);
 
       if (result?.completion) {
         await result.completion;
       }
     } catch (err) {
       this.log?.warn?.({ err, task: id }, 'арбитр: разбор упал');
-      this.cooldown.set(id, Date.now() + FAILURE_COOLDOWN_MS);
+      this.cooldown.hold(id, head, 'failed');
+
       return 'failed';
     }
+
     if (result === null) {
       const code = String((refusal as { error?: unknown } | null)?.error || 'unknown');
+
+      this.cooldown.hold(id, head, code);
       this.log?.info?.({ task: id, code }, 'арбитр: разбор не состоялся');
-      this.cooldown.set(id, Date.now() + FAILURE_COOLDOWN_MS);
-      return PRE_MODEL_REFUSALS.has(code) ? 'cheap-skip' : 'failed';
+
+      return isArbiterSetupRefusal(code) ? 'cheap-skip' : 'failed';
     }
+
     if (result.conversationId) {
-      this.cooldown.set(id, Date.now() + FAILURE_COOLDOWN_MS);
+      this.cooldown.hold(id, head);
       this.log?.info?.({ task: id }, 'арбитр: результат и состояние разбора сохранены в диалоге');
 
-      return 'human';
+      return 'saved';
     }
     if (!result.resolved) {
+      this.cooldown.hold(id, head);
       // Решение о границе задачи. Оно принадлежит человеку, и повторять его нечем.
       // Карточку разбора сохранил сам `runArbitration` (`ArbiterCardsStore`), поэтому она
       // видна в остановке задачи; до 28.08.2026 здесь она просто отбрасывалась, и
       // автоматический разбор пропадал вместе с потраченным ходом живого агента.
-      this.cooldown.set(id, Date.now() + FAILURE_COOLDOWN_MS);
       this.log?.info?.({ task: id }, 'арбитр: решение о границе задачи отдано человеку');
       return 'human';
     }

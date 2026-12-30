@@ -28,7 +28,7 @@ import type { TaskSourceId } from '../../../../shared/tasks/taskReference.ts';
 import { isTaskSourceId } from '../../../../shared/tasks/taskReference.ts';
 import { PrefsCorruptedError } from '../../lib/prefsStore.ts';
 import { ArbiterConversationStore } from '../../lib/arbiterConversationStore.ts';
-import { registerArbiterConversationRuntime } from './arbiterConversationRuntime.ts';
+import { prepareReboundArbiter, registerArbiterConversationRuntime } from './arbiterConversationRuntime.ts';
 import { isProjectDeleted, deletedProjectIds } from '../../lib/projects/deletion.ts';
 // Модуль factory (read-only, M0) — отдаёт состояние конвейера в чистом JSON,
 // которого нет у Python-дашборда (там server-rendered HTML). Мутации (ворота/запуск)
@@ -100,6 +100,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { FactoryStateAdapter } from '../../adapters/factoryState.ts';
 import type { ArbiterCardsStore } from '../../lib/arbiterCards.ts';
 import type { FactoryArbiterLive } from '../../lib/factoryArbiterLive.ts';
+import type { ArbiterCooldown } from '../../lib/arbiterCooldown.ts';
 import type { PrefsStore } from '../../lib/prefsStore.ts';
 import type { RouteConfig, RouteFailure } from '../../lib/factoryRouteCli.ts';
 import type {
@@ -243,6 +244,7 @@ export interface FactoryModuleOptions {
   internalToken?: string;
   arbiterCards?: ArbiterCardsStore | null;
   arbiterLive?: FactoryArbiterLive | null;
+  arbiterCooldown?: ArbiterCooldown;
   arbiterConversations?: ArbiterConversationStore;
   // Подмена инспектора очереди в тестах: та же форма ответа, что у собственного.
   inspectLaunchState?: (id: string) => Promise<LaunchInspection>;
@@ -3090,6 +3092,23 @@ async function factoryModule(
       });
     }
 
+    // В диалоге арбитра человек подтверждает устранение конкретного отказа
+    // движка. Если он уже снят из другого окна, повторно снимать пин нельзя.
+    if (request.body?.retryUntil !== undefined) {
+      const current = await factoryState.getTaskSummary(id);
+      const { stall, arbiterGate } = current;
+      const retry = arbiterGate ? arbiterGate.arbiterRetry
+        : stall && 'arbiterRetry' in stall ? stall.arbiterRetry : null;
+
+      if (!request.body.expectedMobile || current.arbiterHead !== trusted.stageIdentity?.headEventHash
+        || retry?.reason !== 'runtime' || !retry.canRetryNow || retry.until !== request.body.retryUntil) {
+        return reply.code(409).send({
+          error: 'state_changed',
+          message: 'Условия перепривязки изменились. Обновите карточку.',
+        });
+      }
+    }
+
     let outcome: { unpinned: boolean; packageId: string | null };
 
     try {
@@ -3119,18 +3138,34 @@ async function factoryModule(
       });
     }
 
-    fastify.log.warn(
-      { task: id, packageId: outcome.packageId },
-      'runtime-rebind: закрепление снято, следующий запуск закрепит текущую поставку',
-    );
+    let arbiterPrepared = false;
+    let arbiterPreparationFailed = false;
+    let note = outcome.unpinned
+      ? 'Закрепление снято. Следующий запуск попытки закрепит текущую поставку сервера.'
+      : 'Закрепления не было — привязывать нечего.';
 
+    try {
+      arbiterPrepared = await prepareReboundArbiter(opts, trusted);
+
+      if (arbiterPrepared) {
+        note = 'Текущая поставка закреплена. Арбитр повторно проверит условия автоматического решения.';
+      }
+    } catch (error) {
+      arbiterPreparationFailed = true;
+      fastify.log.warn({ task: id, err: (error as Error).message }, 'runtime-rebind: отказ подготовки');
+      note = 'Не удалось подготовить авторазбор после снятия закрепления. Повторите перепривязку.';
+    }
+
+    fastify.log.warn({ task: id, packageId: outcome.packageId }, `runtime-rebind: ${note}`);
+
+    // Отказ подготовки отличаем от отсутствия автоматического решения: снятие
+    // закрепления успешно и в режиме только читающего разбора, это не ошибка.
     return {
       ok: true,
-      unpinned: outcome.unpinned,
-      packageId: outcome.packageId,
-      note: outcome.unpinned
-        ? 'Закрепление снято: следующий запуск попытки закрепит текущую поставку сервера.'
-        : 'Закрепления не было — привязывать нечего.',
+      ...outcome,
+      ...(arbiterPrepared ? { arbiterPrepared } : {}),
+      ...(arbiterPreparationFailed ? { arbiterPreparationFailed } : {}),
+      note,
     };
   });
 
@@ -3150,9 +3185,12 @@ async function factoryModule(
     (trusted) => resumeRouteAttempt(trusted.task, {
       profile: trusted.profile || '',
       attempt: trusted.attempt,
-      why: 'после выбранного исправления',
+      why: 'после решения арбитра',
       standOwnership: trusted.standOwnership,
-    }));
+    }),
+    withTaskLaunchLock,
+    (task, name) => readStageDocument(task, name, true),
+  );
 
   /**
    * Любой путь продолжения сначала останавливает арбитра той же задачи.

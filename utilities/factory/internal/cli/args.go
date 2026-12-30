@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"grigdesk.local/tools/utilities/factory/internal/hooks"
+	"grigdesk.local/tools/utilities/factory/internal/state"
 )
 
 type request struct {
@@ -403,7 +404,7 @@ func (r request) validateStart() error {
 		return errors.New("--reason допустим только в abandon, recover и goto")
 	}
 	if r.has("--actor") {
-		return errors.New("--actor допустим только в goto")
+		return errors.New("--actor допустим только в goto и gate")
 	}
 	if r.has("--comment", "--commit-only") {
 		return errors.New("gate arguments допустимы только в режиме gate")
@@ -438,15 +439,22 @@ func (r request) validateAttemptAction() error {
 	return r.validateDecision()
 }
 
-// validateActor оставляет явный источник только для goto.
-// Умолчание human не повторяется в поле записи аудита.
+// Ворота принимают автоматическое решение только по точному снимку и без
+// встроенного продолжения. Человеческое решение по-прежнему не указывает автора.
 func (r request) validateActor() error {
 	actor := r.value("--actor")
 	switch {
 	case actor == "":
 		return nil
+	case actor == state.ArbiterActor && r.value("--expected-stage") == "":
+		return errors.New("решению арбитра нужен --expected-stage")
+	case r.mode == "gate":
+		if actor != state.ArbiterActor || !r.has("--commit-only") {
+			return errors.New("для gate допустим только арбитр с --commit-only")
+		}
+		return nil
 	case r.mode != "goto":
-		return errors.New("--actor допустим только в goto")
+		return errors.New("--actor допустим только в goto и gate")
 	case !nodeID.MatchString(actor):
 		return errors.New("--actor: недопустимый идентификатор")
 	case actor == "human":

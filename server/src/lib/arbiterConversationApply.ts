@@ -35,7 +35,8 @@ interface ApplyDeps {
     identity: StopIdentity,
     action: ArbiterAction,
     reason: string,
-    expected: StageIdentity
+    expected: StageIdentity,
+    actor?: ArbiterOperation['actor'],
   ) => Promise<Pick<RouteEngineResult, 'ok' | 'message'> | void>;
   resume: (trusted: Trusted) => Promise<{ ok: boolean; message?: string }>;
   running: (trusted: Trusted, receipt: ApplyReceipt) => Promise<boolean>;
@@ -57,7 +58,7 @@ function matchesApplyEvent(event: FactoryStageEvent | undefined, operation: Arbi
     && event.node === operation.action?.targetNode
     && event.action.rewind === operation.action.targetNode
     && event.reason === (operation.receipt?.reason ?? rewindReason(operation))
-    && (event.actor ?? 'human') === 'human');
+    && (event.actor ?? 'human') === (operation.actor ?? 'human'));
 }
 
 export class ArbiterConversationApply {
@@ -79,7 +80,7 @@ export class ArbiterConversationApply {
 
       try {
         const result = await this.deps.goto(
-          doc.identity, operation.action!, rewindReason(operation), operation.originalStage!
+          doc.identity, operation.action!, rewindReason(operation), operation.originalStage!, operation.actor,
         );
 
         if (result && !result.ok) {
@@ -304,6 +305,14 @@ export class ArbiterConversationApply {
       const fresh = await this.deps.readTrusted(doc.identity.task);
 
       launched = result.ok && await this.deps.running(fresh, apply.receipt);
+
+      // Быстрая проверка уже могла отдать результат и дойти до следующих ворот.
+      // Сверяем завершённый визит до записи сообщения о неудачном запуске.
+      if (!launched && fresh.stageIdentity?.headEventHash !== apply.receipt.stage.headEventHash
+        && await this.observe(latest!, { resumeId })) {
+        return;
+      }
+
       reason = result.message || 'Запуск выбранного этапа пока не подтверждён.';
     }
 
@@ -333,7 +342,7 @@ export class ArbiterConversationApply {
    * Первый результат выбранного узла, включая остановку сторожа, доказывает исход визита.
    * Чужой последующий rewind закрывает наблюдение и не приписывается этому решению.
    */
-  async observe(doc: ArbiterConversation) {
+  async observe(doc: ArbiterConversation, launching?: { resumeId?: string }) {
     const apply = [...doc.operations].reverse().find((row) => row.kind === 'apply' && row.receipt);
 
     if (!apply?.receipt || ['completed', 'stopped', 'superseded'].includes(apply.observation || '')) {
@@ -361,6 +370,18 @@ export class ArbiterConversationApply {
       saved.observation = superseded ? 'superseded' : stopped ? 'stopped' : 'completed';
       saved.observedSequence = event?.sequence;
 
+      if (launching) {
+        const resume = latest.operations.find((row) => row.id === launching.resumeId);
+
+        if (!superseded) {
+          saved.outcome = 'resumed';
+        }
+        if (resume) {
+          resume.outcome = superseded ? 'failed' : 'resumed';
+          resume.updatedAt = new Date().toISOString();
+        }
+      }
+
       if (stopped && event) {
         saved.nextStop = {
           ...doc.identity,
@@ -376,5 +397,7 @@ export class ArbiterConversationApply {
         : stopped ? 'Повторённый этап снова остановился. Откройте разбор новой остановки.'
           : 'Этап завершён, конвейер продолжает работу. Итог всей задачи ещё не подтверждён.', apply.id);
     });
+
+    return true;
   }
 }

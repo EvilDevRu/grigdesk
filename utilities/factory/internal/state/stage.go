@@ -205,7 +205,11 @@ func (l *stageLedger) validateEvent(event, before record, previous any, sequence
 	}
 	if actor, exists := event["actor"]; exists {
 		text, _ := actor.(string)
-		if kind != "human-rewind" || text == "human" || !stagePattern.MatchString(text) {
+		gate := kind == "commit" && text == ArbiterActor && before["state"] == "paused" &&
+			before["pauseReason"] == "human gate: "+node &&
+			(node == "gate_plan" || node == "gate_cause" || node == "gate_accept") &&
+			(event["outcome"] == "approved" || event["outcome"] == "rejected")
+		if !gate && (kind != "human-rewind" || text == "human" || !stagePattern.MatchString(text)) {
 			return fmt.Errorf("stage: неверный actor")
 		}
 	}

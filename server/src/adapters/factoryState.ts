@@ -31,7 +31,9 @@ import { parseSandboxRepositories } from '../lib/sandboxEnv.ts';
 import { readProfileServiceHost } from '../lib/profileServiceHost.ts';
 import { routeInstrumentationMode } from '../lib/factoryLaunchContract.ts';
 import { readStageRunnerProjection } from '../lib/factoryStageRunnerSettings.ts';
-import { bootstrapNodeVerdict, readNodeVerdicts, stopVerdictOf } from '../lib/factoryNodeVerdicts.ts';
+import {
+  bootstrapNodeVerdict, readNodeVerdicts, stopVerdictOf, verdictFromEvent,
+} from '../lib/factoryNodeVerdicts.ts';
 import { stallIsArbitrable } from '../lib/factoryArbiter.ts';
 import {
   readFactoryAttemptLedger,
@@ -49,8 +51,10 @@ import {
 import type { ProfileGraphDef } from '../lib/factoryGraph.ts';
 import type { RouteGraphDef } from '../lib/routeGraph.ts';
 import type { StallInfo, StallEvent } from '../lib/stall.ts';
+import type { ArbiterRetry } from '../lib/arbiterCooldown.ts';
 import type { ArbiterCardsStore } from '../lib/arbiterCards.ts';
 import type { ArbiterConversationStore } from '../lib/arbiterConversationStore.ts';
+import { isArbiterRejection, plannedGateDocument } from '../lib/arbiterStopContext.ts';
 
 // Реестр задачи — плоская провайдерская проекция `tNNNN.pipeline`.
 type Registry = Record<string, string>;
@@ -103,26 +107,80 @@ export function startRefusedReason(
 type TrustedAttempt = Awaited<ReturnType<typeof readFactoryAttemptLedger>>;
 
 /**
- * Исчерпание принадлежит текущему head, даже когда движок не записал строку остановки.
- * Предыдущие события и вердикты не описывают результат после возврата курсора.
+ * Текущую остановку подтверждает ровно одно событие с хешем курсора.
+ * Наличие подходящего вердикта в истории после возврата на этап ничего не доказывает.
  */
-async function readExhaustedStop(controlDir: string | null, trusted: TrustedAttempt | null) {
-  if (!controlDir || trusted?.cursor?.state !== 'stopped' || trusted.cursor.stop !== 'human'
+async function readStopHead(controlDir: string | null, trusted: TrustedAttempt | null) {
+  if (!controlDir || trusted?.cursor?.state !== 'stopped' || !trusted.cursor.stop
     || !trusted.stageIdentity || trusted.terminal) {
     return null;
   }
 
   try {
     for await (const event of readFactoryStageEventsNewestFirst(controlDir, trusted)) {
-      return event.kind === 'commit' && event.outcome === 'exhausted' && event.action?.stop === 'human'
-        ? event
-        : null;
+      const system = event.kind === trusted.cursor.stop
+        && ['no-progress', 'rewind-limit'].includes(event.kind);
+      const commit = event.kind === 'commit' && event.action?.stop === trusted.cursor.stop
+        && (['failed', 'exhausted', 'skipped'].includes(event.outcome || '') || isArbiterRejection(event));
+
+      if (!system && !commit) {
+        return null;
+      }
+
+      const exhausted = commit && event.outcome === 'exhausted' && trusted.cursor.stop === 'human';
+
+      return {
+        event,
+        exhausted,
+        verdict: exhausted ? null : verdictFromEvent(event),
+      };
     }
   } catch {
-    // При недоступном head остаётся прежняя диагностика по журналу этапов.
+    // Старый текст журнала пригоден для показа. Права на запуск он не даёт.
   }
 
   return null;
+}
+
+type StopHead = Awaited<ReturnType<typeof readStopHead>>;
+
+/**
+ * Сводка и граф связывают один и тот же ключ этапа с владельцем и временем события.
+ * Отдельная диагностика профиля важнее общего замечания об отклонённой сдаче.
+ */
+function stopDiagnostics(head: StopHead, graph: TaskGraphDef | null) {
+  if (!head || head.event.kind !== 'commit' || head.event.action?.stop !== 'human') {
+    return {};
+  }
+
+  const { event, verdict } = head;
+  const stage = graph?.keys[event.node] || event.node.toUpperCase();
+
+  if (head.exhausted) {
+    return {
+      exhausted: {
+        stage,
+        at: event.at,
+        reason: event.reason,
+      },
+    };
+  }
+
+  if (!verdict || event.outcome !== 'failed') {
+    return {};
+  }
+
+  const rejection = typeof event.reason === 'string' && event.reason.startsWith('сторож отверг сдачу — ')
+    ? event.reason.replace(/^сторож отверг сдачу — /u, '').replace(/\s+/gu, ' ').trim().slice(0, 2000)
+    : null;
+
+  return {
+    failure: {
+      stage,
+      verdict,
+      rejection,
+    },
+  };
 }
 
 // Форма схемы задачи. Узлы, чей провал ведёт маршрут вперёд, есть только у
@@ -130,6 +188,64 @@ async function readExhaustedStop(controlDir: string | null, trusted: TrustedAtte
 type TaskGraphDef = (RouteGraphDef | ProfileGraphDef) & {
   forwardOnFailure?: readonly string[];
 };
+
+/**
+ * На маршруте без заданной дуги доработки простой resume не двигает курсор.
+ * Арбитру нужен хотя бы один агент основного маршрута. Точные визиты проверяет контекст.
+ */
+function gateRework(event: NonNullable<StopHead>['event'] | null, graph: TaskGraphDef | null) {
+  if (!event || !isArbiterRejection(event)) {
+    return null;
+  }
+
+  const arbitrable = !!graph && 'nodeOrigins' in graph && !graph.loop
+    && graph.nodes[event.node]?.[0] === 'human'
+    && Object.entries(graph.nodeOrigins).some(([id, origin]) =>
+      origin.scope === 'route' && graph.nodes[id]?.[0] === 'agent');
+  const stall: StallInfo = {
+    kind: 'human',
+    stop: 'human',
+    stage: graph?.keys[event.node] || event.node.toUpperCase(),
+    title: 'Арбитр вернул работу на доработку',
+    hint: 'Маршрут ждёт выбора этапа для исправления замечаний.',
+    detail: event.reason,
+    comment: event.reason,
+    since: event.at,
+    fails: null,
+  };
+
+  return { stall, arbitrable };
+}
+
+/**
+ * Разбор исчерпания доступен только на агентском узле вне цикла. Закреплённая
+ * схема определяет режим, даже если в проекции пропущен признак LOOP_MODE.
+ */
+function exhaustedAgent(event: { node: string } | null, graph: TaskGraphDef | null) {
+  return !!event && !!graph && graph.nodes[event.node]?.[0] === 'agent'
+    && !('loop' in graph && graph.loop);
+}
+
+/**
+ * Список и граф используют одни правила допуска. Если курсор ссылается на
+ * конкретное событие, никакая предыдущая запись не восстанавливает его права.
+ */
+function canAnalyzeStop(
+  trusted: TrustedAttempt | null,
+  head: StopHead,
+  graph: TaskGraphDef | null,
+  registry: Registry,
+  legacy: ReturnType<typeof stopVerdictOf>,
+) {
+  if (trusted?.cursor?.state !== 'stopped' || (trusted.stageIdentity && !head)) {
+    return false;
+  }
+
+  return stallIsArbitrable(trusted.cursor.stop, head?.verdict || legacy, {
+    exhausted: exhaustedAgent(head?.exhausted ? head.event : null, graph),
+    loop: registry.LOOP_MODE === '1' || Boolean(graph && 'loop' in graph && graph.loop),
+  });
+}
 
 // Проекция чистой работы попытки: сумма и её источник.
 interface WorkTimeLedger {
@@ -193,6 +309,7 @@ export interface FactoryStateAdapterOptions {
   workTimeReader?: WorkTimeReader | null;
   arbiterCards?: ArbiterCardsStore | null;
   arbiterConversations?: ArbiterConversationStore | null;
+  arbiterRetry?: (task: string, head: string, mode: 'analysis' | 'review' | 'gate') => ArbiterRetry | null;
 }
 
 export class FactoryStateAdapter {
@@ -211,6 +328,7 @@ export class FactoryStateAdapter {
   readonly arbiterCards: ArbiterCardsStore | null;
 
   readonly arbiterConversations: ArbiterConversationStore | null;
+  private readonly arbiterRetry: FactoryStateAdapterOptions['arbiterRetry'];
 
   readonly workTimeReader: WorkTimeReader | null;
 
@@ -234,7 +352,7 @@ export class FactoryStateAdapter {
 
   constructor({
     stateDir, profilesDir, routesDir = null, controlDir = null, workTimeReader = null,
-    arbiterCards = null, arbiterConversations = null, factoryBin = null,
+    arbiterCards = null, arbiterConversations = null, arbiterRetry, factoryBin = null,
   }: FactoryStateAdapterOptions) {
     this.stateDir = stateDir;
     this.profilesDir = profilesDir;
@@ -243,6 +361,7 @@ export class FactoryStateAdapter {
     this.factoryBin = factoryBin;
     this.arbiterCards = arbiterCards;
     this.arbiterConversations = arbiterConversations;
+    this.arbiterRetry = arbiterRetry;
     this.workTimeReader = workTimeReader;
   }
 
@@ -337,6 +456,16 @@ export class FactoryStateAdapter {
    * Проверка режима и inode запрещает подмену изменяемым staging-файлом или ссылкой.
    */
   async readTrustedTicketProof(task: string | number) {
+    const { trusted, ticket } = await this.readTrustedTicket(task);
+
+    return { ...trusted, ticketHash: factoryTicketHash(ticket) };
+  }
+
+  /**
+   * Арбитр сверяет документ с исходной постановкой той же попытки.
+   * Содержимое тикета остаётся внутри сервера, в проекции уходит только хеш.
+   */
+  async readTrustedTicket(task: string | number) {
     const trusted = await this.readTrustedAttempt(task);
     const relative = `protocol-v2/tasks/t${task}/attempts/${trusted.attempt}/artifacts/ticket.json`;
 
@@ -348,7 +477,7 @@ export class FactoryStateAdapter {
       const file = path.join(this.controlDir, relative);
       const content = await readFactoryWindowsFile(file, 'immutable', 1048576);
 
-      return { ...trusted, ticketHash: factoryTicketHash(JSON.parse(content.toString('utf8'))) };
+      return { trusted, ticket: JSON.parse(content.toString('utf8')) as unknown };
     }
 
     const content = await readContainedText(this.controlDir, relative, 1048576);
@@ -363,7 +492,7 @@ export class FactoryStateAdapter {
         throw new Error('Тикет попытки не является immutable файлом');
       }
 
-      return { ...trusted, ticketHash: factoryTicketHash(JSON.parse(content)) };
+      return { trusted, ticket: JSON.parse(content) as unknown };
     } finally {
       await file.close();
     }
@@ -873,6 +1002,8 @@ export class FactoryStateAdapter {
     const terminal = Boolean(trusted?.terminal) || result === 'completed' || result === 'abandoned';
     const stop = terminal ? null : this.manualStopStatus(task, registry, daemonAlive);
     const manualStop = stop === 'stopped' && (cleanupAction || stall) ? 'unconfirmed' : stop;
+    const gate = terminal || daemonAlive || manualStop || cleanupAction
+      ? null : this.gateArbitration(task, trusted, registry);
 
     return {
       task,
@@ -904,6 +1035,10 @@ export class FactoryStateAdapter {
       stalledHuman: trusted?.bootstrapStop?.state === 'waiting' || registry.STALLED_HUMAN === '1',
       bootstrapStop: trusted?.terminal ? null : trusted?.bootstrapStop || null,
       ...(cleanupAction ? { cleanupAction } : {}),
+      ...(trusted?.stageIdentity && (gate || stall) ? {
+        arbiterHead: trusted.stageIdentity.headEventHash,
+        ...(gate ? { arbiterGate: gate } : {}),
+      } : {}),
       stall,
       manualStop,
       // Возраст журнала относится только к выполняющемуся заходу. Порог живёт
@@ -913,6 +1048,50 @@ export class FactoryStateAdapter {
       stages,
       stageMap: map,
       updatedAt: mtime,
+    };
+  }
+
+  /**
+   * Плановая пауза сохраняет ручную приёмку и не создаёт остановку сбоя.
+   * Сводка и граф показывают срок только до начала разбора этих ворот.
+   */
+  private gateArbitration(task: string | number, trusted: TrustedAttempt | null, registry: Registry) {
+    const document = plannedGateDocument(trusted?.cursor);
+
+    if (!document || !trusted?.stageIdentity || trusted.bootstrapStop || trusted.terminal
+      || registry.HELD_START === '1' || registry.HELD_START === 'pending') {
+      return null;
+    }
+
+    const id = String(task);
+    const { attempt, stageIdentity } = trusted;
+    const started = this.arbiterConversations?.readSummary(id, attempt, stageIdentity)?.started === true;
+    const retry = !started && this.arbiterRetry?.(id, stageIdentity.headEventHash, 'gate');
+
+    return {
+      document,
+      started,
+      ...(retry ? { arbiterRetry: retry } : {}),
+    };
+  }
+
+  /**
+   * Граф и список показывают одну отсрочку для подтверждённого события.
+   * Для начатого диалога отсрочка возможна при ожидающем самостоятельном решении.
+   */
+  private arbitration(task: string | number, trusted: TrustedAttempt | null, arbitrable: boolean) {
+    const conversation = trusted ? this.arbiterConversations?.readSummary(
+      String(task), trusted.attempt, trusted.stageIdentity,
+    ) || null : null;
+    const head = trusted?.stageIdentity?.headEventHash;
+    const retry = arbitrable && head && (!conversation?.started || conversation.nextAutoReview)
+      ? this.arbiterRetry?.(String(task), head, conversation?.started ? 'review' : 'analysis') : null;
+
+    return {
+      arbitrable,
+      conversation,
+      arbiter: this.arbiterCards?.read(task, trusted?.attempt) || null,
+      ...(retry ? { arbiterRetry: retry } : {}),
     };
   }
 
@@ -939,9 +1118,10 @@ export class FactoryStateAdapter {
       return bootstrap;
     }
 
-    const exhausted = cleanupAction ? null : await readExhaustedStop(this.controlDir, trusted);
-    const graph = exhausted ? await this.routeDef(registry).catch(() => null) : null;
-    const stall = await enrichRunnerStall({
+    const head = cleanupAction ? null : await readStopHead(this.controlDir, trusted);
+    const graph = head ? await this.routeDef(registry).catch(() => null) : null;
+    const rework = gateRework(head?.event || null, graph);
+    const stall = rework?.stall || await enrichRunnerStall({
       stateDir: this.stateDir,
       task,
       registry,
@@ -952,33 +1132,24 @@ export class FactoryStateAdapter {
         timeline,
         daemonAlive,
         cleanupAction,
-        exhausted: exhausted && {
-          stage: graph?.keys[exhausted.node] || exhausted.node.toUpperCase(),
-          reason: exhausted.reason,
-          at: exhausted.at,
-        },
+        ...stopDiagnostics(head, graph),
       }),
     });
     if (!stall || trusted?.cursor?.state !== 'stopped') return stall;
 
-    const verdicts = exhausted ? {} : await readNodeVerdicts({
+    const verdicts = trusted.stageIdentity || cleanupAction ? {} : await readNodeVerdicts({
       controlDir: this.controlDir ?? undefined,
       task,
       attempt: trusted.attempt,
     });
-    const stopVerdict = stopVerdictOf(verdicts, trusted.cursor.stop);
+    const legacy = stopVerdictOf(verdicts, trusted.cursor.stop);
+    const arbitrable = !cleanupAction && (rework?.arbitrable
+      ?? canAnalyzeStop(trusted, head, graph, registry, legacy));
 
     return {
       ...stall,
-      // Узел нужен сводке и арбитру: head называет исчерпание, а вердикт — развилку агента.
-      node: exhausted?.node || stopVerdict?.node || null,
-      arbitrable: !exhausted && stallIsArbitrable(trusted.cursor.stop, stopVerdict, {
-        loop: registry.LOOP_MODE === '1',
-      }),
-      arbiter: this.arbiterCards?.read(task, trusted.attempt) || null,
-      conversation: this.arbiterConversations?.readSummary(
-        String(task), trusted.attempt, trusted.stageIdentity,
-      ) || null,
+      node: head?.event.node || legacy?.node || null,
+      ...this.arbitration(task, trusted, arbitrable),
       conversationHistory: Boolean(this.arbiterConversations?.history(String(task), trusted.attempt).length),
     };
   }
@@ -1062,18 +1233,6 @@ export class FactoryStateAdapter {
       else if (trusted?.cursor?.state === 'ready' && alive) statuses[cursorNode] = 'run';
     }
     const sandbox = env.FE_PORT ? null : await this.readSandboxStage(task);
-    // Что каждый узел СКАЗАЛ, закрывая заход: класс владельца провала и типизированные
-    // находки с якорями на файлы. В провайдерскую проекцию попадает только однострочный
-    // дайджест `<КЛЮЧ>_COMMENT`, поэтому вопрос, ради которого маршрут встал на человеке,
-    // читался лишь из `stage-results/` руками. Одно чтение на весь граф, а не на узел.
-    const verdicts = trusted
-      ? await readNodeVerdicts({
-        controlDir: this.controlDir ?? undefined,
-        task,
-        attempt: trusted.attempt,
-      })
-      : {};
-
     const bootstrapNode = Object.entries(nodeOrigins || {}).find(([, origin]) => (
       origin.scope === 'bootstrap' && origin.originId === 'scout'
     ))?.[0] || null;
@@ -1081,9 +1240,27 @@ export class FactoryStateAdapter {
     const bootstrap = trusted?.terminal || cleanupAction ? null : bootstrapStall(
       trusted?.bootstrapStop, registry.BOOTSTRAP_ENV_ERROR,
     );
-    const exhausted = cleanupAction || bootstrap ? null : await readExhaustedStop(this.controlDir, trusted);
+    const head = cleanupAction || bootstrap ? null : await readStopHead(this.controlDir, trusted);
+    const rework = gateRework(head?.event || null, def);
+    const cursorStop = trusted?.cursor?.state === 'stopped' ? trusted.cursor.stop : null;
+    // Без проверяемого события неизвестно, к какому узлу относится остановка.
+    // Сырые файлы в таком случае могут выдать старый заход за текущий даже на другом узле.
+    const brokenStop = cursorStop && trusted?.stageIdentity && !head && !bootstrap && !cleanupAction;
+    const verdicts = trusted && !brokenStop
+      ? await readNodeVerdicts({
+        controlDir: this.controlDir ?? undefined,
+        task,
+        attempt: trusted.attempt,
+      })
+      : {};
+
+    if (head && (head.event.kind === 'commit' || head.verdict)) {
+      // Для текущего узла старые и ещё не принятые JSON не заменяют событие курсора.
+      verdicts[head.event.node] = head.verdict ?? undefined;
+    }
+
     const timeline = parseStagesLog(stageLog);
-    const detectedStall = bootstrap || await enrichRunnerStall({
+    const detectedStall = bootstrap || rework?.stall || await enrichRunnerStall({
       stateDir: this.stateDir,
       task,
       registry,
@@ -1094,50 +1271,31 @@ export class FactoryStateAdapter {
         timeline,
         daemonAlive: alive,
         cleanupAction,
-        exhausted: exhausted && {
-          stage: def.keys[exhausted.node] || exhausted.node.toUpperCase(),
-          reason: exhausted.reason,
-          at: exhausted.at,
-        },
+        ...stopDiagnostics(head, def),
       }),
     });
 
-    // Узел, чей вердикт объявил текущую остановку. Их в журнале может остаться
-    // несколько — прежнюю остановку могли снять возвратом на соседний узел, — поэтому
-    // берём событие с наибольшим номером.
-    const cursorStop = trusted?.cursor?.state === 'stopped' ? trusted.cursor.stop : null;
-    const stopVerdict = stopVerdictOf(verdicts, cursorStop);
-
-    // Имя узла остановки берём у журнала, когда строка журнала его не назвала: старые
-    // записи движка писали остановку без узла, и подсвечивать на схеме было нечего.
+    const legacy = trusted?.stageIdentity ? null : stopVerdictOf(verdicts, cursorStop);
     const cleanupNode = cleanupAction ? trusted?.cursor?.node || bootstrapNode : null;
-    const exhaustedNode = exhausted && Object.hasOwn(def.pos, exhausted.node) ? exhausted.node : null;
-    const stallNode = cleanupNode || (bootstrap ? bootstrapNode : null) || exhaustedNode
+    const headNode = head && Object.hasOwn(def.pos, head.event.node) ? head.event.node : null;
+    const stallNode = cleanupNode || (bootstrap ? bootstrapNode : null) || headNode
       || stallNodeId(def, statuses, detectedStall?.stage)
-      || (stopVerdict && def.pos[stopVerdict.node] !== undefined ? stopVerdict.node : null);
+      || (legacy && def.pos[legacy.node] !== undefined ? legacy.node : null);
 
-    // Берётся ли за неё арбитр — решает ОДНО правило, общее с его собственным гейтом.
-    // Кнопка, за которой стоит отказ, хуже отсутствующей кнопки: остановка `human` без
-    // вердикта (исчерпанный бюджет повторов) арбитру не предлагается.
-    const arbitrable = Boolean(cursorStop) && !exhausted && stallIsArbitrable(cursorStop, stopVerdict, {
-      loop: registry.LOOP_MODE === '1',
-    });
+    const arbitrable = !bootstrap && !cleanupAction && (rework?.arbitrable
+      ?? canAnalyzeStop(trusted, head, def, registry, legacy));
 
     const stall: (StallInfo & {
       node: string | null;
       arbitrable: boolean;
+      arbiterRetry?: ArbiterRetry;
       arbiter: unknown;
       conversation?: unknown;
     }) | null = detectedStall
       ? {
         ...detectedStall,
         node: stallNode,
-        arbitrable: bootstrap || cleanupAction ? false : arbitrable,
-        // Человеческая формулировка того же затыка, если арбитр его уже разбирал.
-        arbiter: this.arbiterCards?.read(task, trusted?.attempt) || null,
-        conversation: trusted ? this.arbiterConversations?.readSummary(
-          String(task), trusted.attempt, trusted.stageIdentity,
-        ) || null : null,
+        ...this.arbitration(task, trusted, arbitrable),
       }
       : null;
     // Реестр остаётся `running`, когда движок после исчерпания попыток ставит
@@ -1256,6 +1414,8 @@ export class FactoryStateAdapter {
     const loopProgress = loop && this.controlDir && trusted
       ? await readLoopProgress(this.controlDir, trusted).catch(() => null)
       : null;
+    const gate = alive || cleanupAction || stall || trusted?.cursor?.state !== 'paused'
+      || this.manualStopStatus(task, registry, alive) ? null : this.gateArbitration(task, trusted, registry);
 
     return {
       task,
@@ -1290,6 +1450,7 @@ export class FactoryStateAdapter {
       held: registry.HELD_START === '1',
       holdPending: registry.HELD_START === 'pending',
       stall,
+      ...(gate ? { arbiterGate: gate } : {}),
       fePort: env.FE_PORT || null,
       apiPort: env.API_PORT || null,
       serviceHost: await readProfileServiceHost(this.profilesDir, profile),

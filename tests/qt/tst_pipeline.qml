@@ -38,6 +38,12 @@ Item {
             pipeCommand: "Команда",
             pipeYou: "Вы",
             pipeNoInfo: "Нет данных",
+            pipeStopMoment: "Остановка {time}",
+            pipeAutoRetry: "Повтор с {time}. {reason}",
+            pipeAutoRetryRuntime: "Проверьте привязку",
+            pipeAutoRetryModel: "Модель недоступна",
+            pipeAutoRetryProvider: "Ошибка провайдера",
+            pipeAutoRetryFailed: "Ошибка разбора",
             defaults: "По умолчанию",
             fast: "Быстрая",
             ultrafast: "Сверхбыстрая",
@@ -65,6 +71,26 @@ Item {
             height: screen.height / Screen.devicePixelRatio
             pane: null
         }
+    }
+
+    Component {
+        id: resultPane
+        ResultPane {}
+    }
+
+    component ResultPane: QtObject {
+        property var feed
+        property var panel
+        property var labels
+        property var fmt
+        property var row
+        property real headingInset: 0
+        property real inset: 0
+    }
+
+    Component {
+        id: stageResult
+        Pipeline.StageResult {}
     }
 
     component Channel: QtObject {
@@ -247,6 +273,161 @@ Item {
             writer.runnerRetries = []
             compare(jobs.busy, false)
             compare(watch.last, null)
+        }
+
+        // Момент отказа остаётся при истечении отсрочки и при смене дня.
+        // Неподтверждённое время старого журнала не показываем как точное.
+        function test_stopNotice() {
+            const since = "2026-10-11T13:06:45Z"
+            const until = fmt.now + 86400000
+            const retry = { reason: "provider", until }
+            const stall = { outcome: "failed", since, arbiterRetry: retry }
+            const local = Qt.formatDateTime(new Date(since), "dd.MM.yyyy hh:mm:ss")
+            const next = Qt.formatDateTime(new Date(until), "dd.MM.yyyy hh:mm:ss")
+
+            compare(fmt.stopNotice(null), "")
+            compare(fmt.stopNotice({ since }), "")
+            compare(fmt.stopNotice({ outcome: "failed", since: "?" }), "")
+            compare(fmt.stopNotice(stall), "Остановка " + local + "\nПовтор с " + next + ". Ошибка провайдера")
+            // Ручная остановка, история и доступ только для чтения не обещают повтор.
+            compare(fmt.stopNotice(stall, false), "Остановка " + local)
+            retry.reason = "runtime"
+            compare(fmt.retryNotice(retry), "Повтор с " + next + ". Проверьте привязку")
+            retry.until = fmt.now
+            compare(fmt.retryNotice(retry), "")
+            compare(fmt.stopNotice(stall), "Остановка " + local)
+        }
+
+        // Ручная остановка не обещает авторазбор на вкладке результата:
+        // срок скрыт, пока задача остановлена человеком, и возвращается
+        // после возврата в обычный режим.
+        function test_resultStopNotice() {
+            const until = fmt.now + 86400000
+            const stall = {
+                outcome: "failed",
+                since: "2026-10-11T13:06:45Z",
+                title: "TESTS — не удалось записать файлы",
+                arbiterRetry: { reason: "provider", until }
+            }
+            feed.loadCard(feed.owner)
+            card.received({
+                card: {
+                    nodes: [stage("build", "tests"), stage("gate_accept", "report")],
+                    current: "build",
+                    live: false,
+                    command: "route",
+                    stall
+                }
+            })
+            // Словарь результата не относится к сценарию: пустые значения
+            // только заглушают надписи, которых нет в тестовом fmt.labels.
+            const labels = Object.assign({}, fmt.labels, {
+                editorFiles: "", found: "{current} из {total}", loading: "", more: "",
+                pipeArbiter: "", pipeBlocking: "", pipeChecks: "", pipeCurrentAction: "",
+                pipeDeferred: "", pipeDenied: "", pipeDuration: "", pipeEmptyResult: "",
+                pipeFindings: "", pipeHistory: "", pipeJournal: "", pipeMaterials: "",
+                pipeMissingRepo: "{repo}", pipeMoreFindings: "{n}", pipeNoChanges: "",
+                pipeNoDocument: "", pipeReviewed: "", pipeRunDetails: "", pipeRunnerTab: "",
+                pipeStartedAt: "", pipeSummary: "", pipeTokens: "", usageProvider: ""
+            })
+            const pane = createTemporaryObject(resultPane, screen, {
+                feed,
+                panel: { feed, style: fmt, labels, writer: { reason() {} }, ask() {} },
+                labels,
+                fmt,
+                row: { manual: true }
+            })
+            const page = createTemporaryObject(stageResult, screen, { pane })
+            const notice = findChild(page, "pipeline-stop-notice")
+            const local = Qt.formatDateTime(new Date(stall.since), "dd.MM.yyyy hh:mm:ss")
+
+            verify(notice)
+            compare(page.retryVisible, false)
+            compare(notice.text, "Остановка " + local)
+            pane.row = { manual: false }
+            compare(page.retryVisible, true)
+            verify(notice.text.includes("Повтор с"))
+        }
+
+        // Первая запись узла иногда повторяет ошибку с другой разбивкой
+        // на абзацы. Подробности должны сохранить источник и все ответы.
+        function test_reviewText() {
+            const stall = {
+                stage: "TESTS",
+                title: "TESTS — не удалось записать файлы",
+                detail: "ошибка\nфайл",
+                comment: "ответ"
+            }
+            const evidence = "ошибка\n\nфайл\n\nисточник"
+            const messages = [
+                {
+                    author: "node",
+                    text: evidence
+                },
+                {
+                    author: "arbiter",
+                    text: "Разберу"
+                },
+                {
+                    author: "human",
+                    text: "ответ"
+                }
+            ]
+            const body = {
+                messages,
+                result: {technicalDetails: stall.detail}
+            }
+            const result = fmt.reviewText(stall, body, "ответ")
+
+            compare(fmt.stopTitle(stall), "Не удалось записать файлы")
+            compare(fmt.stopTitle({
+                stage: "TEST",
+                title: stall.title
+            }), stall.title)
+            compare(result.evidence, evidence)
+            compare(result.count, 1)
+            compare(result.messages, messages.slice(1))
+            compare(fmt.reviewText(null, {messages}, "").messages, messages)
+            compare(fmt.reviewText(null, {messages}, evidence).messages, messages.slice(1))
+            body.result.technicalDetails = "ошибка\n\nфайл"
+            compare(fmt.reviewText(stall, body, "ответ").count, 1)
+            messages[0].text = "другая ошибка"
+            compare(fmt.reviewText(stall, body, "ответ").messages, messages)
+            compare(fmt.reviewText(stall, null, "").evidence, "ошибка\nфайл\n\nответ")
+        }
+
+        // При активном арбитре обычная запись заблокирована. Остановить
+        // можно только подтверждённый разбор из его текущего обсуждения.
+        function test_readingOperation() {
+            const stopped = gate("failure")
+            stopped.card.command = "arbiter"
+            const reading = {
+                id: "discussion",
+                state: "analyzing",
+                readingId: "operation"
+            }
+            feed.loadCard(Object.assign({}, feed.owner, {arbitrating: true}))
+            card.received(stopped)
+            compare(feed.tab, "arbiter")
+            conversation.received({discussion: reading})
+            verify(!feed.writable && feed.canStopArbiter)
+            feed.show("result")
+            verify(!feed.canStopArbiter)
+
+            for (const change of [{readingId: ""}, {readOnly: true}, {state: "applying"}]) {
+                feed.show("arbiter")
+                conversation.received({discussion: Object.assign({}, reading, change)})
+                verify(!feed.canStopArbiter)
+            }
+            feed.openHistory("previous")
+            conversation.received({discussion: reading})
+            verify(!feed.canStopArbiter)
+            feed.show("result")
+            feed.show("arbiter")
+            conversation.received({discussion: reading})
+            verify(feed.canStopArbiter)
+            feed.desk.connected = false
+            verify(!feed.canStopArbiter)
         }
 
         // Выбор в шапке окна обходит нажатие фильтра в самой очереди.

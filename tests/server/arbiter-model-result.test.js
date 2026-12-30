@@ -209,6 +209,28 @@ test('незнакомый вид без распознаваемого служ
   });
 });
 
+test('ошибка полей подсказывает формат повтора без текста модели и имён посторонних полей', () => {
+  const missing = structuredClone(modelResult);
+  const extra = structuredClone(modelResult);
+
+  delete missing.questions[0].options;
+  extra.proposals[1].action.privateMarker = 'Лишнее значение';
+
+  for (const [row, hint] of [
+    [missing, /пропущены.*options/i],
+    [extra, /лишние поля.*kind, targetNode, instruction/i],
+    [{ ...modelResult, privateMarker: 'Лишнее значение' }, /лишние поля.*summary, questions, proposals/i],
+  ]) {
+    assert.throws(() => parseArbiterModelResult(JSON.stringify(row), targets, 'tests'), (error) => {
+      assert.equal(error.code, 'bad_model_reply');
+      assert.match(error.message, hint);
+      assert.doesNotMatch(error.message, /privateMarker|Лишнее значение|Проверь запуск/);
+
+      return true;
+    });
+  }
+});
+
 test('ошибка JSON не публикует фрагмент служебного ответа модели', () => {
   assert.throws(() => parseArbiterModelResult('{"SECRET": broken}', targets, 'tests'), (error) => {
     assert.equal(error.code, 'bad_model_reply');

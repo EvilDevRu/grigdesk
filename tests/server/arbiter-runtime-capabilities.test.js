@@ -70,6 +70,20 @@ test('probe запускает выбранный A с его окружение
   assert.equal((await probeFactoryGotoCapability(config, {}, deps)).status, 'supported');
   assert.equal((await probeFactoryGotoCapability(config, {}, deps)).status, 'supported');
   assert.equal(calls, 2);
+
+  const arbiter = capabilities.probeFactoryArbiterCapability;
+
+  assert.equal((await arbiter(config, {}, deps)).status, 'unsupported');
+  assert.equal(calls, 3, 'поддержка ручного goto не даёт разрешения арбитру');
+
+  deps.exec = async () => {
+    calls += 1;
+
+    return { stdout: '{"schema":1,"features":["arbiter-decisions-v1"]}', stderr: '' };
+  };
+  assert.equal((await arbiter(config, {}, deps)).status, 'supported');
+  assert.equal((await arbiter(config, {}, deps)).status, 'supported');
+  assert.equal(calls, 4, 'отдельная проверка возможностей арбитра кэширует только успех');
 });
 
 test(("source и отрицательный ответ перепроверяются; отсутствие authority не пишет " +

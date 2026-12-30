@@ -2,7 +2,7 @@
 // Дефолты заданы здесь — отсутствующий файл означает «всё по умолчанию».
 import fs from 'node:fs';
 import path from 'node:path';
-import { ARBITER_DEFAULTS, normalizeArbiterSettings } from './factoryArbiter.ts';
+import { ARBITER_DEFAULTS, normalizeArbiterSettings, updateArbiterSettings } from './factoryArbiter.ts';
 import { SPEECH_DEFAULTS, normalizeSpeechSettings } from './speechSettings.ts';
 import { readTitleSettings, TITLE_DEFAULTS, updateTitleSettings } from './chat/titleSettings.ts';
 
@@ -67,9 +67,7 @@ const DEFAULTS = {
   // Настройки распознавания имеют собственный валидированный endpoint. Объект здесь
   // обязателен: PrefsStore.write отбрасывает неизвестные ключи верхнего уровня.
   speech: SPEECH_DEFAULTS,
-  // Арбитр типизированной остановки конвейера: { modelRef, effort, auto }.
-  // `auto: false` по умолчанию: арбитр действует САМ, двигая курсор чужой задачи, и
-  // включённым по умолчанию делал бы это там, где его решений ещё никто не читал.
+  // Авторазбор, применение решения и плановые ворота имеют разные разрешения.
   arbiter: ARBITER_DEFAULTS,
   // Паспорта проектов GrigDesk (раздел «Проекты»): { <id>: { repos: [{key, dir}] } }.
   // Пути локальны для машины-мозга, поэтому живут в .state, а не в гитуемой базе.
@@ -244,7 +242,7 @@ export class PrefsStore {
         // Форму настройки арбитра нормализуем на записи: она уходит в аргументы CLI,
         // и произвольный объект из тела запроса храниться здесь не должен.
         if (k === 'arbiter') {
-          next[k] = normalizeArbiterSettings(patch[k]);
+          next[k] = updateArbiterSettings(normalizeArbiterSettings(next[k]), patch[k]);
         } else if (k === 'chatTitle') {
           next[k] = updateTitleSettings(readTitleSettings(next[k]), patch[k]);
         } else {

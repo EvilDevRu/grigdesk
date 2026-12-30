@@ -17,15 +17,17 @@ type mutation struct {
 }
 
 type confirmation struct {
-	OK             bool
-	Outcome        string
-	Resumed        *bool
-	Key            string
-	Value          string
-	Node           string
-	ConversationID string
-	OperationID    string
-	Operation      struct {
+	OK                       bool
+	Outcome                  string
+	Resumed                  *bool
+	Key                      string
+	Value                    string
+	Node                     string
+	ConversationID           string
+	OperationID              string
+	ArbiterPrepared          bool
+	ArbiterPreparationFailed bool
+	Operation                struct {
 		ID        string
 		RequestID string
 		Kind      string
@@ -69,7 +71,8 @@ func (c connection) write() Page {
 	}
 
 	var request mutation
-	if slices.Contains([]string{"start", "discuss", "apply", "custom", "retry", "diagnose"}, c.Kind) {
+	intents := []string{"start", "discuss", "apply", "custom", "retry", "diagnose", "stopArbiter"}
+	if slices.Contains(intents, c.Kind) {
 		if card.Command != "arbiter" {
 			return Page{Error: "expired"}
 		}
@@ -102,6 +105,9 @@ func (q Query) validCommand() bool {
 		return keyPattern.MatchString(q.Key) && (q.Text == "" || validText(q.Text, 20000))
 	case "stop", "resume":
 		return q.Text == "" && q.Key == ""
+	case "retryAuto", "rebind":
+		return q.RetryUntil > 0 && q.Text == "" && q.Key == "" && q.Conversation == "" &&
+			q.Decision == nil && q.Proposal == "" && q.Target == ""
 	case "close", "down":
 		return q.Closure != nil && q.Closure.Kind == q.Kind && q.Text == "" && q.Key == ""
 	case "answer":
@@ -109,6 +115,21 @@ func (q Query) validCommand() bool {
 	default:
 		return q.validIntent()
 	}
+}
+
+// Повтор на воротах не требует открытого диалога сбоя и не передаёт
+// решение о приёмке. Срок проверяется по графу той же паузы.
+func (p *Card) retryFor(h head) *ArbiterRetry {
+	if h.Mobile == nil || h.Running {
+		return nil
+	}
+	if p.Command == "gate" && h.Mobile.State == "paused" && p.Stall == nil {
+		return p.GateRetry
+	}
+	if p.Command == "arbiter" && h.Mobile.State == "stopped" && p.Stall != nil {
+		return p.Stall.ArbiterRetry
+	}
+	return nil
 }
 
 // На этапе решения отправляем основание, которое человек прочитал.
@@ -127,6 +148,25 @@ func (q Query) command(card *Card, h head) mutation {
 	}
 
 	switch q.Kind {
+	case "retryAuto", "rebind":
+		retry := card.retryFor(h)
+		if retry == nil || !retry.CanRetryNow || retry.Until != q.RetryUntil {
+			return mutation{}
+		}
+		body["retryUntil"] = retry.Until
+		if q.Kind == "rebind" {
+			if retry.Reason != "runtime" {
+				return mutation{}
+			}
+			return mutation{
+				suffix: "/runtime-rebind",
+				body:   body,
+			}
+		}
+		return mutation{
+			suffix: arbiterPath + "/retry",
+			body:   body,
+		}
 	case "close", "down":
 		if !h.Running && q.canClose(card) {
 			body["expectedFePort"] = q.Closure.Port
@@ -223,6 +263,7 @@ func (c connection) send(request mutation) Page {
 			"comment_too_long":             "pipeLong",
 			"hold_pending":                 "pipePreparing",
 			"unsupported_speed":            "prefSpeedUnavailable",
+			"stale_operation":              "expired",
 		},
 	}
 	if c.closing() {
@@ -278,6 +319,27 @@ func (q Query) receipt(request mutation, result confirmation) Page {
 		return Page{Error: "pipeUnconfirmed"}
 	}
 	switch q.Kind {
+	case "stopArbiter":
+		if result.Outcome == "stopped" {
+			return Page{Notice: "pipeReviewStopped"}
+		}
+		if result.Outcome == "not_running" {
+			return Page{Notice: "pipeReviewEnded"}
+		}
+	case "retryAuto":
+		if result.Outcome == "scheduled" {
+			return Page{Notice: "pipeAutoQueued"}
+		}
+	case "rebind":
+		if result.ArbiterPrepared {
+			return Page{Notice: "pipeArbiterRebound"}
+		}
+		// Снятие закрепления успешно и без автоматического решения: это штатный
+		// итог, а не ошибка. Ошибка — только подтверждённый отказ подготовки.
+		if result.ArbiterPreparationFailed {
+			return Page{Error: "pipeRebindPending"}
+		}
+		return Page{Notice: "pipeRebindUnpinned"}
 	case "approve", "reject", "goto":
 		if result.Resumed == nil || result.Key != q.Key ||
 			q.Kind == "approve" && result.Value != "approved" ||

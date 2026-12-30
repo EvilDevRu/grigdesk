@@ -41,6 +41,18 @@ export async function probeFactoryGotoCapability(
 }
 
 /**
+ * Старые движки не передают указание арбитра исполнителю и не подписывают ворота.
+ * Проверяем именно закреплённый движок до любого автоматического решения.
+ */
+export function probeFactoryArbiterCapability(
+  config: RouteConfig,
+  identity: Pick<StopIdentity, 'task' | 'attempt' | 'profile'>,
+  deps: ProbeDeps = {},
+) {
+  return probeFactoryCapability(config, identity, 'arbiter-decisions-v1', deps);
+}
+
+/**
  * Поддержка редактора проверяется отдельно от goto именно в закреплённом движке.
  * Отрицательный результат не кэшируется и допускает явный повтор discovery.
  */
@@ -92,7 +104,12 @@ async function probeFactoryCapability(
 
     selected = await (deps.readPin || readExistingFactoryRuntimePin)(input);
 
-    if (!selected && !deps.readPin && feature === 'stage-runner-settings-v1' && !config.runtime
+    // У исходной Go-установки до первого решения может не быть pin. Читаем
+    // разрешённое поколение тем же способом, что редактор, без записи или миграции.
+    const sourceDecision = ['stage-runner-settings-v1', 'arbiter-decisions-v1', 'goto-expected-stage-v1']
+      .includes(feature);
+
+    if (!selected && !deps.readPin && sourceDecision && !config.runtime
       && runtimeMode() === 'source' && config.factoryEngineProtocol === 'go-v1') {
       selected = await readFactoryDecisionRuntime({
         ...input,

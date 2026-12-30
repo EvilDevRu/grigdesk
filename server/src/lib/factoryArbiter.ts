@@ -20,20 +20,22 @@
 //
 // Исполнитель арбитра работает в своём режиме `auto`; каталог проверяется до запуска.
 // Назначение хода — разобрать остановку и предложить действия. Ограничения этого
-// назначения задаёт prompt, а выбор и применение возврата принадлежат диалогу человека.
+// назначения задаёт prompt. Автовозврат и решение на воротах включаются по отдельности.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import type { ModelRegistry } from './chat/modelRef.ts';
-import type { ExecutorRunInput, ExecutorRunResult } from './executors/index.ts';
+import { isChatSpeed, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
+import { isRecord } from '../../../shared/lib/objects.ts';
+import { sameModelRef, type ModelRegistry, type RegistryModel } from './chat/modelRef.ts';
+import type { ExecutorAdapter, ExecutorRunInput, ExecutorRunResult } from './executors/index.ts';
 
-// Кто принял решение — уезжает в `factory goto --actor`. Движок пишет это поле в событие
+// Кто принял решение — уезжает в `factory goto` и `factory gate`. Движок пишет это поле в событие
 // журнала, и машинное решение перестаёт быть неотличимым от человеческого.
 export const ARBITER_ACTOR = 'grigdesk-arbiter';
 
-// Потолок на попытку. Возврат арбитра начинает новую серию дуги (как и человеческий),
-// то есть обнуляет замкнутый набор замечаний — без своего потолка арбитр мог бы съесть
-// весь общий бюджет возвратов попытки, и человек увидел бы уже исчерпанную задачу.
+// За одну попытку считаем возвраты отдельно по каждому назначению, отклонения —
+// по каждым воротам. Старый arbitrationGate проверяет общий счётчик старого разбора.
+// Возврат открывает новую серию дуги, поэтому одного лимита этой серии недостаточно.
 export const ARBITER_MAX_PER_ATTEMPT = 2;
 
 // Остановки, которые арбитр вправе разбирать.
@@ -262,25 +264,20 @@ export function stopIsArbitrable(
 }
 
 /**
- * Тот же признак для карточки задачи и вотчера — по вердикту узла остановки целиком.
- *
- * Остановка `human` без вердикта — не «класс не назван», а исчерпанный бюджет повторов:
- * ни один заход результата не зафиксировал, и разбирать нечего. Гейт выше ответил бы на
- * неё `arc_unknown` (в журнале нет дуги с вердиктами), а кнопка, за которой стоит отказ,
- * хуже отсутствующей (t7989: «отдать арбитру» рядом с «раннер не получил результат»).
+ * Карточка и автоматический разбор используют один признак. Для остановки без вердикта
+ * подходит только подтверждённое событие exhausted. Строка из журнала его не заменяет.
+ * Прежние ограничения автоматического исправления остаются в arbitrationGate.
  */
 export function stallIsArbitrable(
   stop: string | null | undefined,
   verdict: { owner: string | null } | null | undefined,
-  { loop = false }: { loop?: boolean } = {},
+  { loop = false, exhausted = false }: { loop?: boolean; exhausted?: boolean } = {},
 ): boolean {
-  // Режим «цикл»: этапы ведёт ведущая модель, её остановку решает человек. Арбитр
-  // стал бы вторым управляющим циклом поверх ведущего — ни кнопки, ни вотчера.
-  if (loop) return false;
-  if (stop === 'human' && !verdict) return false;
-  // Читающий диалог допускает диагностику среды, сборки и тестов.
-  // Прежний gate машинного исправления остаётся отдельно для legacy audit.
-  return ARBITRABLE_STOPS.has(stop);
+  if (loop || !ARBITRABLE_STOPS.has(stop)) {
+    return false;
+  }
+
+  return stop !== 'human' || Boolean(verdict) || exhausted;
 }
 
 /** Разбирает ли арбитр эту остановку. Ответ словами: он уезжает человеку. */
@@ -596,11 +593,14 @@ export interface ArbiterModelRef {
   model: string;
 }
 
-// Настройка арбитра целиком: чем разбирать, с каким усилием и сам ли.
+// Модель и параметры ответа общие для ручного разбора и автоматических решений.
 export interface ArbiterSettings {
   modelRef: ArbiterModelRef | null;
   effort: string;
+  speed: ChatSpeed | '';
   auto: boolean;
+  autoApply: boolean;
+  autoGates: boolean;
 }
 
 // Вход одного читающего хода. Конфигурация и журнал принадлежат адаптеру,
@@ -622,7 +622,7 @@ export interface ArbiterRunInput extends ExecutorRunInput {
 export type ArbiterRunOutput = Pick<ExecutorRunResult, 'reply'>;
 
 // Что арбитру нужно от исполнителя: запуск и объявленный каталог режимов.
-export interface ArbiterExecutor {
+export interface ArbiterExecutor extends Pick<ExecutorAdapter, 'chatSpeed'> {
   run: (input: ArbiterRunInput) => Promise<ArbiterRunOutput>;
   modes?: (config: unknown) => unknown;
 }
@@ -630,7 +630,11 @@ export interface ArbiterExecutor {
 // Ответ резолвера ссылки. Форма разная по исходу, поэтому это объединение, а не
 // объект с необязательными полями: модель есть ровно тогда, когда ok.
 export type ResolvedArbiterModel =
-  | { ok: true; modelRef: ArbiterModelRef; model: unknown }
+  | {
+    ok: true;
+    modelRef: ArbiterModelRef;
+    model: RegistryModel;
+  }
   | { ok: false; error: string };
 
 // Соседи арбитра: каталог моделей и разрешение ссылки имеют одну проверяемую форму.
@@ -649,7 +653,7 @@ export type ArbiterTarget =
   | {
     ok: true;
     ref: ArbiterModelRef;
-    model: unknown;
+    model: RegistryModel;
     effort: string;
     executor: ArbiterExecutor;
     permissionMode: typeof ARBITER_PERMISSION_MODE;
@@ -658,14 +662,14 @@ export type ArbiterTarget =
   | { ok: false; error: string; message: string };
 
 export const ARBITER_DEFAULTS = Object.freeze({
-  // null = «модель по умолчанию из реестра исполнителей».
+  // Пока модель не выбрана, разбор недоступен.
   modelRef: null,
   effort: '',
-  // Автоматический разбор ВЫКЛЮЧЕН по умолчанию, и это не осторожность ради осторожности.
-  // Арбитр — единственный механизм здесь, который действует сам: он двигает курсор чужой
-  // задачи по решению модели. Включённый по умолчанию, он начал бы это делать на машинах,
-  // где его никто не просил и где его решения ещё никто не читал. Кнопка доступна всегда.
+  speed: '',
+  // Сохранённое согласие на анализ не даёт разрешения менять ход конвейера.
   auto: false,
+  autoApply: false,
+  autoGates: false,
 });
 
 function hasControlChars(value: string): boolean {
@@ -682,22 +686,62 @@ function cleanString(value: unknown, max: number): string {
   return trimmed.length && trimmed.length <= max ? trimmed : '';
 }
 
-/** Мягкая нормализация: испорченный prefs.json не должен ронять старт GrigDesk. */
+/**
+ * Неполные настройки прошлых версий остаются пригодны для ручного разбора.
+ * Каждое разрешение выдаётся только явным логическим true.
+ */
 export function normalizeArbiterSettings(value: unknown): ArbiterSettings {
   const raw = (value && typeof value === 'object' && !Array.isArray(value)
     ? value
-    : {}) as { modelRef?: unknown; effort?: unknown; auto?: unknown };
+    : {}) as Partial<Record<keyof ArbiterSettings, unknown>>;
   const ref = (raw.modelRef && typeof raw.modelRef === 'object' && !Array.isArray(raw.modelRef)
     ? raw.modelRef
     : {}) as { provider?: unknown; model?: unknown };
   const provider = cleanString(ref.provider, 64).toLowerCase();
   const model = cleanString(ref.model, MODEL_MAX);
   const modelRef = PROVIDER_RE.test(provider) && model ? { provider, model } : null;
+
   return {
     modelRef,
-    effort: cleanString(raw.effort, 32).toLowerCase(),
+    effort: modelRef ? cleanString(raw.effort, 32).toLowerCase() : '',
+    speed: modelRef && isChatSpeed(raw.speed) && raw.speed ? raw.speed : '',
     auto: raw.auto === true,
+    autoApply: raw.autoApply === true,
+    autoGates: raw.autoGates === true,
   };
+}
+
+export class ArbiterSettingsError extends Error {
+  constructor() {
+    super('Проверьте модель и скорость арбитра.');
+  }
+}
+
+/**
+ * Старый клиент при сохранении не знает о скорости и новых разрешениях.
+ * Поддерживаем частичные правки, но не переносим параметры на другую модель.
+ */
+export function updateArbiterSettings(current: ArbiterSettings, patch: unknown): ArbiterSettings {
+  if (!isRecord(patch)) {
+    return normalizeArbiterSettings(patch);
+  }
+
+  const next = normalizeArbiterSettings({ ...current, ...patch });
+
+  if ('speed' in patch && next.speed !== patch.speed) {
+    throw new ArbiterSettingsError();
+  }
+
+  if (!sameModelRef(current.modelRef, next.modelRef)) {
+    if (!('speed' in patch)) {
+      next.speed = '';
+    }
+    if (!('effort' in patch)) {
+      next.effort = '';
+    }
+  }
+
+  return next;
 }
 
 /**

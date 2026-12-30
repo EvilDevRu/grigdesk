@@ -121,6 +121,60 @@ func TestPreferences(t *testing.T) {
 	expect(t, run(t, q, get(path, partial)), "settingsConflict")
 }
 
+// Изменение одной скорости сохраняет автоматизацию, усилие и точную пару.
+// Неверное значение не должно уходить на сервер даже при прямом вызове моста.
+func TestArbiterSpeed(t *testing.T) {
+	const path = "/api/settings/prefs"
+	const before = `{"arbiter":{"auto":true,"autoApply":true,"autoGates":false,
+		"modelRef":{"provider":"agent","model":"a/b"},"effort":"max","speed":"fast"}}`
+	const after = `{"arbiter":{"auto":true,"autoApply":true,"autoGates":false,
+		"modelRef":{"provider":"agent","model":"a/b"},"effort":"max","speed":"ultrafast"}}`
+	q := Query{Kind: "read", Resource: "prefs"}
+	page := run(t, q, get(path, before))
+	expect(t, page, "")
+	if page.Values["arbiterSpeed"] != "fast" || page.Values["arbiterModel"] != "agent/a/b" {
+		t.Fatal(page.Values)
+	}
+
+	q.Kind, q.Before = "write", page.Values
+	q.Patch = fields{"arbiterSpeed": "ultrafast"}
+	expect(t, run(t, q, get(path, before), send("POST", path, after, after)), "")
+	q.Patch = fields{"arbiterSpeed": ""}
+	expect(t, run(t, q, get(path, after)), "settingsConflict")
+	q.Patch = fields{"arbiterSpeed": "standard", "arbiterModel": "agent/a/b"}
+	other := strings.Replace(before, "a/b", "other", 1)
+	expect(t, run(t, q, get(path, other)), "settingsConflict")
+	q.Patch = fields{"arbiterSpeed": "unsupported"}
+	expect(t, run(t, q), "invalid")
+}
+
+// Разрешения не подменяют друг друга. Отдельная запись автовозврата
+// сохраняет и выбранную модель, и обновлённое из другого окна решение о воротах.
+func TestArbiterAutomation(t *testing.T) {
+	const path = "/api/settings/prefs"
+	const before = `{"arbiter":{"auto":true,"autoApply":false,"autoGates":true,
+		"modelRef":{"provider":"agent","model":"a/b"},"effort":"high"}}`
+	const after = `{"arbiter":{"auto":true,"autoApply":true,"autoGates":true,
+		"modelRef":{"provider":"agent","model":"a/b"},"effort":"high"}}`
+	q := Query{Kind: "read", Resource: "prefs"}
+	result := run(t, q, get(path, before))
+	expect(t, result, "")
+	if result.Values["arbiterAutoApply"] != false || result.Values["arbiterAutoGates"] != true {
+		t.Fatal(result.Values)
+	}
+
+	q.Kind = "write"
+	q.Before = fields{"arbiterAutoApply": false, "arbiterAutoGates": false}
+	q.Patch = fields{"arbiterAutoApply": true}
+	expect(t, run(t, q, get(path, before), send("POST", path, after, after)), "")
+
+	const gatesOnly = `{"arbiter":{"auto":false,"autoApply":false,"autoGates":true,
+		"modelRef":{"provider":"agent","model":"a/b"},"effort":"high"}}`
+	q.Before = fields{"arbiterAuto": true}
+	q.Patch = fields{"arbiterAuto": false}
+	expect(t, run(t, q, get(path, before), send("POST", path, gatesOnly, gatesOnly)), "")
+}
+
 // Успех требует совпадения результата с вводом. Неоднозначный ответ
 // не даёт разрешения на повторный POST без новой сверки с источником.
 func TestUnknownSave(t *testing.T) {

@@ -37,6 +37,23 @@ func stopped() (head, stop) {
 	}
 }
 
+// При остановке без сдачи курсор не называет узел. Карточка открывает
+// разбор по признаку сервера, даже если у агента нет вердикта.
+func TestArbiterExhaustedCard(t *testing.T) {
+	h, _ := stopped()
+	reason := "human"
+	h.Mobile.Stop = &reason
+
+	for _, allowed := range []bool{false, true} {
+		card := Card{Stall: &Stall{Node: "plan", Arbitrable: allowed}}
+		card.bind(sampleTask, h)
+
+		if (card.Command == "arbiter") != allowed {
+			t.Fatalf("доступность разбора %t, получена команда %q", allowed, card.Command)
+		}
+	}
+}
+
 func targets() Capabilities {
 	return Capabilities{
 		Status: "supported",
@@ -146,6 +163,14 @@ func examplesOfIntents() []intentCase {
 		},
 		{
 			request: Query{
+				Kind:         "start",
+				Conversation: conversationID,
+			},
+			kind:     "start",
+			expected: payload{},
+		},
+		{
+			request: Query{
 				Kind: "discuss",
 				Text: "Примени это",
 			},
@@ -227,11 +252,13 @@ func TestArbiterRequests(t *testing.T) {
 			q.Profile, q.Task, q.Attempt = sampleProfile, sampleTask, sampleAttempt
 			q.Revision = h.revision(sampleTask)
 			address := dialoguePath
-			if q.Kind != "start" {
+			if q.Kind != "start" || q.Conversation != "" {
 				v := int64(3)
 				q.Decision = &v
 				q.Conversation = conversationID
 				test.expected["decisionRevision"] = v
+			}
+			if q.Kind != "start" {
 				address = snapshotPath + test.suffix
 			}
 
@@ -253,7 +280,10 @@ func TestArbiterRequests(t *testing.T) {
 					response(t, w, g)
 				case currentPath:
 					doc := currentDecision(identity)
-					if q.Kind == "start" {
+					if q.Kind == "start" && q.Conversation != "" {
+						doc["state"] = "interrupted"
+						doc["canRetryRead"] = true
+					} else if q.Kind == "start" {
 						doc["conversationId"] = nil
 						doc["state"] = "idle"
 					}
@@ -300,6 +330,112 @@ func TestArbiterRequests(t *testing.T) {
 	}
 }
 
+// Для автоматического повтора переиспользуем только снимок текущей попытки и срок.
+// Истёкшая команда не должна запускать обычный ручной разбор или снимать другую задержку.
+func TestArbiterRetryAuto(t *testing.T) {
+	h, _ := stopped()
+	q := query("retryAuto")
+	q.Revision = h.revision(q.Task)
+	q.RetryUntil = 1800000000123
+	retry := &ArbiterRetry{Reason: "runtime", Until: q.RetryUntil, CanRetryNow: true}
+	card := &Card{
+		Command: "arbiter",
+		Stall:   &Stall{ArbiterRetry: retry},
+	}
+
+	got := q.command(card, h)
+	want := payload{"expectedMobile": h.Mobile, "retryUntil": q.RetryUntil}
+	if !q.validCommand() || got.suffix != arbiterPath+"/retry" || !reflect.DeepEqual(got.body, want) {
+		t.Fatal(got)
+	}
+	if page := q.receipt(got, confirmation{OK: true, Outcome: "scheduled"}); page.Notice != "pipeAutoQueued" {
+		t.Fatal(page)
+	}
+	if page := q.receipt(got, confirmation{OK: true}); page.Error != "pipeUnconfirmed" {
+		t.Fatal(page)
+	}
+	q.Kind = "rebind"
+	binding := q.command(card, h)
+	if !q.validCommand() || binding.suffix != "/runtime-rebind" || !reflect.DeepEqual(binding.body, want) {
+		t.Fatal(binding)
+	}
+	ack := confirmation{OK: true, ArbiterPrepared: true}
+	if page := q.receipt(binding, ack); page.Notice != "pipeArbiterRebound" {
+		t.Fatal(page)
+	}
+	// Снятие закрепления без автоматического решения — штатный итог, не ошибка.
+	unpinned := confirmation{OK: true}
+	if page := q.receipt(binding, unpinned); page.Notice != "pipeRebindUnpinned" || page.Error != "" {
+		t.Fatal(page)
+	}
+	failed := confirmation{OK: true, ArbiterPreparationFailed: true}
+	if page := q.receipt(binding, failed); page.Error != "pipeRebindPending" {
+		t.Fatal(page)
+	}
+	retry.Reason = "model"
+	if q.command(card, h).suffix != "" {
+		t.Error("Отказ выбора модели не должен предлагать смену движка")
+	}
+	q.Kind = "retryAuto"
+	retry.CanRetryNow = false
+	if q.command(card, h).suffix != "" {
+		t.Error("Нельзя снимать ограничение провайдера")
+	}
+	retry.CanRetryNow = true
+	retry.Until++
+	if q.command(card, h).suffix != "" {
+		t.Error("Отсрочка уже изменилась")
+	}
+	q.Proposal = "old"
+	if q.validCommand() {
+		t.Error("Досрочный разбор не принимает предложения")
+	}
+}
+
+// Ворота сохраняют ручную приёмку и не превращаются в остановку.
+// Повтор проверки не содержит решения о приёмке или команды запуска.
+func TestArbiterRetryGate(t *testing.T) {
+	m := gateHead()
+	h := head{Mobile: &m}
+	q := query("retryAuto")
+	q.Revision = h.revision(q.Task)
+	q.RetryUntil = 1800000000123
+	graphBody := gateGraph()
+	graphBody["arbiterGate"] = payload{
+		"document": "plan",
+		"started":  false,
+		"arbiterRetry": payload{
+			"reason":      "runtime",
+			"until":       q.RetryUntil,
+			"canRetryNow": true,
+		},
+	}
+	data, err := json.Marshal(graphBody)
+	var g graph
+	if err != nil || json.Unmarshal(data, &g) != nil {
+		t.Fatal("Граф ворот недоступен")
+	}
+	card := g.project(0)
+	card.bind(q.Task, h)
+	if card.Command != "gate" || card.Stall != nil {
+		t.Fatal(card)
+	}
+	want := payload{"expectedMobile": h.Mobile, "retryUntil": q.RetryUntil}
+	got := q.command(card, h)
+	if got.suffix != arbiterPath+"/retry" || !reflect.DeepEqual(got.body, want) {
+		t.Fatal(got)
+	}
+	q.Kind = "rebind"
+	got = q.command(card, h)
+	if got.suffix != "/runtime-rebind" || !reflect.DeepEqual(got.body, want) {
+		t.Fatal(got)
+	}
+	m.State = "ready"
+	if q.command(card, h).suffix != "" {
+		t.Fatal("Снятые с паузы ворота не допускают перепривязку")
+	}
+}
+
 // Пустой диалог не даёт применить старое предложение. Отказ поддержки
 // закрывает возврат, сохраняя возможность обсуждения.
 func TestArbiterAdmission(t *testing.T) {
@@ -339,6 +475,11 @@ func TestArbiterAdmission(t *testing.T) {
 	if !c.validCommand() {
 		t.Fatal("Повтор команды без текста отклонён")
 	}
+	c.Kind = "start"
+	if c.validCommand() {
+		t.Fatal("У повтора разбора остались цель и предложение")
+	}
+	c.Kind = "retry"
 	ack := confirmation{
 		OperationID:    "one",
 		ConversationID: conversationID,
@@ -350,5 +491,75 @@ func TestArbiterAdmission(t *testing.T) {
 	command := mutation{body: payload{"requestId": "test"}}
 	if result := c.receipt(command, ack); result.Error != "pipeUnconfirmed" {
 		t.Fatal("Принята квитанция обсуждения вместо повтора")
+	}
+}
+
+// Подтверждение человека относится к одному читающему ходу, даже если
+// в том же диалоге уже начался новый разбор прежней остановки.
+func TestStopArbiterRead(t *testing.T) {
+	h, identity := stopped()
+	for _, tc := range []struct {
+		name, kind, id, result, want string
+	}{
+		{"manual", "start", "first", "stopped", "pipeReviewStopped"},
+		{"reply", "discuss", "first", "not_running", "pipeReviewEnded"},
+		{"replaced", "start", "second", "", "expired"},
+		{"applying", "apply", "first", "", "expired"},
+		{"unconfirmed", "diagnose", "first", "unknown", "pipeUnconfirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case samplePath + "/mobile-state":
+					response(t, w, payload{"identity": h.Mobile, "running": false})
+				case samplePath + "/graph":
+					graph := gateGraph()
+					graph["stall"] = payload{"stage": "TESTS", "arbitrable": true}
+					response(t, w, graph)
+				case currentPath:
+					current := currentDecision(identity)
+					current["state"] = "analyzing"
+					response(t, w, current)
+				case snapshotPath:
+					response(t, w, payload{
+						"id":               conversationID,
+						"identity":         identity,
+						"revision":         7,
+						"state":            "analyzing",
+						"decisionRevision": 3,
+						"messages":         []Message{},
+						"operations": []payload{{
+							"id":      tc.id,
+							"kind":    tc.kind,
+							"outcome": "running",
+						}},
+					})
+				case dialoguePath + "/stop":
+					var body payload
+					if tc.result == "" || r.Method != "POST" || json.NewDecoder(r.Body).Decode(&body) != nil ||
+						!reflect.DeepEqual(body, payload{"operationId": "first"}) {
+						t.Errorf("неверная остановка %v", body)
+					}
+					response(t, w, payload{"ok": true, "outcome": tc.result})
+				default:
+					t.Error(r.URL.Path)
+				}
+			})
+
+			q := query("discussion")
+			q.Revision = h.revision(sampleTask)
+			page := Handle(t.Context(), port, q)
+			if page.Discussion == nil || (page.Discussion.ReadingID == "first") != (tc.result != "") {
+				t.Fatalf("ход недоступен или подменён %+v", page)
+			}
+
+			q.Kind = "stopArbiter"
+			q.Conversation = conversationID
+			q.OperationID = "first"
+			page = Handle(t.Context(), port, q)
+			if page.Error+page.Notice != tc.want {
+				t.Fatalf("получено %+v, ожидалось %s", page, tc.want)
+			}
+		})
 	}
 }

@@ -90,6 +90,90 @@ RouteStyle {
         return (timing.approximate ? "≈ " : "") + duration(Math.floor(timing.workSec + live))
     }
 
+    // Служебный ключ уже представлен названием узла над причиной.
+    // Остальную часть серверного текста сохраняем, включая неизвестные форматы.
+    function stopTitle(stall) {
+        const title = stall?.title || ""
+        if (!stall?.stage || !title.startsWith(stall.stage)) {
+            return title
+        }
+
+        const rest = title.slice(stall.stage.length)
+        const match = rest.match(/^\s*[:—]\s*([\s\S]+)$/)
+        return match ? match[1][0].toLocaleUpperCase() + match[1].slice(1) : title
+    }
+
+    function normalize(text) {
+        return (text || "").trim().replace(/\r?\n(?:\r?\n)+/g, "\n")
+    }
+
+    // К первому сообщению узла сервер может приписать пояснение об источнике
+    // вердикта. В таком случае раскрываем его вместе с самим текстом ошибки.
+    function reviewText(stall, doc, hint) {
+        const messages = doc?.messages || []
+        const first = messages[0]
+        const source = first?.author === "node" ? normalize(first.text) : ""
+        const details = [stall?.detail, stall?.comment, doc?.result?.technicalDetails]
+        const summary = normalize(hint)
+        const items = new Map()
+        for (const text of details) {
+            const key = normalize(text)
+            if (key && key !== summary && !items.has(key)) {
+                items.set(key, text)
+            }
+        }
+
+        const repeated = [...items.keys()].find(key => source === key || source.startsWith(key + "\n"))
+        if (repeated) {
+            items.set(repeated, first.text)
+        }
+        const evidence = [...new Set(items.values())]
+        return {
+            evidence: evidence.join("\n\n"),
+            count: evidence.length,
+            messages: repeated || source && source === summary ? messages.slice(1) : messages
+        }
+    }
+
+    // Время результата приходит из события в UTC. Для старого журнала
+    // не выдаём время последней строки за момент отказа.
+    function stopTime(stall, shortForm = false) {
+        const stamp = Date.parse(stall?.since || "")
+        if (!stall?.outcome || !stall.since?.includes("T") || !Number.isFinite(stamp)) {
+            return ""
+        }
+
+        const time = Qt.formatDateTime(new Date(stamp), "dd.MM.yyyy hh:mm:ss")
+        return shortForm ? time : labels.pipeStopMoment.replace("{time}", time)
+    }
+
+    // Срок авторазбора обещает повтор только пока его действительно ждут:
+    // после ручной остановки, в истории и на доступе только для чтения
+    // показываем одно время остановки — те же условия, что у reviewDelayed.
+    function stopNotice(stall, showRetry = true) {
+        return [stopTime(stall), retryNotice(showRetry ? stall?.arbiterRetry : null)]
+            .filter(Boolean).join("\n")
+    }
+
+    // В карточке и внизу диалога показываем один срок по местным часам.
+    // После истечения паузы уведомление скрывается и без нового события.
+    function retryNotice(retry) {
+        if (!(retry?.until > now)) {
+            return ""
+        }
+
+        const reasons = {
+            runtime: labels.pipeAutoRetryRuntime,
+            model: labels.pipeAutoRetryModel,
+            workspace: labels.pipeAutoRetryWorkspace,
+            busy: labels.pipeAutoRetryBusy,
+            provider: labels.pipeAutoRetryProvider
+        }
+        const time = Qt.formatDateTime(new Date(retry.until), "dd.MM.yyyy hh:mm:ss")
+        return labels.pipeAutoRetry.replace("{time}", time)
+            .replace("{reason}", reasons[retry.reason] || labels.pipeAutoRetryFailed)
+    }
+
     function since(row) {
         const stamp = Date.parse(row.since.replace(" ", "T"))
         const value = Number.isFinite(stamp) ? stamp : row.updated

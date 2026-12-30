@@ -163,6 +163,7 @@ async function fixture(t) {
     context: {
       identity,
       targets: [],
+      limitedTargets: [],
       sourceText: 'Проверка превысила лимит.',
       evidence: {},
       sourceLabel: 'Сообщение проверки',
@@ -171,6 +172,97 @@ async function fixture(t) {
     }
   };
 }
+
+test('арбитр учитывает изоляцию вкладок только для остановившегося или вернувшего этапа', async (t) => {
+  const { doc, context } = await fixture(t);
+  const policy = { browser: 'allow' };
+  const guidance = /open создаёт новую вкладку с отдельным хранилищем/u;
+
+  context.policies = [{ node: 'acceptance', policy }];
+  assert.doesNotMatch(buildConversationPrompt(doc, context, 'start'), guidance);
+
+  context.recovery = { trigger: { node: 'acceptance' } };
+
+  const repair = buildConversationPrompt(doc, context, 'start', { title: 'Проверить стенд' });
+
+  assert.match(repair, guidance);
+  assert.match(repair, /нет адресной строки/u);
+  assert.match(repair, /элементы страницы/u);
+
+  context.policies = [{ node: 'acceptance', policy: { browser: 'forbid' } }];
+  assert.doesNotMatch(buildConversationPrompt(doc, context, 'discuss'), guidance);
+
+  context.policies = [{ node: context.identity.node, policy }];
+  assert.match(buildConversationPrompt(doc, context, 'discuss'), guidance);
+});
+
+test('при отказе среды арбитр отличает доступ проверяющего от готовности стенда', async (t) => {
+  const { doc, context } = await fixture(t);
+  const task = { title: 'Проверить стенд' };
+  const environment = {
+    workspaceMode: 'isolated',
+    workspaceCount: 1,
+    usesServerEnginePath: true,
+    lastStageRunner: 'codex',
+  };
+  const prompt = () => buildConversationPrompt(doc, context, 'start', task, environment);
+  const policy = { filesystem: 'state-only' };
+  const guidance = /сеть для команд этапа отключена/u;
+
+  context.evidence = { verdict: { owner: 'environment' } };
+  context.policies = [{ node: context.identity.node, policy }];
+
+  assert.match(prompt(), /готовность стенда не доказывает доступ/u);
+  assert.match(prompt(), /независимый повтор/u);
+  assert.equal(guidance.test(prompt()), process.platform === 'linux');
+
+  environment.lastStageRunner = 'kimi';
+  assert.doesNotMatch(prompt(), guidance);
+  environment.lastStageRunner = 'codex';
+  context.policies = [{ node: 'previous', policy }];
+  assert.doesNotMatch(prompt(), guidance);
+  context.policies = [{ node: context.identity.node, policy: { filesystem: 'workspace-write' } }];
+  assert.doesNotMatch(prompt(), guidance);
+  context.policies = [{ node: context.identity.node, policy }];
+  context.evidence = { verdict: { owner: 'build' } };
+  assert.doesNotMatch(prompt(), guidance);
+});
+
+test('после возврата на команду пример разбора показывает исправление у доступного агента', async (t) => {
+  const { doc, context } = await fixture(t);
+  const task = { title: 'Проверить стенд' };
+  const build = {
+    node: 'build',
+    acceptsInstruction: true,
+    resetNodes: ['build', 'verify', 'acceptance'],
+  };
+  const verify = {
+    node: 'verify',
+    canRetryUnchanged: true,
+    resetNodes: ['verify', 'acceptance'],
+  };
+
+  context.targets = [build, verify, {
+    ...build,
+    node: 'acceptance',
+    resetNodes: ['acceptance'],
+  }];
+  context.recovery = { trigger: { node: 'acceptance' } };
+
+  const initial = buildConversationPrompt(doc, context, 'start', task);
+
+  assert.match(initial, /"kind":"return_to_node","targetNode":"build"/);
+  assert.doesNotMatch(initial, /"kind":"retry_command"/);
+  context.limitedTargets = ['verify'];
+
+  const automatic = buildConversationPrompt(doc, context, 'start', task);
+  const manual = buildConversationPrompt(doc, context, 'discuss');
+  const targets = (text) => JSON.parse(text.slice(text.lastIndexOf('\n') + 1)).targets;
+
+  assert.deepEqual(targets(automatic), [build]);
+  assert.match(automatic, /только из targets/u);
+  assert.deepEqual(targets(manual), context.targets);
+});
 
 test('промпт текстом требует explanation и булевый recommended у каждого предложения', async (t) => {
   const fx = await fixture(t);

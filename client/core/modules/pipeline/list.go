@@ -10,17 +10,28 @@ type Stage struct {
 	At     string `json:"at,omitempty"`
 }
 
+// ArbiterRetry показывает границу автоматического повтора в миллисекундах Unix.
+// Ручной разбор этой отсрочкой не ограничен.
+type ArbiterRetry struct {
+	Reason      string `json:"reason"`
+	Until       int64  `json:"until"`
+	CanRetryNow bool   `json:"canRetryNow,omitempty"`
+}
+
 type Stall struct {
-	Stage        string   `json:"stage"`
-	Node         string   `json:"node"`
-	Title        string   `json:"title"`
-	Hint         string   `json:"hint"`
-	Detail       string   `json:"detail"`
-	Comment      string   `json:"comment"`
-	Since        string   `json:"since"`
-	Phase        string   `json:"phase"`
-	Arbitrable   bool     `json:"arbitrable"`
-	Conversation *History `json:"conversation,omitempty"`
+	ArbiterRetry *ArbiterRetry `json:"arbiterRetry,omitempty"`
+	Outcome      string        `json:"outcome,omitempty"`
+	Owner        string        `json:"owner,omitempty"`
+	Stage        string        `json:"stage"`
+	Node         string        `json:"node"`
+	Title        string        `json:"title"`
+	Hint         string        `json:"hint"`
+	Detail       string        `json:"detail"`
+	Comment      string        `json:"comment"`
+	Since        string        `json:"since"`
+	Phase        string        `json:"phase"`
+	Arbitrable   bool          `json:"arbitrable"`
+	Conversation *History      `json:"conversation,omitempty"`
 }
 
 type summary struct {

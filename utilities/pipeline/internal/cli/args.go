@@ -67,6 +67,7 @@ var commands = map[string]commandSpec{
 		params: "task conversation",
 	},
 	"arbiter-start":    {method: http.MethodPost, path: arbiterPath, params: "task"},
+	"arbiter-retry":    {method: http.MethodPost, path: arbiterPath + "/retry", params: "task"},
 	"arbiter-message":  arbiterMutation("/messages"),
 	"arbiter-diagnose": arbiterMutation("/diagnose"),
 	"arbiter-apply":    arbiterMutation("/apply"),

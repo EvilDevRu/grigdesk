@@ -17,17 +17,32 @@ const EmptyHumanRewindReason = "возврат из GrigDesk"
 // Список совпадает с рабочими интервалами worktime: это исходы, закрывающие визит.
 var closingKinds = []string{"commit", "rewind-limit", "no-progress", "loop-ceiling"}
 
-// StageHumanNote читает последнее адресованное указание человека для узла из
-// подтверждённой цепочки попытки. Источник — immutable события: human-rewind на
-// самом узле и причина rejected-коммита ворот, чьё действие ведёт в узел.
-// Чтение ничего не пишет; повреждённая цепочка падает до проекции.
+// StageNote сохраняет автора рядом с текстом. Пустое поле у прежних
+// решений соответствует человеку и не даёт этого статуса арбитру.
+type StageNote struct {
+	Text  string
+	Actor string
+}
+
+// StageHumanNote возвращает только текст человека. Указание арбитра
+// доступно вместе с его авторством через StageInstruction.
 func (s Store) StageHumanNote(task, id, node string) (string, error) {
+	note, err := s.StageInstruction(task, id, node)
+	if note.Actor != "" {
+		return "", err
+	}
+	return note.Text, err
+}
+
+// StageInstruction читает последнее указание из подтверждённой цепочки.
+// Источник — возврат на сам узел либо отклонение на воротах с переходом к нему.
+func (s Store) StageInstruction(task, id, node string) (StageNote, error) {
 	if !attemptPattern.MatchString(id) || !stagePattern.MatchString(node) {
-		return "", fmt.Errorf("stage: нужны точная попытка и узел маршрута")
+		return StageNote{}, fmt.Errorf("stage: нужны точная попытка и узел маршрута")
 	}
 	t, err := s.openTask(task, false)
 	if err != nil {
-		return "", err
+		return StageNote{}, err
 	}
 	defer t.close()
 	ledger, dir, err := t.loadStage(task, id, false)
@@ -35,23 +50,24 @@ func (s Store) StageHumanNote(task, id, node string) (string, error) {
 		defer dir.Close()
 	}
 	if err != nil {
-		return "", err
+		return StageNote{}, err
 	}
-	return humanRewindNote(ledger.events, node, false), nil
+	return rewindNote(ledger.events, node, false), nil
 }
 
-// humanRewindNote выводит проекцию указания одним проходом по событиям.
+// rewindNote выводит проекцию указания одним проходом по событиям.
 // Rejected-ворота фиксируются на своём узле, но адресованы цели перехода,
 // поэтому управляют записью события цели, а не чужие события других узлов.
 // Служебная причина нужна для дедупликации, а в промпт её не передают.
-func humanRewindNote(events []StageEvent, node string, includeServiceReason bool) string {
-	note := ""
+func rewindNote(events []StageEvent, node string, includeServiceReason bool) StageNote {
+	var note StageNote
 	for _, event := range events {
 		row := event.Data
 		kind := stringField(row, "kind")
 		action, _ := row["action"].(record)
+		actor := stringField(row, "actor")
 		if addressedNote(row, kind, action, node) {
-			note = stringField(row, "reason")
+			note = StageNote{Text: stringField(row, "reason"), Actor: actor}
 			continue
 		}
 		if stringField(row, "node") != node {
@@ -59,18 +75,17 @@ func humanRewindNote(events []StageEvent, node string, includeServiceReason bool
 		}
 		switch {
 		case kind == "human-rewind":
-			// Возврат с actor принадлежит движку (восстановление инструментации),
-			// а не человеку: его причина не становится человеческим словом.
-			if _, engine := row["actor"]; !engine {
-				note = stringField(row, "reason")
-				if !includeServiceReason && note == EmptyHumanRewindReason {
-					note = ""
+			// Восстановление инструментации не меняет указание исполнителю.
+			if actor == "" || actor == ArbiterActor {
+				note = StageNote{Text: stringField(row, "reason"), Actor: actor}
+				if !includeServiceReason && note.Text == EmptyHumanRewindReason {
+					note = StageNote{}
 				}
 			}
 		case kind == "commit" && stringField(row, "reason") == RecoveryCommitReason:
 			// Коммит восстановления не исполнял узел и указание не отрабатывал.
 		case slices.Contains(closingKinds, kind):
-			note = ""
+			note = StageNote{}
 		}
 	}
 	return note

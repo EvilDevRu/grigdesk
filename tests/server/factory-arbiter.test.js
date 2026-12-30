@@ -148,12 +148,13 @@ test('правило арбитрабельности одно и учитыва
   assert.equal(stopIsArbitrable('done', 'human'), false);
 });
 
-// Остановка `human` без вердикта — исчерпанный бюджет повторов, а не «класс не назван»:
-// ни один заход результата не зафиксировал, разбирать нечего, гейт ответил бы `arc_unknown`.
-// Кнопка карточки и вотчер считают признак по вердикту целиком (t7989: «отдать арбитру»
-// рядом с «раннер не получил результат»).
-test('остановка human без вердикта арбитру не предлагается', () => {
+// Вердикт или подтверждённое исчерпание дают источник для чтения. Один
+// признак human без источника не должен запускать разбор за счёт пользователя.
+test('для разбора human без вердикта нужно подтверждение исчерпания повторов', () => {
   assert.equal(stallIsArbitrable('human', null), false);
+  assert.equal(stallIsArbitrable('human', null, { exhausted: true }), true);
+  assert.equal(stallIsArbitrable('human', null, { exhausted: true, loop: true }), false);
+  assert.equal(stallIsArbitrable('done', null, { exhausted: true }), false);
   assert.equal(stallIsArbitrable('human', { owner: null }), true);
   assert.equal(stallIsArbitrable('human', { owner: 'human' }), true);
   assert.equal(stallIsArbitrable('human', { owner: 'environment' }), true);
@@ -398,16 +399,43 @@ test('промпт арбитра называет обе стороны спо�
 
 test('настройка арбитра отвергает мусор и по умолчанию выключена', () => {
   const empty = normalizeArbiterSettings(undefined);
-  assert.deepEqual(empty, { modelRef: null, effort: '', auto: false });
+
+  assert.deepEqual(empty, {
+    modelRef: null,
+    effort: '',
+    speed: '',
+    auto: false,
+    autoApply: false,
+    autoGates: false,
+  });
   // Полупустая ссылка обещала бы выбор, которого нет: ход всё равно уйдёт дефолтом.
   assert.equal(normalizeArbiterSettings({ modelRef: { provider: 'claude' } }).modelRef, null);
   assert.equal(normalizeArbiterSettings({ auto: 'да' }).auto, false, 'auto включается только булевым true');
+
   const good = normalizeArbiterSettings({
-    modelRef: { provider: 'Claude', model: 'claude-opus-5' }, effort: 'HIGH', auto: true,
+    modelRef: { provider: 'Claude', model: 'claude-opus-5' },
+    effort: 'HIGH',
+    speed: 'fast',
+    auto: true,
   });
+
   assert.deepEqual(good, {
-    modelRef: { provider: 'claude', model: 'claude-opus-5' }, effort: 'high', auto: true,
+    modelRef: {
+      provider: 'claude',
+      model: 'claude-opus-5'
+    },
+    effort: 'high',
+    speed: 'fast',
+    auto: true,
+    autoApply: false,
+    autoGates: false,
   });
+  assert.equal(normalizeArbiterSettings({ autoApply: 1 }).autoApply, false);
+  assert.equal(normalizeArbiterSettings({ ...good, speed: 'priority' }).speed, '');
+  assert.equal(normalizeArbiterSettings({ speed: 'ultrafast' }).speed, '');
+  assert.equal(normalizeArbiterSettings({ autoGates: 'true' }).autoGates, false);
+  assert.equal(normalizeArbiterSettings({ autoApply: true }).autoApply, true);
+  assert.equal(normalizeArbiterSettings({ autoGates: true }).autoGates, true);
 });
 
 test('возврат курсора называет исполнителя только когда решал не человек', () => {
@@ -482,18 +510,20 @@ test('одна задача за обход: арбитраж занимает �
 
 test('дешёвый отказ не прерывает обход и уходит в cooldown', async () => {
   const { instance, calls } = await watcher({
-    tasks: [stalledTask(1), stalledTask(2)],
-    // Не выбрана модель: отказ случился ДО обращения к ней и ничего не стоил. Десять
-    // задач без модели — это десять дешёвых отказов, а не повод закончить обход на первой.
+    tasks: [stalledTask(1), stalledTask(2), stalledTask(3)],
+    // Потеря ускорения и отсутствие модели обнаруживаются до запуска.
+    // Ни один из этих отказов не мешает перейти к следующей задаче.
     arbitrate: (id, reply) => {
-      reply.code(409).send({ error: 'no_model' });
+      reply.code(409).send({ error: id === '2' ? 'unsupported_speed' : 'no_model' });
+
       return null;
     },
   });
+
   await instance.tick();
-  assert.deepEqual(calls, ['1', '2'], 'дешёвый отказ обход не прерывает');
+  assert.deepEqual(calls, ['1', '2', '3'], 'дешёвый отказ обход не прерывает');
   await instance.tick();
-  assert.deepEqual(calls, ['1', '2'], 'повторного захода в том же часе нет');
+  assert.deepEqual(calls, ['1', '2', '3'], 'до окончания паузы повторного захода нет');
 });
 
 test('провал ПОСЛЕ обращения к модели заканчивает обход', async () => {

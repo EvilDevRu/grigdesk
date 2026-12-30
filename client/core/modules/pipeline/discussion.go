@@ -81,6 +81,10 @@ type Discussion struct {
 	Caps        Capabilities `json:"capabilities"`
 	Node        string       `json:"node"`
 	LastOutcome string       `json:"lastOutcome"`
+	LastError   string       `json:"lastError,omitempty"`
+	ReadingID   string       `json:"readingId,omitempty"`
+	NextReview  string       `json:"nextAutoReview,omitempty"`
+	CanRetry    bool         `json:"canRetryRead,omitempty"`
 	More        bool         `json:"hasMore"`
 }
 
@@ -90,7 +94,10 @@ type conversationSnapshot struct {
 	Revision      int64
 	AfterSequence int64
 	Operations    []struct {
+		ID      string
+		Kind    string
 		Outcome string
+		Error   string
 	}
 }
 
@@ -111,6 +118,8 @@ func (c connection) context(h head) (stop, *Discussion, string) {
 		ConversationID string
 		Capabilities   Capabilities
 		State          string
+		NextAutoReview string
+		CanRetryRead   bool
 	}
 	if failure := c.get(c.path()+arbiterPath+"/current", &reply); failure != "" {
 		return stop{}, nil, failure
@@ -120,10 +129,12 @@ func (c connection) context(h head) (stop, *Discussion, string) {
 		return stop{}, nil, "expired"
 	}
 	doc := &Discussion{
-		ID:    reply.ConversationID,
-		State: reply.State,
-		Caps:  reply.Capabilities,
-		Node:  identity.Node,
+		ID:         reply.ConversationID,
+		State:      reply.State,
+		Caps:       reply.Capabilities,
+		Node:       identity.Node,
+		NextReview: reply.NextAutoReview,
+		CanRetry:   reply.CanRetryRead,
 	}
 	if doc.ID == "" {
 		return identity, doc, ""
@@ -168,8 +179,18 @@ func (c connection) snapshot(id string) (*conversationSnapshot, string) {
 	}
 
 	doc.Node = doc.Identity.Node
+	// Поле поступает в интерфейс только из последнего хода этой ревизии.
+	// Применение решения и проверка ворот не являются читающим разбором.
+	doc.ReadingID = ""
 	if n := len(doc.Operations); n > 0 {
-		doc.LastOutcome = doc.Operations[n-1].Outcome
+		last := doc.Operations[n-1]
+		doc.LastOutcome = last.Outcome
+		doc.LastError = last.Error
+		if doc.State == "analyzing" && !doc.ReadOnly && last.Outcome == "running" &&
+			(last.Kind == "start" || last.Kind == "discuss" || last.Kind == "diagnose") &&
+			validText(last.ID, 500) {
+			doc.ReadingID = last.ID
+		}
 	}
 	return &doc, ""
 }
@@ -190,6 +211,7 @@ func (c connection) discussion() Page {
 			return Page{Error: failure}
 		}
 		doc.ReadOnly = true
+		doc.ReadingID = ""
 		return Page{Discussion: &doc.Discussion}
 	}
 
@@ -208,5 +230,7 @@ func (c connection) discussion() Page {
 		return Page{Error: "expired"}
 	}
 	doc.Caps = current.Caps
+	doc.NextReview = current.NextReview
+	doc.CanRetry = current.CanRetry
 	return Page{Discussion: &doc.Discussion}
 }

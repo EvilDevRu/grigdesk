@@ -369,6 +369,24 @@ TestCase {
         compare(saved.count, 0)
     }
 
+    // На другой машине могли сменить модель, сохранив ту же скорость.
+    // Повторная отправка требует решения человека даже при прежней скорости.
+    function test_speedModelConflict() {
+        read("prefs", {arbiterModel: "provider/first", arbiterSpeed: ""})
+        form.put(book.field("arbiterSpeed", "prefs"), "fast")
+        form.apply()
+        compare(writes.calls[0].before, {arbiterModel: "provider/first", arbiterSpeed: ""})
+        compare(writes.calls[0].patch, {arbiterModel: "provider/first", arbiterSpeed: "fast"})
+        const values = {arbiterModel: "provider/second", arbiterSpeed: ""}
+        writes.received({error: "settingsConflict", values})
+        verify(!form.valid)
+        form.keep(form.blocked[0])
+        verify(form.valid)
+        form.apply()
+        compare(writes.calls[1].before, values)
+        compare(writes.calls[1].patch, {arbiterModel: "provider/second", arbiterSpeed: "fast"})
+    }
+
     // Прежняя пустая скорость не разрешает перенести ускорение, которое
     // выбрал кто-то другой, на новую модель автоматического названия.
     function test_modelSpeedConflict() {
@@ -517,20 +535,23 @@ TestCase {
         compare(input.text, "-")
     }
 
-    // Отмена новой модели восстанавливает усилие прежней модели.
+    // Отмена новой модели восстанавливает усилие и скорость прежней модели.
     // Остальные изменения в автоматизации остаются в черновике.
     function test_undoArbiterModel() {
         read("prefs", {
             arbiterModel: "provider/first",
             arbiterEffort: "high",
+            arbiterSpeed: "fast",
             arbiterAuto: false
         })
         form.put(book.field("arbiterModel", "prefs"), "provider/second")
         form.put(book.field("arbiterEffort", "prefs"), "")
+        form.put(book.field("arbiterSpeed", "prefs"), "")
         form.put(book.field("arbiterAuto", "prefs"), true)
         form.undo(form.edit("prefs", "arbiterModel"))
         compare(form.value("prefs", "arbiterModel"), "provider/first")
         compare(form.value("prefs", "arbiterEffort"), "high")
+        compare(form.value("prefs", "arbiterSpeed"), "fast")
         compare(form.value("prefs", "arbiterAuto"), true)
         compare(form.edits.length, 1)
     }

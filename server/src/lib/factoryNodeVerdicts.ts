@@ -115,6 +115,38 @@ function normalizeVerdict(verdict: unknown): NodeVerdict | null {
   };
 }
 
+interface VerdictEvent {
+  node?: unknown;
+  verdict?: unknown;
+  outcome?: unknown;
+  action?: { stop?: unknown; rewind?: unknown };
+  at?: unknown;
+  sequence?: unknown;
+}
+
+/**
+ * Для текущей остановки вызывающий передаёт событие, сверенное с курсором.
+ * Ограничения на строки и находки совпадают с историческими карточками этапов.
+ */
+export function verdictFromEvent(event: VerdictEvent): NodeVerdictEntry | null {
+  const verdict = normalizeVerdict(event.verdict);
+
+  if (!verdict) {
+    return null;
+  }
+
+  return {
+    ...verdict,
+    outcome: text(event.outcome, 40),
+    stop: text(event.action?.stop, 40),
+    rewind: text(event.action?.rewind, REF_LIMIT),
+    at: text(event.at, 40),
+    sequence: typeof event.sequence === 'number' && Number.isInteger(event.sequence)
+      ? event.sequence
+      : null,
+  };
+}
+
 /**
  * Последний вердикт каждого узла закреплённой попытки.
  *
@@ -146,40 +178,29 @@ export async function readNodeVerdicts(
     .map((entry) => entry.name);
 
   const byNode: NodeVerdicts = {};
+
   for (const name of ordered) {
-    let event: {
-      node?: unknown;
-      verdict?: unknown;
-      outcome?: unknown;
-      action?: { stop?: unknown; rewind?: unknown };
-      at?: unknown;
-      sequence?: unknown;
-    };
+    let event: VerdictEvent;
+
     try {
       event = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
     } catch {
       continue;
     }
-    const node = typeof event.node === 'string' && NODE_RE.test(event.node) ? event.node : null;
-    if (!node) continue;
-    const verdict = normalizeVerdict(event.verdict);
-    if (!verdict) continue;
-    byNode[node] = {
-      ...verdict,
-      outcome: text(event.outcome, 40),
-      // Чем кончилось событие с этим вердиктом: обычный переход, возврат или остановка.
-      // По нему модалка отличает «узел вернул решение человеку» от рядового замечания.
-      stop: text(event.action?.stop, 40),
-      rewind: text(event.action?.rewind, REF_LIMIT),
-      at: text(event.at, 40),
-      // Порядковый номер события. По нему потребитель находит узел, НА КОТОРОМ маршрут
-      // встал: узлов с непустым `stop` в журнале может остаться несколько, если прежнюю
-      // остановку сняли возвратом на соседний узел.
-      sequence: typeof event.sequence === 'number' && Number.isInteger(event.sequence)
-        ? event.sequence
-        : null,
-    };
+
+    const node = typeof event?.node === 'string' && NODE_RE.test(event.node) ? event.node : null;
+
+    if (!node) {
+      continue;
+    }
+
+    const verdict = verdictFromEvent(event);
+
+    if (verdict) {
+      byNode[node] = verdict;
+    }
   }
+
   return byNode;
 }
 

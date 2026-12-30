@@ -83,6 +83,37 @@ test('human tests/build/environment допускают читающий разб
   }
 });
 
+test('при исчерпании повторов источником служит причина остановки без чужого вердикта', () => {
+  const reason = 'исчерпан бюджет повторов: 2 захода без результата, последний — no_result';
+
+  for (const comment of [reason, null]) {
+    const changed = structuredClone(events);
+
+    changed[1].verdict = changed[2].verdict;
+    changed[2] = {
+      sequence: 2,
+      kind: 'commit',
+      node: 'build',
+      outcome: 'exhausted',
+      reason: comment,
+      action: { stop: 'human' },
+    };
+
+    const context = buildArbiterStopContext(trusted, changed, route);
+
+    assert.equal(context.identity.node, 'build');
+    assert.equal(context.sourceLabel, 'Причина остановки');
+    assert.match(context.sourceText, /раннер не получил результат/);
+    assert.doesNotMatch(context.sourceText, /вердикт|дольше лимита/);
+    assert.equal(context.evidence.reason, comment);
+    assert.equal(context.targets[0].acceptsInstruction, true);
+
+    if (comment) {
+      assert.match(context.sourceText, /2 захода.*без принятого stage-result/);
+    }
+  }
+});
+
 test('терминал, bootstrap, loop-ceiling и ворота не превращаются в остановочный диалог', () => {
   for (const patch of [
     { terminal: 'completed' }, { bootstrapStop: {} },
@@ -122,4 +153,108 @@ test('источник берётся из последнего exact event, с�
   assert.match(context.sourceText, /Новое обстоятельство/);
   assert.equal(context.reportPath, null);
   assert.match(context.sourceText, /не оставил отдельного сообщения/);
+});
+
+test('предыдущий отказ относится к ремонту только при прямом возврате в эту команду', () => {
+  const source = {
+    ...events[1],
+    outcome: 'failed',
+    reason: 'Исходный отказ',
+    action: { rewind: 'verify' },
+    verdict: {
+      owner: 'environment',
+      findings: ['Нужен доступ', 'Второе', 'Третье', 'Четвёртое'].map((summary) => ({ summary })),
+    },
+  };
+  const read = (previous) => buildArbiterStopContext(trusted, [events[0], previous, events[2]], route);
+  const current = read(source);
+
+  assert.equal(current.evidence, events[2]);
+  assert.doesNotMatch(current.sourceText, /Исходный отказ|Нужен доступ/);
+  assert.deepEqual(current.recovery.trigger.findings, ['Нужен доступ', 'Второе', 'Третье']);
+  assert.equal(current.recovery.trigger.reason, 'Исходный отказ');
+  assert.equal(current.recovery.lastRetry, undefined);
+
+  for (const change of [
+    { action: { rewind: 'future' } },
+    { kind: 'human-rewind' },
+    { outcome: 'done' },
+    { node: 'verify' },
+    { sequence: 0 },
+  ]) {
+    assert.equal(read({ ...source, ...change }).recovery, undefined);
+  }
+});
+
+test('ручной возврат и повтор другого узла не выдаются за повтор арбитра', () => {
+  const rewind = {
+    sequence: 3,
+    kind: 'human-rewind',
+    actor: 'grigdesk-arbiter',
+    node: 'verify',
+    action: { rewind: 'verify' },
+    reason: 'Не включать старую инструкцию',
+  };
+  const latest = { ...events[2], sequence: 4 };
+  const head = { ...trusted, stageIdentity: { ...trusted.stageIdentity, sequence: 4 } };
+  const read = (row) => buildArbiterStopContext(head, [...events, row, latest], route);
+  const recovery = read(rewind).recovery;
+
+  assert.deepEqual(recovery.lastRetry, { sequence: 3, outcome: 'failed' });
+  assert.doesNotMatch(JSON.stringify(recovery), /старую инструкцию/);
+  assert.equal(read({ ...rewind, actor: 'human' }).recovery, undefined);
+  assert.equal(read({ ...rewind, action: { rewind: 'build' } }).recovery, undefined);
+});
+
+test('лимит расходует только возврат арбитра на конкретный этап за всю попытку', () => {
+  const rewind = (node, reason, actor = 'grigdesk-arbiter') => ({
+    kind: 'human-rewind',
+    node,
+    actor,
+    action: { rewind: node },
+    reason,
+  });
+  const history = [
+    ...events,
+    rewind('build', 'Исправить проверку'),
+    events[1],
+    events[2],
+    rewind('verify', 'Перепроверить'),
+    events[2],
+    rewind('verify', 'Проверить вручную', 'human'),
+    events[2],
+    rewind('build', 'Другая формулировка'),
+    events[1],
+    events[2],
+  ].map((row, sequence) => ({ ...row, sequence }));
+  const stageIdentity = { ...trusted.stageIdentity, sequence: history.length - 1 };
+  const context = buildArbiterStopContext({ ...trusted, stageIdentity }, history, route);
+
+  assert.deepEqual(context.limitedTargets, ['build']);
+  assert.deepEqual(context.targets.map((row) => row.node), ['build', 'verify']);
+});
+
+test('смена источника отказа разрывает цепочку возвратов после успешной проверки', () => {
+  const source = {
+    ...events[1],
+    outcome: 'failed',
+    action: { rewind: 'verify' },
+  };
+  const retry = {
+    kind: 'human-rewind',
+    node: 'verify',
+    actor: 'grigdesk-arbiter',
+    action: { rewind: 'verify' },
+  };
+  const passed = { ...events[1], node: 'verify' };
+  const stageIdentity = { ...trusted.stageIdentity, sequence: 6 };
+
+  for (const [node, repeated] of [['build', true], ['future', false]]) {
+    const history = [events[0], source, events[2], retry, passed, { ...source, node }, events[2]]
+      .map((row, sequence) => ({ ...row, sequence }));
+    const context = buildArbiterStopContext({ ...trusted, stageIdentity }, history, route);
+
+    assert.equal(context.recovery.repeated, repeated);
+    assert.deepEqual(context.limitedTargets, repeated ? ['verify'] : []);
+  }
 });
