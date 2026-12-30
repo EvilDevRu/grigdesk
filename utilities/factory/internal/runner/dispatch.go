@@ -17,12 +17,17 @@ import (
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
 
+// ErrStageOutputPreparation означает отказ до передачи управления провайдеру.
+// После закрытия канала управления такой визит можно завершить без удержания.
+var ErrStageOutputPreparation = errors.New("не удалось подготовить документ этапа")
+
 type DispatchRequest struct {
 	Store                        state.Store
 	Task, Attempt, Stage, Role   string
 	Profile                      string
 	Node                         string
 	Prompt, Filesystem, Worktree string
+	Worktrees                    []string
 	Factory, FactoryHome         string
 	Primary                      string
 	Selection                    state.StageRunnerSelection
@@ -44,6 +49,7 @@ type DispatchRequest struct {
 	Usage                        *UsageAudit
 	BeforeInvoke                 func(string) (string, error)
 	AfterInvoke                  func(DispatchResult) error
+	PrepareOutput                func(state.RunIdentity) (*state.RunOutput, string, error)
 }
 
 type Candidate struct {
@@ -61,6 +67,7 @@ type Candidate struct {
 type DispatchResult struct {
 	Outcome
 	Run              state.RunIdentity
+	Output           *state.RunOutput
 	Provider         string
 	ExhaustedBy      string
 	NoResultAttempts int
@@ -216,9 +223,20 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 			}
 			return last, refusal
 		}
+		// Только после выдачи эпохи известен путь, который увидят и агент, и проверка.
+		// Даже смена исполнителя внутри визита не переносит папку предыдущего запуска.
+		if input.PrepareOutput != nil && provider == "codex" && !input.Shared &&
+			run.CodexShared == nil && input.Filesystem == "workspace-write" {
+			run.Output, prompt, err = input.PrepareOutput(run.Identity)
+			if err != nil {
+				return DispatchResult{Run: run.Identity, Provider: provider,
+						Outcome: Outcome{RC: 78, OwnedTreeClosed: true}},
+					fmt.Errorf("%w: %w", ErrStageOutputPreparation, err)
+			}
+		}
 		candidate.Run = run
 		outcome, failure := candidate.invoke(prompt, policy)
-		last = DispatchResult{Outcome: outcome, Run: run.Identity, Provider: provider}
+		last = DispatchResult{Outcome: outcome, Run: run.Identity, Provider: provider, Output: run.Output}
 		if failure != nil && failure.Restart != nil {
 			last.RC = 130
 			// invoke отдаёт намерение только после подтверждённого закрытия дерева.
@@ -438,7 +456,8 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 	}
 	c.Run = Run{
 		Store: req.Store, Worktree: req.Worktree, Factory: req.Factory, FactoryHome: req.FactoryHome,
-		Model: model, RequestedModel: model, Effort: effort, Speed: speed, Node: req.Node,
+		Worktrees: req.Worktrees,
+		Model:     model, RequestedModel: model, Effort: effort, Speed: speed, Node: req.Node,
 		Binary: path, Environment: external.withEnvironment(req.Environment), External: external,
 		Timeout: req.Timeout, IdleTimeout: req.IdleTimeout, Ceiling: req.Ceiling, CodexShared: req.CodexShared,
 		AgentControlDir: req.AgentControlDir, ReadAgentRules: req.ReadAgentRules,

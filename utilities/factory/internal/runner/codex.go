@@ -20,6 +20,23 @@ var ordinalSuffix = regexp.MustCompile(`(?i)([0-9])(st|nd|rd|th)\b`)
 var codexTryAgain = regexp.MustCompile(`(?i)try again at ([^"\\\]\r\n]+)`)
 var safeEffort = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,24}$`)
 
+// Команду сдачи получает только основной процесс Codex через stdin. Ссылки на переменные
+// разрешаются в shell этого запуска. Указание человека в конце задания остаётся последним.
+const codexSubmission = `## Сдача результата этапа
+Перед финальным ответом основной исполнитель обязан вызвать команду в shell текущего запуска.
+Текст ответа и сохранённый отчёт сами по себе этап не закрывают. Подчинённые агенты итог не сдают.
+
+"$FACTORY_STATUS_BIN" stage-result --task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE" ` +
+	`--run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH" ИСХОД "Краткий итог"
+
+Замени ИСХОД фактическим результатом по правилам этапа (done, failed или skipped).
+Для failed передай также --failure-owner (build, tests, plan, environment или human)
+и --finding "stable-id=описание блокера". Подставь стабильный id проблемы в kebab-case
+и краткое описание в одну строку. Соблюдай дополнительные требования этапа.
+Проверь код выхода. При отказе исправь причину и повтори команду. После успеха не дублируй сдачу.
+
+`
+
 // runCodexAdapter передаёт prompt в stdin и использует узкий deferred статус.
 // Класс отказа берётся из машинного события и совместимого кода завершения.
 func runCodexAdapter(run Run, binary, prompt string, policy routePolicy) (Outcome, *AdapterError) {
@@ -40,7 +57,11 @@ func runCodexAdapter(run Run, binary, prompt string, policy routePolicy) (Outcom
 	}
 	var raw, diagnostic []byte
 	call := invocation{
-		path: binary, cwd: cwd, args: args, stdin: strings.NewReader(prompt + "\n"), deferred: true,
+		path:     binary,
+		cwd:      cwd,
+		args:     args,
+		stdin:    strings.NewReader(codexSubmission + prompt + "\n"),
+		deferred: true,
 		captureLogs: func(logs *runtimeLogs) error {
 			var err error
 			raw, err = logs.readRetained("events.jsonl", logs.events, 64*1024*1024)
@@ -125,6 +146,19 @@ func codexArgs(run Run, policy routePolicy) ([]string, string, *AdapterError) {
 		args = append(args, permissions...)
 		addDirs = nil
 	} else if policy.filesystem == "workspace-write" && sandbox == "workspace-write" {
+		roots, failure := run.codexWorkspaceDirs()
+		if failure != nil {
+			return nil, "", failure
+		}
+		addDirs = append(slices.Clone(addDirs), roots...)
+		if run.Output != nil {
+			dir := filepath.Dir(run.Output.Path())
+			if !run.Output.Match(run.Store, run.Identity) || filepath.Dir(dir) != run.Dir ||
+				!physicalRunnerDirectory(dir) || runnerPathsOverlap(dir, run.Store.ControlDir) {
+				return nil, "", adapterError(4, "Codex: недопустимый каталог документа этапа")
+			}
+			addDirs = append(addDirs, dir)
+		}
 		args = append(args, "--approve-for-me")
 	} else {
 		args = append(args, "--sandbox", sandbox)
@@ -167,6 +201,33 @@ func codexArgs(run Run, policy routePolicy) ([]string, string, *AdapterError) {
 		args = append(args, "--add-dir", dir)
 	}
 	return append(args, "-o", filepath.Join(run.Dir, "last.md"), "-"), cwd, nil
+}
+
+// codexWorkspaceDirs опирается на проверенные checkout, а не на общие каталоги профиля.
+// Повторная сверка перед exec закрывает замену пути ссылкой после подготовки стенда.
+func (run Run) codexWorkspaceDirs() ([]string, *AdapterError) {
+	if len(run.Worktrees) == 0 {
+		return nil, nil
+	}
+	if run.Worktrees[0] != run.Worktree {
+		return nil, adapterError(4, "Codex: cwd вне закреплённой рабочей копии")
+	}
+	private := []string{run.Store.ControlDir, run.Store.StateDir}
+	if run.AgentControlDir != "" {
+		private = append(private, run.AgentControlDir)
+	}
+	var checked []string
+	for _, path := range run.Worktrees {
+		if slices.Contains(checked, path) {
+			continue
+		}
+		if !physicalRunnerDirectory(path) || runnerRootSetsOverlap([]string{path}, private) ||
+			runnerRootSetsOverlap([]string{path}, checked) {
+			return nil, adapterError(4, "Codex: недопустимый каталог рабочей копии")
+		}
+		checked = append(checked, path)
+	}
+	return checked[1:], nil
 }
 
 func codexStateOnlyArgs(run Run) ([]string, *AdapterError) {

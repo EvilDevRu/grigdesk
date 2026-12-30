@@ -53,9 +53,11 @@ func (e *AdapterError) Unwrap() error {
 
 type Run struct {
 	Store                                                   state.Store
+	Output                                                  *state.RunOutput
 	Identity                                                state.RunIdentity
 	Node                                                    string
 	Dir, Worktree, Factory, FactoryHome                     string
+	Worktrees                                               []string
 	Model, RequestedModel, Effort, Version, ExpectedVersion string
 	Speed, SpeedWarning                                     string
 	Wrapper, RuntimeHome, Binary                            string
@@ -380,6 +382,9 @@ func (run Run) statusEnvironment(provider string, deferred bool) ([]string, *os.
 		"FACTORY_STATUS_ENGINE_PROTOCOL=go-v1", "FACTORY_STATUS_BIN="+run.Factory,
 		"FACTORY_STATUS_ENGINE_HOME="+run.FactoryHome, "FACTORY_LOOP_ROLE="+id.LoopRole,
 	)
+	if run.Output != nil {
+		env = append(env, "FACTORY_STAGE_OUTPUT="+run.Output.Path())
+	}
 	if check := environmentMap(run.Environment)["FACTORY_STAGE_RESULT_CHECK"]; check != "" {
 		env = append(env, "FACTORY_STAGE_RESULT_CHECK="+check)
 	}

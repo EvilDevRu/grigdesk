@@ -65,6 +65,16 @@ func (o contextOptions) evidence(state, task, node string) (object, object, erro
 	return result, artifacts, nil
 }
 
+// StageOutputName разрешает профилю выбрать только выходные документы из контекста.
+// Название и путь хост выводит сам, служебные входы и решения сюда не попадают.
+func StageOutputName(task, key string) string {
+	switch key {
+	case "testsDigest", "report", "ship":
+		return textValue(contextArtifacts("", task)[key])
+	}
+	return ""
+}
+
 // contextArtifacts сохраняет привычные адреса документов попытки.
 // Пути вычисляются без чтения и без создания файлов состояния.
 func contextArtifacts(state, task string) object {

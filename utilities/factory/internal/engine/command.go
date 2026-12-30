@@ -142,6 +142,14 @@ func encodeCommandVerdict(verdict hooks.CommandVerdict) (string, error) {
 // commandContext строит typed context через общий порт редактора.
 // Артефакт находится в control tree и выдаётся хуку на чтение.
 func (e execution) commandContext(cursor state.StageSnapshot, key string) (string, error) {
+	return e.stageContext(cursor, key, route.StageOutput{})
+}
+
+// stageContext формирует единый контекст запуска и доверенной проверки.
+// Меняется только адрес заявленного результата, остальные документы остаются входами.
+func (e execution) stageContext(
+	cursor state.StageSnapshot, key string, output route.StageOutput,
+) (string, error) {
 	args, err := e.contextArgs(cursor, key, false)
 	if err != nil {
 		return "", err
@@ -151,7 +159,7 @@ func (e execution) commandContext(cursor state.StageSnapshot, key string) (strin
 		return "", err
 	}
 	var diagnostic bytes.Buffer
-	rc := route.RunContext(args, file, &diagnostic)
+	rc := route.RunStageContext(args, file, &diagnostic, output)
 	closeErr := errors.Join(file.Chmod(0400), file.Close())
 	if rc != 0 || closeErr != nil {
 		os.Remove(file.Name())

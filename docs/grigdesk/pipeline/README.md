@@ -40,7 +40,8 @@
 - [Хуки профиля, закреплённая ревизия маршрута, проверка сдачи и продолжение после сбоя или Stop](runner-profile-hooks.md)
 - [Документ потребления исполнителя и общая канонизация Go и Node](../../engine/ENGINE.md#retained-fd-usage-и-diagnostic-meta-mirror)
 - [Источник карточки, проверка запуска и ограничение одного номера](task-source-index.md)
-- [Очередь сдачи, причины exhausted из журнала Go и пояснение skipped](codex-no-result-contract.md)
+- [Инструкция Codex, очередь сдачи, причины exhausted и пояснение skipped](codex-no-result-contract.md)
+- [Рабочие копии и результаты изолированного этапа Codex](isolated-stage-outputs.md)
 - [Таймауты агентских узлов](agent-timeouts.md) — порог простоя и необязательный потолок по классу маршрута.
 - [Codex: права общего стенда, Linux-песочница Go и допуск к сдаче](codex-delivery-permissions.md)
 - [Offline-граница DeepSeek: metadata как provider, код 126 и denylist](deepseek-offline-guard.md)

@@ -59,6 +59,16 @@ func (o contextOptions) value(key string) string {
 // RunContext сохраняет коды парсера и предметной проверки factory-context.
 // Контекст выводится только целиком после валидации всех секций.
 func RunContext(args []string, out, diagnostic io.Writer) int {
+	return RunStageContext(args, out, diagnostic, StageOutput{})
+}
+
+type StageOutput struct {
+	Key, Path string
+}
+
+// RunStageContext подставляет адрес единственного выхода до разметки и хеширования
+// секций. Внешний CLI не получает флага для перенаправления входных документов.
+func RunStageContext(args []string, out, diagnostic io.Writer, output StageOutput) int {
 	options, err := parseContextOptions(args)
 	if err != nil {
 		fmt.Fprintf(diagnostic, "context v2: %s\n", err)
@@ -68,6 +78,13 @@ func RunContext(args []string, out, diagnostic io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(diagnostic, "context v2: %s\n", err)
 		return 78
+	}
+	if output != (StageOutput{}) {
+		if StageOutputName(options.value("task"), output.Key) == "" || !filepath.IsAbs(output.Path) {
+			fmt.Fprintln(diagnostic, "context v2: неверный выход этапа")
+			return 78
+		}
+		objectValue(value["artifacts"])[output.Key] = output.Path
 	}
 	if err := WriteJSON(out, value); err != nil {
 		return 1

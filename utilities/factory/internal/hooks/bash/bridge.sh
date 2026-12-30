@@ -88,6 +88,13 @@ case "$operation" in
     # Диагностика загрузки профиля остаётся в stderr моста.
     profile_route_node_evidence_check "$@" 2>&1
     ;;
+  stage-output)
+    [[ $# -eq 4 ]] || exit 78
+    if declare -F profile_route_stage_output >/dev/null; then
+      require_hook profile_route_node_evidence_check
+      profile_route_stage_output "$@"
+    fi
+    ;;
   stage-result-check)
     [[ $# -eq 2 ]] || exit 78
     if declare -F profile_stage_result_check >/dev/null; then

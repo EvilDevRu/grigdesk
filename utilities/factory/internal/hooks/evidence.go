@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"grigdesk.local/tools/utilities/factory/internal/host"
+	"grigdesk.local/tools/utilities/factory/internal/route"
 )
 
 type NodeEvidenceInput struct {
@@ -57,6 +58,27 @@ func lastHookLine(output []byte) string {
 		}
 	}
 	return ""
+}
+
+// StageOutputKey допускает один логический ключ артефакта для изолированного этапа.
+// Пустой ответ сохраняет прежний протокол, ошибка профиля запрещает запуск.
+func StageOutputKey(
+	ctx context.Context, invocation Invocation, task, routeID, node, stage string,
+) (string, error) {
+	if !commandTask.MatchString(task) || !commandEntity.MatchString(routeID) ||
+		!commandEntity.MatchString(node) || !commandRunKey.MatchString(stage) {
+		return "", fmt.Errorf("stage-output: недопустимые аргументы вызова")
+	}
+	result := runBridge(ctx, invocation, "stage-output", task, routeID, node, stage)
+	if result.RC == 78 && lastHookLine(result.Stderr) == "нет хука profile_route_node_evidence_check" {
+		return "", fmt.Errorf("stage-output: профиль должен проверять сдачу через profile_route_node_evidence_check")
+	}
+	key := strings.TrimSuffix(string(result.Stdout), "\n")
+	if result.RC != 0 || result.OutputOverflow ||
+		key != "" && route.StageOutputName(task, key) == "" {
+		return "", fmt.Errorf("stage-output: профиль не подтвердил выходной документ этапа %s", stage)
+	}
+	return key, nil
 }
 
 // StageResultCheck читает необязательный путь предпроверки для запуска агента.

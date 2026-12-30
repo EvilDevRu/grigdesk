@@ -49,6 +49,35 @@ profile_route_node_evidence_check() {
 	}
 }
 
+// TestStageOutputKey оставляет старые профили без изменений. Если профиль
+// выбрал выходной документ, обязательны известный ключ и проверка на хосте.
+func TestStageOutputKey(t *testing.T) {
+	root := fixtureWorkingDirectory(t)
+	const evidence = "profile_route_node_evidence_check() { return 0; }\n"
+	const document = `profile_route_stage_output() {
+  [[ "$1:$2:$3:$4" == 71:feature:tests:TESTS ]] || return 78
+  printf 'testsDigest\n'
+}`
+	for _, row := range []struct {
+		profile, key string
+		failed       bool
+	}{
+		{"", "", false},
+		{document, "", true},
+		{evidence + document, "testsDigest", false},
+		{evidence + "profile_route_stage_output() { return 0; }", "", false},
+		{evidence + "profile_route_stage_output() { return 65; }", "", true},
+		{evidence + "profile_route_stage_output() { echo ../other; }", "", true},
+		{evidence + "profile_route_stage_output() { echo report; echo ship; }", "", true},
+	} {
+		inv := fixtureInvocation(t, root, row.profile, nil)
+		got, err := StageOutputKey(t.Context(), inv, "71", "feature", "tests", "TESTS")
+		if got != row.key || (err != nil) != row.failed {
+			t.Fatalf("профиль %q: ключ %q, ошибка %v", row.profile, got, err)
+		}
+	}
+}
+
 // TestStageResultCheckBridge проверяет точный вывод пути и необязательность хука.
 // Диагностика source остаётся отдельно от значения переменной агента.
 func TestStageResultCheckBridge(t *testing.T) {

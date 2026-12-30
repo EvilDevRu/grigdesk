@@ -277,7 +277,16 @@ func TestCodexAdapterOffline(t *testing.T) {
 				t.Fatalf("лишний argv %q", forbidden)
 			}
 		}
-		checkFixtureFile(t, log+".stdin", "канарейка промпта")
+		// Временные id доступны исполнителю через окружение. Текст команды проверяем
+		// на входе CLI, куда после рендера попадают и обычный, и повторный заходы.
+		prompt := checkFixtureFile(t, log+".stdin", "канарейка промпта",
+			`"$FACTORY_STATUS_BIN" stage-result --task "$FACTORY_RUN_TASK"`,
+			`--stage "$FACTORY_RUN_STAGE" --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH"`,
+			"done", "skipped", "failed", "--failure-owner", "--finding")
+		if strings.Contains(prompt, run.Capability) || strings.Contains(prompt, run.Identity.ID) ||
+			strings.Count(prompt, `"$FACTORY_STATUS_BIN" stage-result`) != 1 {
+			t.Fatal("в промпт попали реквизиты запуска или повтор команды сдачи")
+		}
 		checkFixtureFile(t, filepath.Join(run.Dir, "meta.env"), "SOURCE=runtime\n")
 		if out.Usage.InputTokens != 11 || out.Usage.OutputTokens != 7 ||
 			out.Usage.CachedInputTokens != 3 || out.Usage.CacheWriteInputTokens != 1 {

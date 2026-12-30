@@ -113,7 +113,20 @@ func (e execution) checkAgentEvidence(
 	if outcome != "done" && outcome != "skipped" {
 		return "", 0, nil
 	}
-	path, err := e.commandContext(cursor, key)
+	var document *state.FrozenOutput
+	var output route.StageOutput
+	if result.Output != nil && outcome == "done" {
+		if !result.Output.Match(e.request.Store, result.Run) {
+			return "", 78, fmt.Errorf("выходной документ принадлежит другому запуску")
+		}
+		frozen, err := result.Output.Freeze()
+		if err != nil {
+			return rejectAgentEvidence(result, err.Error())
+		}
+		document, output = frozen, frozen.Target
+		defer os.Remove(output.Path)
+	}
+	path, err := e.stageContext(cursor, key, output)
 	if err != nil {
 		return "", 78, err
 	}
@@ -125,9 +138,29 @@ func (e execution) checkAgentEvidence(
 	if rc == 130 && errors.Is(ctx.Err(), context.Canceled) {
 		return "", rc, ctx.Err()
 	}
-	if rc == 0 || (rc == 78 && reason == "") {
-		return "", 0, nil
+	if rc == 78 && reason == "" {
+		if document == nil {
+			return "", 0, nil
+		}
+		reason = "для выходного документа отсутствует проверка профиля"
 	}
+	if rc != 0 {
+		return rejectAgentEvidence(result, reason)
+	}
+	if document != nil {
+		if err := ctx.Err(); err != nil {
+			return "", 130, err
+		}
+		if err := document.Publish(); err != nil {
+			return "", 78, fmt.Errorf("публикация документа этапа: %w", err)
+		}
+	}
+	return "", 0, nil
+}
+
+// rejectAgentEvidence переводит ошибку документа или хука в один отказ хоста.
+// Исходную сдачу исполнителя сохраняет запись запуска.
+func rejectAgentEvidence(result *runner.DispatchResult, reason string) (string, int, error) {
 	verdict, err := state.EncodeRunVerdict("failed", "human",
 		[]string{"profile-evidence=Доверенная проверка профиля отклонила сдачу"}, false)
 	if err != nil {
@@ -187,7 +220,15 @@ func (e execution) dispatchAgent(
 // зовёт «продолжай с этого места», а человек мог вернуть узел ровно затем,
 // чтобы с этого места свернуть. Ошибка чтения журнала останавливает запуск.
 func (e execution) agentPrompt(cursor state.StageSnapshot, key string) (string, error) {
-	contextFile, err := e.commandContext(cursor, key)
+	return e.stagePrompt(cursor, key, route.StageOutput{})
+}
+
+// stagePrompt рендерит контекст заново после привязки документа к эпохе.
+// Указания человека и блоки закреплённого маршрута проходят тот же путь.
+func (e execution) stagePrompt(
+	cursor state.StageSnapshot, key string, output route.StageOutput,
+) (string, error) {
+	contextFile, err := e.stageContext(cursor, key, output)
 	if err != nil {
 		return "", err
 	}
@@ -260,6 +301,26 @@ func (e execution) runnerRequest(
 	request.IdleTimeout, request.Ceiling = timeout.Idle, timeout.Ceiling
 	request.NoResultRetries = max
 	request.Shared = e.workspace.Mode == "shared"
+	if filesystem == "workspace-write" && e.workspace.Mode == "isolated" {
+		for _, repo := range e.workspace.Repositories {
+			request.Worktrees = append(request.Worktrees, repo.Worktree)
+		}
+		output, err := hooks.StageOutputKey(ctx, e.invoke, e.attempt.Task,
+			e.attempt.RouteID, cursor.CurrentNode, key)
+		if err != nil {
+			return request, err
+		}
+		if output != "" {
+			request.PrepareOutput = func(id state.RunIdentity) (*state.RunOutput, string, error) {
+				document, err := e.request.Store.NewRunOutput(id, output)
+				if err != nil {
+					return nil, "", err
+				}
+				prompt, err := e.stagePrompt(cursor, key, route.StageOutput{Key: output, Path: document.Path()})
+				return document, prompt, err
+			}
+		}
+	}
 	request.Selection = e.runnerSelections[cursor.CurrentNode]
 	request.ReadSelection = func() (state.StageRunnerSelection, error) {
 		return e.request.Store.ReadStageRunnerSelection(e.attempt, cursor.CurrentNode, key)
@@ -398,7 +459,8 @@ func canCloseAgentRefusal(result runner.DispatchResult, err error) bool {
 	if errors.As(err, &selection) && selection.BeforeRun && !result.Run.Valid() {
 		return true
 	}
-	return errors.Is(err, runner.ErrStageSpeedUnavailable) && (!result.Run.Valid() || result.OwnedTreeClosed)
+	declined := errors.Is(err, runner.ErrStageSpeedUnavailable) || errors.Is(err, runner.ErrStageOutputPreparation)
+	return declined && (!result.Run.Valid() || result.OwnedTreeClosed)
 }
 
 // finishAgentRefusal закрывает визит без перехода курсора.

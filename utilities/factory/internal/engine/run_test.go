@@ -197,8 +197,12 @@ const route = {
 };
 if (standEnv) route.stand_env = JSON.parse(standEnv);
 const prompts = {};
-if (['read-agent', 'read-agent-terminal', 'read-agent-after-command'].includes(transaction)) {
+if (['read-agent', 'read-agent-terminal', 'read-agent-after-command', 'write-agent'].includes(transaction)) {
   const plan = structuredClone(base.ROUTE_DEFINITIONS.feature.route.nodes.find((node) => node.id === 'plan'));
+  if (transaction === 'write-agent') {
+    plan.policy.filesystem = 'workspace-write';
+    plan.prompt.requiredContext = ['task', 'workspace', 'artifacts'];
+  }
   const failed = transaction === 'read-agent-terminal' ? {stop:'failed'} : stop;
   plan.on = {done:{next:'gate_accept'}, skipped:stop, failed, exhausted:stop};
   delete plan.onFailure;

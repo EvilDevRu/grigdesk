@@ -381,6 +381,15 @@ If the host enables scheduling for a GLM stage, the agent can schedule work with
 that stage. Waiting without log writes counts as idle time. **Stop** cancels the timer and
 any work in progress. A retry has its own schedule.
 
+## Using Codex with multiple repositories
+
+When a stage can edit files in an isolated sandbox, Codex can work in all checkouts
+assigned to this attempt. The first checkout remains the working directory.
+The profile can request a separate output folder for a document. The instructions
+include its path. GrigDesk saves the document after validation. Each retry gets
+a new folder. A previous draft cannot complete the stage on its own.
+If validation fails, open Result and review the findings from the current run.
+
 ## Related articles
 
 [Qwen](qwen.md) · [Tasks](tasks.md) · [Gates](gates.md) · [Routes](routes.md) · [Environments](sandboxes.md) · [Backups](data-and-backups.md)
