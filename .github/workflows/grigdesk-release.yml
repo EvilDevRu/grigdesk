@@ -572,9 +572,17 @@ jobs:
           LINUX_BUILD_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
           REHEARSAL_PUBLIC_KEY: ${{ needs.build.outputs.public_key }}
           REHEARSAL_LEGACY_SIGNATURE: ${{ needs.build.outputs.legacy_signature }}
+          NODE_TEST_MAX_RSS_MB: '4096'
         run: |
-          NODE_TEST_MAX_RSS_MB=4096 bash tests/run-node-tests-safe.sh \
-            tools/ci/verifyQtTransition.mts release-artifacts "$RUNNER_TEMP/legacy-linux"
+          set -euo pipefail
+          temporary=$(mktemp -d "$RUNNER_TEMP/qt-transition.XXXXXXXX")
+          legacy="$RUNNER_TEMP/legacy-linux"
+          output="$PWD/release-artifacts"
+          bwrap --unshare-pid --unshare-net --die-with-parent \
+            --ro-bind / / --dev /dev --proc /proc \
+            --bind "$temporary" "$temporary" --setenv TMPDIR "$temporary" \
+            --bind "$legacy" "$legacy" --bind "$output" "$output" \
+            -- bash tests/run-node-tests-safe.sh tools/ci/verifyQtTransition.mts "$output" "$legacy"
       - name: Открытый ключ проверочного Linux x64
         if: inputs.channel == 'rehearsal'
         env:

@@ -183,6 +183,11 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   assert.equal(verify.steps[transition].if, "needs.plan.outputs.platforms == 'stable-all'");
   assert.equal(verify.steps[transition].env.LINUX_BUILD_ARTIFACT_ID,
     '${{ needs.build.outputs.artifact_id }}');
+  assert.equal(verify.steps[transition].env.NODE_TEST_MAX_RSS_MB, '4096');
+  assert.match(verify.steps[transition].run, /bwrap --unshare-pid --unshare-net --die-with-parent/u);
+  assert.match(verify.steps[transition].run, /--ro-bind \/ \/ --dev \/dev --proc \/proc/u);
+  assert.match(verify.steps[transition].run, /-- bash tests\/run-node-tests-safe.sh tools\/ci\/verifyQt/u);
+  assert.doesNotMatch(verify.steps[transition].run, /\|\||sudo/u);
 
   const preview = verify.steps.find((step) => step.run?.includes('tools/release-publish.mts'));
 
