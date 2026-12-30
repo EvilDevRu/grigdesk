@@ -592,6 +592,31 @@ test('HTTP launch сохраняет ворота после закрытия и
   }));
 });
 
+// Для Codex с запрещённой прямой сетью проверяем весь путь до серверного браузера.
+// Номер снимка и флаги возвращает подмена вкладки, протокол CLI и relay настоящие.
+const tab = { tabId: 'fixture', pageEpoch: 3 };
+const codexBrowserSteps = [
+  { input: { action: 'snapshot', tabId: tab.tabId }, reply: { pageEpoch: tab.pageEpoch } },
+  ...[true, false].flatMap((enabled) => [
+    {
+      input: {
+        action: 'network',
+        ...tab,
+        offline: enabled,
+      },
+      reply: { offline: enabled },
+    },
+    {
+      input: {
+        action: 'visibility',
+        ...tab,
+        hidden: enabled,
+      },
+      reply: { hidden: enabled },
+    },
+  ]),
+];
+
 for (const provider of ['deepseek', 'glm', 'kimi', 'claude', 'codex'] as const) {
   const cli = provider !== 'deepseek' && provider !== 'glm';
 
@@ -656,7 +681,11 @@ async function exerciseNativeBrowser(
     await fs.mkdir(path.dirname(catalog), { recursive: true });
     await fs.writeFile(catalog, JSON.stringify({
       schema: 1,
-      helpers: [{ id: 'factory-browser', entry: path.relative(root, browser.file) }],
+      helpers: [{
+        id: 'factory-browser',
+        entry: path.relative(root, browser.file),
+        browserModes: provider === 'codex' ? ['offline', 'visibility'] : undefined,
+      }],
     }));
 
     const socket = browserRelaySocket(fx.config.dataHome);
@@ -675,11 +704,23 @@ async function exerciseNativeBrowser(
       file: socket,
       owner: async (proof) => (await factoryBrowserOwner(authority, proof)).key,
       invoke: async (owner, input) => {
-        assert.equal(owner, '71');
-        assert.deepEqual(input, { action: 'list' });
-        browserCalls += 1;
+        const index = browserCalls++;
 
-        return { tabs: [] };
+        assert.equal(owner, '71');
+
+        if (index === 0) {
+          assert.deepEqual(input, { action: 'list' });
+
+          return { tabs: provider === 'codex' ? [tab] : [] };
+        }
+
+        assert.equal(provider, 'codex');
+
+        const step = codexBrowserSteps[index - 1]!;
+
+        assert.deepEqual(input, step.input);
+
+        return { ok: true, ...step.reply };
       },
     });
 
@@ -733,7 +774,8 @@ async function exerciseNativeBrowser(
   assert.equal(started.json().outcome, 'launched', started.body);
   await fs.writeFile(path.join(root, 'release-command'), '');
 
-  const waiting = await expectAttempt(fx.adapter, (value) => value.cursor?.node === 'gate_accept');
+  const waiting = await expectAttempt(fx.adapter, (value) =>
+    value.cursor?.node === 'gate_accept' && value.cursor.state === 'paused');
   const settings = path.join(fx.config.factoryControlDir,
     'protocol-v2/tasks/t71/attempts', waiting.attempt, 'runner-settings');
 
@@ -807,7 +849,7 @@ async function exerciseNativeBrowser(
   const expectedCount = cli ? '0\n' : withBrowser ? '4\n' : '3\n';
 
   assert.equal(requestCount, expectedCount);
-  assert.equal(browserCalls, withBrowser ? 1 : 0);
+  assert.equal(browserCalls, provider === 'codex' ? 1 + codexBrowserSteps.length : withBrowser ? 1 : 0);
   assert.equal(await fs.readFile(path.join(root, 'command.count'), 'utf8'), '1\n');
 
   const { registry } = await fx.adapter.readRegistry('71');
@@ -859,6 +901,7 @@ async function prepareCliBrowserFixture(
 
   const binary = provider === 'codex'
     ? await prepareCodexBrowserFixture(root, profilesDir, factory) : path.join(root, 'unit-bin', provider);
+  const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(browser)} request --input-json`;
 
   await fs.writeFile(binary, [
     '#!/usr/bin/env bash',
@@ -868,6 +911,7 @@ async function prepareCliBrowserFixture(
     ...(provider === 'codex' ? [
       'prompt=$(cat)',
       '[[ "$prompt" == *"request --input-json"* ]] || exit 90',
+      '[[ "$prompt" == *"action=network"* && "$prompt" == *"action=visibility"* ]] || exit 93',
       '[[ "$*" == *"network = { enabled = false }"* ]] || exit 91',
       `[[ "$*" == *${JSON.stringify(path.dirname(browser))}* ]] || exit 92`,
     ] : ['[[ "$2" == *"request --input-json"* ]] || exit 90']),
@@ -875,7 +919,12 @@ async function prepareCliBrowserFixture(
       'while [[ $# -gt 0 && $1 != --settings ]]; do shift; done',
       `grep -F -- ${JSON.stringify(browser + ' request:*')} "$2" >/dev/null || exit 91`,
     ] : []),
-    `${JSON.stringify(process.execPath)} ${JSON.stringify(browser)} request --input-json '{"action":"list"}'`,
+    `${command} '{"action":"list"}'`,
+    ...(provider === 'codex' ? codexBrowserSteps.map(({ input, reply }) => {
+      const expected = JSON.stringify(reply).slice(1, -1);
+
+      return `${command} '${JSON.stringify(input)}' | grep -F '${expected}'`;
+    }) : []),
     'run_dir="$FACTORY_STATE/logs/runs/t$FACTORY_RUN_TASK/$FACTORY_RUN_STAGE/$FACTORY_RUN_ID"',
     'printf "%s\\n" 0 > "$run_dir/loopback.count"',
     `printf "%s\\n" '${JSON.stringify({ event: provider + '_start', model })}'`,

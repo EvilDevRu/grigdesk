@@ -24,7 +24,7 @@ test('BR-C03: общий readonly enum и raw dispatch не допускают m
 
       assert.deepEqual(schema.properties.action.enum, READ);
 
-      for (const action of ['open', 'click', 'fill', 'scroll', 'close']) {
+      for (const action of ['open', 'click', 'fill', 'scroll', 'resize', 'network', 'visibility', 'close']) {
         assert.deepEqual(await tools.invoke('grigdesk_browser', { action }),
           { ok: false, error: 'action_not_allowed' });
       }

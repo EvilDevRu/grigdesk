@@ -70,6 +70,41 @@ test('A01: runtime parser закрывает authority/CDP/протоколы н
   assert.equal(BROWSER_DESCRIPTOR.inputSchema.additionalProperties, false);
 });
 
+test('Режимы требуют эпоху и один булев флаг, чтение не изменяет вкладку', () => {
+  const properties = BROWSER_DESCRIPTOR.inputSchema.properties;
+
+  for (const [action, flag] of [['network', 'offline'], ['visibility', 'hidden']] as const) {
+    const base = {
+      action,
+      tabId: 'current',
+      pageEpoch: 5,
+    };
+
+    assert.ok(browserActions('default').includes(action));
+    assert.equal(browserActions('read-only').includes(action), false);
+    assert.equal(properties[flag].type, 'boolean');
+
+    for (const mode of [true, false]) {
+      const request = { ...base, [flag]: mode };
+
+      assert.deepEqual(parseBrowserAction(request), request);
+      assert.deepEqual(browserToolResult({ [flag]: mode, private: 'no' }, action), { [flag]: mode });
+      assert.throws(() => parseBrowserAction({ ...request, pageEpoch: undefined }));
+      assert.throws(() => parseBrowserAction({ ...request, pageEpoch: 0 }));
+      assert.throws(() => parseBrowserAction({ ...request, expression: 'arbitrary' }));
+      assert.throws(() => parseBrowserAction({
+        ...request,
+        offline: true,
+        hidden: true,
+      }));
+    }
+
+    for (const value of ['false', 0, 1, {}, null, undefined]) {
+      assert.throws(() => parseBrowserAction({ ...base, [flag]: value }));
+    }
+  }
+});
+
 test('A02: snapshot untrusted; image остаётся image без private output path', () => {
   const snapshot = browserToolResult({
     ok: true,

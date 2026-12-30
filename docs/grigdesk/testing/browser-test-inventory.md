@@ -6,6 +6,11 @@
   `browser-api.test.mts` проверяет список без вкладок и удаление старого предпочтения.
   `browser-chromium-pool.test.mts` проверяет открытие без установленного Chromium
   и очистку после сбоя.
+- `browser-emulation.test.mts` проверяет отключение и восстановление сети вкладки,
+  события видимости, изоляцию вкладок и сброс режимов после перехвата управления.
+  `factory-browser-runtime.test.mts` сравнивает [режимы помощников](../pipeline/browser-transport.md)
+  из исходников, текущей поставки и прежнего каталога. `factory-browser-mcp.test.mts`
+  проверяет передачу эпохи снимка, включение и снятие режимов.
 - `tests/server/browser-server.test.mts` проверяет частоту сверки владельца и попытки
   на пустом `list`. В `browser-access.test.mts` проверяются команды после повторной
   выдачи, запоздалый `open` и подтверждение закрытия. `tests/shared/browser-tab-lifetime.test.mts`
@@ -22,7 +27,9 @@
   `utilities/factory/internal/runner/browser_test.go` проверяет ответ `ready`, завершение
   процесса связи и запуск с запретом браузера.
 - `tests/server/factory-go-consumers.test.mts` проводит этап через HTTP-ворота и проверяет
-  один вызов `list`. Для DeepSeek и GLM задайте `FACTORY_TEST_DEEPSEEK_BIN`. Если путь
+  один вызов `list`. Тестовый Codex дополнительно получает снимок, отключает сеть,
+  скрывает документ и возвращает вкладку в исходное состояние через CLI.
+  Для DeepSeek и GLM задайте `FACTORY_TEST_DEEPSEEK_BIN`. Если путь
   совпадает с `GRIGDESK_TEST_DEEPSEEK_BINARY`, прогон может использовать подготовленный
   `GRIGDESK_TEST_DEEPSEEK_CACHE_DIR`. Модели заменены локальными ответами.
 - Запуск Chromium и сквозная проверка панели Qt с реальной страницей включаются отдельно по

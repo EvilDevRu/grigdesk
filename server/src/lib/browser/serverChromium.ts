@@ -6,6 +6,7 @@ import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core'
 import type { BrowserAction } from '../../../../shared/browser/browserActions.ts';
 import { browserUrl } from '../../../../shared/browser/browserContract.ts';
 import { BROWSER_TAB_IDLE_TIMEOUT_MS } from '../../../../shared/browser/browserLimits.ts';
+import { createBrowserEmulation } from './browserEmulation.ts';
 import { createBrowserProtocol } from './browserProtocol.ts';
 import type { HumanInput } from '../../../../shared/browser/serverBrowserContracts.ts';
 
@@ -311,7 +312,7 @@ async function restrictNetwork(context: BrowserContext, page: Page, cdp: CDPSess
 }
 
 /**
- * Для вкладки выделяется отдельный контекст, команды агента исполняются в isolated world.
+ * Для вкладки выделяется отдельный контекст, ссылки на DOM хранятся в isolated world.
  * Навигация обнуляет ссылки на элементы прежнего документа.
  */
 export async function createChromiumPage(
@@ -321,10 +322,9 @@ export async function createChromiumPage(
 ) {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
+  const emulation = createBrowserEmulation(context, page, hooks, viewport);
   const logs: { level: string; text: string }[] = [];
   let check: Check | null = null;
-  let resizing: Promise<void> = Promise.resolve();
-  let emulated = false;
 
   const protocol = createBrowserProtocol({
     allowed: hooks.allowed,
@@ -354,16 +354,12 @@ export async function createChromiumPage(
 
   /**
    * Сброс продолжает работать и после отзыва доступа. Все последующие
-   * снимки и ввод ждут возврата обычного размера страницы.
+   * снимки и ввод ждут возврата обычных условий работы страницы.
    */
   function reset(): void {
     protocol.reset();
     logs.length = 0;
-
-    if (emulated) {
-      emulated = false;
-      resizing = resizing.then(() => page.setViewportSize(viewport)).catch(hooks.closed);
-    }
+    emulation.reset();
   }
 
   page.on('close', hooks.closed);
@@ -411,10 +407,10 @@ export async function createChromiumPage(
         throw new Error('browser_load_failed');
       }
 
-      await resizing;
+      await emulation.ready();
     },
     async capture() {
-      await resizing;
+      await emulation.ready();
 
       return capture(cdp);
     },
@@ -424,14 +420,18 @@ export async function createChromiumPage(
      * сохраняем проверку именно этой команды до завершения последнего эффекта.
      */
     async agent(input: BrowserAction, guard: Check) {
-      await resizing;
+      await emulation.ready();
       await guard();
       check = guard;
 
       try {
         switch (input.action) {
           case 'snapshot':
-            return { ok: true, ...await protocol.snapshot() };
+            return {
+              ok: true,
+              ...await protocol.snapshot(),
+              ...emulation.state(),
+            };
           case 'screenshot': {
             const { data } = await capture(cdp);
 
@@ -450,15 +450,10 @@ export async function createChromiumPage(
               console: logs.slice(),
               untrusted: true,
             };
-          case 'resize': {
-            const size = { width: input.width!, height: input.height! };
-
-            emulated = true;
-            resizing = page.setViewportSize(size);
-            await resizing;
-
-            return { ok: true, ...size };
-          }
+          case 'resize':
+          case 'network':
+          case 'visibility':
+            return await emulation.apply(input, guard);
           case 'click':
           case 'fill':
           case 'scroll':

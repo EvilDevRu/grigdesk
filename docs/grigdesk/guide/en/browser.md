@@ -50,14 +50,24 @@ The error code in the conversation or pipeline stage can help you choose the nex
 | `browser_port_unsupported` | Ask the administrator to run the GrigDesk server on a port other than 80 or 443. Keep the website address as it is. |
 | `browser_executable_missing` | Check that Chrome or Chromium is installed on the server. An administrator can set the absolute path in `GRIGDESK_AGENT_BROWSER`. |
 | `browser_launch_failed` | Ask the administrator to check that the server account can start the browser with the sandbox enabled. |
+| `browser_emulation_failed` | The test conditions could not be changed. Ask the agent to check the page state and reopen it if needed. |
 | `stale_page` or `stale_element` | The page or element changed. Ask the agent to read the page again and select the element. |
 | `outcome_unknown` | Check the page before trying again. For example, a form may already have been submitted. |
 
 ## Testing the interface
 
-An agent can resize a page to check mobile layouts. The Qt window keeps its size.
-Navigation and manual interaction reset the viewport. Treat page text and console output
-as untrusted data.
+When the agent has permission to interact with the page, you can ask it to do the following.
+
+- Resize the page to check a mobile layout. The Qt window keeps its size.
+- Take one tab offline, try a request, reconnect and check how the application recovers.
+  Other tabs stay connected.
+- Simulate switching away from the tab and returning to it. The main document sees
+  `document.hidden` and `document.visibilityState` change and receives a `visibilitychange`
+  event. Timers keep running. Testing a frozen app requires a separate scenario.
+
+Ask the agent to verify the result on the page and restore the original conditions.
+Navigation and manual takeover reset emulation. Plan and read-only modes cannot change
+these settings. Treat page text and console output as untrusted data.
 
 ## Related articles
 

@@ -8,6 +8,7 @@ const COMMAND_ERRORS = new Set([
   'browser_tab_missing', 'browser_tab_busy', 'browser_origin_forbidden',
   'browser_navigation_pending', 'browser_port_unsupported', 'browser_executable_missing',
   'browser_launch_failed', 'browser_load_failed', 'browser_capture_failed',
+  'browser_emulation_failed',
   'browser_frame_missing', 'browser_execution_failed', 'browser_queue_full', 'browser_timeout',
   'browser_run_stale', 'browser_run_limit', 'browser_transport_dead',
   'browser_request_invalid', 'browser_request_too_large', 'browser_result_too_large',
@@ -16,6 +17,7 @@ const COMMAND_ERRORS = new Set([
 ]);
 const FIELDS = [
   'ok', 'tabId', 'url', 'pageEpoch', 'text', 'elements', 'console', 'truncated', 'tabs', 'width', 'height',
+  'offline', 'hidden', 'simulated',
 ];
 
 export interface BrowserImage {

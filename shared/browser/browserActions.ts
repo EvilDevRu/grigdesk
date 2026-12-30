@@ -3,7 +3,9 @@ import { browserUrl } from './browserContract.ts';
 import { BROWSER_RESIZE_MAX, BROWSER_RESIZE_MIN } from './browserLimits.ts';
 
 const READ = Object.freeze(['list', 'snapshot', 'screenshot', 'console']);
-const ALL = Object.freeze([...READ, 'open', 'click', 'fill', 'scroll', 'resize', 'close']);
+const ALL = Object.freeze([
+  ...READ, 'open', 'click', 'fill', 'scroll', 'resize', 'network', 'visibility', 'close',
+]);
 
 export type BrowserAction = {
   action: string;
@@ -15,6 +17,8 @@ export type BrowserAction = {
   deltaY?: number;
   width?: number;
   height?: number;
+  offline?: boolean;
+  hidden?: boolean;
 };
 
 /**
@@ -45,6 +49,8 @@ export function parseBrowserAction(value: unknown): BrowserAction {
     fill: ['action', 'tabId', 'pageEpoch', 'ref', 'text'],
     scroll: ['action', 'tabId', 'pageEpoch', 'deltaY'],
     resize: ['action', 'tabId', 'width', 'height'],
+    network: ['action', 'tabId', 'pageEpoch', 'offline'],
+    visibility: ['action', 'tabId', 'pageEpoch', 'hidden'],
   };
 
   if (Object.keys(value).some((key) => !keys[value.action as string]!.includes(key))) {
@@ -78,7 +84,7 @@ export function parseBrowserAction(value: unknown): BrowserAction {
     };
   }
 
-  if (!['click', 'fill', 'scroll'].includes(value.action)) {
+  if (!['click', 'fill', 'scroll', 'network', 'visibility'].includes(value.action)) {
     return action;
   }
 
@@ -87,6 +93,16 @@ export function parseBrowserAction(value: unknown): BrowserAction {
   }
 
   action.pageEpoch = Number(value.pageEpoch);
+
+  if (value.action === 'network' || value.action === 'visibility') {
+    const key = value.action === 'network' ? 'offline' : 'hidden';
+
+    if (typeof value[key] !== 'boolean') {
+      throw new Error('browser_action_invalid');
+    }
+
+    return { ...action, [key]: value[key] };
+  }
 
   if (value.action === 'scroll') {
     if (typeof value.deltaY !== 'number' || !Number.isFinite(value.deltaY) || Math.abs(value.deltaY) > 2000) {

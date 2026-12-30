@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
 import { stageFactoryCandidate } from '../../server/scripts/binary/factoryCandidate.mts';
+import { buildHelper } from '../../server/scripts/sea/helpers.mts';
+import { copyResources, type ResourceManifest } from '../../server/scripts/sea/resources.mts';
 import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 import {
   browserRelaySocket, factoryBrowserRuntimeEnv,
@@ -16,7 +18,7 @@ import { routeLaunchEnv } from '../../server/src/lib/factoryRouteCli.ts';
  * Fixture создаёт два разных поколения с настоящими каталогами и файлами helper.
  * Содержимое helper не выполняется: проверяется выбор authority до engine spawn.
  */
-async function runtime(root: string, label: string, browser = true) {
+async function runtime(root: string, label: string, browser = true, browserModes?: string[]) {
   const runtimeRoot = path.join(root, label);
   const directory = path.join(runtimeRoot, 'server/runtime/helpers');
   const node = path.join(runtimeRoot, 'runtime/node/bin/node');
@@ -28,7 +30,11 @@ async function runtime(root: string, label: string, browser = true) {
   await writeFile(path.join(directory, 'helpers.json'), JSON.stringify({
     schema: 1,
     helpers: [{ id: 'factory-runtime-pin', entry: 'pin.ts' },
-      ...(browser ? [{ id: 'factory-browser', entry: 'browser.ts' }] : [])],
+      ...(browser ? [{
+        id: 'factory-browser',
+        entry: 'browser.ts',
+        browserModes,
+      }] : [])],
   }));
 
   return {
@@ -46,7 +52,7 @@ test('R01: B обслуживает A выбранным Node/helper A; extraEnv
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const a = await runtime(root, 'a');
-  const b = await runtime(root, 'b');
+  const b = await runtime(root, 'b', true, ['offline', 'visibility', 'unknown']);
   const config = {
     dataHome: root,
     rootDir: b.runtimeRoot,
@@ -72,12 +78,18 @@ test('R01: B обслуживает A выбранным Node/helper A; extraEnv
     GRIGDESK_BROWSER_NODE: '/forged/node',
     GRIGDESK_BROWSER_HELPER: '/forged/helper',
     GRIGDESK_BROWSER_RELAY_SOCKET: '/forged/socket',
+    GRIGDESK_BROWSER_MODES: 'offline visibility',
   });
 
   assert.equal(env.GRIGDESK_BROWSER_NODE, a.node);
   assert.equal(env.GRIGDESK_BROWSER_HELPER,
     path.join(a.runtimeRoot, 'server/runtime/helpers/factory-browser.mjs'));
   assert.equal(env.GRIGDESK_BROWSER_RELAY_SOCKET, browserRelaySocket(root));
+  assert.equal(env.GRIGDESK_BROWSER_MODES, '');
+
+  const current = factoryBrowserRuntimeEnv(b, browserRelaySocket(root));
+
+  assert.equal(current.GRIGDESK_BROWSER_MODES, 'offline visibility');
   assert.equal(prepared.factoryBin, a.engineBin);
 });
 
@@ -89,7 +101,49 @@ test('R02: старый A без browser entry не заимствует нов�
   const a = await runtime(root, 'a', false);
   const env = factoryBrowserRuntimeEnv(a, path.join(root, 'socket'));
 
-  assert.deepEqual(Object.values(env), ['', '', '']);
+  assert.deepEqual(Object.values(env), ['', '', '', '']);
   await writeFile(path.join(a.runtimeRoot, 'server/runtime/helpers/helpers.json'), '{broken');
   assert.throws(() => factoryBrowserRuntimeEnv(a, path.join(root, 'socket')), /каталог|Каталог/u);
+});
+
+test('R03: из исходников и поставки план получает режимы настоящего помощника', async (t) => {
+  const root = path.resolve(import.meta.dirname, '../..');
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'browser-modes-'));
+
+  t.after(() => rm(directory, { recursive: true, force: true }));
+
+  const source = {
+    packageId: null,
+    runtimeRoot: root,
+    engineHome: path.join(root, 'engine'),
+    engineBin: testFactoryBinary(),
+    node: process.execPath,
+  };
+  const socket = path.join(directory, 'socket');
+  const manifest = 'server/build/helpers.json';
+  const resources: ResourceManifest = JSON.parse(await readFile(
+    path.join(root, 'server/build/binary-resources.json'), 'utf8',
+  ));
+
+  assert.equal(factoryBrowserRuntimeEnv(source, socket).GRIGDESK_BROWSER_MODES, 'offline visibility');
+  await copyResources(root, directory, {
+    ...resources,
+    entries: resources.entries.filter((row) => row.source === manifest),
+  });
+
+  const helper = await buildHelper({
+    root,
+    id: 'factory-browser',
+    manifestPath: path.join(root, manifest),
+    outDir: path.join(directory, 'server/runtime/helpers'),
+    workDir: path.join(directory, 'work'),
+  });
+  const packaged = factoryBrowserRuntimeEnv({
+    ...source,
+    packageId: 'c'.repeat(64),
+    runtimeRoot: directory,
+  }, socket);
+
+  assert.equal(packaged.GRIGDESK_BROWSER_HELPER, helper.file);
+  assert.equal(packaged.GRIGDESK_BROWSER_MODES, 'offline visibility');
 });

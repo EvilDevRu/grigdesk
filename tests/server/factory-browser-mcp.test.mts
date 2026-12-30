@@ -137,6 +137,54 @@ test('BR-M05: snapshot остаётся untrusted данными, без доп�
   assert.equal(result.content[0]?.type, 'text');
 });
 
+test('MCP сохраняет эпоху снимка, включение и снятие режимов одной вкладки', async () => {
+  const target = { tabId: 'tab-one', pageEpoch: 3 };
+  const sent: unknown[] = [];
+  const server = createFactoryBrowserMcp(environment(), {
+    request: async ({ input }) => {
+      const { action, offline, hidden } = input as Record<string, unknown>;
+
+      sent.push(input);
+
+      return action === 'network' ? { ok: true, offline } : {
+        ok: true,
+        hidden,
+        simulated: true,
+      };
+    },
+  });
+
+  for (const enabled of [true, false]) {
+    const network = {
+      action: 'network',
+      ...target,
+      offline: enabled,
+    };
+    const visibility = {
+      action: 'visibility',
+      ...target,
+      hidden: enabled,
+    };
+
+    assert.equal((await server.invoke(network)).structuredContent.offline, enabled);
+
+    const result = await server.invoke(visibility);
+
+    assert.equal(result.structuredContent.hidden, enabled);
+    assert.equal(result.structuredContent.simulated, true);
+    assert.deepEqual(sent.splice(0), [network, visibility]);
+  }
+
+  const invalid = await server.invoke({
+    action: 'network',
+    tabId: target.tabId,
+    offline: true,
+  });
+
+  assert.equal(invalid.isError, true);
+  assert.equal(sent.length, 0);
+});
+
 test('BR-M06: screenshot — rich image без base64 в text/structuredContent', async () => {
   const server = createFactoryBrowserMcp(environment(), {
     request: async () => ({

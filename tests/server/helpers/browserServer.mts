@@ -137,6 +137,31 @@ export async function serverBrowserSite(t: TestContext, redirect = '', visits?: 
       return;
     }
 
+    if (request.url?.startsWith('/conditions')) {
+      reply.end(`<!doctype html><body><button>Запрос</button><main></main><p></p><script>
+        const status = document.querySelector('main')
+        const result = document.querySelector('p')
+        const record = () => {
+          status.textContent = [navigator.onLine, document.hidden, document.visibilityState].join('/')
+        }
+        addEventListener('online', record)
+        addEventListener('offline', record)
+        document.addEventListener('visibilitychange', record)
+        document.querySelector('button').onclick = async () => {
+          result.textContent = 'pending'
+          try {
+            await fetch('/probe', { cache: 'no-store' })
+            result.textContent = 'connected'
+          } catch {
+            result.textContent = 'unreachable'
+          }
+        }
+        record()
+      </script></body>`);
+
+      return;
+    }
+
     if (request.url === '/qt') {
       reply.end(`<!doctype html><meta charset="utf-8"><style>
         body{margin:0;display:grid;place-items:center;height:100vh;background:#f0f3f8;

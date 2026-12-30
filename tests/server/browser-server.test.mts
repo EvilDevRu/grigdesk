@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 import { createBrowserBroker } from '../../server/src/lib/browser/browserBroker.ts';
@@ -145,6 +146,64 @@ function jpegSize(data: string) {
 
   return [bytes.readUInt16BE(header + 7), bytes.readUInt16BE(header + 5)];
 }
+
+test('Сайт видит смену доступности и видимости. Остальные вкладки работают как обычно',
+  { skip: !real, timeout: 45000 }, async (t) => {
+    const { invoke, request } = await fixture(t);
+    const url = await site(t) + 'conditions';
+    const { tabId } = await invoke({ action: 'open', url });
+    const other = await invoke({ action: 'open', url: url + '?second' });
+    const run = (action: string, extra = {}) => invoke({
+      action,
+      tabId,
+      ...extra,
+    });
+
+    /**
+     * Сверяем состояние в тексте страницы, включая результат настоящего fetch.
+     * Новый снимок меняет эпоху даже при том же самом адресе.
+     */
+    async function observed(expected: string) {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const snapshot = await run('snapshot');
+
+        if (snapshot.text.includes(expected)) {
+          return snapshot.pageEpoch;
+        }
+
+        await delay(50);
+      }
+
+      assert.fail('Нет реакции сайта — ' + expected);
+    }
+
+    const first = await observed('true/false/visible');
+
+    await run('visibility', { hidden: true, pageEpoch: first });
+    await run('network', { offline: true, pageEpoch: await observed('true/true/hidden') });
+    await run('click', { ref: 'e1', pageEpoch: await observed('false/true/hidden') });
+    await observed('unreachable');
+    assert.match((await invoke({ action: 'snapshot', tabId: other.tabId })).text, /true\/false\/visible/u);
+
+    const panel = (await request('server/tab', { action: 'frame', tabId })).json().tab;
+    const pause = await request('server/tab', {
+      action: 'pause',
+      tabId,
+      pageEpoch: panel.pageEpoch,
+      grantEpoch: panel.grantEpoch,
+    });
+    const paused = pause.json().tab;
+    const resume = await request('server/tab', {
+      action: 'resume',
+      tabId,
+      pageEpoch: paused.pageEpoch,
+      grantEpoch: paused.grantEpoch,
+    });
+
+    assert.equal(resume.statusCode, 200);
+    await run('click', { ref: 'e1', pageEpoch: await observed('true/false/visible') });
+    await observed('connected');
+  });
 
 test('Chromium без окна: агент, просмотр, пауза, ввод и возврат управления',
   { skip: !real, timeout: 45000 }, async (t) => {

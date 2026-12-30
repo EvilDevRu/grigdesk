@@ -32,6 +32,7 @@ export interface HelperEntry {
   id: string;
   entry: string;
   entryKind?: 'main' | 'script' | 'library';
+  browserModes?: string[];
   description: string;
 }
 

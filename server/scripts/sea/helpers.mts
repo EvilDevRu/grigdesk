@@ -25,6 +25,7 @@ export interface HelperDefinition {
   exports: string[];
   description: string;
   resources?: string[];
+  browserModes?: string[];
 }
 
 export interface HelperManifest {

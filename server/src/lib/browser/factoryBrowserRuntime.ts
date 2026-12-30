@@ -39,6 +39,7 @@ export function factoryBrowserRuntimeEnv(runtime: FactoryRuntimeSelection, socke
     GRIGDESK_BROWSER_NODE: '',
     GRIGDESK_BROWSER_HELPER: '',
     GRIGDESK_BROWSER_RELAY_SOCKET: '',
+    GRIGDESK_BROWSER_MODES: '',
   };
 
   if (!socket) {
@@ -55,8 +56,9 @@ export function factoryBrowserRuntimeEnv(runtime: FactoryRuntimeSelection, socke
   }
 
   const catalog = readHelperCatalog(manifest);
+  const browser = catalog.helpers.find((entry) => entry.id === 'factory-browser');
 
-  if (!catalog.helpers.some((entry) => entry.id === 'factory-browser')) {
+  if (!browser) {
     return empty;
   }
 
@@ -76,9 +78,14 @@ export function factoryBrowserRuntimeEnv(runtime: FactoryRuntimeSelection, socke
     throw new Error('browser_runtime_invalid');
   }
 
+  // Закреплённый помощник прежнего поколения не знает новых действий.
+  // Не обещаем их плану даже при запуске с обновлённого сервера.
+  const modes = Array.isArray(browser.browserModes) ? browser.browserModes : [];
+
   return {
     GRIGDESK_BROWSER_NODE: helper.command,
     GRIGDESK_BROWSER_HELPER: file,
     GRIGDESK_BROWSER_RELAY_SOCKET: socket,
+    GRIGDESK_BROWSER_MODES: ['offline', 'visibility'].filter((mode) => modes.includes(mode)).join(' '),
   };
 }
