@@ -23,15 +23,19 @@ export interface DbService {
   updateProfile?: (id: string, input: unknown) => unknown;
   deleteProfile?: (id: string) => unknown;
   openSession?: (id: string, password: Buffer, sshSessionId: string, chatOnly: boolean) => unknown;
+  checkConnection?: (id: string, password: Buffer, ssh: string, test: 'database' | 'tunnel') => unknown;
   listSessions?: () => unknown;
   listTargets?: (id: string) => unknown;
   grantChatAccess?: (id: string, input: Payload) => unknown;
+  changeChatScope?: (id: string, input: Payload) => unknown;
   listRequests?: () => unknown;
   getRequest?: (pid: string) => unknown;
   answerRequest?: (pid: string, input: Payload) => unknown;
   setAgentAccess?: (id: string, allowed: boolean) => unknown;
   closeSession?: (id: string) => unknown;
   schema?: (id: string) => unknown;
+  metadata?: (id: string, input: Payload) => unknown;
+  previewCell?: (id: string, input: Payload) => unknown;
   query?: (id: string, input: unknown) => unknown;
   listQueries?: () => unknown;
   getQuery?: (id: string) => unknown;
@@ -112,6 +116,9 @@ function sendError(reply: FastifyReply, error: unknown) {
     chat_scope_unavailable: 409,
     invalid_grant: 400,
     invalid_fields: 400,
+    invalid_metadata: 400,
+    cell_unavailable: 409,
+    metadata_unavailable: 409,
     engine_replacing: 409,
     engine_restart_required: 409,
     engine_recovery_required: 409,
@@ -119,6 +126,7 @@ function sendError(reply: FastifyReply, error: unknown) {
     already_resolved: 409,
     duplicate_selector: 409,
     invalid_profile: 400,
+    connection_failed: 409,
     project_not_found: 400,
     secure_connect_required: 403,
   };
@@ -175,6 +183,32 @@ export default async function dbModule(
     try { return { ok: await call('deleteProfile', false)(String(request.params.id)) }; }
     catch (error) { return sendError(reply, error); }
   });
+  fastify.post<IdRoute>('/api/db/profiles/:id/check', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+
+    const password = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+    const test = objectOrEmpty(request.query).test;
+
+    try {
+      if (!isLocalRequest(request) && !isSecureRequest(request)) {
+        return sendError(reply, { code: 'secure_connect_required' });
+      }
+      if (!service?.checkConnection || (test !== 'tunnel' && test !== 'database')
+        || !Buffer.isBuffer(request.body) || (test === 'tunnel' && password.length)) {
+        return sendError(reply, { code: 'invalid_profile' });
+      }
+
+      const ssh = String(request.headers['x-grigdesk-ssh-session-id'] || '');
+
+      return await service.checkConnection(request.params.id, password, ssh, test);
+    } catch {
+      // Ошибка драйвера может содержать адрес, логин и параметры входа.
+      // Пользователю достаточно знать, на каком этапе прервалась проверка.
+      return sendError(reply, { code: 'connection_failed' });
+    } finally {
+      password.fill(0);
+    }
+  });
   fastify.post<IdRoute>('/api/db/profiles/:id/sessions', async (request, reply) => {
     if (!isLocalRequest(request) && !isSecureRequest(request)) {
       return reply.code(403).send({ error: 'secure_connect_required' });
@@ -196,7 +230,10 @@ export default async function dbModule(
       password.fill(0);
     }
   });
-  fastify.get('/api/db/sessions', async () => ({ sessions: await call('listSessions', [])() }));
+  fastify.get('/api/db/sessions', async () => ({
+    sessions: await call('listSessions', [])(),
+    scopedGrants: !!service?.changeChatScope,
+  }));
   fastify.get<SessionRoute>('/api/db/sessions/:sid/targets', async (request, reply) => {
     try {
       return { targets: await call('listTargets', [])(request.params.sid) };
@@ -212,6 +249,32 @@ export default async function dbModule(
     } catch (error) {
       return sendError(reply, error);
     }
+  });
+  // Отдельный адрес обязателен: старый сервер проигнорировал бы новое поле
+  // и открыл доступ к чтению, когда человек разрешил только схему.
+  fastify.route<SessionRoute>({
+    method: ['PUT', 'PATCH'],
+    url: '/api/db/sessions/:sid/chat-permissions',
+    // Новый допуск и переключение уже выданного используют разные методы.
+    // При отсутствии возможностей сервера старый допуск не запрашиваем.
+    async handler(request, reply) {
+      const input = objectOrEmpty(request.body);
+
+      if (input.scope !== 'schema' && input.scope !== 'read') {
+        return sendError(reply, { code: 'invalid_grant' });
+      }
+      if (!service?.changeChatScope || !service.grantChatAccess) {
+        return sendError(reply, { code: 'not_found' });
+      }
+
+      try {
+        return request.method === 'PUT'
+          ? await service.grantChatAccess(request.params.sid, input)
+          : await service.changeChatScope(request.params.sid, input);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
   });
   fastify.get('/api/db/requests', async () => ({ waiting: await call('listRequests', [])() }));
   // Фоновый опрос получает только идентификаторы. Поля конкретной
@@ -242,8 +305,39 @@ export default async function dbModule(
     catch (error) { return sendError(reply, error); }
   });
   fastify.get<SessionRoute>('/api/db/sessions/:sid/schema', async (request, reply) => {
-    try { return await call('schema', null)(String(request.params.sid)); }
-    catch (error) { return sendError(reply, error); }
+    reply.header('Cache-Control', 'no-store');
+
+    try {
+      return await call('schema', null)(String(request.params.sid));
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+  fastify.post<SessionRoute>('/api/db/sessions/:sid/metadata', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+
+    if (!service?.metadata) {
+      return sendError(reply, { code: 'metadata_unavailable' });
+    }
+
+    try {
+      return await service.metadata(request.params.sid, objectOrEmpty(request.body));
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+  fastify.post<SessionRoute>('/api/db/sessions/:sid/cell-preview', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+
+    if (!service?.previewCell) {
+      return sendError(reply, { code: 'cell_unavailable' });
+    }
+
+    try {
+      return await service.previewCell(request.params.sid, objectOrEmpty(request.body));
+    } catch (error) {
+      return sendError(reply, error);
+    }
   });
   fastify.post<SessionRoute>('/api/db/sessions/:sid/query', async (request, reply) => {
     try {

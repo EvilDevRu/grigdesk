@@ -77,6 +77,15 @@ const dbSession = objectOf({
   prod: boolean,
   via: profileVia,
   agentAllowed: boolean,
+  chatOnly: optional(boolean),
+  chatAccess: optional(objectOf({
+    chatKey: text,
+    title: text,
+    scope: optional(oneOf('schema', 'read')),
+    duration: oneOf('turn', '15m', 'session'),
+    runId: text,
+    expiresAt: wholeNumber,
+  })),
   generation: wholeNumber,
   readOnlyActive: boolean,
   openedAt: text,
@@ -168,7 +177,10 @@ const engineSnapshot = objectOf({
   installHealth: optional(nullable(objectOf({ code: text, message: text }))),
 });
 const profileList = objectOf({ profiles: listOf(dbProfile) });
-const sessionList = objectOf({ sessions: listOf(dbSession) });
+const sessionList = objectOf({
+  sessions: listOf(dbSession),
+  scopedGrants: optional(boolean),
+});
 const sessionOpened = objectOf({ session: dbSession });
 const queryList = objectOf({ queries: listOf(dbQuery) });
 const queryStarted = objectOf({ queryId: text });

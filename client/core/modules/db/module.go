@@ -26,7 +26,8 @@ type body = map[string]any
 // В ожидании пароля драйверу может понадобиться больше времени на вход.
 func Timeout(q Query) time.Duration {
 	switch q.Kind {
-	case "open", "openSSH", "probe", "schema", "install", "apply":
+	case "open", "openSSH", "probe", "schema", "metadata", "previewCell", "testTunnel", "testDB",
+		"install", "apply":
 		return time.Minute
 	}
 	return 15 * time.Second
@@ -55,6 +56,12 @@ func failure(code string) string {
 		return "dbConflict"
 	case "session_busy":
 		return "dbWaitQuery"
+	case "connection_failed":
+		return "dbTestFailed"
+	case "cell_unavailable":
+		return "dbCellUnavailable"
+	case "invalid_metadata", "metadata_unavailable":
+		return "dbMetadataUnavailable"
 	case "read_only_required":
 		return "dbReadRequired"
 	case "plugin_disabled":
@@ -103,6 +110,16 @@ func (c client) open(q Query) Reply {
 	if q.Kind == "openSSH" {
 		path = sshAPI + "connections/" + q.ID + "/sessions"
 	}
+	test := ""
+	switch q.Kind {
+	case "testTunnel":
+		test = "tunnel"
+	case "testDB":
+		test = "database"
+	}
+	if test != "" {
+		path = api + "profiles/" + q.ID + "/check?test=" + test
+	}
 	secret := []byte(q.Password)
 	defer clear(secret)
 	raw, code := transport.SessionRequest(
@@ -110,6 +127,16 @@ func (c client) open(q Query) Reply {
 	)
 	if code != "" {
 		return Reply{Error: failure(code)}
+	}
+	if test != "" {
+		var reply struct {
+			OK   bool
+			Test string
+		}
+		if json.Unmarshal(raw, &reply) != nil || !reply.OK || reply.Test != test {
+			return Reply{Error: "dbTestFailed"}
+		}
+		return Reply{State: test}
 	}
 	var response struct{ Session struct{ ID string } }
 	if json.Unmarshal(raw, &response) != nil || !idPattern.MatchString(response.Session.ID) {
@@ -121,10 +148,12 @@ func (c client) open(q Query) Reply {
 // Все идентификаторы являются одним сегментом пути. Клиент не принимает
 // команды с произвольным URL, заголовком SSH или неявным разрешением доступа.
 func valid(q Query) bool {
-	if q.Tunnel != "" && (q.Kind != "open" || !idPattern.MatchString(q.Tunnel)) {
+	tunnelAllowed := q.Kind == "open" || q.Kind == "testDB" || q.Kind == "testTunnel"
+	if q.Tunnel != "" && (!tunnelAllowed || !idPattern.MatchString(q.Tunnel)) {
 		return false
 	}
-	if q.Password != "" && q.Kind != "open" && q.Kind != "openSSH" || len(q.Password) > 16384 {
+	secretAllowed := q.Kind == "open" || q.Kind == "openSSH" || q.Kind == "testDB"
+	if q.Password != "" && !secretAllowed || len(q.Password) > 16384 {
 		return false
 	}
 	switch q.Kind {
@@ -132,10 +161,17 @@ func valid(q Query) bool {
 		return q.ID == ""
 	case "save":
 		return (q.Profile.ID == "" || idPattern.MatchString(q.Profile.ID)) && validProfile(q.Profile)
-	case "grant":
+	case "grant", "scope":
+		if !idPattern.MatchString(q.ID) || !idPattern.MatchString(q.ChatKey) || q.Generation <= 0 {
+			return false
+		}
+		scoped := q.Scope == "schema" || q.Scope == "read"
+		if q.Kind == "scope" {
+			return scoped
+		}
 		validDuration := q.Duration == "15m" || q.Duration == "session" ||
 			q.Duration == "turn" && idPattern.MatchString(q.RunID)
-		return idPattern.MatchString(q.ID) && idPattern.MatchString(q.ChatKey) && q.Generation > 0 && validDuration
+		return validDuration && (scoped || q.Scope == "")
 	case "inspect":
 		return idPattern.MatchString(q.ID) && idPattern.MatchString(q.SessionID) &&
 			idPattern.MatchString(q.ChatKey) && (q.Phase == "execute" || q.Phase == "release")
@@ -144,10 +180,23 @@ func valid(q Query) bool {
 	case "trust":
 		return idPattern.MatchString(q.ID) && (q.Mode == "trust" || q.Mode == "replace")
 	case "query":
-		return idPattern.MatchString(q.ID) && strings.TrimSpace(q.Text) != "" && len(q.Text) <= 80000
+		return idPattern.MatchString(q.ID) && strings.TrimSpace(q.Text) != "" &&
+			len(q.Text) <= 80000 && len(q.Params) <= 512
+	case "previewCell":
+		return idPattern.MatchString(q.ID) && idPattern.MatchString(q.SourceID) &&
+			q.Index >= 0 && q.Index < 10000 && q.Field != "" && len(q.Field) <= 1024 &&
+			(q.Value == nil || len(*q.Value) <= 262144)
+	case "metadata":
+		switch q.Mode {
+		case "columns", "indexes", "relations", "ddl":
+			return idPattern.MatchString(q.ID) && q.Text != "" && len(q.Text) <= 1024
+		}
+		return false
+	case "testTunnel":
+		return idPattern.MatchString(q.ID) && q.Tunnel != ""
 	case "poll":
 		return idPattern.MatchString(q.ID) && idPattern.MatchString(q.SessionID)
-	case "open", "remove", "close", "schema", "targets", "revoke", "probe", "openSSH", "cancel",
+	case "open", "remove", "close", "schema", "testDB", "targets", "revoke", "probe", "openSSH", "cancel",
 		"job", "apply", "cancelJob", "closeSSH", "example":
 		return idPattern.MatchString(q.ID)
 	}
@@ -171,10 +220,17 @@ func validProfile(p Profile) bool {
 // Демо никогда не пытается открыть сетевое соединение, включая ошибки ввода.
 func Handle(ctx context.Context, port int, q Query) Reply {
 	preview := ""
-	if q.Kind == "browse" {
-		preview = browseText(q.Browse, q.Mode, q.Text)
+	if q.Kind == "browse" || q.Kind == "prepareBrowse" {
+		preview = pageText(q)
+		if preview == "" {
+			return Reply{Error: "invalid"}
+		}
+		if q.Kind == "prepareBrowse" {
+			return Reply{PreviewText: preview}
+		}
 		q.Kind = "query"
 		q.Text = preview
+		q.Params = nil
 	}
 	if !valid(q) {
 		return Reply{Error: "invalid"}
@@ -206,13 +262,13 @@ func (c client) handle(q Query) Reply {
 		return c.save(q.Profile)
 	case "remove":
 		return Reply{Error: c.read("DELETE", api+"profiles/"+q.ID, nil, nil)}
-	case "open", "openSSH":
+	case "open", "openSSH", "testDB", "testTunnel":
 		return c.open(q)
 	case "ssh", "probe", "trust", "closeSSH":
 		return c.sshCommand(q)
 	case "job", "install", "apply", "cancelJob", "currentJob":
 		return c.driver(q)
-	case "schema", "query", "poll", "cancel":
+	case "schema", "metadata", "previewCell", "query", "poll", "cancel":
 		return c.console(q)
 	default:
 		return c.access(q)
@@ -246,20 +302,8 @@ func (c client) access(q Query) Reply {
 	switch q.Kind {
 	case "targets":
 		result.Error = c.read("GET", path+"/targets", nil, &result)
-	case "grant":
-		data := body{
-			"chatKey":    q.ChatKey,
-			"runId":      q.RunID,
-			"generation": q.Generation,
-			"duration":   q.Duration,
-		}
-		var granted session
-		result.Error = c.read("PUT", path+"/chat-access", data, &granted)
-		if result.Error == "" && (!granted.AgentAllowed || granted.ID != q.ID ||
-			granted.ChatAccess == nil || granted.ChatAccess.ChatKey != q.ChatKey ||
-			granted.ChatAccess.Duration != q.Duration) {
-			result.Error = "dbGrantUnavailable"
-		}
+	case "grant", "scope":
+		result.Error = c.permissions(q, path)
 	case "revoke":
 		result.Error = c.read("PUT", path+"/agent-access", body{"allowed": false}, nil)
 	case "close":
@@ -291,4 +335,34 @@ func (c client) access(q Query) Reply {
 		result.Error = "invalid"
 	}
 	return result
+}
+
+// Ограничение «Только схема» нельзя отправить как лишнее поле прежнему
+// серверу. Смена объёма прав не продлевает срок и не заменяет получателя.
+func (c client) permissions(q Query, path string) string {
+	data := body{
+		"chatKey":    q.ChatKey,
+		"generation": q.Generation,
+	}
+	method, endpoint := "PUT", "/chat-access"
+	if q.Scope != "" {
+		endpoint = "/chat-permissions"
+		data["scope"] = q.Scope
+	}
+	if q.Kind == "scope" {
+		method = "PATCH"
+	} else {
+		data["duration"] = q.Duration
+		data["runId"] = q.RunID
+	}
+	var granted session
+	if code := c.read(method, path+endpoint, data, &granted); code != "" {
+		return code
+	}
+	g := granted.ChatAccess
+	if !granted.AgentAllowed || granted.ID != q.ID || g == nil || g.ChatKey != q.ChatKey ||
+		q.Kind == "grant" && g.Duration != q.Duration || q.Scope != "" && g.Scope != q.Scope {
+		return "dbGrantUnavailable"
+	}
+	return ""
 }

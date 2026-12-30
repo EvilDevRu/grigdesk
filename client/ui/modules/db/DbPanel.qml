@@ -123,6 +123,7 @@ Rectangle {
         }
         db.error = ""
         db.message = ""
+        db.tabs.select(-1)
         db.mode = "schema"
         db.cancelled = false
         db.table = ""
@@ -185,7 +186,7 @@ Rectangle {
     function grant() {
         targets = []
         go("grant")
-        if (active && !active.agentAllowed && active.readOnlyActive) {
+        if (active && !active.agentAllowed && active.readOnlyActive && active.role === "read") {
             db.send("targets", {id: active.id})
         }
     }
@@ -285,7 +286,7 @@ Rectangle {
             } else {
                 db.error = "dbExpired"
             }
-        } else if (["grant", "revoke", "answer"].includes(kind)) {
+        } else if (["grant", "scope", "revoke", "answer"].includes(kind)) {
             db.requestId = ""
             go(active ? "work" : "list")
         }
@@ -386,15 +387,17 @@ Rectangle {
         spacing: Skin.space.row
 
         Notice {
+            objectName: "db-notice"
             Layout.fillWidth: true
             visible: !!message
             message: dbPanel.db.message || dbPanel.labels[dbPanel.db.error || dbPanel.db.watchError]
-                || (dbPanel.db.lost ? dbPanel.labels.dbLost : "")
+                || dbPanel.labels[dbPanel.db.editNotice] || (dbPanel.db.lost ? dbPanel.labels.dbLost : "")
             closeLabel: dbPanel.labels.close
             onDismiss: {
                 dbPanel.db.error = ""
                 dbPanel.db.message = ""
                 dbPanel.db.watchError = ""
+                dbPanel.db.editNotice = ""
                 dbPanel.db.lost = false
             }
         }

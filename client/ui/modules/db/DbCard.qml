@@ -49,10 +49,11 @@ AbstractButton {
             Layout.minimumWidth: 0
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Skin.space.sm
+                spacing: card.width < Skin.limits.form ? Skin.space.xs : Skin.space.sm
                 Caption {
                     id: projectLabel
                     Layout.minimumWidth: 0
+                    Layout.fillWidth: card.compact && card.width < Skin.limits.form
                     text: !card.entry ? "" : card.grouped ? card.entry.label
                         : card.db.project(card.entry.projectId) + " / " + card.entry.label
                     font.weight: Skin.text.strong
@@ -68,14 +69,25 @@ AbstractButton {
                     label: "PROD"
                     tone: Skin.colors.warn
                 }
+                DbBadge {
+                    visible: card.compact && (card.entry?.role === "write" || card.width >= Skin.limits.form)
+                    label: card.entry?.role === "write" ? card.db.labels.dbWrite : card.db.labels.dbReading
+                    tone: card.entry?.role === "write" ? Skin.colors.warn : Skin.colors.ok
+                }
+                DbBadge {
+                    visible: card.compact && card.live && card.entry?.via === "ssh"
+                    label: "SSH"
+                    tone: Skin.colors.accent
+                }
                 Glyph {
                     visible: !!card.entry?.agentAllowed
-                    name: "spark"
+                    name: "shield"
                     size: Skin.sizes.iconDetail
                     ink: Skin.colors.ok
                 }
                 Item {
                     Layout.fillWidth: true
+                    visible: !card.compact || card.width >= Skin.limits.form
                     implicitWidth: 0
                 }
             }

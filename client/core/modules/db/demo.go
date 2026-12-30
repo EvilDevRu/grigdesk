@@ -77,6 +77,8 @@ func demoEngines() []engine {
 			Capabilities: capabilities{
 				Schema:      true,
 				Browse:      "tables",
+				Metadata:    []string{"objects", "columns", "indexes", "relations", "ddl"},
+				Probe:       true,
 				DefaultPort: 3306,
 			},
 		},
@@ -86,6 +88,8 @@ func demoEngines() []engine {
 			Capabilities: capabilities{
 				Schema:      true,
 				Browse:      "tables",
+				Metadata:    []string{"objects", "columns", "indexes", "ddl"},
+				Probe:       true,
 				DefaultPort: 8123,
 			},
 		},
@@ -96,6 +100,7 @@ func demoEngines() []engine {
 				Schema:      true,
 				Browse:      "keys",
 				DefaultPort: 6379,
+				Probe:       true,
 			},
 		},
 	}
@@ -116,22 +121,48 @@ func sampleGrid(data string) *grid {
 	return &g
 }
 
+// Одинаковые поля используются для DESCRIBE и подробных свойств.
+// Состав совпадает с демонстрационной выборкой и первичным ключом.
+func demoColumns(text string) *grid {
+	switch {
+	case strings.Contains(text, "cache"):
+		return sampleGrid(`{"rows":[
+			{"Field":"key","Type":"varchar(80)","Key":"PRI"},
+			{"Field":"value","Type":"text","Key":""},
+			{"Field":"expiration","Type":"bigint","Key":"MUL"}
+		],"totalRows":3}`)
+	case strings.Contains(text, "orders") || strings.Contains(text, "reports"):
+		return sampleGrid(`{"rows":[
+			{"Field":"id","Type":"bigint","Key":"PRI"},
+			{"Field":"status","Type":"varchar(20)","Key":""}
+		],"totalRows":2}`)
+	}
+	return sampleGrid(`{"rows":[
+		{"Field":"id","Type":"bigint","Key":"PRI"},
+		{"Field":"order_id","Type":"bigint","Key":"MUL"},
+		{"Field":"http_code","Type":"smallint","Key":""},
+		{"Field":"sent_at","Type":"datetime","Key":""}
+	],"totalRows":4}`)
+}
+
 // Набор фиксированных ответов позволяет пройти тот же путь от схемы до
 // отдельной строки на обеих платформах, не обращаясь к серверу.
 func sampleRows(text string) *grid {
 	switch {
 	case strings.HasPrefix(text, "DESCRIBE"):
-		return sampleGrid(`{"rows":[
-            {"Field":"id","Type":"bigint","Key":"PRI"},
-            {"Field":"order_id","Type":"bigint","Key":"MUL"},
-            {"Field":"http_code","Type":"smallint","Key":""},
-            {"Field":"sent_at","Type":"datetime","Key":""}
-        ],"totalRows":4}`)
+		return demoColumns(text)
 	case strings.HasPrefix(text, "TYPE"):
 		return sampleGrid(`{"rows":[{"value":"string"}],"totalRows":1}`)
 	case strings.HasPrefix(text, "GET"):
 		return sampleGrid(`{"rows":[{"value":"8452"}],"totalRows":1}`)
-	case strings.Contains(text, "orders"):
+	case strings.Contains(text, "cache"):
+		return sampleGrid(`{"rows":[
+			{"key":"report:704:positions","value":{"region":"Москва","rows":2045},"expiration":1798627200},
+			{"key":"report:318:summary","value":"i:144;","expiration":1798627027},
+			{"key":"report:552:sources","value":null,"expiration":1798626854},
+			{"key":"report:126:visibility","value":{"region":"Самара","rows":2065},"expiration":1798626681}
+		],"totalRows":4}`)
+	case strings.Contains(text, "orders") || strings.Contains(text, "reports"):
 		return sampleGrid(`{"rows":[{"id":8452,"status":"paid"},{"id":8451,"status":"new"}],"totalRows":2}`)
 	default:
 		return sampleGrid(`{"rows":[
@@ -142,6 +173,60 @@ func sampleRows(text string) *grid {
             {"id":9181,"order_id":8448,"http_code":502,"sent_at":"14:24:52"}
         ],"totalRows":5}`)
 	}
+}
+
+// Демо использует ту же форму результата для связей и свойств.
+// Запросы к серверу здесь не выполняются, даже если сеть доступна.
+func demoMetadata(q Query) Reply {
+	columns := demoColumns(q.Text)
+	switch q.Mode {
+	case "columns":
+		columns.Fields = []string{"name", "type", "keyType"}
+		return Reply{Result: columns}
+	case "relations":
+		if q.Text == "orders" || q.Text == "webhook_deliveries" {
+			return Reply{Result: sampleGrid(`{"rows":[{
+				"sourceTable":"webhook_deliveries","sourceColumn":"order_id",
+				"targetTable":"orders","targetColumn":"id","name":"fk_order"
+			}],"totalRows":1}`)}
+		}
+		return Reply{Result: sampleGrid(`{"rows":[],"totalRows":0}`)}
+	case "indexes":
+		if q.Text == "reports" {
+			return Reply{Result: sampleGrid(`{"rows":[],"totalRows":0}`)}
+		}
+		indexes := &grid{Fields: []string{"name", "columnName", "type"}}
+		for _, row := range columns.Rows {
+			key := *row[2]
+			if key == "" {
+				continue
+			}
+			name, kind := "PRIMARY", "BTREE"
+			if key == "MUL" {
+				name = "idx_" + *row[0]
+			}
+			indexes.Rows = append(indexes.Rows, []*string{&name, row[0], &kind})
+		}
+		return Reply{Result: indexes}
+	case "ddl":
+		var parts []string
+		for _, row := range columns.Rows {
+			field := "`" + *row[0] + "` " + *row[1]
+			if *row[2] == "PRI" {
+				field += " PRIMARY KEY"
+			}
+			parts = append(parts, field)
+		}
+		value := "CREATE TABLE " + q.Text + " (\n  " + strings.Join(parts, ",\n  ") + "\n)"
+		if q.Text == "reports" {
+			value = "CREATE VIEW reports AS SELECT id, status FROM orders"
+		}
+		return Reply{Result: &grid{
+			Fields: []string{"ddl"},
+			Rows:   [][]*string{{&value}},
+		}}
+	}
+	return Reply{Error: "dbMetadataUnavailable"}
 }
 
 // Изменение доступа переиздаёт снимок. Вышедшая из блокировки горутина
@@ -168,7 +253,10 @@ func (d *demoState) handle(q Query) Reply {
 			Engines:  demoEngines(),
 		}
 	case "watch":
-		result := Reply{Sessions: slices.Clone(d.sessions)}
+		result := Reply{
+			Sessions:     slices.Clone(d.sessions),
+			ScopedGrants: true,
+		}
 		for _, item := range d.pending {
 			result.Waiting = append(result.Waiting, item.question)
 		}
@@ -208,6 +296,12 @@ func (d *demoState) handle(q Query) Reply {
 		d.sessions = slices.DeleteFunc(d.sessions, func(s session) bool { return s.SSHSessionID == q.ID })
 		d.clean()
 		return Reply{}
+	case "metadata":
+		return demoMetadata(q)
+	case "testDB":
+		return Reply{State: "database"}
+	case "testTunnel":
+		return Reply{State: "tunnel"}
 	case "open", "save", "remove":
 		return d.profile(q)
 	case "query":
@@ -231,7 +325,10 @@ func (d *demoState) handle(q Query) Reply {
 		if q.Browse == "keys" {
 			return Reply{Objects: []string{"orders:latest", "orders:today"}}
 		}
-		return Reply{Objects: []string{"webhook_deliveries", "orders", "customers", "invoices", "refunds"}}
+		return Reply{
+			Objects: []string{"webhook_deliveries", "orders", "customers", "invoices", "refunds", "cache", "reports"},
+			Views:   []string{"reports"},
+		}
 	case "answer":
 		return d.answer(q)
 	case "install", "apply", "job", "cancelJob":
@@ -330,6 +427,7 @@ func (d *demoState) access(q Query) Reply {
 			}
 		}
 		value := &grant{
+			Scope:    q.Scope,
 			ChatKey:  q.ChatKey,
 			Title:    recipient.Title,
 			Duration: q.Duration,
@@ -340,6 +438,15 @@ func (d *demoState) access(q Query) Reply {
 		s.AgentAllowed = true
 		s.ChatAccess = value
 		s.Generation++
+	case "scope":
+		if s.ChatAccess == nil || q.ChatKey != s.ChatAccess.ChatKey || q.Generation != s.Generation {
+			return Reply{Error: "dbGrantUnavailable"}
+		}
+		next := *s.ChatAccess
+		next.Scope = q.Scope
+		s.ChatAccess = &next
+		s.Generation++
+		d.pending = slices.DeleteFunc(d.pending, func(r request) bool { return r.SessionID == s.ID })
 	case "revoke":
 		s.AgentAllowed = false
 		s.ChatAccess = nil
@@ -348,7 +455,7 @@ func (d *demoState) access(q Query) Reply {
 		if !s.AgentAllowed || s.ChatAccess == nil {
 			return Reply{Error: "dbGrantUnavailable"}
 		}
-		d.pending = append(d.pending, request{
+		item := request{
 			question: question{
 				PID:       d.next(),
 				SessionID: q.ID,
@@ -357,7 +464,12 @@ func (d *demoState) access(q Query) Reply {
 			},
 			Query:  "SELECT order_id, http_code, sent_at FROM webhook_deliveries WHERE order_id = ?",
 			Params: []string{"8452"},
-		})
+		}
+		if s.ChatAccess.Scope == "schema" {
+			item.Query = "SHOW TABLES"
+			item.Params = nil
+		}
+		d.pending = append(d.pending, item)
 	}
 	d.clean()
 	return Reply{}
@@ -374,6 +486,10 @@ func (d *demoState) answer(q Query) Reply {
 		r := &d.pending[index]
 		r.PID = d.next()
 		r.Phase = "release"
+		if r.Query == "SHOW TABLES" {
+			r.Preview = sampleGrid(`{"rows":[{"table":"orders"},{"table":"customers"}],"totalRows":2}`)
+			return Reply{}
+		}
 		r.Preview = sampleGrid(`{"rows":[
             {"order_id":8452,"http_code":504,"sent_at":"14:32:06"},
             {"order_id":8452,"http_code":200,"sent_at":"14:32:36"}

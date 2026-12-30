@@ -18,6 +18,10 @@ DbForm {
         && (!routed || driver.capabilities.ssh !== false)
     readonly property bool valid: !!name.text.trim() && !!form.projectId && !!address.text.trim()
         && !!user.text.trim() && Number(port.text) > 0 && Number(port.text) <= 65535
+    readonly property bool mainTab: editing && !sshTab
+    readonly property bool checkAvailable: !editing && supported && !!driver?.capabilities.probe
+    property bool sshTab: false
+    property string checked: ""
     property var form: Object.assign({}, profileData)
 
     function setField(key, value) {
@@ -53,6 +57,7 @@ DbForm {
         if (!commit.enabled || db.busy) {
             return
         }
+        checked = ""
         if (!editing) {
             db.send("open", {
                 id: profileData.id,
@@ -73,18 +78,54 @@ DbForm {
         db.send("save", {profile: profile})
     }
 
+    /**
+     * Проверку запускаем только по сохранённому адресу. Для открытия
+     * туннеля пароль базы не нужен, а после пробы самой БД он удаляется.
+     */
+    function check(tunnelOnly) {
+        if (!checkAvailable || !commit.enabled || db.busy) {
+            return
+        }
+        const target = {
+            id: profileData.id,
+            tunnel: routed ? pane.tunnel : ""
+        }
+        checked = ""
+        if (tunnelOnly) {
+            db.send("testTunnel", target)
+        } else {
+            db.send("testDB", Object.assign(target, { password: secret.text }))
+            secret.editor.clear()
+        }
+    }
+
+    Connections {
+        target: view.db
+        function onCompleted(kind, data) {
+            if (kind === "testDB" || kind === "testTunnel") {
+                view.checked = data.state
+            }
+        }
+    }
+
     // Редактор и экран входа делят один компонент. После изменения хоста
     // или туннеля нельзя использовать пароль, введённый для другого адреса.
-    onEditingChanged: secret?.editor?.clear()
+    onEditingChanged: {
+        sshTab = false
+        checked = ""
+        secret?.editor?.clear()
+    }
     Connections {
         target: view.pane
         function onTunnelChanged() {
+            view.checked = ""
             secret.editor.clear()
         }
     }
 
     onProfileDataChanged: {
         if (profileData) {
+            checked = ""
             form = Object.assign({}, profileData)
             secret?.editor?.clear()
         }
@@ -103,8 +144,37 @@ DbForm {
             onClicked: view.pane.edit(view.profileData)
         }
     }
-    ColumnLayout {
+    RowLayout {
         visible: view.editing
+        spacing: Skin.space.xs
+        DeskButton {
+            objectName: "db-tab-main"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            tabStyle: true
+            flatStyle: true
+            text: view.labels.dbMain
+            selected: !view.sshTab
+            onClicked: view.sshTab = false
+        }
+        DeskButton {
+            objectName: "db-tab-ssh"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            tabStyle: true
+            flatStyle: true
+            text: view.labels.dbSshTitle + (view.routed ? " · " + view.labels.dbOn : "")
+            selected: view.sshTab
+            onClicked: view.sshTab = true
+        }
+    }
+    DbText {
+        visible: !view.editing && view.supported
+        text: view.db.info(view.form) + "\n" + view.form.user + "@" + view.form.host + ":" + view.form.port
+            + (view.form.database ? "/" + view.form.database : "")
+    }
+    ColumnLayout {
+        visible: view.mainTab
         spacing: Skin.space.sm
         DbLabel {
             text: view.labels.project
@@ -123,7 +193,7 @@ DbForm {
     }
     DbField {
         id: name
-        visible: view.editing
+        visible: view.mainTab
         labels: view.labels
         title: view.labels.dbLabel
         editor.objectName: "db-label"
@@ -131,7 +201,7 @@ DbForm {
     }
     ColumnLayout {
         spacing: Skin.space.sm
-        visible: view.editing
+        visible: view.mainTab
         DbLabel {
             text: view.labels.dbDriver
         }
@@ -166,7 +236,7 @@ DbForm {
     }
     ColumnLayout {
         spacing: Skin.space.sm
-        visible: view.editing
+        visible: view.editing && view.sshTab
         DbLabel {
             text: view.labels.dbMethod
         }
@@ -190,6 +260,14 @@ DbForm {
                 onClicked: view.setField("via", "ssh")
             }
         }
+    }
+    DbText {
+        visible: view.editing && view.sshTab && view.routed
+        text: view.labels.dbRemoteHost + " · " + (address.text || "…") + ":" + port.text
+    }
+    DbText {
+        visible: view.editing && view.sshTab
+        text: view.labels.dbTunnelInfo + " " + view.labels.dbSshSeparate
     }
     ColumnLayout {
         visible: !view.editing && view.routed
@@ -236,7 +314,7 @@ DbForm {
         }
     }
     RowLayout {
-        visible: view.editing
+        visible: view.mainTab
         spacing: Skin.space.md
         DbField {
             id: address
@@ -262,7 +340,7 @@ DbForm {
         }
     }
     RowLayout {
-        visible: view.editing
+        visible: view.mainTab
         spacing: Skin.space.md
         DbField {
             id: databaseName
@@ -285,7 +363,7 @@ DbForm {
         }
     }
     RowLayout {
-        visible: view.editing
+        visible: view.mainTab
         Caption {
             Layout.fillWidth: true
             text: view.labels.read
@@ -298,7 +376,7 @@ DbForm {
         }
     }
     RowLayout {
-        visible: view.editing
+        visible: view.mainTab
         Caption {
             Layout.fillWidth: true
             color: view.form.prod ? Skin.colors.warn : Skin.colors.ink
@@ -310,6 +388,15 @@ DbForm {
             checked: !!view.form.prod
             onClicked: view.setField("prod", !checked)
         }
+    }
+    DeskButton {
+        objectName: "db-test-tunnel"
+        visible: view.checkAvailable && view.routed
+        enabled: !!view.pane.tunnel
+        Layout.fillWidth: true
+        symbol: "ssh"
+        text: view.labels.dbTestTunnel
+        onClicked: view.check(true)
     }
     DbField {
         id: secret
@@ -328,6 +415,26 @@ DbForm {
         visible: !view.supported || (!view.editing && view.db.demo)
         text: !view.supported ? view.labels.dbEngineMissing : view.labels.dbDemo
         color: view.supported ? Skin.colors.muted : Skin.colors.warn
+    }
+    DbText {
+        visible: view.checkAvailable && !view.db.demo
+        text: view.labels.dbTestInfo
+        font.pixelSize: Skin.text.caption
+    }
+    DbText {
+        objectName: "db-test-result"
+        visible: !view.editing && !!view.checked
+        text: view.checked === "database" ? view.labels.dbTestOk : view.labels.dbTunnelOk
+        color: Skin.colors.ok
+    }
+    DeskButton {
+        objectName: "db-test-connection"
+        Layout.fillWidth: true
+        visible: view.checkAvailable
+        enabled: commit.enabled
+        symbol: "pulse"
+        text: view.labels.dbTestConnection
+        onClicked: view.check(false)
     }
     DeskButton {
         id: commit

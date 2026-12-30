@@ -48,13 +48,23 @@ func TestLoginAndProfiles(t *testing.T) {
 				strings.Contains(string(raw), `"password"`) || tunnel != "" {
 				t.Error("Секрет попал в профиль")
 			}
-			io.WriteString(w, `{"id":"shop","password":"PRIVATE"}`)
+			io.WriteString(w, `{"id":"fixture","password":"PRIVATE"}`)
 		case "/api/ssh/connections/bastion/sessions":
 			if kind != "application/octet-stream" || tunnel != "" || string(raw) != "ssh-PRIVATE" {
 				t.Error("Неверные параметры входа SSH")
 			}
 			io.WriteString(w, `{"session":{"id":"ssh-1","user":"PRIVATE"}}`)
-		case "/api/db/profiles/shop/sessions?access=chat":
+		case "/api/db/profiles/fixture/check?test=tunnel":
+			if kind != "application/octet-stream" || tunnel != "ssh-1" || len(raw) != 0 {
+				t.Error("Проверка туннеля не должна отправлять пароль")
+			}
+			io.WriteString(w, `{"ok":true,"test":"tunnel"}`)
+		case "/api/db/profiles/fixture/check?test=database":
+			if kind != "application/octet-stream" || tunnel != "ssh-1" || string(raw) != "probe-PRIVATE" {
+				t.Error("Неверные параметры проверки входа")
+			}
+			io.WriteString(w, `{"ok":true,"test":"database"}`)
+		case "/api/db/profiles/fixture/sessions?access=chat":
 			if kind != "application/octet-stream" || tunnel != "ssh-1" || string(raw) != "db-PRIVATE" {
 				t.Error("Неверные параметры входа БД")
 			}
@@ -84,6 +94,20 @@ func TestLoginAndProfiles(t *testing.T) {
 		ID:       "bastion",
 		Password: "ssh-PRIVATE",
 	})
+	tunnel := call(Query{
+		Kind:   "testTunnel",
+		ID:     saved.ID,
+		Tunnel: ssh.ID,
+	})
+	probe := call(Query{
+		Kind:     "testDB",
+		ID:       saved.ID,
+		Tunnel:   ssh.ID,
+		Password: "probe-PRIVATE",
+	})
+	if tunnel.State != "tunnel" || probe.State != "database" || tunnel.ID != "" || probe.ID != "" {
+		t.Fatal(tunnel.Error, probe.Error)
+	}
 	db := call(Query{
 		Kind:     "open",
 		ID:       saved.ID,
@@ -91,7 +115,7 @@ func TestLoginAndProfiles(t *testing.T) {
 		Password: "db-PRIVATE",
 	})
 
-	if saved.ID != "shop" || ssh.ID != "ssh-1" || db.ID != "live" || count.Load() != 3 {
+	if saved.ID != "fixture" || ssh.ID != "ssh-1" || db.ID != "live" || count.Load() != 5 {
 		t.Fatal(saved.Error, ssh.Error, db.Error, count.Load())
 	}
 }
@@ -309,5 +333,109 @@ func TestDriverCatalogAndReview(t *testing.T) {
 	})
 	if done.Job == nil || done.Job.Status != "awaiting_restart" {
 		t.Fatal(done.Error)
+	}
+}
+
+// У старого сервера неизвестный маршрут не должен привести к повторной
+// выдаче прав. PATCH меняет только уровень, не сдвигая срок и ход.
+func TestScopedChatPermissions(t *testing.T) {
+	var count atomic.Int32
+	call := remote(t, func(w http.ResponseWriter, r *http.Request) {
+		var req Query
+		if r.URL.Path != "/api/db/sessions/live/chat-permissions" ||
+			json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatKey != "chat" || req.Generation != 2 {
+			t.Error("Неверная область разрешения")
+		}
+		switch count.Add(1) {
+		case 1:
+			w.WriteHeader(404)
+		case 2:
+			io.WriteString(w, `{"id":"live","agentAllowed":true,"chatAccess":{
+				"scope":"read","chatKey":"chat","duration":"15m"}}`)
+		case 3:
+			if r.Method != "PUT" || req.Scope != "schema" {
+				t.Error("Пропал предел допуска")
+			}
+			io.WriteString(w, `{"id":"live","agentAllowed":true,"chatAccess":{
+				"scope":"schema","chatKey":"chat","duration":"15m"}}`)
+		case 4:
+			if r.Method != "PATCH" || req.Scope != "read" || req.Duration != "" || req.RunID != "" {
+				t.Error("Повторная выдача вместо изменения")
+			}
+			io.WriteString(w, `{"id":"live","agentAllowed":true,"chatAccess":{
+				"scope":"read","chatKey":"chat","duration":"15m"}}`)
+		default:
+			t.Error("Повтор запроса")
+		}
+	})
+	q := Query{
+		Kind:       "grant",
+		ID:         "live",
+		Scope:      "schema",
+		ChatKey:    "chat",
+		Duration:   "15m",
+		Generation: 2,
+	}
+	if call(q).Error == "" || count.Load() != 1 || call(q).Error != "dbGrantUnavailable" || call(q).Error != "" {
+		t.Fatal("Переход к более широкому допуску или неверная квитанция")
+	}
+	q.Scope, q.Kind = "read", "scope"
+	if code := call(q).Error; code != "" {
+		t.Fatal(code)
+	}
+	q.Scope = "write"
+	if call(q).Error != "invalid" || count.Load() != 4 {
+		t.Fatal("Запись агенту не разрешена")
+	}
+}
+
+// Нулевое значение, пустая строка и длинный ключ остаются разными
+// параметрами на обоих этапах. Предпросмотр SQL ничего не запускает.
+func TestCellPreview(t *testing.T) {
+	var count atomic.Int32
+	call := remote(t, func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		var data map[string]any
+		if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&data) != nil {
+			t.Error("Неверная команда")
+			return
+		}
+		switch r.URL.Path {
+		case "/api/db/sessions/live/cell-preview":
+			value, ok := data["value"]
+			if !ok || value != nil || data["index"] != float64(0) ||
+				data["field"] != "note" || data["queryId"] != "source" {
+				t.Error(data)
+			}
+			fmt.Fprint(w, `{"plan":{"text":"UPDATE notes SET note=? WHERE id=? AND note=?",
+				"params":[null,"9007199254740993",""],"private":"PRIVATE"}}`)
+		case "/api/db/sessions/live/query":
+			params, ok := data["params"].([]any)
+			if !ok || len(params) != 3 || params[0] != nil || params[1] != "9007199254740993" ||
+				params[2] != "" || data["text"] != "UPDATE notes SET note=? WHERE id=? AND note=?" {
+				t.Error(data)
+			}
+			fmt.Fprint(w, `{"queryId":"saved"}`)
+		default:
+			t.Error(r.URL.Path)
+		}
+	})
+	preview := call(Query{
+		Kind:     "previewCell",
+		ID:       "live",
+		SourceID: "source",
+		Field:    "note",
+	})
+	if count.Load() != 1 || preview.Error != "" || preview.Plan == nil {
+		t.Fatal(preview.Error)
+	}
+	saved := call(Query{
+		Kind:   "query",
+		ID:     "live",
+		Text:   preview.Plan.Text,
+		Params: preview.Plan.Params,
+	})
+	if count.Load() != 2 || saved.ID != "saved" {
+		t.Fatal(saved.Error)
 	}
 }

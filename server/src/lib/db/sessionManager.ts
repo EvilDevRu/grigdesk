@@ -51,6 +51,13 @@ interface LiveRun {
   resolve?: (result: DbFailure) => void;
 }
 
+interface Login {
+  chatOnly?: boolean;
+  profile?: DbProfile;
+  password?: unknown;
+  sshSessionId?: string;
+}
+
 interface LiveSession {
   id: string;
   profile: DbProfile;
@@ -200,12 +207,10 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
    * Только одно поколение SSH может владеть обоими каналами открытия.
    * Пока драйвер входит, соединение учитывается и в запрете замены пакета.
    */
-  async function open({ profile, password, sshSessionId = '', chatOnly = false }: {
-    chatOnly?: boolean;
-    profile?: DbProfile;
-    password?: unknown;
-    sshSessionId?: string;
-  } = {}): Promise<PublicDbSession> {
+  async function connect(
+    { profile, password, sshSessionId = '', chatOnly = false }: Login,
+    test?: 'database' | 'tunnel',
+  ): Promise<PublicDbSession | null> {
     const target = profile as DbProfile;
     const lookupEngine = engines?.get as AnyFunction | undefined;
     const engine = lookupEngine?.call(engines, target?.engine as never) as Payload;
@@ -227,9 +232,18 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     const channels: Channel[] = [];
     let channel: Channel | null = null;
     let handle: Payload | null = null;
+    let keep = false;
     let sshGeneration: unknown = null;
     let openStream: (() => Promise<Channel>) | null = null;
+
     try {
+      if (test === 'tunnel' && target.via !== 'ssh') {
+        throw new DbSessionError('ssh_session_not_found', 'Профиль не использует туннель.');
+      }
+      if (test === 'database' && (typeof engine.probe !== 'function'
+        || (engine.capabilities as Payload | undefined)?.probe !== true)) {
+        throw new DbSessionError('engine_not_found', 'Проверка соединения недоступна.');
+      }
       if (target.via === 'ssh') {
         const lookup = sshSessions?.get as AnyFunction | undefined;
         const ssh = lookup?.call(sshSessions, sshSessionId as never) as Payload | null;
@@ -275,12 +289,20 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
         };
         channel = await openStream();
       }
-      handle = await (engine.open as (input: Payload) => Promise<Payload>)({
-        profile: structuredClone(target),
-        password: secret,
-        stream: channel,
-        openStream,
-      });
+      if (test !== 'tunnel') {
+        handle = await (engine.open as (input: Payload) => Promise<Payload>)({
+          profile: structuredClone(target),
+          password: secret,
+          stream: channel,
+          openStream,
+        });
+
+        if (test === 'database') {
+          const probe = engine.probe as (handle: Payload) => Promise<void>;
+
+          await probe.call(engine, handle);
+        }
+      }
 
       // SSH мог завершиться в момент входа в БД, пока сессии ещё нет
       // в реестре и обработчик потери туннеля не может её найти.
@@ -290,19 +312,27 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
 
         if (!live || live.alive === false || live.projectId !== target.projectId
           || live.generation !== sshGeneration) {
-          const dispose = engine.close as ((value: Payload) => Promise<void>) | undefined;
-
-          await dispose?.call(engine, handle);
-
           throw new DbSessionError('ssh_session_not_found', 'SSH-сессия уже закрыта.');
         }
       }
-    } catch (error) {
-      channels.forEach(closeChannel);
-      active.set(target.engine, (active.get(target.engine) ?? 1) - 1);
-      throw error;
+      if (test) {
+        return null;
+      }
+
+      keep = true;
     } finally {
       secret.fill(0);
+
+      if (!keep) {
+        try {
+          if (handle) {
+            await closeDriver(engine, handle);
+          }
+        } finally {
+          active.set(target.engine, (active.get(target.engine) ?? 1) - 1);
+          channels.forEach(closeChannel);
+        }
+      }
     }
     const session: LiveSession = {
       id: randomUUID(),
@@ -325,7 +355,43 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     sessions.set(session.id, session);
     resetIdle(session);
     emit('opened', session);
+
     return publicSession(session);
+  }
+
+  /**
+   * Рабочий вход всегда публикует сессию. Проверка соединения доходит
+   * до того же сервера без регистрации в списке и без выдачи доступа.
+   */
+  async function open(input: Login = {}): Promise<PublicDbSession> {
+    const session = await connect(input);
+
+    if (!session) {
+      throw new DbSessionError('session_lost', 'Сессия не открыта.');
+    }
+
+    return session;
+  }
+
+  async function check(input: Login, test: 'database' | 'tunnel') {
+    await connect(input, test);
+
+    return { ok: true, test };
+  }
+
+  /**
+   * Временные и открытые соединения освобождаются одинаково. Закрытие,
+   * объявленное на самом handle, имеет приоритет над методом адаптера.
+   */
+  async function closeDriver(engine: Payload, handle: Payload | null) {
+    const handleClose = handle?.close as (() => Promise<unknown>) | undefined;
+    const engineClose = engine.close as ((handle: Payload | null) => unknown) | undefined;
+
+    if (typeof handleClose === 'function') {
+      await handleClose.call(handle);
+    } else {
+      await engineClose?.call(engine, handle);
+    }
   }
 
   // Отзыв допуска касается только запусков агента. Закрытие соединения
@@ -377,12 +443,7 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     try {
       await cancelRuns(session, reason);
 
-      const handleClose = session.handle?.close as (() => Promise<unknown>) | undefined;
-      const engineClose = session.engine.close as
-        ((handle: Payload | null) => unknown) | undefined;
-
-      if (typeof handleClose === 'function') await handleClose.call(session.handle);
-      else await engineClose?.call(session.engine, session.handle);
+      await closeDriver(session.engine, session.handle);
     } finally {
       active.set(session.profile.engine, (active.get(session.profile.engine) ?? 1) - 1);
       (session.channels?.length ? session.channels : [session.channel]).forEach(closeChannel);
@@ -468,26 +529,11 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
   }
 
   /**
-   * Разрешение выдаётся только на проверенном соединении чтения. Смена
-   * получателя требует явного отзыва, гонку двух окон решает поколение.
+   * Любая смена прав делает прежние подтверждения недействительными.
+   * Переводим таймер на новое поколение с исходным абсолютным сроком.
    */
-  function setChatAccess(id: string, generation: number, grant: ChatGrant): PublicDbSession {
-    const session = sessions.get(id);
-
-    if (!session?.alive || session.generation !== generation || session.agentAllowed) {
-      throw new DbSessionError('session_lost', 'Состояние сессии изменилось.');
-    }
-    if (session.runs.size) {
-      throw new DbSessionError('session_busy', 'Завершите текущий запрос перед выдачей доступа.');
-    }
-    if (session.profile.role !== 'read' || !session.readOnlyActive) {
-      throw new DbSessionError('read_only_required', 'Нужно подключение только для чтения.');
-    }
-
-    if (overlaps(session, grant.chatKey)) {
-      throw new DbSessionError('ambiguous_session', 'Чату уже доступна другая сессия с этой меткой и ролью.');
-    }
-
+  function applyGrant(session: LiveSession, grant: ChatGrant) {
+    clearTimeout(session.grantTimer);
     session.chatOnly = true;
     session.chatAccess = { ...grant };
     session.agentAllowed = true;
@@ -506,6 +552,56 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
 
     resetIdle(session);
     emit('access', session);
+  }
+
+  /**
+   * Разрешение выдаётся только на проверенном соединении чтения. Смена
+   * получателя требует явного отзыва, гонку двух окон решает поколение.
+   */
+  function setChatAccess(id: string, generation: number, grant: ChatGrant): PublicDbSession {
+    const session = sessions.get(id);
+
+    if (!session?.alive || session.generation !== generation || session.agentAllowed) {
+      throw new DbSessionError('session_lost', 'Состояние сессии изменилось.');
+    }
+    if (session.runs.size) {
+      throw new DbSessionError('session_busy', 'Завершите текущий запрос перед выдачей доступа.');
+    }
+    if (session.profile.role !== 'read' || !session.readOnlyActive) {
+      throw new DbSessionError('read_only_required', 'Нужно подключение только для чтения.');
+    }
+    if (grant.scope !== 'schema' && grant.scope !== 'read') {
+      throw new DbSessionError('invalid_grant', 'Проверьте объём доступа.');
+    }
+    if (overlaps(session, grant.chatKey)) {
+      throw new DbSessionError('ambiguous_session', 'Чату уже доступна другая сессия с этой меткой и ролью.');
+    }
+
+    applyGrant(session, grant);
+
+    return publicSession(session);
+  }
+
+  /**
+   * Старая карточка запуска или передачи не переносится в новый допуск.
+   * Активное чтение агента отменяем, запрос человека продолжает работать.
+   */
+  async function changeChatScope(id: string, generation: number, scope: ChatGrant['scope']) {
+    const session = sessions.get(id);
+    const grant = session?.chatAccess;
+
+    if (!session?.alive || !session.agentAllowed || !grant || session.generation !== generation
+      || (grant.expiresAt && Date.now() >= grant.expiresAt)) {
+      throw new DbSessionError('session_lost', 'Допуск изменился или истёк.');
+    }
+    if (scope !== 'schema' && scope !== 'read') {
+      throw new DbSessionError('invalid_grant', 'Проверьте объём доступа.');
+    }
+    if (grant.scope !== scope) {
+      applyGrant(session, { ...grant, scope });
+      cancelPending(id, 'access_revoked');
+      await cancelRuns(session, 'access_revoked', true);
+    }
 
     return publicSession(session);
   }
@@ -615,6 +711,7 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
   return {
     prepareEngineReplace,
     open,
+    check,
     close,
     closeAll,
     async dispose(reason = 'server_shutdown') {
@@ -628,6 +725,7 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     },
     setAgentAccess,
     setChatAccess,
+    changeChatScope,
     endTurn,
     trackRun,
     list: () => [...sessions.values()].map(publicSession),

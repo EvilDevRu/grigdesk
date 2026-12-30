@@ -2,7 +2,8 @@ import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts'
 import type { ProjectTarget } from '../chat/storage/catalog.ts';
 import type { createDbSessionManager } from './sessionManager.ts';
 
-type Sessions = Pick<ReturnType<typeof createDbSessionManager>, 'get' | 'setChatAccess' | 'endTurn'>;
+type Sessions = Pick<ReturnType<typeof createDbSessionManager>,
+  'get' | 'setChatAccess' | 'changeChatScope' | 'endTurn'>;
 
 interface ChatDirectory {
   heads(project: string): Promise<ProjectTarget[]>;
@@ -12,6 +13,7 @@ interface ChatDirectory {
 }
 
 export interface ChatGrant {
+  scope: 'schema' | 'read';
   chatKey: string;
   title: string;
   duration: 'turn' | '15m' | 'session';
@@ -60,25 +62,17 @@ export function createDbChatAccess(sessions: Sessions) {
   }
 
   /**
-   * Старый клиент умеет выдавать допуск всему проекту. Отдельная команда
-   * исключает расширение прав при обращении нового клиента к старому серверу.
+   * Расширение прав проверяет тот же каталог, что и первичная выдача.
+   * Архив или смена проекта не дают получить больший объём доступа.
    */
-  async function grant(id: string, input: Record<string, unknown>) {
-    const { chatKey, duration, generation } = input;
-    const session = sessions.get(id);
-
-    if (!session || !directory || session.generation !== generation) {
-      return fail('session_lost');
-    }
-
-    if (typeof chatKey !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/u.test(chatKey)
-      || (duration !== 'turn' && duration !== '15m' && duration !== 'session')) {
-      return fail('invalid_grant');
+  async function verifyChat(chatKey: string, projectId: string) {
+    if (!directory) {
+      return fail('chat_scope_unavailable');
     }
 
     const head = await directory.head(chatKey);
 
-    if (!head || head.id !== chatKey || head.archived || head.catalogProjectId !== session.projectId) {
+    if (!head || head.id !== chatKey || head.archived || head.catalogProjectId !== projectId) {
       return fail('chat_scope_unavailable');
     }
 
@@ -89,17 +83,40 @@ export function createDbChatAccess(sessions: Sessions) {
       repoKey: null,
     });
 
-    if (project !== session.projectId) {
+    if (project !== projectId) {
       return fail('chat_scope_unavailable');
     }
 
-    const { title, runId } = target(head);
+    return target(head);
+  }
+
+  /**
+   * Прежний маршрут без scope сохраняет чтение с надзором. Новое окно
+   * передаёт ограничение только по маршруту, где scope обязателен.
+   */
+  async function grant(id: string, input: Record<string, unknown>) {
+    const { chatKey, duration, generation, scope = 'read' } = input;
+    const session = sessions.get(id);
+
+    if (!session || !directory || session.generation !== generation) {
+      return fail('session_lost');
+    }
+
+    if (typeof chatKey !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/u.test(chatKey)
+      || (duration !== 'turn' && duration !== '15m' && duration !== 'session')
+      || (scope !== 'schema' && scope !== 'read')) {
+      return fail('invalid_grant');
+    }
+
+    const { title } = await verifyChat(chatKey, session.projectId);
+    const runId = directory.active(chatKey);
 
     if (duration === 'turn' && (!runId || input.runId !== runId)) {
       return fail('turn_lost');
     }
 
     return sessions.setChatAccess(id, generation, {
+      scope,
       chatKey,
       title,
       duration,
@@ -108,9 +125,36 @@ export function createDbChatAccess(sessions: Sessions) {
     });
   }
 
+  /**
+   * Сужение прав действует сразу и при недоступном списке чатов.
+   * Срок и исходный ход при переключении остаются серверными.
+   */
+  async function changeScope(id: string, input: Record<string, unknown>) {
+    const { chatKey, generation, scope } = input;
+    const session = sessions.get(id);
+    const access = session?.chatAccess;
+
+    if (!access || !session || session.generation !== generation || chatKey !== access.chatKey) {
+      return fail('session_lost');
+    }
+    if (scope !== 'schema' && scope !== 'read') {
+      return fail('invalid_grant');
+    }
+    if (scope === 'read') {
+      await verifyChat(chatKey, session.projectId);
+
+      if (access.duration === 'turn' && directory?.active(chatKey) !== access.runId) {
+        return fail('turn_lost');
+      }
+    }
+
+    return sessions.changeChatScope(id, generation, scope);
+  }
+
   return {
     targets,
     grant,
+    changeScope,
     endTurn: sessions.endTurn,
     attach(source: ChatDirectory) {
       directory = source;

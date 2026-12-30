@@ -10,11 +10,13 @@ ColumnLayout {
     required property var pane
     required property var names
     required property var record
+    property bool header: true
     signal close()
 
     RowLayout {
+        visible: details.header
         DeskButton {
-            objectName: "db-field-back"
+            objectName: details.header ? "db-field-back" : ""
             flatStyle: true
             symbol: "back"
             description: details.pane.labels.panelBack

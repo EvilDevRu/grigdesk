@@ -224,6 +224,96 @@ test('Проверка срока действует независимо от �
   assert.equal(sessions.get(session.id).agentAllowed, false);
 });
 
+test('Ограничение до схемы действует до разбора SQL и требует обоих решений для схемы', async (t) => {
+  const { grant, broker, review, calls } = await fixture(t, { engine: {
+    analyze: () => assert.fail('При доступе к схеме SQL не передаётся драйверу'),
+  } });
+
+  await assert.rejects(grant({ scope: 'write' }), { code: 'invalid_grant' });
+  await grant({ scope: 'schema' });
+  assert.equal((await broker.invoke(scope, input)).error, 'data_access_required');
+  assert.deepEqual(review.list(), []);
+  assert.deepEqual(calls, []);
+
+  const pending = broker.invoke(scope, { ...input, action: 'schema' });
+  const execute = await waitFor(() => review.list()[0]);
+
+  await review.answer(execute.pid, { allow: true, phase: 'execute' });
+
+  const release = await waitFor(() => review.list()[0]);
+
+  await review.answer(release.pid, {
+    allow: true,
+    phase: 'release',
+    fields: ['table'],
+  });
+  assert.deepEqual((await pending).rows, [{ table: 'orders' }]);
+});
+
+test('Смена объёма прав сохраняет срок и аннулирует открытую карточку передачи', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+
+  const { grant, broker, review, access, sessions, session } = await fixture(t);
+  const first = await grant({ duration: '15m', scope: 'read' });
+  const change = (generation, scope, chatKey = 'chat_a') => access.changeScope(session.id, {
+    chatKey,
+    generation,
+    scope,
+  });
+  const pending = broker.invoke(scope, input);
+
+  await setImmediate();
+  await review.answer(review.list()[0].pid, { allow: true, phase: 'execute' });
+  await setImmediate();
+
+  const [release] = review.list();
+
+  assert.equal(release.phase, 'release');
+  await assert.rejects(change(first.generation, 'schema', 'chat_b'), { code: 'session_lost' });
+  await assert.rejects(change(first.generation, 'other'), { code: 'invalid_grant' });
+  t.mock.timers.tick(100_000);
+
+  const second = await change(first.generation, 'schema');
+
+  assert.equal(second.chatAccess.scope, 'schema');
+  assert.equal((await pending).ok, false);
+  assert.equal((await review.answer(release.pid, {
+    phase: 'release',
+    allow: true,
+    fields: ['id'],
+  })).ok, false);
+  assert.deepEqual(review.list(), []);
+  await assert.rejects(change(first.generation, 'read'), { code: 'session_lost' });
+  assert.equal((await broker.invoke(scope, input)).error, 'data_access_required');
+
+  const third = await change(second.generation, 'read');
+
+  assert.equal(third.chatAccess.expiresAt, first.chatAccess.expiresAt);
+  t.mock.timers.tick(800_001);
+  assert.equal(sessions.get(session.id).agentAllowed, false);
+  await assert.rejects(change(third.generation, 'schema'), { code: 'session_lost' });
+});
+
+test('Переход к схеме во время исполнения блокирует запоздалый результат', async (t) => {
+  const task = Promise.withResolvers();
+  const state = await fixture(t, { engine: { execute: () => task.promise } });
+  const grant = await state.grant();
+  const pending = state.broker.invoke(scope, input);
+
+  await setImmediate();
+  await state.review.answer(state.review.list()[0].pid, { allow: true, phase: 'execute' });
+  await setImmediate();
+  await state.access.changeScope(grant.id, {
+    generation: grant.generation,
+    chatKey: scope.chatKey,
+    scope: 'schema',
+  });
+  task.resolve([{ id: 8 }]);
+  assert.equal((await pending).ok, false);
+  assert.deepEqual(state.review.list(), []);
+  assert.equal(state.sessions.get(grant.id).chatAccess.scope, 'schema');
+});
+
 test('PROD требует разрешения для чтения и отдельного выбора полей до передачи', async (t) => {
   const { grant, review, broker, calls } = await fixture(t);
 
@@ -359,6 +449,85 @@ test('Обрыв до ответа драйвера исключает выда�
   task.resolve([{ id: 7 }]);
   assert.equal((await pending).ok, false);
   assert.deepEqual(state.review.list(), []);
+});
+
+test('HTTP не расширяет доступ старого окна и требует scope по новому адресу', async (t) => {
+  const { session, sessions, access } = await fixture(t);
+  const app = Fastify();
+
+  t.after(() => app.close());
+  app.decorate('pluginEnabled', () => true);
+  app.addHook('onRequest', async (req) => {
+    req.authKind = req.headers.test;
+  });
+  await app.register(dbModule, { service: {
+    listSessions: sessions.list,
+    grantChatAccess: access.grant,
+    changeChatScope: access.changeScope,
+  } });
+
+  const base = '/api/db/sessions/' + session.id;
+  const headers = { test: 'session' };
+  const make = (method, payload, authorized = true) => app.inject({
+    method,
+    url: base + '/chat-permissions',
+    headers: authorized ? headers : {},
+    payload,
+  });
+  const start = {
+    generation: session.generation,
+    chatKey: scope.chatKey,
+    duration: '15m',
+  };
+  const first = { ...start, scope: 'schema' };
+
+  assert.equal((await make('PUT', first, false)).statusCode, 403);
+  assert.equal((await make('PUT', start)).statusCode, 400);
+  assert.equal((await make('PUT', { ...start, scope: 'write' })).statusCode, 400);
+  assert.equal((await make('PATCH', first)).statusCode, 409);
+  assert.equal(sessions.get(session.id).agentAllowed, false);
+
+  const grant = (await make('PUT', first)).json();
+  const next = {
+    generation: grant.generation,
+    chatKey: scope.chatKey,
+    scope: 'read',
+  };
+  const result = await app.inject({ url: '/api/db/sessions', headers });
+
+  assert.equal(result.json().scopedGrants, true);
+  assert.equal(result.json().sessions[0].chatAccess.scope, 'schema');
+  assert.equal((await make('PATCH', next, false)).statusCode, 403);
+  assert.equal((await make('PATCH', first)).statusCode, 409);
+  assert.equal((await app.inject({
+    method: 'PUT',
+    url: base + '/chat-access',
+    headers,
+    payload: { ...start, generation: grant.generation },
+  })).statusCode, 409);
+
+  const changed = await make('PATCH', { ...next, duration: 'session' });
+
+  assert.equal(changed.statusCode, 200);
+  assert.equal(changed.json().chatAccess.scope, 'read');
+  assert.equal(changed.json().chatAccess.expiresAt, grant.chatAccess.expiresAt);
+  assert.equal(changed.json().chatAccess.duration, '15m');
+  assert.equal((await make('PATCH', next)).statusCode, 409);
+});
+
+test('Для списка Redis в режиме схемы карточка предупреждает о передаче имён ключей', async (t) => {
+  const { grant, broker, review } = await fixture(t, { engine: {
+    capabilities: { browse: 'keys' },
+  } });
+
+  await grant({ scope: 'schema' });
+
+  const pending = broker.invoke(scope, { ...input, action: 'schema' });
+  const execute = await waitFor(() => review.list()[0]);
+
+  assert.match(review.get(execute.pid).query, /имена ключей.*SCAN/u);
+  await review.answer(execute.pid, { allow: false, phase: 'execute' });
+  assert.equal((await pending).ok, false);
 });
 
 test('HTTP допускает выдачу доступа и чтение предпросмотра только в сессии человека', async (t) => {

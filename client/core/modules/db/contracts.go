@@ -14,12 +14,21 @@ type Query struct {
 	ChatKey     string
 	RunID       string
 	Duration    string
+	Scope       string
 	Generation  int
 	Phase       string
 	Allow       bool
 	Fields      []string
 	Text        string
 	Browse      string
+	Where       string
+	Limit       int
+	Offset      int
+	Params      []*string
+	SourceID    string
+	Index       int
+	Field       string
+	Value       *string
 	Mode        string
 	URL         string
 	Version     string
@@ -41,10 +50,13 @@ type Profile struct {
 }
 
 type capabilities struct {
-	Schema      bool   `json:"schema"`
-	Browse      string `json:"browse"`
-	DefaultPort int    `json:"defaultPort"`
-	SSH         *bool  `json:"ssh,omitempty"`
+	Schema      bool     `json:"schema"`
+	Browse      string   `json:"browse"`
+	DefaultPort int      `json:"defaultPort"`
+	SSH         *bool    `json:"ssh,omitempty"`
+	Probe       bool     `json:"probe,omitempty"`
+	Metadata    []string `json:"metadata,omitempty"`
+	EditCell    bool     `json:"editCell,omitempty"`
 }
 
 type engine struct {
@@ -57,6 +69,7 @@ type engine struct {
 }
 
 type grant struct {
+	Scope     string `json:"scope,omitempty"`
 	ChatKey   string `json:"chatKey"`
 	Title     string `json:"title"`
 	Duration  string `json:"duration"`
@@ -124,26 +137,36 @@ type request struct {
 	Preview *grid    `json:"preview,omitempty"`
 }
 
+type editPlan struct {
+	Text   string    `json:"text"`
+	Params []*string `json:"params"`
+}
+
 // В QML нет произвольного JSON API. Формы не видят соединения драйверов,
 // секреты, внутренние записи очереди и полные метаданные установщика.
 type Reply struct {
-	Error       string     `json:"error,omitempty"`
-	Message     string     `json:"message,omitempty"`
-	ID          string     `json:"id,omitempty"`
-	Engines     []engine   `json:"engines,omitempty"`
-	Broken      []string   `json:"broken,omitempty"`
-	Profiles    []Profile  `json:"profiles,omitempty"`
-	Sessions    []session  `json:"sessions,omitempty"`
-	Targets     []target   `json:"targets,omitempty"`
-	Waiting     []question `json:"waiting,omitempty"`
-	Detail      *request   `json:"detail,omitempty"`
-	Connections []ssh      `json:"connections,omitempty"`
-	Tunnels     []ssh      `json:"tunnels,omitempty"`
-	Probe       *probe     `json:"probe,omitempty"`
-	Result      *grid      `json:"result,omitempty"`
-	Objects     []string   `json:"objects,omitempty"`
-	PreviewText string     `json:"previewText,omitempty"`
-	Job         *job       `json:"job,omitempty"`
-	State       string     `json:"state,omitempty"`
-	ReviewError string     `json:"reviewError,omitempty"`
+	ScopedGrants bool       `json:"scopedGrants,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	Message      string     `json:"message,omitempty"`
+	ID           string     `json:"id,omitempty"`
+	Engines      []engine   `json:"engines,omitempty"`
+	Broken       []string   `json:"broken,omitempty"`
+	Profiles     []Profile  `json:"profiles,omitempty"`
+	Sessions     []session  `json:"sessions,omitempty"`
+	Targets      []target   `json:"targets,omitempty"`
+	Waiting      []question `json:"waiting,omitempty"`
+	Detail       *request   `json:"detail,omitempty"`
+	Connections  []ssh      `json:"connections,omitempty"`
+	Tunnels      []ssh      `json:"tunnels,omitempty"`
+	Probe        *probe     `json:"probe,omitempty"`
+	Result       *grid      `json:"result,omitempty"`
+	Objects      []string   `json:"objects,omitempty"`
+	Views        []string   `json:"views,omitempty"`
+	Database     string     `json:"database,omitempty"`
+	ElapsedMs    int64      `json:"elapsedMs,omitempty"`
+	PreviewText  string     `json:"previewText,omitempty"`
+	Plan         *editPlan  `json:"plan,omitempty"`
+	Job          *job       `json:"job,omitempty"`
+	State        string     `json:"state,omitempty"`
+	ReviewError  string     `json:"reviewError,omitempty"`
 }

@@ -15,6 +15,9 @@ DbForm {
     readonly property var access: session?.chatAccess
     readonly property bool allowed: !!session?.agentAllowed
     readonly property bool eligible: !!session?.readOnlyActive && session.role === "read"
+    readonly property bool keys: pane.engine?.capabilities.browse === "keys"
+    readonly property bool dataAccess: !db.scopedGrants || (allowed ? access?.scope === "read" : reading)
+    property bool reading: false
     readonly property var target: pane.targets.find(item => item.chatKey === recipient)
     readonly property var durations: [
         {
@@ -42,6 +45,7 @@ DbForm {
      * оставляем явный выбор вместо выдачи прав первому в списке.
      */
     function suggest() {
+        reading = false
         const current = db.nav.desk.chatId
         recipient = pane.targets.some(t => t.chatKey === current) ? current
             : pane.targets.length === 1 ? pane.targets[0].chatKey : ""
@@ -100,6 +104,7 @@ DbForm {
             items: view.choices
             value: view.recipient
             onPicked: id => {
+                view.reading = false
                 view.recipient = id
                 view.duration = view.target?.runId ? "turn" : "15m"
             }
@@ -128,6 +133,27 @@ DbForm {
         }
     }
 
+    RowLayout {
+        visible: view.db.scopedGrants && view.eligible && !view.allowed
+        Layout.fillWidth: true
+        DeskToggle {
+            objectName: "db-permit-data"
+            label: view.labels.dbAllowRead
+            checked: view.reading
+            enabled: !!view.target
+            onClicked: view.reading = !checked
+        }
+        ColumnLayout {
+            spacing: Skin.space.xs
+            DbLabel {
+                text: view.labels.dbAllowRead
+            }
+            DbText {
+                font.pixelSize: Skin.text.caption
+                text: view.labels.dbReadHint
+            }
+        }
+    }
     Rectangle {
         Layout.fillWidth: true
         visible: !view.allowed || !!view.access
@@ -142,8 +168,8 @@ DbForm {
             spacing: Skin.space.row
             Repeater {
                 model: [
-                    [view.labels.dbSchema, view.labels.dbAsk],
-                    [view.labels.dbReading, view.labels.dbAsk],
+                    [view.keys ? view.labels.dbKeyAccess : view.labels.dbSchema, view.labels.dbAsk],
+                    [view.labels.dbReading, view.dataAccess ? view.labels.dbAsk : view.labels.dbNoData],
                     [view.labels.dbWriting, view.labels.dbDenied],
                     [view.labels.dbSshCommands, view.labels.dbSeparate]
                 ]
@@ -163,19 +189,21 @@ DbForm {
     }
     DbText {
         visible: !view.allowed || !!view.access
-        text: view.labels.dbGrantHint
+        text: view.keys ? view.labels.dbKeyGrantHint : view.labels.dbGrantHint
     }
     DeskButton {
         objectName: "db-grant"
         visible: !view.allowed && view.eligible
         Layout.fillWidth: true
         primary: true
-        enabled: !!view.target && !!view.duration && !view.db.watchError
-        text: view.labels.dbGrant
+        enabled: !!view.target && !!view.duration && !view.db.watchError && !view.db.changingAccess
+        text: view.dataAccess ? view.labels.dbGrant
+            : view.keys ? view.labels.dbAllowKeys : view.labels.dbGrantAction
         onClicked: view.db.send("grant", {
             id: view.session.id,
             generation: view.session.generation,
             chatKey: view.recipient,
+            scope: !view.db.scopedGrants ? "" : view.reading ? "read" : "schema",
             runId: view.target.runId,
             duration: view.duration
         })

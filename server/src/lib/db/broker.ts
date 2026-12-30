@@ -220,8 +220,13 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
       || !current.agentAllowed || !enabled('db') || scope.stillActive?.() === false) {
       return null;
     }
-    if (session.chatAccess && findSession(scope, input)?.id !== session.id) {
-      return null;
+    if (session.chatAccess) {
+      const grant = current.chatAccess as Payload | undefined;
+
+      if (findSession(scope, input)?.id !== session.id || !grant
+        || (input.action !== 'schema' && grant.scope !== 'read')) {
+        return null;
+      }
     }
 
     return current;
@@ -295,10 +300,11 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
         engine: String(session.engine || ''),
       }));
     }
-    if (!['schema', 'query'].includes(String(input.action))) {
+    if (input.action !== 'schema' && input.action !== 'query') {
       return { ok: false, error: 'invalid_action' };
     }
-    const text = input.action === 'schema' ? 'Просмотр схемы' : String(input.text || '');
+
+    let text = input.action === 'schema' ? 'Просмотр схемы' : String(input.text || '');
     if (text.length > MAX_QUERY_CHARS) {
       return deny(scope, { ...input, text: `${text.slice(0, 200)}…` }, 'query_too_long');
     }
@@ -324,6 +330,9 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
     if (scoped && (session.role !== 'read' || !session.readOnlyActive)) {
       return deny(scope, { ...input, text }, 'read_only_required', session, null, liveQuery);
     }
+    if (scoped && input.action === 'query' && (session.chatAccess as Payload).scope !== 'read') {
+      return deny(scope, input, 'data_access_required', session, null, liveQuery);
+    }
 
     if (scoped && input.params !== undefined && (!Array.isArray(input.params)
       || input.params.some((value) => typeof value !== 'string')
@@ -334,6 +343,12 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
     // Некоторые движки узнают класс команды только у самого сервера.
     // Для адресной сессии даже эта операция требует решения человека.
     const capabilities = engine.capabilities as Payload | undefined;
+
+    if (input.action === 'schema' && capabilities?.browse === 'keys') {
+      text = 'Показать имена ключей (SCAN)';
+      liveQuery.text = text;
+    }
+
     const deferred = scoped && input.action === 'query' && capabilities?.liveAnalysis === true;
     const analyze = engine.analyze as (text: string, handle?: unknown) => Promise<Payload>;
     let analysis: Payload | null = null;
