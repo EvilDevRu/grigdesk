@@ -147,21 +147,51 @@ def make_installer(work, bundle, version, identity):
     return image
 
 
-def attach_image(installer, mount):
-    """После создания и подписи macOS может кратковременно удерживать образ.
-    Повторяем только явный временный отказ до появления точки монтирования.
+def file_sha256(path):
+    """Установщики занимают сотни мегабайт. Читаем одинаковыми порциями
+    и исходный образ, и копию для подключения, и файл итогового отчёта.
     """
-    command = ["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer]
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def copy_image(installer, work, expected):
+    """При занятости файла создаём независимую копию в каталоге проверки.
+    Перед подключением сравниваем записанные на диск байты с подписанным DMG.
+    """
+    with tempfile.NamedTemporaryFile(dir=work, suffix=".dmg", delete=False) as dst:
+        with installer.open("rb") as src:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        dst.flush()
+        os.fsync(dst.fileno())
+        copy = Path(dst.name)
+    if file_sha256(copy) != expected:
+        raise ValueError("Копия DMG отличается от установщика")
+    return copy
+
+
+def attach_image(installer, mount):
+    """Повторяем только явный временный отказ до появления точки монтирования.
+    Каждый раз требуем от hdiutil проверки образа и подключения только для чтения.
+    """
+    command = ["hdiutil", "attach", "-verify", "-readonly", "-nobrowse", "-mountpoint", mount]
     busy = "hdiutil: attach failed - Resource temporarily unavailable"
-    for delay in (1, 2, 4, 8, 0):
-        result = subprocess.run(command, env={**os.environ, "LC_ALL": "C"},
+    expected = file_sha256(installer)
+    image = installer
+    for attempt, delay in enumerate((1, 2, 4, 8, 15, 30, 0)):
+        result = subprocess.run([*command, image], env={**os.environ, "LC_ALL": "C"},
                                 stderr=subprocess.PIPE, text=True, timeout=120)
         if result.stderr:
             print(result.stderr.rstrip(), file=sys.stderr)
         if result.returncode == 0:
-            return
+            return expected
         if not delay or result.stderr.strip() != busy or mount.is_mount():
             result.check_returncode()
+        if attempt in (0, 3):
+            image = copy_image(installer, mount.parent, expected)
         print(f"Образ занят, повтор подключения через {delay} с.", file=sys.stderr)
         time.sleep(delay)
 
@@ -186,7 +216,7 @@ def mac(work, qt, build, output, version, identity, rehearsal):
     mount = work / "mount"
     attached = False
     try:
-        attach_image(installer, mount)
+        checked = attach_image(installer, mount)
         attached = True
         program = mount / "Install GrigDesk.app/Contents/MacOS/Install"
         for mode in MODES:
@@ -196,6 +226,8 @@ def mac(work, qt, build, output, version, identity, rehearsal):
     finally:
         if attached or mount.is_mount():
             run("hdiutil", "detach", mount)
+    if file_sha256(installer) != checked:
+        raise ValueError("Установщик DMG изменился за время проверки")
     return installer
 
 
@@ -232,7 +264,7 @@ def main():
         report = {"version": version, "platform": target(), "commit": commit, "modes": MODES,
                   "signed": args.signed, "rehearsal": args.rehearsal,
                   "file": file.name, "bytes": file.stat().st_size,
-                  "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+                  "sha256": file_sha256(file)}
         (output / (file.name + ".json")).write_text(json.dumps(report, indent=2) + "\n")
 
 

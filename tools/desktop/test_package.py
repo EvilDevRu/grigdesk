@@ -129,22 +129,29 @@ class DesktopPackageTest(unittest.TestCase):
     @patch("package.time.sleep")
     @patch("package.subprocess.run")
     def test_attach_image_busy(self, execute, pause, messages):
-        """Временная занятость допускает новую попытку с тем же DMG.
+        """Временная занятость допускает новую попытку с побайтной копией DMG.
         Ошибку формата и постоянный отказ передаём вызывающему коду.
         """
         installer = self.root / "candidate.dmg"
+        image = b"signed" * 200000
+        installer.write_bytes(image)
         mount = self.root / "mount"
         busy = "hdiutil: attach failed - Resource temporarily unavailable\n"
         transient = subprocess.CompletedProcess("hdiutil", 1, stderr=busy)
         success = subprocess.CompletedProcess("hdiutil", 0, stderr="")
         execute.side_effect = [transient, success]
-        attach_image(installer, mount)
+        self.assertEqual(attach_image(installer, mount), sha256(image).hexdigest())
         self.assertEqual(execute.call_count, 2)
         pause.assert_called_once_with(1)
         self.assertIn(busy, messages.getvalue())
-        for invocation in execute.call_args_list:
-            self.assertEqual(invocation.args[0],
-                             ["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer])
+        first, retry = [invocation.args[0] for invocation in execute.call_args_list]
+        self.assertEqual(first[:-1], ["hdiutil", "attach", "-verify", "-readonly", "-nobrowse",
+                                      "-mountpoint", mount])
+        self.assertEqual(first[-1], installer)
+        self.assertEqual(retry[:-1], first[:-1])
+        self.assertFalse(retry[-1].samefile(installer))
+        self.assertEqual(retry[-1].parent, mount.parent)
+        self.assertEqual(retry[-1].read_bytes(), image)
         execute.reset_mock()
         pause.reset_mock()
         execute.side_effect = [subprocess.CompletedProcess("hdiutil", 1, stderr="no mountable file systems")]
@@ -153,11 +160,17 @@ class DesktopPackageTest(unittest.TestCase):
         self.assertEqual(execute.call_count, 1)
         pause.assert_not_called()
         execute.reset_mock()
-        execute.side_effect = [transient] * 5
+        execute.side_effect = [transient] * 7
         with self.assertRaises(subprocess.CalledProcessError):
             attach_image(installer, mount)
-        self.assertEqual(execute.call_count, 5)
-        self.assertEqual([invocation.args[0] for invocation in pause.call_args_list], [1, 2, 4, 8])
+        self.assertEqual(execute.call_count, 7)
+        self.assertEqual(len({call.args[0][-1] for call in execute.call_args_list}), 3)
+        self.assertEqual([invocation.args[0] for invocation in pause.call_args_list], [1, 2, 4, 8, 15, 30])
+        execute.reset_mock()
+        execute.side_effect = [transient, success]
+        with patch("package.shutil.copyfileobj"), self.assertRaisesRegex(ValueError, "Копия DMG"):
+            attach_image(installer, mount)
+        self.assertEqual(execute.call_count, 1)
 
     @patch("package.sys.stderr", new_callable=StringIO)
     @patch("package.time.sleep")
@@ -168,6 +181,7 @@ class DesktopPackageTest(unittest.TestCase):
         """
         busy = "hdiutil: attach failed - Resource temporarily unavailable"
         execute.return_value = subprocess.CompletedProcess("hdiutil", 1, stderr=busy)
+        (self.root / "candidate.dmg").write_bytes(b"image")
         with patch.object(Path, "is_mount", return_value=True):
             with self.assertRaises(subprocess.CalledProcessError):
                 attach_image(self.root / "candidate.dmg", self.root / "mount")
