@@ -126,6 +126,8 @@
   "pipePending": "Впереди",
   "pipeResult": "Результат",
   "pipeChanges": "Изменения",
+  "pipeFileList": "Список",
+  "pipeFileTree": "Дерево",
   "pipeJournal": "Журнал",
   "pipeRunners": "Исполнители",
   "pipeRunnerTab": "Исполнители, модели, усилие и скорость",

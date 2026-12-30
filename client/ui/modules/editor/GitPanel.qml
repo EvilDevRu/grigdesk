@@ -26,55 +26,17 @@ ColumnLayout {
 
     spacing: 0
 
-    /**
-     * Все изменившиеся строки лежат ниже нажатой папки. При замене
-     * модели сохраняем видимое место и ограничиваем его новой высотой.
-     */
-    function toggle(row) {
-        const offset = list.contentY - list.originY
-
-        row.section.toggle(row.path)
-        list.forceLayout()
-        list.contentY = list.originY + Math.min(offset, Math.max(0, list.contentHeight - list.height))
-    }
-
-    /**
-     * После смены модели ищем открытое сравнение по группе и полному пути.
-     * Свёрнутые вручную папки остаются закрытыми даже для выбранного файла.
-     */
-    function revealReview() {
-        const review = git.review
-
-        if (!review) {
-            return
-        }
-
-        const index = list.model.findIndex(row =>
-            row.group === review.group && row.file?.path === review.path)
-
-        if (index < 0) {
-            return
-        }
-
-        list.forceLayout()
-        // Пока дальняя строка не создана, ListView оценивает её положение
-        // по средней высоте. Уточняем границы после создания самой строки.
-        if (!list.itemAtIndex(index)) {
-            list.positionViewAtIndex(index, ListView.Center)
-        }
-
-        list.positionViewAtIndex(index, ListView.Contain)
-    }
-
     GitFileGroup {
         id: working
         group: "work"
+        heading: true
         files: panel.git.work
         tree: panel.tree
     }
     GitFileGroup {
         id: staged
         group: "staged"
+        heading: true
         files: panel.git.staged
         tree: panel.tree
     }
@@ -134,7 +96,10 @@ ColumnLayout {
             flatStyle: true
             onClicked: {
                 panel.session.desk.profile.gitTree = !panel.tree
-                panel.revealReview()
+                const review = panel.git.review
+                if (review) {
+                    list.revealFile(row => row.group === review.group && row.file.path === review.path)
+                }
             }
         }
         DeskButton {
@@ -198,7 +163,7 @@ ColumnLayout {
             font.weight: Skin.text.strong
         }
     }
-    ListView {
+    GitFileList {
         id: list
         visible: !panel.turn
         objectName: "editor-git-files"
@@ -206,7 +171,6 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.leftMargin: Skin.space.sm
         Layout.rightMargin: Skin.space.sm
-        clip: true
         model: {
             if (panel.log) {
                 if (panel.git.detail) {
@@ -219,7 +183,6 @@ ColumnLayout {
             }
             return working.rows.concat(staged.rows)
         }
-        ScrollBar.vertical: ScrollBar {}
         header: StateMessage {
             width: list.width
             height: list.count ? 0 : panel.inlineForm ? Skin.sizes.shortRow : list.height
@@ -261,7 +224,7 @@ ColumnLayout {
                     flatStyle: true
                     alignLeft: true
                     ink: Skin.colors.ink
-                    onClicked: panel.toggle(row.modelData)
+                    onClicked: list.toggle(row.modelData)
 
                     Row {
                         id: stats
@@ -295,7 +258,7 @@ ColumnLayout {
                     indent: row.indent
                     objectName: "editor-folder-" + entry.section.group + "-" + entry.path
                     mark: String(entry.count)
-                    onClicked: panel.toggle(entry)
+                    onClicked: list.toggle(entry)
                 }
             }
             Component {

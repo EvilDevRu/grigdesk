@@ -126,6 +126,8 @@
   "pipePending": "Pending",
   "pipeResult": "Result",
   "pipeChanges": "Changes",
+  "pipeFileList": "List",
+  "pipeFileTree": "Tree",
   "pipeJournal": "Log",
   "pipeRunners": "Runners",
   "pipeRunnerTab": "Runners, models, effort and speed",

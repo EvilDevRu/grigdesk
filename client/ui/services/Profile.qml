@@ -52,6 +52,7 @@ QtObject {
     property string overrideLanguage: ""
     property alias lastSection: store.lastSection
     property alias gitTree: store.gitTree
+    property alias pipelineTree: store.pipelineTree
     property alias resetDetails: store.resetDetails
     property alias composerExpanded: store.composerExpanded
 
@@ -62,6 +63,7 @@ QtObject {
         property string sizes: ""
         property string lastSection: ""
         property bool gitTree: false
+        property bool pipelineTree: false
         property bool resetDetails: false
         property bool composerExpanded: false
     }

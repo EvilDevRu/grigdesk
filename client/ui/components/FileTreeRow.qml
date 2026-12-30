@@ -1,17 +1,18 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import "../../components"
-import "../../services"
-import "../../theme"
+import "../services"
+import "../theme"
 
 ItemDelegate {
     id: item
     required property var entry
     property string mark: ""
     property bool chosen: false
+    property bool repository: false
     property real indent: Math.min(entry.depth * Skin.space.xl, width / 2)
     readonly property color ink: chosen ? Skin.colors.accent
+        : repository ? Skin.colors.ink
         : entry.dir ? Skin.colors.soft
         : mark === "M" ? Skin.colors.accents[1] : mark ? Skin.colors.ok : Skin.colors.soft
 
@@ -39,7 +40,7 @@ ItemDelegate {
         Glyph {
             visible: item.entry.dir
             Layout.preferredWidth: Skin.space.section
-            name: item.entry.open ? "opened" : "folder"
+            name: item.repository ? "repository" : item.entry.open ? "opened" : "folder"
             size: Skin.sizes.iconSmall
             ink: Skin.colors.muted
         }
@@ -49,7 +50,8 @@ ItemDelegate {
         }
         Caption {
             Layout.fillWidth: true
-            font.weight: item.chosen ? Skin.text.strong : Skin.text.regular
+            Layout.minimumWidth: 0
+            font.weight: item.chosen || item.repository ? Skin.text.strong : Skin.text.regular
             text: item.entry.name
             color: item.ink
         }

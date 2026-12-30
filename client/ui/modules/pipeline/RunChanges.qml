@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 ColumnLayout {
@@ -12,16 +13,14 @@ ColumnLayout {
     readonly property var labels: pane.labels
     readonly property var feed: pane.feed
     readonly property var diff: feed.diff
-    readonly property var files: diff?.files || []
-    readonly property var file: files.find(item => key(item) === pane.panel.selectedFile) || files[0]
-    readonly property string fileKey: file ? key(file) : ""
+    readonly property var group: pane.fileGroup
+    readonly property var files: group.files
+    readonly property var file: files.find(item => group.pathFor(item) === pane.panel.selectedFile)
+        || files[0]
+    readonly property string fileKey: file ? group.pathFor(file) : ""
     readonly property bool single: width < Skin.limits.pipelineResult
     property bool reading: !!pane.panel.selectedFile
     spacing: 0
-
-    function key(entry) {
-        return entry.repo + "/" + entry.path
-    }
 
     // Список файлов заменён сравнением только в узком окне.
     // На широком экране переход на уровень выше обрабатывает карточка.
@@ -59,29 +58,18 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.minimumHeight: 0
         spacing: 0
-        ListView {
-            id: paths
+        RunFiles {
+            pane: view.pane
+            selectedPath: view.fileKey
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
             Layout.fillWidth: view.single
-            Layout.preferredWidth: Math.min(view.width * 0.38, Skin.sizes.pipelineQueue)
-            Layout.margins: Skin.space.lg
-            visible: !view.single || !view.reading
-            model: view.files
-            clip: true
-            reuseItems: true
-            ScrollBar.vertical: ScrollBar {}
-            delegate: FileDelta {
-                required property var modelData
-                required property int index
-                objectName: "pipeline-file-" + index
-                entry: modelData
-                showRepo: true
-                selected: !!view.file && view.key(view.file) === view.key(entry)
-                width: paths.width
-                onClicked: {
-                    view.pane.panel.selectedFile = view.key(entry)
-                    view.reading = true
-                }
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: Math.min(view.width * 0.38, Skin.sizes.pipelineQueue) + 2 * Skin.space.lg
+            visible: !!view.file && (!view.single || !view.reading)
+            onPicked: path => {
+                view.pane.panel.selectedFile = path
+                view.reading = true
             }
         }
         Separator {
@@ -109,11 +97,19 @@ ColumnLayout {
                     onClicked: view.reading = false
                 }
                 Caption {
+                    objectName: "pipeline-diff-path"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     elide: Text.ElideMiddle
-                    text: [view.file?.oldPath, view.file?.path].filter(Boolean).join(" → ")
+                    text: (view.file?.repo ? view.file.repo + " / " : "")
+                        + [view.file?.oldPath, view.file?.path].filter(Boolean).join(" → ")
                     font.weight: Skin.text.strong
+                    ToolTip.visible: pathHover.hovered && truncated
+                    ToolTip.text: Format.tooltip(text)
+                    ToolTip.delay: Skin.motion.hint
+                    HoverHandler {
+                        id: pathHover
+                    }
                 }
                 DeskButton {
                     symbol: "up"

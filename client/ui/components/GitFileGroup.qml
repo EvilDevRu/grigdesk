@@ -3,14 +3,22 @@ import QtQuick
 QtObject {
     id: section
 
-    required property string group
     required property var files
     required property bool tree
+    property string group: ""
+    property bool heading: false
+    property bool byRepo: false
 
     property var folded: new Set()
-    readonly property var totals: group === "commits" ? null : countLines(files)
+    readonly property var totals: heading ? countLines(files) : null
     readonly property var root: tree ? buildTree(files) : directory(files)
     readonly property var rows: visibleRows()
+
+    // У конвейера несколько рабочих копий в одном снимке. Имя репозитория
+    // входит и в ключ файла, и в пути папок, но сама запись остаётся исходной.
+    function pathFor(file) {
+        return byRepo && file.repo ? file.repo + "/" + file.path : file.path
+    }
 
     /**
      * Считаем по полному снимку группы, чтобы сворачивание папок не меняло итог.
@@ -47,7 +55,7 @@ QtObject {
         const top = directory()
 
         for (const file of changes) {
-            const parts = file.path.split("/").slice(0, -1)
+            const parts = pathFor(file).split("/").slice(0, -1)
             let parent = top
 
             for (const name of parts) {
@@ -100,13 +108,13 @@ QtObject {
     }
 
     /**
-     * Пустой путь отвечает за заголовок всей группы. В истории свой
-     * заголовок уже показывает коммит или диапазон над списком.
+     * Пустой путь отвечает за заголовок всей группы в редакторе.
+     * У коммита и у конвейера своя шапка за пределами списка.
      */
     function visibleRows() {
         const result = []
 
-        if (group !== "commits") {
+        if (heading) {
             const open = !folded.has("")
 
             result.push({

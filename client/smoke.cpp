@@ -3469,6 +3469,7 @@ private slots:
 
     /**
      * Проверяем реальный путь от меню скорости до HTTP и квитанции.
+     * В опубликованном результате открываем сравнение двух репозиториев.
      * После завершения доступна история, а удаление ещё живого стенда
      * на время ожидания меняет контур именно его узла.
      */
@@ -3567,6 +3568,23 @@ private slots:
             "- Выгрузка большого отчёта\n- Пустая выборка\n- Повторная загрузка файла\n\n"
             "## Решение\n\nОтчёт доступен в разделе **Расходы**.");
         reads[base + "doc/ship"] = QJsonDocument(QJsonObject{{"text", report}}).toJson();
+        reads[base + "diff"] = R"({"repos":[
+            {"name":"backend","files":[
+                {"path":"app/Reports/ExpenseExport.php","add":2,"del":1,
+                    "oldContent":"<?php\n\nreturn [\n    'sum' => $sum,\n];\n",
+                    "newContent":"<?php\n\nreturn [\n    'sum' => format($sum),\n    'unit' => $unit,\n];\n"},
+                {"path":"app/Reports/Format.php","oldPath":"app/Format.php","add":8,"del":3},
+                {"path":"config/reports.php","add":1,"del":0},
+                {"path":"tests/ExpenseExportTest.php","add":12,"del":0},
+                {"path":"README.md","add":1,"del":0,"newContent":"# API\n"}
+            ]},
+            {"name":"frontend","files":[
+                {"path":"src/reports/ExportButton.tsx","add":6,"del":3},
+                {"path":"src/reports/formatAmount.ts","add":3,"del":1},
+                {"path":"tests/export.spec.ts","add":9,"del":0},
+                {"path":"README.md","add":2,"del":0,"newContent":"# Web\nExport\n"}
+            ]}
+        ]})";
         reads["/api/factory/runners"] = R"({"runners":["codex","claude"]})";
         auto settings = QJsonDocument::fromJson(R"({
             "schema":1, "revision":4, "catalogRevision":"current",
@@ -3583,6 +3601,7 @@ private slots:
 
         int saves = 0;
         int removals = 0;
+        int diffReads = 0;
         const auto save = [&](const QByteArray &request) {
             const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
             QVERIFY(request.startsWith("POST "));
@@ -3609,6 +3628,9 @@ private slots:
             ++saves;
         };
         fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (path == base + "diff") {
+                ++diffReads;
+            }
             if (path == base + "runner/options") {
                 return QJsonDocument(settings).toJson();
             }
@@ -3668,6 +3690,52 @@ private slots:
         click("pipeline-tab-result");
         QTRY_COMPARE(item("pipeline-report")->property("source").toString(), report);
         snapshot("pipeline-delivery");
+
+        click("section-row-0");
+        click("pipeline-tab-changes");
+        QTRY_VERIFY(item("pipeline-file-0") && item("pipeline-file-0")->isVisible());
+        auto *rows = item("pipeline-file-rows");
+        auto *lines = item("pipeline-lines");
+        QVERIFY(rows && lines);
+        QCOMPARE(rows->property("count").toInt(), 9);
+        QVERIFY(item("pipeline-file-list")->property("selected").toBool());
+        snapshot("pipeline-files-list");
+        click("pipeline-file-tree");
+        QTRY_COMPARE(rows->property("count").toInt(), 18);
+        QTRY_VERIFY(QSettings().value("client/pipelineTree").toBool());
+        QVERIFY(!QSettings().value("client/gitTree").toBool());
+        const auto first = "pipeline-file-backend/app/Reports/ExpenseExport.php";
+        const auto folder = "pipeline-folder-backend/app/Reports";
+        QTRY_VERIFY(item(first) && item(first)->property("selected").toBool());
+        QCOMPARE(item("pipeline-folder-backend")->property("mark").toString(), "5");
+        QCOMPARE(item(folder)->property("mark").toString(), "2");
+        QCOMPARE(lines->property("count").toInt(), 7);
+        snapshot("pipeline-files-tree", "pipeline-files");
+        click(folder);
+        QTRY_COMPARE(rows->property("count").toInt(), 16);
+        QCOMPARE(lines->property("count").toInt(), 7);
+        click("pipeline-file-backend/README.md");
+        QTRY_COMPARE(lines->property("count").toInt(), 1);
+        click("pipeline-file-frontend/README.md");
+        QTRY_COMPARE(lines->property("count").toInt(), 2);
+        click("pipeline-file-list");
+        QTRY_VERIFY(item("pipeline-file-8") && item("pipeline-file-8")->property("selected").toBool());
+        click("pipeline-file-tree");
+        QTRY_COMPARE(rows->property("count").toInt(), 16);
+        click(folder);
+        click(first);
+        window->resize(390, 844);
+        QTRY_VERIFY(item("pipeline-files-back")->isVisible());
+        click("pipeline-files-back");
+        QTRY_VERIFY(!lines->isVisible());
+        QTRY_VERIFY(item(first) && item(first)->isVisible());
+        snapshot("pipeline-files-phone");
+        click(first);
+        QTRY_VERIFY(lines->isVisible());
+        QCOMPARE(lines->property("count").toInt(), 7);
+        QCOMPARE(diffReads, 1);
+        window->resize(1680, 1050);
+        click("pipeline-tab-result");
         click("pipeline-more");
         click("pipeline-action-down");
         QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());

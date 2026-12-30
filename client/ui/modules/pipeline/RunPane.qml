@@ -15,6 +15,13 @@ ColumnLayout {
     readonly property var row: feed.owner
     readonly property var card: feed.card
     readonly property var node: feed.node
+    // Вкладки пересоздаются при переключении. Свёрнутые папки, как и
+    // выбранный файл, принадлежат всей карточке одной попытки.
+    readonly property GitFileGroup fileGroup: GitFileGroup {
+        files: runView.feed.diff?.files || []
+        tree: runView.feed.desk.profile.pipelineTree
+        byRepo: true
+    }
     readonly property var bodyView: body.item
     readonly property var dialog: heading.dialog.visible ? heading.dialog : bodyView?.dialog || null
     readonly property alias route: diagram
@@ -61,8 +68,8 @@ ColumnLayout {
         return false
     }
 
-    function file(name) {
-        panel.selectedFile = name
+    function file(entry) {
+        panel.selectedFile = fileGroup.pathFor(entry)
         feed.show("changes")
     }
 

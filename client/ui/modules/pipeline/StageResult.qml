@@ -177,7 +177,7 @@ RunScroll {
                             width: parent.width
                             entry: modelData
                             showRepo: page.multipleRepos
-                            onClicked: page.pane.file(entry.repo + "/" + entry.path)
+                            onClicked: page.pane.file(entry)
                         }
                     }
                 }
