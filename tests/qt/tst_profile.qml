@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtCore
 import QtTest
 import "../../client/ui/services" as Services
+import "../../client/ui/theme"
 
 TestCase {
     name: "Profile"
@@ -10,6 +11,15 @@ TestCase {
         id: profile
         storage.location: "file://" + StandardPaths.writableLocation(StandardPaths.AppConfigLocation)
             + "/profile-test.ini"
+    }
+
+    // Проверяем все платформы в том числе при прогоне Qt только на Linux.
+    function test_windowChromePlatforms() {
+        for (const platform of ["linux", "windows", "osx"]) {
+            verify(Skin.supportsWindowChrome(platform), platform)
+        }
+        verify(!Skin.supportsWindowChrome("android"))
+        compare(Skin.desktopWindowChrome, Skin.supportsWindowChrome(Qt.platform.os))
     }
 
     // Тихий период использует местные часы. Утром после ночного интервала

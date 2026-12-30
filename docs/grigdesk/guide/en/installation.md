@@ -288,8 +288,9 @@ Ctrl+Shift+V to review a single line before pasting. Press Enter separately to r
 
 Other tools on the right open alongside your chat when there is enough room.
 Select a tool again to close its panel. Drag the edge of the chat list or side panel
-to change its width. The app remembers each panel’s size. Double-click an edge to restore its default. On Linux, select Open in a
-separate window. Close the window to dock the same tool with its search intact.
+to change its width. The app remembers each panel’s size. Double-click an edge to restore its default.
+On Linux, Windows, and macOS, select **Open in a separate window**.
+Close the window to dock the same tool with its search intact.
 
 In [Board](tasks.md#board-in-grigdesk-qt), switch between List and Kanban and select sources and a role.
 Search by number, key, title, status, project or assignee.
@@ -398,11 +399,10 @@ model labels, previews and send shortcut. Under Side menus, select a side, use t
 to reorder buttons and the check marks to hide them. You can hide the Terminal button.
 Its position is fixed.
 
-On Linux, the window controls are part of the top bar. Drag an empty area of the bar
-to move the window or double-click it to maximize or restore the window.
+On Linux, Windows, and macOS, the window controls are part of the GrigDesk top bar by default.
+Drag an empty area of the bar to move the window, or double-click it to maximize or restore it.
 Drag an edge or corner to resize it. Closing a detached tool returns it to the main window.
-To restore the system title bar for both windows, go to Settings → Appearance → Behavior,
-turn on “Use system window frame” and select Apply.
+You can switch to the system window frame in [appearance settings](settings.md).
 
 Click the model below the input to change the model, permissions, speed and effort.
 The context button

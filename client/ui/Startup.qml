@@ -117,6 +117,7 @@ QtObject {
                 machines: startup.machines
                 labels: startup.welcomeLabels
                 wordmark: landing.wordmark
+                systemFrame: startup.profile.prefs.systemFrame
             }
         }
         // При выходе Qt закрывает и скрытое окно запуска. Пока есть рабочее окно,

@@ -738,6 +738,7 @@ private slots:
         QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
         QCOMPARE(window->title(), QStringLiteral("GrigDesk"));
         QVERIFY(item("startupMark") && item("startupMark")->isVisible());
+        QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
         QVERIFY(item("windowControls")->isVisible());
         QVERIFY(item("windowDrag")->isVisible());
         const auto *profile = engine.rootObjects().first()->property("profile").value<QObject *>();
@@ -750,6 +751,7 @@ private slots:
         click("pastePairing");
         QTRY_VERIFY(item("pairProblem")->isVisible());
         window->resize(320, 400);
+        QTRY_VERIFY(itemBounds("startupMark").right() <= itemBounds("windowControls").left());
         snapshot("pair-invalid");
 
         QGuiApplication::clipboard()->setText("GRIGDESK:PAIR:1:ATAAAAQBED5QAAICAMCAKBQHBAEQUCYMBUHA6EARCI"
@@ -2342,6 +2344,48 @@ private slots:
     }
 
     /**
+     * Без системного изменения размера захват продолжает следовать за курсором.
+     * Противоположный край остаётся на месте, в том числе при достижении минимума.
+     */
+    void resizeWithoutWindowManager() {
+        if (QGuiApplication::platformName() != "offscreen") {
+            QSKIP("Нужна платформа offscreen без системного изменения размера");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+
+        const auto edges = {Qt::Edges(Qt::LeftEdge), Qt::Edges(Qt::TopEdge), Qt::Edges(Qt::RightEdge),
+            Qt::Edges(Qt::BottomEdge), Qt::TopEdge | Qt::LeftEdge, Qt::TopEdge | Qt::RightEdge,
+            Qt::BottomEdge | Qt::LeftEdge, Qt::BottomEdge | Qt::RightEdge};
+        for (const auto edge : edges) {
+            const QRect start(100, 100, window->minimumWidth() + 50, window->minimumHeight() + 50);
+            window->setGeometry(start);
+            const auto name = QStringLiteral("windowEdge-%1").arg(int(edge));
+            QTRY_VERIFY(!itemBounds(name).isEmpty());
+            QTRY_COMPARE(item(name)->parentItem()->size(), QSizeF(start.size()));
+            const auto center = itemBounds(name).center().toPoint();
+            const auto global = window->mapToGlobal(center);
+            const int dx = edge.testFlag(Qt::LeftEdge) - edge.testFlag(Qt::RightEdge);
+            const int dy = edge.testFlag(Qt::TopEdge) - edge.testFlag(Qt::BottomEdge);
+
+            QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, center);
+            for (const int step : {15, 60}) {
+                const auto point = window->mapFromGlobal(global + QPoint(dx * step, dy * step));
+                const int sizeChange = qMin(step, 50);
+                QTest::mouseMove(window, point);
+                QCOMPARE(window->geometry(), start.adjusted(edge.testFlag(Qt::LeftEdge) * sizeChange,
+                    edge.testFlag(Qt::TopEdge) * sizeChange, -edge.testFlag(Qt::RightEdge) * sizeChange,
+                    -edge.testFlag(Qt::BottomEdge) * sizeChange));
+            }
+            const auto end = window->mapFromGlobal(global + QPoint(dx * 60, dy * 60));
+            QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+        }
+    }
+
+    /**
      * Проверяем доступность всех восьми захватов и крайние размеры с открытой перепиской.
      * Пустое место между кнопками должно работать так же, как системный заголовок.
      */
@@ -2697,6 +2741,14 @@ private slots:
             click("pref-systemFrame");
             click("applySettings");
             QTRY_VERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
+        }
+        if (ConnectionFixture::isolated()) {
+            QQmlApplicationEngine engine;
+            startup(engine);
+            QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
+            QVERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
+            QVERIFY(!item("windowControls")->isVisible());
+            QVERIFY(!item("windowDrag")->isVisible());
         }
         QQmlApplicationEngine engine;
         loadClient(engine, 0, "en", true, true);

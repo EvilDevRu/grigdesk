@@ -8,6 +8,7 @@ QtObject {
     property var appearance: options.defaults
     property real zoom: 1
     property bool touch: Qt.platform.os === "android"
+    readonly property bool desktopWindowChrome: supportsWindowChrome(Qt.platform.os)
     readonly property var hints: Qt.styleHints
     readonly property Colors colors: Colors {
         hints: skin.hints
@@ -28,4 +29,9 @@ QtObject {
     readonly property Radius radius: Radius { preset: skin.appearance.rounding }
     readonly property Motion motion: Motion { speed: skin.appearance.motion }
     readonly property Breakpoints limits: Breakpoints {}
+
+    // В Qt.platform.os настольная macOS обозначается как osx.
+    function supportsWindowChrome(platform) {
+        return ["linux", "windows", "osx"].includes(platform)
+    }
 }

@@ -60,7 +60,7 @@ QtObject {
             ["language", "prefLanguage", "choice", desk.profile.overrideLanguage ? "prefLangOverride" : ""],
             ["motion", "motion", "choice"],
             ["restoreSection", "prefRestore", "toggle", "prefRestoreHint"]
-        ].concat(Qt.platform.os === "linux" ? [["systemFrame", "systemFrame"]] : [])),
+        ].concat(Skin.desktopWindowChrome ? [["systemFrame", "systemFrame"]] : [])),
         group("sidebars", 0, "device", [
             ["rail", "projectRail"],
             ["leftOrder", "prefSideOrder", "order"],

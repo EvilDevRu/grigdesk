@@ -11,7 +11,7 @@ Item {
     required property real barHeight
     property string closeLabel: labels.close
 
-    readonly property bool integrated: Qt.platform.os === "linux" && !systemFrame
+    readonly property bool integrated: Skin.desktopWindowChrome && !systemFrame
     readonly property bool maximized: frame.visibility === Window.Maximized
     readonly property int buttonWidth: width / Skin.zoom < Skin.limits.windowButtons
         ? Skin.sizes.compactWindowButton : Skin.sizes.windowButton
@@ -130,12 +130,17 @@ Item {
             Qt.BottomEdge | Qt.LeftEdge, Qt.BottomEdge | Qt.RightEdge
         ] : []
         delegate: MouseArea {
+            id: edge
             required property int modelData
             readonly property bool horizontal: !!(modelData & (Qt.LeftEdge | Qt.RightEdge))
             readonly property bool vertical: !!(modelData & (Qt.TopEdge | Qt.BottomEdge))
             readonly property bool fromLeft: !!(modelData & Qt.LeftEdge)
             readonly property bool fromTop: !!(modelData & Qt.TopEdge)
             readonly property int thickness: horizontal && vertical ? chrome.corner : chrome.grip
+            property bool manualResize: false
+            property point pressPosition
+            property rect pressGeometry
+
             objectName: "windowEdge-" + modelData
             width: horizontal ? thickness : chrome.width - 2 * chrome.corner
             height: vertical ? thickness : chrome.height - 2 * chrome.corner
@@ -144,7 +149,38 @@ Item {
             cursorShape: !horizontal ? Qt.SizeVerCursor : !vertical ? Qt.SizeHorCursor
                 : fromLeft === fromTop ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
             acceptedButtons: Qt.LeftButton
-            onPressed: chrome.frame.startSystemResize(modelData)
+            onPressed: mouse => {
+                const frame = chrome.frame
+                edge.manualResize = !frame.startSystemResize(edge.modelData)
+                if (edge.manualResize) {
+                    edge.pressPosition = edge.mapToGlobal(mouse.x, mouse.y)
+                    edge.pressGeometry = Qt.rect(frame.x, frame.y, frame.width, frame.height)
+                }
+            }
+
+            // Cocoa не запускает системное изменение размера из клиентской области.
+            // Глобальные координаты не зависят от края, который движется вместе с указателем.
+            onPositionChanged: mouse => {
+                if (!edge.pressed || !edge.manualResize) {
+                    return
+                }
+
+                const frame = chrome.frame
+                const start = edge.pressGeometry
+                const cursor = edge.mapToGlobal(mouse.x, mouse.y)
+                const dx = cursor.x - edge.pressPosition.x
+                const dy = cursor.y - edge.pressPosition.y
+                const width = edge.horizontal ? Math.max(frame.minimumWidth,
+                    Math.min(frame.maximumWidth, Math.round(start.width + (edge.fromLeft ? -dx : dx))))
+                    : start.width
+                const height = edge.vertical ? Math.max(frame.minimumHeight,
+                    Math.min(frame.maximumHeight, Math.round(start.height + (edge.fromTop ? -dy : dy))))
+                    : start.height
+                const x = edge.fromLeft ? start.x + start.width - width : start.x
+                const y = edge.fromTop ? start.y + start.height - height : start.y
+
+                frame.setGeometry(x, y, width, height)
+            }
         }
     }
 }

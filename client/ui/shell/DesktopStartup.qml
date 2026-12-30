@@ -12,12 +12,13 @@ Item {
     required property Computers machines
     required property var labels
     required property url wordmark
+    required property bool systemFrame
 
     WindowChrome {
         frame: page.frame
         visible: integrated && !splash.visible
         labels: page.labels
-        systemFrame: false
+        systemFrame: page.systemFrame
         barHeight: Skin.sizes.bar
     }
     ColumnLayout {

@@ -31,6 +31,12 @@ Modes that require explicit selection are never inherited. Under Editor, set
 wrapping and indentation. Enable saving on focus loss and trimming trailing whitespace
 independently. Use Shortcuts to change the key combination for opening settings.
 
+On Linux, Windows, and macOS, the window controls are part of the GrigDesk top bar by default.
+Under Appearance → Behavior, turn on **Use system window frame** to switch to the system frame.
+The main window and any open detached tool show the selected frame immediately.
+Cancel restores the previous frame. Apply saves the choice on this device for all windows,
+including the startup window.
+
 Under Notifications, select events and send a test notification. When the window is
 inactive, the running client can report a completed turn, a question or permission request
 in a chat, or a database access request. Use **A chat needs your input** for questions
