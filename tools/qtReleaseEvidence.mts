@@ -7,13 +7,14 @@ import type { ReleaseEnvelope } from '../shared/runtime/installedUpdateContracts
 import { compareProductVersions } from '../shared/runtime/productReleaseVersion.ts';
 import { decodeReleaseChecks } from './releaseChecks.mts';
 import { isRehearsalRef } from './release-identity.mts';
+import { publishedLinuxVersion } from './stablePlatformRelease.mts';
 import type { InstallationModeProof } from './verifyInstallation.mts';
 import { requireGoSizeReduction, type SizeMeasures } from './verifyGoReleaseSize.mts';
 
 // Это последняя опубликованная установка Linux формата 2. Старый ELF уже содержит оба архива,
 // поэтому для любого режима предыдущая загрузка равна полному размеру установщика.
 export const publishedLinux = {
-  version: '0.2.0',
+  version: publishedLinuxVersion,
   commit: '557198eea9af1b42a69db2c439c023361a1db4ce',
   digest: '233cf3aa894fe237d93be63643547e42045d58ec1169bb59b175aaf20c733ec7',
   installerSha256: 'f125a35a7beeaa171738d85cb2b7dc611a4166bc03b07b31fa1c4dc7834a9474',

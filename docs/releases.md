@@ -84,8 +84,11 @@ Workflow `grigdesk-release.yml` запускается вручную. Отпр�
 в общей описи `qtTransition` и маршрут `official` для перехода с Linux 0.2.0.
 Оба DMG и установщик Windows проходят отдельную приёмку и не входят в шесть загрузок.
 
-Владельцу до первого stable dispatch нужно добавить `RELEASE_SIGNING_KEY`
-в GitHub Environment `platform-candidate`. До stable publish SSH-ключ
+Обе сборки Linux используют один `RELEASE_SIGNING_KEY` из секретов репозитория.
+Для ARM64 [workflow передаёт ключ по имени](grigdesk/server/release-workflow-validation.md#общий-стабильный-комплект-в-actions).
+Дублировать его в `platform-candidate` не требуется. Если в этом окружении задан
+одноимённый ключ, он имеет приоритет и должен соответствовать ключу Linux x64.
+До публикации стабильного выпуска SSH-ключ
 для записи переносится в `RELEASE_SITE_STABLE_KEY` окружения `release-site-stable` для `main`.
 После переноса владелец отзывает прежнее право записи из старых workflow
 и проверяет допуск только нового ключа на сайте. Dev использует отдельный ключ.

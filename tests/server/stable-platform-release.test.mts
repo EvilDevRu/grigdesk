@@ -5,8 +5,30 @@ import { qtTransitionFixture } from '../helpers/qtTransitionFixture.mts';
 import { assertStablePromotionProof } from '../../tools/promoteArtifact.mts';
 
 import {
-  collectStableAssetProof, stableAssetNames, stablePlatforms,
+  collectStableAssetProof, resolveStablePlatformRelease, stableAssetNames, stablePlatforms,
 } from '../../tools/stablePlatformRelease.mts';
+
+test('STABLE-PLAN: переход с Linux 0.2.0 требует новую версию до начала сборок', () => {
+  const input = {
+    platforms: [...stablePlatforms],
+    publish: false,
+    testMode: 'full',
+    reason: '',
+    validationRun: '',
+    attempt: '1',
+    runNumber: '42',
+    commit: 'a'.repeat(40),
+  };
+
+  for (const version of ['0.1.99', '0.2.0']) {
+    assert.throws(() => resolveStablePlatformRelease({ ...input, version }),
+      /stable_platform_upgrade_required.*0\.2\.0/u);
+  }
+
+  for (const version of ['0.2.1', '0.3.0', '1.0.0']) {
+    assert.equal(resolveStablePlatformRelease({ ...input, version }).current.version, version);
+  }
+});
 
 test('STABLE-ASSETS-ALL: все четыре части относятся к одному run и plan', () => {
   const identity = {
@@ -97,7 +119,6 @@ test('STABLE-ASSETS-COLLECT: шесть файлов появляются цел
   const { sha256, sha256File } = await import('../../shared/node/hash.ts');
   const { offlinePackageFiles, buildStableLinuxZip } = await import('../../tools/linuxOfflinePackage.mts');
   const { buildDeb } = await import('../../tools/buildDeb.mts');
-  const { resolveStablePlatformRelease } = await import('../../tools/stablePlatformRelease.mts');
   const { readStableReleasePlan } = await import('../../tools/stableReleasePlan.mts');
   const { collectStableAssets } = await import('../../tools/collectStableAssets.mts');
   const { androidManifest } = await import('../../tools/ci/androidNative.mts');

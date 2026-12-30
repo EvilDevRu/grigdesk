@@ -1,4 +1,9 @@
-import { buildReleaseIdentity, parseProductVersion } from '../shared/runtime/productReleaseVersion.ts';
+import { buildReleaseIdentity, compareProductVersions, parseProductVersion }
+  from '../shared/runtime/productReleaseVersion.ts';
+
+// С этой подписанной установки Linux начинается обязательный переход на Qt.
+// Его целевая версия проверяется и в плане, и после получения готового пакета.
+export const publishedLinuxVersion = '0.2.0';
 
 export const stablePlatforms = [
   'linux-x64', 'linux-arm64', 'android-arm64', 'android-x86_64',
@@ -36,6 +41,10 @@ export function resolveStablePlatformRelease(input: StablePlatformInput) {
 
   if (!number || number.dev !== null || !number.major && !number.minor && !number.patch) {
     throw new Error('stable_platform_version_invalid');
+  }
+
+  if (compareProductVersions(input.version, publishedLinuxVersion) <= 0) {
+    throw new Error(`stable_platform_upgrade_required: VERSION должен быть выше ${publishedLinuxVersion}`);
   }
 
   const { major, minor, patch } = number;
