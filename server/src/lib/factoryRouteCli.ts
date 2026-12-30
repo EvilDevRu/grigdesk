@@ -992,8 +992,10 @@ export function routeUnitState(task: string | number): Promise<'live' | 'exited'
       const state = stdout.trim();
       const rc = error?.code ?? 0;
 
+      // После --collect разные версии systemctl отвечают inactive или unknown.
+      // Один код 4 без состояния не подтверждает завершение процесса.
       if ((rc === 3 && (state === 'inactive' || state === 'failed'))
-        || (rc === 4 && state === 'unknown')) {
+        || (rc === 4 && (state === 'unknown' || state === 'inactive'))) {
         resolve('exited');
       } else if ((rc === 0 && (state === 'active' || state === 'reloading'))
         || (rc === 3 && ['activating', 'deactivating', 'maintenance', 'refreshing'].includes(state))) {
@@ -1060,6 +1062,37 @@ export async function readLogSince(
       .join('; ')
       .slice(-limit);
   } catch { return ''; }
+}
+
+/**
+ * При раннем отказе health движок ещё не открыл журнал этапа.
+ * Читаем только строку текущего запуска и не передаём клиенту вывод хука.
+ */
+export async function readStandCheckFailure(launch: {
+  logFile: string;
+  logOffset: number;
+}): Promise<RouteFailure | null> {
+  const last = await readLogSince(launch.logFile, launch.logOffset, {
+    lines: 1,
+    limit: 2000,
+  });
+  const match = /^factory: проверка стенда: .+ \(код ([1-9]\d{0,2})\)$/u.exec(last);
+
+  if (!match) {
+    return null;
+  }
+
+  if (last.startsWith('factory: проверка стенда: signal: ')) {
+    return {
+      error: 'resume_failed',
+      message: 'Проверка стенда прервалась. Проверьте состояние задачи перед продолжением.',
+    };
+  }
+
+  return {
+    error: 'stand_unavailable',
+    message: `Движок не прошёл проверку стенда (код ${match[1]}). Восстановите стенд и продолжите запуск.`,
+  };
 }
 
 /**

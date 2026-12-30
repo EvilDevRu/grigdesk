@@ -70,7 +70,7 @@ import {
   normalizeFactoryLaunchInputs,
 } from '../../lib/factoryLaunchContract.ts';
 import {
-  confirmRouteResume, logLength, readLogSince,
+  confirmRouteResume, logLength, readLogSince, readStandCheckFailure,
   runRouteEngine, runRouteDecision, ROUTE_DECISION_TIMEOUT_MS, spawnRouteEngine, routeUnitState,
   routeUnitExitCode,
   routeFailure, startRegistryIdentity, heldRegistryIdentity, stopRouteOrchestrator,
@@ -1215,10 +1215,15 @@ async function factoryModule(
           }
         }
 
-        const failure = routeFailure(confirmed.message);
+        const failure = routeFailure(confirmed.message)
+          ?? (confirmed.outcome === 'exited' ? await readStandCheckFailure(launch) : null);
 
         fastify.log.warn(
-          { task: id, outcome: confirmed.outcome, err: confirmed.message },
+          {
+            task: id,
+            outcome: confirmed.outcome,
+            err: failure?.message || confirmed.message,
+          },
           `route resume ${why} не поднялся — прогон стоит`,
         );
 

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { computeNodeStatuses } from '../../server/src/lib/factoryGraph.ts';
 import { readFactoryAttemptLedger } from '../../server/src/lib/factoryAttemptLedger.ts';
 import { prepareFactoryRouteLaunch } from '../../server/src/lib/factoryLaunch.ts';
+import { routeUnitState } from '../../server/src/lib/factoryRouteCli.ts';
 import {
   factoryRuntimeScope,
   readFactoryRuntimeAttempt,
@@ -160,7 +161,11 @@ async function fixture(t, { cursor = null } = {}) {
   const factoryBin = path.join(binDir, 'factory');
   await writeFile(factoryBin, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${callsLog}"\n`, { mode: 0o755 });
   await writeFile(path.join(binDir, 'systemd-run'), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
-  await writeFile(path.join(binDir, 'systemctl'), '#!/usr/bin/env bash\necho active\nexit 0\n', { mode: 0o755 });
+  // По умолчанию systemd-run сразу выходит без оркестратора. Живой юнит
+  // задаёт только сценарий, который публикует его состояние в реестре.
+  await writeFile(path.join(binDir, 'systemctl'), '#!/usr/bin/env bash\necho inactive\nexit 3\n', {
+    mode: 0o755,
+  });
   const oldPath = process.env.PATH;
   process.env.PATH = `${binDir}:${oldPath}`;
   t.after(() => { process.env.PATH = oldPath; });
@@ -439,10 +444,6 @@ test('/gate закрепляет source runtime legacy-попытки с нас�
   assert.equal(trusted.profile, 'demo');
   await assert.rejects(access(authority), { code: 'ENOENT' });
 
-  // Подставной движок фиксирует вызовы, но не поднимает оркестратор.
-  // Неактивный unit завершает подтверждение resume без ожидания настоящей службы.
-  await writeFile(path.join(fx.root, 'bin/systemctl'), '#!/usr/bin/env bash\necho inactive\nexit 3\n');
-
   const app = await server(t, fx);
   const response = await app.inject({
     method: 'POST',
@@ -570,15 +571,9 @@ test('/gate держит передачу хода от записи решен�
   const fx = await fixture(t, { cursor: { node: 'gate_accept', state: 'paused' } });
   const binDir = path.join(fx.root, 'bin');
 
-  // Юнит «вышел сразу»: подтверждение подъёма отвечает за 250 мс, а не за 26 секунд.
   await writeFile(
     path.join(binDir, 'systemd-run'),
     `#!/usr/bin/env bash\nprintf 'systemd-run %s\\n' "$*" >> "${fx.callsLog}"\nexit 0\n`,
-    { mode: 0o755 },
-  );
-  await writeFile(
-    path.join(binDir, 'systemctl'),
-    '#!/usr/bin/env bash\necho inactive\nexit 3\n',
     { mode: 0o755 },
   );
 
@@ -636,13 +631,61 @@ profile_stand_start() {
     `#!/usr/bin/env bash\nprintf 'systemd-run %s\\n' "$*" >> "${fx.callsLog}"\nexit 0\n`,
     { mode: 0o755 },
   );
-  // Юнит «вышел сразу»: подтверждение не ждёт полного окна, а сам запуск уже записан.
-  await writeFile(path.join(binDir, 'systemctl'), '#!/usr/bin/env bash\necho inactive\nexit 3\n', {
-    mode: 0o755,
-  });
 
   return { fx, flag };
 }
+
+test('/resume узнаёт удалённый юнит и отказ проверки стенда до первой записи этапа', async (t) => {
+  const fx = await fixture(t, { cursor: { node: 'ship', state: 'ready' } });
+  const systemctl = path.join(fx.root, 'bin/systemctl');
+  const launcher = path.join(fx.root, 'bin/systemd-run');
+  const log = path.join(fx.stateDir, 't7.launch.log');
+
+  await writeFile(systemctl, '#!/bin/sh\nexit 4\n');
+  assert.equal(await routeUnitState('7'), 'unknown', 'код без состояния не доказывает выход');
+  await writeFile(systemctl, '#!/bin/sh\necho inactive\nexit 4\n');
+  assert.equal(await routeUnitState('7'), 'exited');
+
+  const app = await server(t, fx);
+  const resume = () => app.inject({
+    method: 'POST',
+    url: '/api/tasks/7/resume',
+    payload: {},
+  });
+
+  await writeFile(launcher, `#!/bin/sh
+[ "$1" != --version ] || exit 0
+echo 'служебный вывод' >> '${log}'
+echo 'factory: проверка стенда: exit status 1 (код 1)' >> '${log}'
+`);
+
+  const failed = await resume();
+
+  assert.equal(failed.statusCode, 500, failed.body);
+  assert.equal(failed.json().error, 'stand_unavailable');
+  assert.match(failed.json().message, /проверку стенда/);
+  assert.doesNotMatch(failed.body, /служебный вывод/);
+
+  await writeFile(launcher, '#!/bin/sh\nexit 0\n');
+
+  const next = await resume();
+
+  assert.equal(next.statusCode, 500, next.body);
+  assert.equal(next.json().error, 'resume_failed');
+  assert.doesNotMatch(next.body, /стенда|служебный вывод/);
+
+  await writeFile(launcher, `#!/bin/sh
+[ "$1" != --version ] || exit 0
+echo 'factory: проверка стенда: signal: terminated (код 1)' >> '${log}'
+`);
+
+  const interrupted = await resume();
+
+  assert.equal(interrupted.statusCode, 500, interrupted.body);
+  assert.equal(interrupted.json().error, 'resume_failed');
+  assert.match(interrupted.json().message, /проверка стенда прервалась/i);
+  assert.doesNotMatch(interrupted.body, /Восстановите/);
+});
 
 test('/gate поднимает мёртвый стенд задачи до запуска движка', async (t) => {
   const { fx, flag } = await deadStandFixture(t, `touch "${path.join('$STATE_DIR', 'stand-7.up')}"`);
