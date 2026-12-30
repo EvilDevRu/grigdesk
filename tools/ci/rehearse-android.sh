@@ -14,7 +14,6 @@ JS
 sdk="${ANDROID_HOME:?}"
 work=$(mktemp -d "${RUNNER_TEMP:?}/android-rehearsal.XXXXXXXX")
 tools="$sdk/cmdline-tools/latest/bin"
-package=$(python3 -B -c 'from tools.qtAndroid.verify import PACKAGE; print(PACKAGE)')
 image='system-images;android-35;google_apis;x86_64'
 name="grigdesk-${GITHUB_RUN_ID:?}"
 apk=stable-native-verified/android-x86_64/grigdesk.apk
@@ -23,6 +22,19 @@ digest=$(jq -er '.parts[] | select(.platform == "android-x86_64") | .files[0].sh
 
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
 printf '%s  %s\n' "$digest" "$apk" | sha256sum --check
+
+# Как при нажатии на ярлык, передаём Android точный компонент из манифеста APK.
+# Запрос с одним пакетом требует категорию DEFAULT, которой нет у фильтра LAUNCHER.
+package=$(python3 -B -c 'from tools.qtAndroid.verify import PACKAGE; print(PACKAGE)')
+activity=$(python3 -B - "$apk" <<'PY'
+import sys
+from tools.qtAndroid.verify import match, run
+
+info = run("aapt2", "dump", "badging", sys.argv[1]).decode()
+print(match(r"^launchable-activity: name='([a-zA-Z][a-zA-Z0-9_.]*)'", info))
+PY
+)
+
 export ANDROID_AVD_HOME="$work/avd"
 mkdir "$ANDROID_AVD_HOME"
 
@@ -77,7 +89,7 @@ done
 android_device shell input keyevent KEYCODE_MENU
 android_device install "$apk"
 android_device shell am start -W -a android.intent.action.MAIN \
-  -c android.intent.category.LAUNCHER -p "$package" | tr -d '\r' | tee "$work/start"
+  -c android.intent.category.LAUNCHER -n "$package/$activity" | tr -d '\r' | tee "$work/start"
 grep -Fx 'Status: ok' "$work/start"
 
 # Ответ ActivityManager может прийти до загрузки QML. Проверяем тот же PID

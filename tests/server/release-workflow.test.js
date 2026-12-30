@@ -415,6 +415,12 @@ test('RW-APK-BOOT: чистый эмулятор получает провере
   assert.equal(steps[screen].with.path, 'android-launch.png');
   assert.equal(steps[screen].with['retention-days'], 3);
 
+  const script = await fs.readFile(path.join(repository, 'tools/ci/rehearse-android.sh'), 'utf8');
+
+  assert.match(script, /launchable-activity: name=/u);
+  assert.match(script, /android\.intent\.category\.LAUNCHER -n "\$package\/\$activity"/u);
+  assert.doesNotMatch(script, /android\.intent\.category\.LAUNCHER -p/u);
+
   for (const [runner, ref] of [
     ['github-hosted', 'refs/heads/main'],
     ['github-hosted', 'refs/heads/dev'],
