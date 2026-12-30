@@ -1263,11 +1263,18 @@ private slots:
         window->resize(390, 844);
         QTRY_VERIFY(item("editor-turn-4") && item("editor-turn-4")->isVisible());
 
+        // Сразу после resize лента ещё может иметь ширину настольного окна.
+        // Ждём новую область и позиционирование последней реплики до клика.
+        const QRectF screen(QPointF(), window->size());
+        QTRY_VERIFY(screen.contains(itemBounds("thread")));
+        QTRY_VERIFY(item("thread")->property("atYEnd").toBool());
         const QString path = "tests/Unit/DiscountTest.php";
 
         QVERIFY(item("message-4")->setProperty("changed", path));
         QCOMPARE(item("editor-turn-4")->property("text").toString(), "Open in editor · 1 file");
+        QTRY_VERIFY(itemBounds("thread").contains(itemBounds("editor-turn-4")));
         click("editor-turn-4");
+        QTRY_VERIFY(window->property("editing").toBool());
         QTRY_VERIFY(item("editor-diff") && item("editor-diff")->isVisible());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(item("editor-turn-files")->isVisible());
