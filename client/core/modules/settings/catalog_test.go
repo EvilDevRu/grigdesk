@@ -3,10 +3,14 @@
 package settings
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"grigdesk.local/tools/client/core/internal/testserver"
 )
 
 // Неопубликованные значения остаются только внутри Go. Меняем один ключ
@@ -264,6 +268,69 @@ func TestInstallationWarnings(t *testing.T) {
 	job := reply.Info.(*installStatus).Recent["agent"]
 	if !job.Warnings.Models || job.Terminal == nil || job.Terminal.Status != "needs_setup" {
 		t.Fatal(job)
+	}
+}
+
+// Скачивание и проверка зависимостей входят в подготовку даже при первом нажатии.
+// Длинный срок не должен затронуть подтверждение, опрос и другие настройки.
+func TestInstallationTimeout(t *testing.T) {
+	q := Query{Kind: "action", Resource: "installation", Action: "prepare"}
+	for _, target := range []string{"install", "update", "reinstall"} {
+		q.Target = target
+		if got := Timeout(q); got != 12*time.Minute {
+			t.Errorf("Подготовка %s получила срок %v", target, got)
+		}
+	}
+
+	for _, other := range []Query{
+		{Kind: "action", Resource: "installation", Target: "install", Action: "start"},
+		{Kind: "action", Resource: "installation", Target: "uninstall", Action: "prepare"},
+		{Kind: "action", Resource: "packages", Target: "install", Action: "prepare"},
+		{Kind: "read", Resource: "providers"},
+	} {
+		if got := Timeout(other); got != 45*time.Second {
+			t.Errorf("Срок изменился для %+v, получено %v", other, got)
+		}
+	}
+	if got := Timeout(Query{Kind: "read", Resource: "installation"}); got != 20*time.Second {
+		t.Errorf("Срок опроса установки изменился на %v", got)
+	}
+}
+
+// Истёкший срок подготовки не создаёт задание. При обрыве запроса запуска
+// прежнее правило требует проверить итог на сервере до следующего действия.
+func TestInstallationDeadline(t *testing.T) {
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("После истечения срока ушёл запрос %s", r.URL)
+	})
+	q := Query{
+		Kind:     "action",
+		Resource: "installation",
+		ID:       "sample",
+		Action:   "prepare",
+		Target:   "install",
+		Protocol: 2,
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	reply := Handle(ctx, port, q)
+	expect(t, reply, "prefAgentPrepareTimeout")
+	if reply.Unknown || reply.Info != nil {
+		t.Fatal("Потеря плана не означает потерю подтверждения запуска")
+	}
+
+	timeout := send("POST", "/api/providers/installations/v2/sample/install/prepare",
+		`{}`, `{"error":"npm_command_timeout"}`)
+	timeout.status = 409
+	expect(t, run(t, q, timeout), "prefAgentPrepareTimeout")
+
+	q.Action = "start"
+	q.Input = map[string]string{"token": "sample"}
+	reply = Handle(ctx, port, q)
+	expect(t, reply, "offline")
+	if !reply.Unknown {
+		t.Fatal("Состояние прерванного запуска неизвестно")
 	}
 }
 

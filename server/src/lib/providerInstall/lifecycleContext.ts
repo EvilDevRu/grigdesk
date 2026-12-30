@@ -57,6 +57,7 @@ export async function prepareLifecycleContext(input: {
   latest?: string;
   ttl: number;
   run?: PluginCommandRunner;
+  signal?: AbortSignal;
 }): Promise<LifecycleRecord> {
   const { adapter, operation } = input;
   const definition = structuredClone(adapter.externalCli?.(input.config, input.home) ?? null);
@@ -70,6 +71,7 @@ export async function prepareLifecycleContext(input: {
     env: input.env,
     cliName: definition.binName,
     scratch: input.scratch,
+    signal: input.signal,
   });
   const configuredBin = String(adapter.bin(input.config));
   const inventory = await discoverExternalCli({
@@ -141,6 +143,7 @@ export async function prepareLifecycleContext(input: {
     packageId: definition.packageId,
     scratch: input.scratch,
     roots: input.roots,
+    signal: input.signal,
   });
 
   let version: string | null = operation === 'reinstall' || operation === 'uninstall'
@@ -155,8 +158,12 @@ export async function prepareLifecycleContext(input: {
         cwd: input.home,
         env: resolved.runtime.env,
         timeoutMs: 30_000,
+        signal: input.signal,
       });
 
+    if (result.timedOut) {
+      throw new InstallEnvironmentError('npm_command_timeout', 'Истекло время проверки версии npm-пакета');
+    }
     if (result.code === 0) {
       version = npmViewString(result.stdout);
     }
@@ -165,6 +172,8 @@ export async function prepareLifecycleContext(input: {
   if (native && !installer) {
     throw new InstallEnvironmentError('unsupported_action', 'Установщик программы не объявлен');
   }
+
+  input.signal?.throwIfAborted();
 
   const prepared = native && installer ? await prepareNativeStrategy({
     operation,
@@ -176,6 +185,7 @@ export async function prepareLifecycleContext(input: {
     scratch: input.scratch,
     version,
     run: input.run,
+    signal: input.signal,
   }) : await prepareNpmStrategy({
     providerId: adapter.id,
     operation: missingBinding && selected?.source === 'npm' ? 'update' : operation,
@@ -187,7 +197,12 @@ export async function prepareLifecycleContext(input: {
     version,
     scratch: input.scratch,
     run: input.run,
+    signal: input.signal,
   });
+
+  // Отмена запроса действует только при подготовке. Подтверждённое задание
+  // получит собственный сигнал при запуске, включая повторную проверку плана.
+  delete prepared.input.signal;
 
   if (native) {
     const refreshed = await discoverExternalCli({

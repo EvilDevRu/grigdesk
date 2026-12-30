@@ -167,6 +167,25 @@ TestCase {
         compare(reader.sent.length, 0)
     }
 
+    // Истечение срока не разрешает запуск. Для повтора нужен новый план
+    // и отдельное подтверждение после получения ответа.
+    function test_prepareTimeout() {
+        flow.begin(card, "update")
+        reader.received({error: "prefAgentPrepareTimeout"})
+        compare(flow.problem, "prefAgentPrepareTimeout")
+        verify(!flow.busy && !flow.tracking)
+        flow.confirm()
+        compare(reader.sent.length, 1)
+
+        flow.dismiss()
+        flow.begin(card, "update")
+        compare(flow.problem, "")
+        compare(reader.sent.length, 2)
+        compare(reader.sent[1].action, "prepare")
+        reader.received({info: plan})
+        verify(flow.preview && !flow.tracking)
+    }
+
     // Старый протокол не содержит инвентаризации. При мгновенном
     // завершении обновляем каталог без запуска таймера ожидания.
     function test_immediate() {

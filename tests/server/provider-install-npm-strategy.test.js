@@ -222,6 +222,111 @@ test('npm отвергает неоднозначную или вложенну�
   await assert.rejects(prepareNpmStrategy(input), { code: 'installer_strategy_unverified' });
 });
 
+/**
+ * Первичная и повторная распаковка дают одинаковый граф. На вход проверки
+ * должны попасть обе версии зависимости и повторные копии по разным путям.
+ */
+async function graphFixture(t, respond) {
+  const files = {};
+
+  for (const [location, version] of [
+    ['dep', '1.0.0'],
+    ['other', '1.0.0'],
+    ['other/node_modules/dep', '2.0.0'],
+    ['third', '1.0.0'],
+    ['third/node_modules/dep', '1.0.0'],
+  ]) {
+    files[`node_modules/${location}/package.json`] = JSON.stringify({
+      name: path.basename(location),
+      version,
+    });
+  }
+
+  const stand = await fixture(t, 'install', { files });
+  const run = stand.input.run;
+  const batches = [];
+
+  stand.input.run = async (file, args, options) => {
+    if (args[0] === stand.input.runtime.npm) {
+      return run(file, args, options);
+    }
+
+    assert.equal(file, stand.input.runtime.node);
+    assert.equal(args[1], stand.input.runtime.npm);
+    assert.equal(options.cwd, stand.directory);
+    assert.equal(options.env, stand.input.runtime.env);
+    assert.equal(options.signal, stand.input.signal);
+    assert.equal(path.basename(args[2]), 'cache');
+    batches.push(JSON.parse(await fs.readFile(args[3], 'utf8')));
+
+    return respond();
+  };
+
+  return { ...stand, batches };
+}
+
+test('один процесс сверяет весь граф до повторной распаковки без запуска npm view на каждый узел',
+  async (t) => {
+    const hashes = ['YQ==', 'Yg==', 'Yw==', 'ZA==', 'ZQ==', 'Yg=='].map((value) => 'sha512-' + value);
+    const stand = await graphFixture(t, () => result(JSON.stringify(hashes)));
+    const { input, calls, batches } = stand;
+
+    input.signal = new AbortController().signal;
+
+    const prepared = await prepareNpmStrategy(input);
+
+    assert.equal(batches.length, 1);
+    assert.deepEqual(batches[0], prepared.graph.map(({ name, version }) => [name, version]));
+    assert.deepEqual(prepared.graph.map((entry) => entry.integrity), hashes);
+    assert.deepEqual(calls.map((args) => args[2]), ['install', 'install']);
+    assert.ok(calls.every((args) => args.includes('--ignore-scripts')));
+    assert.ok(calls[1].includes('--offline'));
+  });
+
+test('неполный или недостоверный ответ проверки запрещает подготовку без перехода на npm view',
+  async (t) => {
+    const valid = Array(6).fill('sha512-YQ==');
+
+    for (const reply of [
+      result('['),
+      result(JSON.stringify(valid.slice(1))),
+      result(JSON.stringify([...valid, 'sha512-YQ=='])),
+      result(JSON.stringify(valid.with(2, null))),
+      result(JSON.stringify(valid.with(3, ['sha512-YQ==']))),
+      result(JSON.stringify(valid.with(4, 'sha1-YQ=='))),
+      { ...result(JSON.stringify(valid)), code: 1 },
+      { ...result(JSON.stringify(valid)), stdoutTruncated: true },
+      {
+        ...result(),
+        code: 78,
+        aborted: true,
+      },
+      {
+        ...result(),
+        code: 78,
+        timedOut: true,
+      },
+    ]) {
+      const { input, calls } = await graphFixture(t, () => reply);
+
+      await assert.rejects(prepareNpmStrategy(input), {
+        code: /^(npm_graph_invalid|npm_command_failed|npm_command_timeout)$/u,
+      });
+      assert.deepEqual(calls.map((args) => args[2]), ['install']);
+    }
+  });
+
+test('нестандартная сборка npm без модулей проверки сохраняет прежнюю сверку из своего кэша',
+  async (t) => {
+    const { input, calls, batches } = await graphFixture(t, () => ({ ...result(), code: 78 }));
+    const prepared = await prepareNpmStrategy(input);
+    const queries = calls.filter((args) => args[2] === 'view');
+
+    assert.equal(batches.length, 1);
+    assert.equal(queries.length, prepared.graph.length);
+    assert.ok(queries.every((args) => args.includes('--offline') && args.includes(prepared.cache)));
+  });
+
 test('проверка обязательной SQLite не даёт подтвердить сломанную установку по версии', async (t) => {
   const { input } = await fixture(t, 'install');
   const run = input.run;

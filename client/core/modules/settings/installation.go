@@ -118,6 +118,9 @@ func install(ctx context.Context, port int, q Query) Reply {
 	}
 	raw, reason := exchange(ctx, port, "POST", path+"/"+q.Target+"/"+q.Action, body)
 	if reason != "" {
+		if q.Action == "prepare" && reason == "offline" && ctx.Err() == context.DeadlineExceeded {
+			return failure("prefAgentPrepareTimeout")
+		}
 		return mutationError(reason)
 	}
 

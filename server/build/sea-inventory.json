@@ -938,6 +938,15 @@
       "detail": "fork получает execPath вложенного Node и путь собранного helper."
     },
     {
+      "file": "server/src/lib/providerInstall/npmGraphIntegrity.mjs",
+      "construct": "create-require",
+      "target": "",
+      "count": 1,
+      "owner": "task-10",
+      "fate": "helper",
+      "detail": "Внешний Node загружает модули из выбранной установки npm для чтения её кэша."
+    },
+    {
       "file": "server/src/lib/runtimeBuildContext.ts",
       "construct": "exec-path",
       "target": "",
@@ -1593,6 +1602,14 @@
       "owner": "task-10",
       "fate": "helper",
       "detail": "Разбор git-blob префикса."
+    },
+    {
+      "path": "server/src/lib/providerInstall/npmGraphIntegrity.mjs",
+      "kind": "file",
+      "expect": "source",
+      "owner": "task-10",
+      "fate": "helper",
+      "detail": "Проверка графа внешнего npm в отдельном процессе."
     },
     {
       "path": "server/src/lib/media/ingestWorker.ts",

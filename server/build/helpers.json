@@ -120,6 +120,13 @@
       "description": "Разбор git-blob префикса для установки плагина из репозитория."
     },
     {
+      "id": "npm-graph-integrity",
+      "entry": "server/src/lib/providerInstall/npmGraphIntegrity.mjs",
+      "entryKind": "script",
+      "exports": [],
+      "description": "Чтение контрольных сумм зависимостей из кэша выбранного npm."
+    },
+    {
       "id": "media-ingest-worker",
       "entry": "server/src/lib/media/ingestWorker.ts",
       "entryKind": "main",

@@ -2844,6 +2844,7 @@
   "prefAgentChecking": "Проверяем версии…",
   "prefAgentLatest": "Доступна {version}",
   "prefAgentPreparing": "Готовим команду и список изменений…",
+  "prefAgentPrepareTimeout": "Время ожидания подготовки истекло. Операция не началась. Повторите попытку.",
   "prefAgentStarting": "Подготовка к запуску…",
   "prefAgentBackup": "Создание резервной копии…",
   "prefAgentDownloading": "Загрузка и установка…",

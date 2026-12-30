@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -116,6 +117,73 @@ test('HTTP prepare сохраняет собственную подробную 
       assert.equal(stand.mutations.length, 0);
     });
   }
+});
+
+test('закрытие HTTP во время подготовки прерывает npm и освобождает каталог до повтора',
+  { timeout: 20_000 }, async (t) => {
+    const client = new AbortController();
+    const finished = Promise.withResolvers();
+    let directory;
+
+    const stand = await fixture(t, {
+      // Соединение закрывается после чтения POST, пока npm ещё выполняется.
+      // Возвращаем прерванную команду только по сигналу со стороны сервера.
+      async inspection(target, signal) {
+        directory = path.dirname(target);
+        client.abort();
+        assert.ok(signal);
+        await once(signal, 'abort', { signal: AbortSignal.timeout(5_000) });
+
+        return { aborted: true, code: 1 };
+      },
+    });
+    const app = Fastify({ logger: false });
+    const prepare = stand.service.prepareLifecycle.bind(stand.service);
+
+    t.after(() => app.close());
+    stand.service.prepareLifecycle = (...args) => {
+      const task = prepare(...args);
+
+      finished.resolve(task);
+
+      return task;
+    };
+    registerProviderInstallations(app, stand.service);
+
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const url = '/api/providers/installations/v2/fixture/update/prepare';
+
+    await Promise.all([
+      assert.rejects(fetch(address + url, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json' },
+        signal: client.signal,
+      }), { name: 'AbortError' }),
+      assert.rejects(finished.promise, { code: 'npm_command_failed' }),
+    ]);
+
+    await assert.rejects(fs.stat(directory), { code: 'ENOENT' });
+    assert.equal(stand.mutations.length, 0);
+    assert.equal((await stand.service.currentLifecycle()).active, null);
+
+    const retry = await app.inject({
+      method: 'POST',
+      url,
+      payload: {},
+    });
+
+    assert.equal(retry.statusCode, 200, retry.body);
+    assert.ok(retry.json().token);
+    assert.equal(stand.mutations.length, 0);
+  });
+
+test('тайм-аут npm до подтверждения возвращает отдельную причину без запуска задания', async (t) => {
+  const stand = await fixture(t, { inspection: () => ({ timedOut: true, code: 1 }) });
+
+  await assert.rejects(stand.service.prepareLifecycle('fixture', 'update', 'owner'),
+    { code: 'npm_command_timeout' });
+  assert.equal(stand.mutations.length, 0);
 });
 
 /**
@@ -275,6 +343,13 @@ async function fixture(t, options = {}) {
       } else {
         const target = args[args.indexOf('--prefix') + 1];
 
+        if (path.basename(target) === 'inspection' && options.inspection) {
+          const inspect = options.inspection;
+
+          options.inspection = null;
+
+          return inspect(target, runOptions.signal);
+        }
         if (target === installedPrefix) {
           mutations.push(args);
           await gate;

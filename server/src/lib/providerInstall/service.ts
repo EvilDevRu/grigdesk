@@ -732,7 +732,7 @@ export class ProviderInstallService {
    * От клиента приходят только действие и identity найденной копии, никогда argv или paths.
    */
   async prepareLifecycle(id: string, operation: Exclude<ProviderLifecycleOperation, 'migrate'>,
-    scope: string, installationId?: string, tag?: string) {
+    scope: string, installationId?: string, tag?: string, signal?: AbortSignal) {
     await this.initialize();
     this.assertNotBlocked();
 
@@ -770,6 +770,7 @@ export class ProviderInstallService {
         latest: this.ports.latestOf(id),
         ttl: this.ports.preparationTtlMs ?? PREPARATION_TTL_MS,
         run: this.ports.runCommand,
+        signal,
       });
 
       for (const [token, previous] of this.lifecyclePreparations) {
@@ -779,8 +780,13 @@ export class ProviderInstallService {
         }
       }
 
-      if (this.lifecyclePreparations.size >= MAX_PREPARATIONS) {
+      // Получаем список до публикации плана. Если окно уже закрыто,
+      // не оставляем ни одноразового token, ни распакованного пакета.
+      const holders = await this.sessionHolders(id);
+
+      if (signal?.aborted || this.lifecyclePreparations.size >= MAX_PREPARATIONS) {
         await fs.rm(record.prepared.directory, { recursive: true, force: true });
+        signal?.throwIfAborted();
 
         throw new ProviderInstallError(429, 'too_many_preparations', 'Слишком много подготовленных операций');
       }
@@ -789,7 +795,7 @@ export class ProviderInstallService {
 
       // Живые сессии видно уже на подготовке: окно спрашивает подтверждение
       // закрытия до старта, а не после отказа exclusive по таймауту.
-      return { ...structuredClone(record.preview), holders: await this.sessionHolders(id) };
+      return { ...structuredClone(record.preview), holders };
     } catch (error) {
       throw this.lifecycleFailure(error);
     }

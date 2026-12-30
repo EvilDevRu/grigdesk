@@ -30,6 +30,13 @@ cache и identity старой копии. Неизвестный lifecycle-hook
 для registry tarball выполняются только install/uninstall-хуки,
 `prepare`/`prepublish` принадлежат публикации пакета.
 
+[Контрольные суммы графа](provider-install-npm.md) читаются из кэша текущей подготовки.
+Если до ответа на `prepare` v2 соединение закрывается, сервер отменяет команды
+проверки окружения и npm. При отказе или отмене временный каталог npm удаляется.
+Готовый план по умолчанию действует пять минут с момента его создания.
+Запуск по одноразовому токену получает собственный сигнал отмены и продолжает
+работать при закрытии окна.
+
 Точная npm-замена (`reinstall`) сохраняет выбранную версию и восстанавливает
 повреждённый package tree из собственного backup. Новая копия проверяется по
 физическому entry и `--version`. Права, `.claude`/`.codex`/`.kimi-code`,
@@ -62,8 +69,10 @@ runner сохраняет прежний поиск по PATH.
 
 ## Проверки
 
-- `tests/server/provider-install-npm-strategy.test.js` — exact repair, offline
-  rehearsal, изменение графа.
+- `tests/server/provider-install-npm-strategy.test.js` — проверка контрольных сумм,
+  восстановление точной версии, повторная распаковка без сети и изменение графа.
+- `tests/server/provider-lifecycle-service.test.js` — обрыв HTTP при подготовке,
+  очистка каталога, повтор и превышение времени команды npm.
 - `tests/server/provider-install-migration*.test.js` — preview, действия,
   общий блок, rollback и сервисный admission.
 - `tests/server/terminal-pty.test.js` — среда PTY и parity login shell.

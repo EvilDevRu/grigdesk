@@ -64,15 +64,31 @@ export function registerProviderInstallations(fastify: FastifyInstance,
         },
       },
     }, async (request, reply) => {
+      // Тело POST уже получено. До подтверждения обрыв ответа отменяет подготовку,
+      // а запущенное через отдельный start задание принадлежит сервису.
+      const controller = new AbortController();
+      const disconnect = () => controller.abort();
+
+      if (reply.raw.destroyed) {
+        return;
+      }
+
+      reply.raw.once('close', disconnect);
+
       try {
         return await service.prepareLifecycle(request.params.id, operation, authScopeOf(request),
-          request.body.installationId, request.body.tag);
+          request.body.installationId, request.body.tag, controller.signal);
       } catch (error) {
+        if (controller.signal.aborted) {
+          return;
+        }
         if (!(error instanceof ProviderInstallError)) {
           throw error;
         }
 
         return reply.code(error.statusCode).send({ error: error.code, message: error.message });
+      } finally {
+        reply.raw.off('close', disconnect);
       }
     });
 

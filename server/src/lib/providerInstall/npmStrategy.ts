@@ -5,7 +5,10 @@ import path from 'node:path';
 import type { ProviderLifecycleOperation } from '../../../../shared/chat/providerLifecycleContracts.ts';
 import type { ExternalCliInstallation } from './inventoryTypes.ts';
 import type { ExternalCliDefinition } from './inventoryTypes.ts';
-import { runCommand, type PluginCommandRunner, type CommandOwnership } from '../packageInstall/runCommand.ts';
+import {
+  runCommand, type PluginCommandRunner, type CommandOwnership, type PluginCommandResult,
+} from '../packageInstall/runCommand.ts';
+import { helperCommand } from '../runtimePaths.ts';
 import {
   InstallEnvironmentError, npmInstallArgs, npmNodeArguments, type ExternalInstallRuntime,
 } from './npmEnvironment.ts';
@@ -65,6 +68,21 @@ const NPM_SCRIPTED_INSTALL_TIMEOUT_MS = 25 * 60 * 1000;
  * Ошибки npm не публикуют stdout: registry и startup могут содержать приватные значения.
  * Наружу передаётся стабильная причина, подробные секреты не сохраняются даже в job tail.
  */
+function npmOutput(result: PluginCommandResult): string {
+  if (result.timedOut) {
+    throw new InstallEnvironmentError('npm_command_timeout', 'Истекло время выполнения команды npm');
+  }
+  if (result.code !== 0 || result.aborted || result.stdoutTruncated) {
+    throw new InstallEnvironmentError('npm_command_failed', 'Команда npm не завершилась успешно');
+  }
+
+  return result.stdout.trim();
+}
+
+/**
+ * Все вызовы используют выбранный пользовательский Node вместе с его npm.
+ * До старта отменой управляет запрос, после подтверждения — само задание.
+ */
 async function npm(input: Pick<NpmStrategyInput, 'runtime' | 'run' | 'signal'>, args: string[],
   env: NodeJS.ProcessEnv = input.runtime.env,
   ownership?: CommandOwnership, timeoutMs = NPM_TIMEOUT_MS): Promise<string> {
@@ -76,11 +94,7 @@ async function npm(input: Pick<NpmStrategyInput, 'runtime' | 'run' | 'signal'>, 
     ownership,
   });
 
-  if (result.code !== 0 || result.aborted || result.timedOut || result.stdoutTruncated) {
-    throw new InstallEnvironmentError('npm_command_failed', 'Команда npm не завершилась успешно');
-  }
-
-  return result.stdout.trim();
+  return npmOutput(result);
 }
 
 /**
@@ -149,16 +163,66 @@ export function npmViewString(output: string): string | null {
 }
 
 /**
+ * Один процесс читает метаданные всего графа. Список пар передаём файлом,
+ * чтобы длина командной строки не зависела от числа и имён пакетов.
+ */
+async function batchIntegrity(input: Pick<NpmStrategyInput, 'runtime' | 'run' | 'signal'>,
+  cache: string, graph: NpmGraphPackage[]): Promise<unknown[] | null> {
+  if (graph.length === 1) {
+    return null;
+  }
+
+  const { runtime, signal } = input;
+  const file = path.join(path.dirname(cache), 'npm-graph.json');
+  const { args } = helperCommand('npm-graph-integrity', [runtime.npm, cache, file]);
+  const pairs = graph.map(({ name, version }) => [name, version]);
+
+  await fs.writeFile(file, JSON.stringify(pairs), { mode: 0o600, flag: 'wx' });
+
+  const command = [...(runtime.npmNodeOptions ?? []), ...args];
+  const result = await (input.run ?? runCommand)(runtime.node, command, {
+    cwd: runtime.home,
+    env: runtime.env,
+    timeoutMs: NPM_TIMEOUT_MS,
+    signal,
+  });
+
+  await fs.unlink(file);
+
+  // Только отсутствие модулей в поставке npm допускает поштучное чтение.
+  if (result.code === 78 && !result.aborted && !result.timedOut && !result.stdoutTruncated) {
+    return null;
+  }
+
+  const output = npmOutput(result);
+  let values: unknown;
+
+  try {
+    values = JSON.parse(output);
+  } catch {
+    values = null;
+  }
+
+  if (!Array.isArray(values) || values.length !== graph.length) {
+    throw new InstallEnvironmentError('npm_graph_invalid', 'Не подтверждены контрольные суммы npm');
+  }
+
+  return values;
+}
+
+/**
  * Граф фиксирует integrity каждого разрешённого узла, включая optional/transitive пакеты.
  * Точный профиль закрепляет tarball; допуск новой версии по байтам закрепляет integrity в preview.
  */
 async function graphIdentity(input: Pick<NpmStrategyInput, 'runtime' | 'run' | 'signal'>,
   cache: string, graph: NpmGraphPackage[], requireExactRoot = false) {
   const result: PreparedNpmStrategy['graph'] = [];
+  const values = await batchIntegrity(input, cache, graph);
 
-  for (const entry of graph) {
-    const value = npmViewString(await npm(input, ['view', `${entry.name}@${entry.version}`, 'dist.integrity',
-      '--json', '--offline', '--cache', cache]));
+  for (const [index, entry] of graph.entries()) {
+    const value = values ? values[index] : npmViewString(await npm(input, [
+      'view', `${entry.name}@${entry.version}`, 'dist.integrity', '--json', '--offline', '--cache', cache,
+    ]));
 
     if (typeof value !== 'string' || !/^sha512-[A-Za-z0-9+/]+=*$/u.test(value)) {
       throw new InstallEnvironmentError('npm_graph_invalid', 'Не подтверждены байты npm-пакета');
@@ -231,6 +295,7 @@ async function prepareHeaders(input: NpmStrategyInput, directory: string,
     cwd: input.runtime.home,
     env: input.runtime.env,
     timeoutMs: 15_000,
+    signal: input.signal,
   });
   const parts = ['MAJOR', 'MINOR', 'PATCH'].map((key) =>
     new RegExp(`#define NODE_${key}_VERSION\\s+(\\d+)`, 'u').exec(version)?.[1]);
@@ -378,8 +443,26 @@ export async function prepareNpmStrategy(input: NpmStrategyInput): Promise<Prepa
   }
 
   await fs.mkdir(input.scratch, { recursive: true, mode: 0o700 });
+  input.signal?.throwIfAborted();
 
   const directory = await fs.mkdtemp(path.join(input.scratch, 'prepared-'));
+
+  try {
+    return await prepareNpmDirectory(input, directory, packageRoot, alias, Boolean(aliasStat));
+  } catch (error) {
+    await fs.rm(directory, { recursive: true, force: true });
+
+    throw error;
+  }
+}
+
+/**
+ * Только завершённая подготовка передаёт каталог владельцу плана.
+ * Проверки между этапами прекращают работу и при отмене вне процесса npm.
+ */
+async function prepareNpmDirectory(input: NpmStrategyInput, directory: string,
+  packageRoot: string, alias: string, hasAlias: boolean): Promise<PreparedNpmStrategy> {
+  const selected = input.selected;
   const cache = path.join(directory, 'cache');
   let graph: PreparedNpmStrategy['graph'] = [];
   let headers: string | null = null;
@@ -396,13 +479,14 @@ export async function prepareNpmStrategy(input: NpmStrategyInput): Promise<Prepa
     });
     const { inspected } = candidate;
 
+    input.signal?.throwIfAborted();
     graph = candidate.graph;
     headers = await prepareHeaders(input, directory, inspected);
     rehearsal = await rehearseNpmStrategy(input, cache, directory, graph);
   }
 
   const snapshots: Record<string, string> = {};
-  const aliasLink = aliasStat?.isSymbolicLink() ? await fs.readlink(alias).catch(() => null) : null;
+  const aliasLink = hasAlias ? await fs.readlink(alias).catch(() => null) : null;
 
   const files = [
     packageRoot,
@@ -416,6 +500,7 @@ export async function prepareNpmStrategy(input: NpmStrategyInput): Promise<Prepa
   ];
 
   for (const file of files) {
+    input.signal?.throwIfAborted();
     snapshots[file] = await treeSnapshot(file);
   }
 

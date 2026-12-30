@@ -2844,6 +2844,7 @@
   "prefAgentChecking": "Checking versions…",
   "prefAgentLatest": "Latest {version}",
   "prefAgentPreparing": "Preparing the command and list of changes…",
+  "prefAgentPrepareTimeout": "Preparation timed out. The operation did not start. Try again.",
   "prefAgentStarting": "Preparing to start…",
   "prefAgentBackup": "Creating a backup…",
   "prefAgentDownloading": "Downloading and installing…",

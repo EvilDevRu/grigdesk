@@ -116,8 +116,8 @@ immediately. Discarding the draft leaves these actions in effect.
 A yellow dot on an agent icon in the top bar indicates a new version. A dot on “+N”
 belongs to a hidden agent. Select the group of icons to open the
 [limits panel](usage-forecast.md#limits-in-grigdesk-qt). If the server permits an update,
-a small download arrow appears next to the agent's name. Select it to go straight to
-the confirmation for that agent.
+a small download arrow appears next to the agent's name. Select it to prepare
+the update for that agent.
 The circular arrow on the right checks only the quota.
 
 In Agents → Overview, select **Check for updates** to check versions.
@@ -131,8 +131,14 @@ offer **Update** here even without a dot. If you use an external copy of
 [Harness](deepseek.md), **Install** on this tab switches DeepSeek, GLM and Qwen
 to the shared npm package.
 
+Before an install, update or reinstall, the window waits up to 12 minutes for a plan.
+The server may download the package and check its dependencies during this time.
+Select **Cancel** to stop preparation. If preparation times out before you confirm,
+the operation has not started. Open it again to retry.
+
 Review the version, server command and warnings. Installation starts only after you
-confirm. You can cancel before it starts. Once it starts, select **Minimize** to keep
+confirm. If the connection drops after you confirm, check the Installation tab
+before trying again. Once it starts, select **Minimize** to keep
 working. Reopen progress from the top bar or check the result on the Installation tab.
 The dot disappears when the server confirms the installed version is current.
 This works even when quota auto-refresh is off.

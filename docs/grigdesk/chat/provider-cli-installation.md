@@ -16,9 +16,13 @@ Contained Kimi не предлагает обновление и сохраня�
 
 ## Подготовка, подтверждение и старт
 
-Новый клиент сначала вызывает авторизованный
-`POST /api/providers/:id/:operation/prepare` с пустым телом. Подготовка не запускает npm
-и не пишет shell: она выбирает внешний runtime, каталог установки, цель bin и точный текст
+Для [внешних CLI протокола v2](external-cli-lifecycle.md) используется
+`POST /api/providers/installations/v2/:id/:operation/prepare`. В этом протоколе
+при установке через npm сервер скачивает и проверяет пакет до подтверждения.
+
+В прежнем протоколе клиент вызывает авторизованный
+`POST /api/providers/:id/:operation/prepare` с пустым телом. Подготовка не устанавливает
+пакет и не пишет shell. Она выбирает внешний runtime, каталог установки, цель bin и точный текст
 будущих правок, затем возвращает `ProviderInstallPreparation` с непрозрачным token,
 `expiresAt`, командой с выбранным prefix, `prefix`, `shellChanges[{file, action, block}]`,
 `terminalSetup` и предупреждениями. ENV, argv и снимки целей остаются на сервере.

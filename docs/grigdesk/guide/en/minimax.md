@@ -10,7 +10,9 @@ Install `mcode` on the computer running the **GrigDesk server**. Chat only needs
 and a signed-in account. Docker is required for pipeline stages on macOS and Windows.
 
 1. Open **Settings → Executors → MiniMax Code**.
-2. On Linux, click **Install**. Automatic setup requires Bash, npm, Node.js with headers,
+2. On Linux, click **Install**. Wait for the [installation plan](settings.md#update-an-agent-in-grigdesk-qt),
+   check the version and confirm the installation. Checking dependencies may take several minutes.
+   Automatic setup requires Bash, npm, Node.js with headers,
    and access to the npm registry and `npmmirror.com`. GrigDesk checks SQLite with
    an in-memory database. If npm or Node.js is unavailable, click **Open in terminal**
    and run the official installer command shown.

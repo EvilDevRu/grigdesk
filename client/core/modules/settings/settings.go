@@ -45,9 +45,13 @@ func failure(reason string) Reply {
 	return Reply{Error: reason}
 }
 
-// Опрос каталога может потребовать отдельного подключения к каждому исполнителю.
-// Для обычной записи сохраняем ограничение даже при зависшем сервере.
+// До подтверждения сервер скачивает пакет (до десяти минут на команду npm),
+// проверяет зависимости и повторяет распаковку. Запуск и опрос имеют свои сроки.
 func Timeout(q Query) time.Duration {
+	if q.Kind == "action" && q.Resource == "installation" && q.Action == "prepare" &&
+		oneOf("install", "update", "reinstall")(q.Target) {
+		return 12 * time.Minute
+	}
 	if q.Resource == "providers" || q.Resource == "speech" || q.Kind == "action" {
 		return 45 * time.Second
 	}
@@ -120,6 +124,9 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 	if path == quotaLoginPath {
 		options.ErrorCodes["unavailable"] = "prefQuotaUnavailable"
 		options.ErrorCodes["unsupported"] = "prefQuotaUnavailable"
+	}
+	if strings.HasPrefix(path, "/api/providers/") && strings.HasSuffix(path, "/prepare") {
+		options.ErrorCodes["npm_command_timeout"] = "prefAgentPrepareTimeout"
 	}
 
 	if strings.HasPrefix(path, storagePath) {
