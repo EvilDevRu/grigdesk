@@ -50,6 +50,18 @@ To upgrade from Linux 0.2.0, choose a newer published release and keep your exis
 installation mode. Packages marked `rehearsal` use temporary signing keys and cannot
 upgrade this installation.
 
+Upgrading the `.deb` package with APT leaves the installation in your user profile unchanged.
+To migrate a local client and server from 0.2.0, install the new stable `.deb`, close the window
+and stop the server. Then run this command as your regular user, without `sudo`.
+
+```sh
+sh /usr/lib/grigdesk/grigdesk-install --mode local --source-dir /usr/lib/grigdesk --migrate-to-go
+```
+
+Before confirming, check the target version and the current versions of the client (`desktop`)
+and server (`server`). In `remote` or `server` mode, only the installed component appears.
+If you decline the switch, the existing installation stays in place.
+
 Run `grigdesk-ctl server update-status --json` to view the installed version and job.
 The `applied_not_started` state means that the new generation is selected and still
 needs to confirm startup. Open GrigDesk normally. Once Qt loads the interface,

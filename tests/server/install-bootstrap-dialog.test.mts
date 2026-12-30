@@ -160,6 +160,61 @@ test('DIALOG-CANCEL: явный отказ завершает код 0 без э
   await assert.rejects(fs.stat(box.record), { code: 'ENOENT' });
 });
 
+// Установщик 0.2.0 записывал оба пути в одну строку current.json.
+// До подтверждения перехода должны быть видны все установленные компоненты.
+for (const [mode, versions] of [
+  ['local', ['desktop 0.2.0', 'server 0.2.0']],
+  ['remote', ['desktop 0.2.0']],
+  ['server', ['server 0.2.0']],
+] as const) {
+  test(`DIALOG-MIGRATE-${mode}: версии компонентов до согласия на переход`, async (t) => {
+    const box = await dialogBox(t);
+    const root = path.join(box.temporary, 'program');
+    const pointer = canonicalJson({
+      format: 1,
+      installationId: '37c0e0af-1675-4ae3-85b3-ba042560ea15',
+      desktop: mode === 'server' ? null : 'generations/0.2.0/desktop',
+      server: mode === 'remote' ? null : 'generations/0.2.0/server',
+    }) + '\n';
+
+    await fs.mkdir(root, { mode: 0o700 });
+    await fs.writeFile(path.join(root, 'current.json'), pointer, { mode: 0o600 });
+
+    const session = startPty(t, {
+      argv: ['sh', path.join(box.temporary, 'script'), '--lang', 'en', '--mode', mode,
+        '--source-dir', box.files, '--root', root, '--migrate-to-go'],
+      env: dialogEnvironment(box),
+      cwd: box.temporary,
+    });
+
+    await session.wait(/Program folder/u, 8000);
+    session.write('\r');
+    await session.wait(/Data folder/u, 8000);
+    session.write('\r');
+    await session.wait(/Continue\?/u, 8000);
+    session.write('y\r');
+    await session.wait(/Confirm the one-way switch/u, 8000);
+
+    const shown = session.output().match(/^(?:desktop|server) \S+/gmu);
+
+    session.write(mode === 'local' ? 'y\r' : 'n\r');
+
+    const result = await session.done;
+
+    assert.equal(result.code, 0, session.output());
+    assert.deepEqual(shown, versions);
+
+    if (mode === 'local') {
+      const argv = (await fs.readFile(box.record, 'utf8')).split('\n');
+
+      assert.ok(argv.includes('--migrate-to-go'));
+      assert.equal(argv[argv.indexOf('--expected-current-sha') + 1], sha256(Buffer.from(pointer)));
+    } else {
+      await assert.rejects(fs.stat(box.record), { code: 'ENOENT' });
+    }
+  });
+}
+
 test('DIALOG-EOF: закрытие ввода даёт код 2 без эффектов', async (t) => {
   const box = await dialogBox(t);
   const session = startPty(t, {
