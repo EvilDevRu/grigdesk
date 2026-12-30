@@ -136,6 +136,112 @@ for (const language of ['ru', 'en'] as const) {
   });
 }
 
+// Проверяем повторный запуск с нестандартными папками и раздельным согласием
+// на удаление данных. До подтверждения helper не должен даже запускаться.
+for (const choice of ['cancel', 'typo', 'change', 'purge']) {
+  test(`DIALOG-MANAGE-${choice}: действия для установленной копии`, async (t) => {
+    const box = await dialogBox(t);
+    const root = path.join(box.temporary, 'installed');
+    const dataHome = path.join(box.temporary, 'server data');
+    const userData = path.join(box.temporary, 'user data');
+    const receipt = JSON.stringify({
+      mode: 'remote',
+      dataHome,
+      userData,
+    });
+
+    await fs.mkdir(root);
+    await fs.writeFile(path.join(root, 'installation.json'), receipt);
+
+    const session = startPty(t, {
+      argv: ['sh', path.join(box.temporary, 'script'), '--root', root,
+        '--lang', 'ru', '--source-dir', box.files],
+      env: dialogEnvironment(box),
+      cwd: box.temporary,
+    });
+
+    await session.wait(/Выберите действие/u, 8000);
+    assert.match(session.output(), /1\. Обновить[\s\S]+2\. Восстановить[\s\S]+3\. Изменить/u);
+    assert.match(session.output(), /4\. Удалить.*сохранить данные[\s\S]+5\. Удалить.*вместе с данными/u);
+
+    if (choice === 'cancel') {
+      session.write('\r');
+    } else {
+      if (choice === 'change') {
+        session.write('3\r');
+        await session.wait(/Режим:/u, 8000);
+        session.write('3\r');
+      } else {
+        session.write('5\r');
+      }
+
+      await session.wait(/Продолжить/u, 8000);
+      assert.match(session.output(), /Установленные компоненты: Remote/u);
+      assert.equal(session.output().includes(dataHome), choice === 'change');
+      assert.ok(session.output().includes(userData));
+      session.write('y\r');
+
+      if (choice !== 'change') {
+        await session.wait(/Введите DELETE/u, 8000);
+        session.write(choice === 'typo' ? 'delete\r' : 'DELETE\r');
+      }
+    }
+
+    assert.equal((await session.done).code, 0, session.output());
+
+    if (choice === 'cancel' || choice === 'typo') {
+      await assert.rejects(fs.stat(box.record), { code: 'ENOENT' });
+
+      return;
+    }
+
+    const argv = (await fs.readFile(box.record, 'utf8')).split('\n');
+
+    assert.equal(argv[argv.indexOf('--action') + 1], choice);
+    assert.equal(argv[argv.indexOf('--mode') + 1], choice === 'change' ? 'server' : 'remote');
+    assert.equal(argv[argv.indexOf('--expected-receipt-sha') + 1], sha256(Buffer.from(receipt)));
+    assert.equal(argv.includes('--confirm-purge'), choice === 'purge');
+  });
+}
+
+for (const consent of [false, true]) {
+  test(`DIALOG-READY: отказ от подготовленного пакета, согласие ${consent}`, async (t) => {
+    const box = await dialogBox(t);
+    const root = path.join(box.temporary, 'installed');
+    const job = JSON.stringify({ stage: 'ready', intent: null });
+    const receipt = {
+      mode: 'remote',
+      dataHome: path.join(box.temporary, 'data'),
+      userData: path.join(box.temporary, 'client'),
+    };
+
+    await fs.mkdir(path.join(root, 'update'), { recursive: true });
+    await fs.writeFile(path.join(root, 'installation.json'), JSON.stringify(receipt));
+    await fs.writeFile(path.join(root, 'update/job.json'), job);
+
+    const session = startPty(t, {
+      argv: ['sh', path.join(box.temporary, 'script'), '--root', root,
+        '--lang', 'ru', '--source-dir', box.files, '--action', 'uninstall'],
+      env: dialogEnvironment(box),
+      cwd: box.temporary,
+    });
+
+    await session.wait(/Продолжить/u, 8000);
+    session.write('y\r');
+    await session.wait(/Подготовлено обновление/u, 8000);
+    session.write(consent ? 'y\r' : '\r');
+    assert.equal((await session.done).code, 0, session.output());
+
+    if (consent) {
+      const argv = (await fs.readFile(box.record, 'utf8')).split('\n');
+
+      assert.equal(argv[argv.indexOf('--expected-ready-sha') + 1], sha256(Buffer.from(job)));
+    } else {
+      await assert.rejects(fs.stat(box.record), { code: 'ENOENT' });
+    }
+  });
+}
+
 test('DIALOG-CANCEL: явный отказ завершает код 0 без эффектов', async (t) => {
   const box = await dialogBox(t);
   const session = startPty(t, {

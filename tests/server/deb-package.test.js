@@ -200,6 +200,25 @@ test('DEB-BOOTSTRAP: первый запуск ставит, повтор зап
 
   assert.match(entry, /Terminal=true/u);
 
+  const manage = await fs.readFile(path.join(extract, 'usr/share/applications/grigdesk-manage.desktop'),
+    'utf8');
+
+  assert.match(manage, /Name\[ru\]=Обслуживание GrigDesk/u);
+  assert.match(manage, /Exec=\/usr\/bin\/grigdesk --manage/u);
+  assert.match(manage, /Terminal=true/u);
+  await execute(bootstrap, ['--manage', '--action', 'repair'], { env });
+  assert.equal(await fs.readFile(installerLog, 'utf8'),
+    'installer --action repair --source-dir /usr/lib/grigdesk\n');
+
+  await fs.writeFile(path.join(home, '.local/lib/grigdesk/installation.json'), '{}');
+
+  for (const missing of ['.local/lib/grigdesk/current.json', '.local/bin/grigdesk']) {
+    await fs.rm(path.join(home, missing));
+    await fs.rm(installerLog);
+    await execute(bootstrap, ['--unrelated'], { env });
+    assert.equal(await fs.readFile(installerLog, 'utf8'), 'installer --source-dir /usr/lib/grigdesk\n');
+  }
+
   const depends = await execute('dpkg-deb', ['--field', deb, 'Depends']);
 
   assert.match(depends.stdout, /curl/u);

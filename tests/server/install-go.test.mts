@@ -4,11 +4,12 @@ import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { createPrivateKey, createPublicKey, randomUUID, sign } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import type { TestContext } from 'node:test';
 
 import { canonicalJson } from '../../shared/lib/canonicalJson.ts';
@@ -18,6 +19,7 @@ import { completed } from '../cli/helpers/sandbox.mts';
 import { goCandidate } from '../helpers/goCandidate.mts';
 import { archiveBytes, installedRelease } from '../helpers/installedUpdateFixture.mjs';
 import { sha256 } from '../helpers/releaseV2Fixture.mjs';
+import { renderBootstrap } from '../../tools/installBootstrap.mts';
 
 const seed = Buffer.concat([
   Buffer.from('302e020100300506032b657004220420', 'hex'),
@@ -131,7 +133,8 @@ test('GI-INDEX: Node разбирает signed v3 и отказывает нес
  * Сохраняет точные подписанные metadata и архивы в приватной папке фикстуры.
  * Квитанция установщика позволяет испытывать повтор подготовки новой версии.
  */
-async function writeCandidate(directory: string, release: ReturnType<typeof signedV3>) {
+async function writeCandidate(directory: string, release: ReturnType<typeof signedV3>,
+  installer = '#!/bin/sh\n# Фикстура подписи установщика.\n') {
   for (const [url, bytes] of release.archives) {
     const name = new URL(url).pathname.split('/').at(-1)!;
 
@@ -140,7 +143,6 @@ async function writeCandidate(directory: string, release: ReturnType<typeof sign
 
   await writeFile(path.join(directory, 'release.json'), JSON.stringify(release.index));
 
-  const installer = '#!/bin/sh\n# Фикстура подписи установщика.\n';
   const digest = verifyReleaseEnvelope(release.index.latest, release.publicKeyPem);
   const proof = `GrigDesk installer v1\n${sha256(installer)}  grigdesk-install\n${digest}\n`;
 
@@ -201,6 +203,354 @@ async function installation(t: TestContext, variant = 'good', control?: Buffer) 
     })),
   };
 }
+
+/**
+ * Комплект с настоящими bootstrap и Go helper. Первичная установка использует
+ * нестандартные пути, а повтор получает только корень и действие.
+ */
+async function maintenanceBox(t: TestContext, mode = 'local') {
+  const box = await installation(t);
+  const { directory, paths } = box;
+  const helper = await readFile(goCandidate('grigdesk-maintenance'));
+  const packed = gzipSync(helper, { level: 1 });
+  const repository = path.resolve(import.meta.dirname, '../..');
+  const template = await readFile(path.join(repository, 'tools/installBootstrap.sh'), 'utf8');
+  const catalogs = path.join(repository, 'shared/i18n/assets/locales');
+  const messages = {
+    ru: JSON.parse(await readFile(path.join(catalogs, 'ru/installer.json'), 'utf8')),
+    en: JSON.parse(await readFile(path.join(catalogs, 'en/installer.json'), 'utf8')),
+  };
+
+  // Подпись закрепляет конкретные байты скрипта для обеих версий.
+  // Их различие проверяет именно установщик, запущенный через sh.
+  async function bundle(version: string) {
+    const candidate = signedV3('good', version);
+    const index = Buffer.from(JSON.stringify(candidate.index));
+    const { latest, channel } = candidate.index;
+    const script = renderBootstrap({
+      format: 1,
+      channel,
+      version,
+      origin: 'https://grigdesk.test',
+      manifestDigest: verifyReleaseEnvelope(latest, candidate.publicKeyPem),
+      indexSha256: sha256(index),
+      indexSize: index.length,
+      helperSha256: sha256(helper),
+      helperSize: helper.length,
+      compressedSha256: sha256(packed),
+      compressedSize: packed.length,
+      downloadBytes: {
+        local: packed.length,
+        remote: packed.length,
+        server: packed.length,
+      },
+    }, template, messages);
+
+    await writeFile(path.join(directory, 'grigdesk-maintenance.gz'), packed);
+    await writeCandidate(directory, candidate, script);
+    await writeFile(path.join(directory, channel + '.json'), index);
+  }
+
+  await bundle('0.2.0');
+
+  const installed = await box.run(mode);
+
+  assert.equal(installed.code, 0, installed.stderr);
+
+  const run = (action: string, extra: string[] = []) => completed(spawn('sh', [
+    path.join(directory, 'grigdesk-install'), '--yes', '--root', paths.root,
+    '--action', action, '--source-dir', directory, ...extra,
+  ], {
+    env: {
+      HOME: directory,
+      TMPDIR: directory,
+      PATH: '/usr/bin:/bin',
+      LANG: 'C.UTF-8',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }));
+
+  return {
+    ...box,
+    run,
+    bundle,
+    confirm: ['--confirm-purge', 'DELETE', '--data-home', paths.data, '--user-data', paths.user],
+  };
+}
+
+test('GI-MANAGE: восстановление файлов, смена всех режимов и удаление с сохранением', async (t) => {
+  const box = await maintenanceBox(t);
+  const { root, data, user, apps, bin, units } = box.paths;
+  const current = path.join(root, 'current.json');
+  const pointer = await readFile(current);
+  const launcher = path.join(bin, 'grigdesk');
+  const desktop = path.join(apps, 'grigdesk.desktop');
+  const service = path.join(units, 'grigdesk-server.service');
+  const enabled = path.join(units, 'default.target.wants/grigdesk-server.service');
+  const descriptor = path.join(box.directory, 'xdg/grigdesk/desktop/runtime.json');
+  const executable = path.join(root, 'generations/0.2.0/desktop/GrigDesk');
+  const original = await readFile(executable);
+
+  await writeFile(path.join(data, 'server-notes'), 'server');
+  await writeFile(path.join(user, 'client-notes'), 'client');
+  await rm(path.dirname(executable), { recursive: true });
+  await rm(launcher);
+
+  const repaired = await box.run('repair');
+
+  assert.equal(repaired.code, 0, repaired.stderr);
+  assert.deepEqual(await readFile(executable), original);
+  assert.deepEqual(await readFile(current), pointer);
+  assert.ok((await stat(launcher)).isFile());
+  await mkdir(path.join(units, 'default.target.wants'));
+  await symlink('../grigdesk-server.service', enabled);
+
+  for (const mode of ['remote', 'server', 'local']) {
+    const changed = await box.run('change', ['--mode', mode]);
+
+    assert.equal(changed.code, 0, changed.stderr);
+    assert.equal(await stat(service).then(() => true, () => false), mode !== 'remote');
+    assert.equal(await stat(desktop).then(() => true, () => false), mode !== 'server');
+    assert.equal(await stat(launcher).then(() => true, () => false), mode !== 'server');
+    assert.equal(await stat(descriptor).then(() => true, () => false), mode === 'local');
+    assert.equal(JSON.parse(await readFile(path.join(root, 'installation.json'), 'utf8')).mode, mode);
+  }
+
+  assert.deepEqual(await readFile(current), pointer);
+  await assert.rejects(stat(enabled), { code: 'ENOENT' });
+  await rm(path.join(box.directory, 'grigdesk-maintenance.gz'));
+
+  const removed = await box.run('uninstall');
+
+  assert.equal(removed.code, 0, removed.stderr);
+
+  for (const file of [root, launcher, desktop, service, descriptor, path.join(bin, 'grigdesk-ctl')]) {
+    await assert.rejects(stat(file), { code: 'ENOENT' });
+  }
+
+  assert.equal(await readFile(path.join(data, 'server-notes'), 'utf8'), 'server');
+  assert.equal(await readFile(path.join(user, 'client-notes'), 'utf8'), 'client');
+});
+
+test('GI-PURGE: только подтверждённые папки, без раскрытия вложенной ссылки', async (t) => {
+  const box = await maintenanceBox(t);
+  const { data, user, root } = box.paths;
+  const outside = path.join(box.directory, 'outside');
+
+  await writeFile(outside, 'keep');
+  await symlink(outside, path.join(user, 'link'));
+  await writeFile(path.join(data, 'sentinel'), 'data');
+
+  for (const flags of [[], box.confirm.slice(0, 2), [...box.confirm, '--data-home', box.directory]]) {
+    assert.notEqual((await box.run('purge', flags)).code, 0);
+    assert.equal(await readFile(path.join(data, 'sentinel'), 'utf8'), 'data');
+  }
+
+  const result = await box.run('purge', box.confirm);
+
+  assert.equal(result.code, 0, result.stderr);
+
+  for (const file of [root, data, user]) {
+    await assert.rejects(stat(file), { code: 'ENOENT' });
+  }
+
+  assert.equal(await readFile(outside, 'utf8'), 'keep');
+});
+
+test('GI-PROFILE: перенос профиля запрещает очистку и позволяет удалить только программу', async (t) => {
+  const box = await maintenanceBox(t);
+  const { root, user } = box.paths;
+  const moved = path.join(box.directory, 'moved-profile');
+
+  await writeFile(path.join(user, 'keep'), 'saved');
+  await rename(user, moved);
+  await symlink(moved, user);
+  assert.match((await box.run('purge', box.confirm)).stderr, /installation_profile_not_owned/u);
+  assert.ok((await stat(root)).isDirectory());
+
+  const kept = await box.run('uninstall');
+
+  assert.equal(kept.code, 0, kept.stderr);
+  await assert.rejects(stat(root), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(user, 'keep'), 'utf8'), 'saved');
+});
+
+test('GI-GUARD: подмена профиля, чужой ярлык и испорченный архив не трогают установку', async (t) => {
+  const box = await maintenanceBox(t);
+  const { root, data, bin, apps } = box.paths;
+  const old = await readFile(path.join(root, 'current.json'));
+  const desktop = path.join(apps, 'grigdesk.desktop');
+
+  await rename(data, data + '-old');
+  await mkdir(data, { mode: 0o700 });
+  await writeFile(path.join(data, 'other'), 'keep');
+  assert.match((await box.run('purge', box.confirm)).stderr, /installation_profile_not_owned/u);
+  await writeFile(path.join(box.directory, 'desktop.tar.gz'), 'invalid');
+  assert.match((await box.run('repair')).stderr, /release_artifact_size_mismatch/u);
+  await writeFile(desktop, 'foreign');
+  assert.match((await box.run('uninstall')).stderr, /installation_publish_conflict/u);
+  assert.equal(await readFile(desktop, 'utf8'), 'foreign');
+  assert.equal(await readFile(path.join(data, 'other'), 'utf8'), 'keep');
+  assert.deepEqual(await readFile(path.join(root, 'current.json')), old);
+  assert.ok((await stat(path.join(bin, 'grigdesk-ctl'))).isFile());
+});
+
+test('GI-BUSY: открытая программа, чужая папка и неверная регистрация блокируют удаление', async (t) => {
+  const box = await maintenanceBox(t, 'remote');
+  const { root, user, apps, bin, units } = box.paths;
+  const executable = path.join(root, 'generations/0.2.0/desktop/GrigDesk');
+
+  await rm(executable);
+  await cp('/bin/sleep', executable);
+
+  const active = spawn(executable, ['60'], { stdio: 'ignore' });
+
+  await once(active, 'spawn');
+
+  try {
+    assert.match((await box.run('uninstall')).stderr, /installation_busy/u);
+    assert.equal(active.exitCode, null);
+  } finally {
+    const stopped = once(active, 'close');
+
+    active.kill();
+    await stopped;
+  }
+
+  const other = path.join(root, 'update', randomUUID());
+
+  await mkdir(other);
+  await writeFile(path.join(other, 'keep'), 'external');
+  assert.match((await box.run('uninstall')).stderr, /installation_unmanaged_file/u);
+  assert.equal(await readFile(path.join(other, 'keep'), 'utf8'), 'external');
+  await rm(other, { recursive: true });
+
+  await rm(path.join(root, 'registration.json'));
+  assert.match((await box.run('uninstall')).stderr, /installation_registration_missing/u);
+
+  const result = await box.run('uninstall', [
+    '--bin-dir', bin, '--applications-dir', apps, '--unit-dir', units,
+  ]);
+
+  assert.equal(result.code, 0, result.stderr);
+  await assert.rejects(stat(root), { code: 'ENOENT' });
+  assert.ok((await stat(user)).isDirectory());
+});
+
+for (const mode of ['remote', 'server']) {
+  test(`GI-PROFILE: ${mode} очищает только данные своего компонента`, async (t) => {
+    const box = await maintenanceBox(t, mode);
+    const { data, user } = box.paths;
+    const owned = mode === 'server' ? data : user;
+    const other = mode === 'server' ? user : data;
+
+    await writeFile(path.join(owned, 'sentinel'), mode);
+    await mkdir(other, { recursive: true, mode: 0o700 });
+    await writeFile(path.join(other, 'keep'), 'external');
+
+    const result = await box.run('purge', box.confirm);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stdout.includes(owned));
+    assert.ok(!result.stdout.includes(other));
+    await assert.rejects(stat(owned), { code: 'ENOENT' });
+    assert.equal(await readFile(path.join(other, 'keep'), 'utf8'), 'external');
+  });
+
+  test(`GI-PROFILE: переход Local → ${mode} сохраняет папку отключённого компонента`, async (t) => {
+    const box = await maintenanceBox(t);
+    const { data, user } = box.paths;
+    const keep = mode === 'server' ? user : data;
+    const remove = mode === 'server' ? data : user;
+
+    await writeFile(path.join(keep, 'sentinel'), mode);
+
+    const changed = await box.run('change', ['--mode', mode]);
+
+    assert.equal(changed.code, 0, changed.stderr);
+
+    const result = await box.run('purge', box.confirm);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(!result.stdout.includes(keep));
+    assert.equal(await readFile(path.join(keep, 'sentinel'), 'utf8'), mode);
+    await assert.rejects(stat(remove), { code: 'ENOENT' });
+  });
+
+  test(`GI-UPDATE: ${mode} готовит свой компонент и показывает команду применения`, async (t) => {
+    const box = await maintenanceBox(t, mode);
+
+    await box.bundle('0.2.1');
+
+    const result = await box.run('update');
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, mode === 'remote'
+      ? /grigdesk --apply-update/u : /grigdesk-ctl server resume-update --restart/u);
+
+    const job = JSON.parse(await readFile(path.join(box.paths.root, 'update/job.json'), 'utf8'));
+
+    assert.equal(job.stage, 'ready');
+    assert.equal(job.scope, mode === 'remote' ? 'desktop' : 'server');
+  });
+}
+
+test('GI-UPDATE: обновление пары сохраняет рабочий выпуск до согласия и блокирует удаление', async (t) => {
+  const box = await maintenanceBox(t);
+  const { root } = box.paths;
+  const current = await readFile(path.join(root, 'current.json'));
+  const same = await box.run('update');
+
+  assert.equal(same.code, 0, same.stderr);
+  assert.match(same.stdout, /already installed/u);
+  await box.bundle('0.2.1');
+  assert.match((await box.run('repair')).stderr, /installation_matching_release_required/u);
+
+  const updated = await box.run('update');
+
+  assert.equal(updated.code, 0, updated.stderr);
+  assert.match(updated.stdout, /grigdesk --apply-update/u);
+  assert.equal(JSON.parse(await readFile(path.join(root, 'update/job.json'), 'utf8')).stage, 'ready');
+  assert.match((await box.run('uninstall')).stderr, /installation_busy/u);
+  assert.deepEqual(await readFile(path.join(root, 'current.json')), current);
+});
+
+test('GI-READY: отказаться можно только от неподтверждённого пакета с сохранением данных', async (t) => {
+  const box = await maintenanceBox(t, 'remote');
+  const { root, user } = box.paths;
+  const journal = path.join(root, 'update/job.json');
+  const discard = ['--discard-ready'];
+
+  await writeFile(path.join(user, 'sentinel'), 'saved');
+  assert.notEqual((await box.run('uninstall', discard)).code, 0);
+  await box.bundle('0.2.1');
+
+  const prepared = await box.run('update');
+
+  assert.equal(prepared.code, 0, prepared.stderr);
+
+  const bytes = await readFile(journal, 'utf8');
+  const job = JSON.parse(bytes);
+
+  assert.equal(job.stage, 'ready');
+  assert.match((await box.run('uninstall')).stderr, /installation_busy/u);
+  assert.notEqual((await box.run('purge', [...box.confirm, ...discard])).code, 0);
+  await writeFile(journal, JSON.stringify({
+    ...job,
+    intent: { nonce: randomUUID(), confirmedAt: new Date().toISOString() },
+  }));
+  assert.match((await box.run('uninstall', discard)).stderr, /installation_busy/u);
+  await writeFile(journal, JSON.stringify({ ...job, stage: 'applying' }));
+  assert.notEqual((await box.run('uninstall', discard)).code, 0);
+  assert.ok((await stat(root)).isDirectory());
+  await writeFile(journal, bytes);
+
+  const removed = await box.run('uninstall', discard);
+
+  assert.equal(removed.code, 0, removed.stderr);
+  await assert.rejects(stat(root), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(user, 'sentinel'), 'utf8'), 'saved');
+});
 
 for (const mode of ['local', 'server', 'remote']) {
   test(`GI-CLEAN: новый v3 корень ${mode} получает control и только нужные компоненты`, async (t) => {
@@ -690,4 +1040,15 @@ test('GI-LIVE: drain подтверждается ответом 202 и квит
   assert.equal(await readFile(path.join(data, 'sentinel'), 'utf8'), 'D');
   await execute(helper, ['ctl-runtime', 'server', 'stop'], { timeout: 6000, env });
   await assert.rejects(fetch(`http://127.0.0.1:${port}/api/health`));
+
+  // После штатного обновления остаются две описи, журналы и каталог задания.
+  // Удаление должно распознать все служебные файлы и сохранить данные сервера.
+  const receipt = await readFile(path.join(root, 'installation.json'));
+  const removed = await fixture.run('server', [
+    '--action', 'uninstall', '--expected-receipt-sha', sha256(receipt),
+  ]);
+
+  assert.equal(removed.code, 0, removed.stderr);
+  await assert.rejects(stat(root), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(data, 'sentinel'), 'utf8'), 'D');
 });

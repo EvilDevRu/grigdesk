@@ -249,6 +249,28 @@ func (layout *Layout) ReadPrivate(relative string) ([]byte, error) {
 
 // Current читает одну ревизию, не выбирая отдельные компоненты по PATH.
 func (layout *Layout) Current() (Pointer, error) {
+	pointer, err := layout.RecordedCurrent()
+	if err != nil {
+		return Pointer{}, err
+	}
+	if pointer.Control != nil {
+		if err := layout.verifyDirectory(*pointer.Control + "/bin"); err != nil {
+			return Pointer{}, err
+		}
+	}
+	for _, path := range []*string{pointer.Desktop, pointer.Server} {
+		if path != nil {
+			if err := layout.verifyDirectory(*path); err != nil {
+				return Pointer{}, err
+			}
+		}
+	}
+	return pointer, nil
+}
+
+// RecordedCurrent сверяет сам указатель с квитанцией, даже если компонент утрачен.
+// Только установщик может восстанавливать такое дерево. Для запуска нужен Current.
+func (layout *Layout) RecordedCurrent() (Pointer, error) {
 	data, err := layout.ReadPrivate("current.json")
 	if err != nil {
 		return Pointer{}, err
@@ -269,9 +291,6 @@ func (layout *Layout) Current() (Pointer, error) {
 		if len(parts) != 2 || parts[0] != "generations" || !ValidVersion(parts[1]) ||
 			CompareVersions(parts[1], pointer.Floor) < 0 {
 			return Pointer{}, errors.New("installation_pointer_invalid")
-		}
-		if err := layout.verifyDirectory(*pointer.Control + "/bin"); err != nil {
-			return Pointer{}, err
 		}
 	default:
 		return Pointer{}, errors.New("installation_pointer_invalid")
@@ -298,9 +317,6 @@ func (layout *Layout) Current() (Pointer, error) {
 			parts[2] != component.name || !component.required ||
 			pointer.Format == 2 && CompareVersions(parts[1], pointer.Floor) < 0 {
 			return Pointer{}, errors.New("installation_pointer_invalid")
-		}
-		if err := layout.verifyDirectory(*component.relative); err != nil {
-			return Pointer{}, err
 		}
 	}
 	return pointer, nil

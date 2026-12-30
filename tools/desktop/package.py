@@ -17,6 +17,38 @@ from verify import verify
 
 HERE = Path(__file__).resolve().parent
 MODES = ("local", "remote", "server")
+MAINTENANCE = ("update", "repair", "change", "uninstall", "purge")
+MESSAGES = (*MAINTENANCE, *MODES, "manage", "cancel", "install", "chooseMode", "installTitle",
+            "closeFirst", "purgeConfirm", "removed", "purged",
+            "removeConfirm", "failed", "busy", "unknownFiles", "unsafeProfile", "matchingRelease",
+            "modeChangeNotice", "nativePurge", "olderRelease",
+            "profileSettings", "removeButton", "notConfirmed", "partialPurge",
+            "selectOperation", "profileShared", "sameMode", "continueButton", "invalid", "integrity")
+
+
+def installer_texts():
+    """Оба нативных мастера получают переводы из тех же каталогов, что и Linux.
+    Отсутствие хотя бы одной надписи прерывает сборку до подписи пакета.
+    """
+    translations = {}
+    for language in ("ru", "en"):
+        source = ROOT / "shared/i18n/assets/locales" / language / "installer.json"
+        messages = json.loads(source.read_text(encoding="utf-8"))
+        translations[language] = {key: messages[key] for key in MESSAGES}
+    return translations
+
+
+def windows_messages(work):
+    """Включаем в секцию CustomMessages только однострочные подписи мастера.
+    Не даём переводу образовать новую секцию или директиву препроцессора.
+    """
+    lines = []
+    for language, messages in installer_texts().items():
+        for key, value in messages.items():
+            if not value or len(value.splitlines()) != 1 or "{#" in value:
+                raise ValueError(f"Недопустимый перевод {language}/{key}")
+            lines.append(f"{language}.gd_{key}={value}")
+    (work / "messages.isl").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
 
 
 def run(*args, **kwargs):
@@ -54,6 +86,29 @@ def sign_windows(file):
     run(tool, "verify", "/pa", file)
 
 
+def verify_windows_maintenance(installer, work):
+    """Испытываем последнее зарегистрированное приложение в папке сборки.
+    Посторонний файл и данные сохраняются даже после штатного удаления.
+    """
+    folder = work / "install server"
+    setup = [installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-", f"/DIR={folder}"]
+    entry = folder / "backend/server/desktop.cjs"
+    extra = folder / "user-file.txt"
+    extra.write_bytes(b"keep")
+    entry.unlink()
+    run(*setup, "/MANAGE=repair", "/TYPE=remote", timeout=180)
+    if not entry.is_file() or (folder / "client").exists():
+        raise ValueError("Восстановление изменило компоненты сервера")
+    run(*setup, "/MANAGE=update", timeout=180)
+    verify(folder, "server", work / "updated" / "data")
+    run(*setup, "/MANAGE=change", "/TYPE=remote", timeout=180)
+    verify(folder, "remote", work / "changed" / "data")
+    uninstaller, = folder.glob("unins???.exe")
+    run(uninstaller, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", timeout=180)
+    if (folder / "client").exists() or (folder / "backend").exists() or extra.read_bytes() != b"keep":
+        raise ValueError("Ошибка удаления программы по журналу Inno Setup")
+
+
 def windows(work, qt, build, output, version, signed):
     """Inno Setup собирает один EXE с тремя вариантами установки.
     Проверяем каждую комбинацию в собственной папке без запуска из меню.
@@ -70,6 +125,7 @@ def windows(work, qt, build, output, version, signed):
         sign_windows(library)
         sign_windows(exe)
     compiler = shutil.which("ISCC.exe") or "ISCC.exe"
+    windows_messages(work)
     run(compiler, "/Qp", f"/DStage={work}", f"/DOutput={output}", f"/DVersion={version}",
         HERE / "windows.iss")
     installer = output / f"GrigDesk-{version}-windows-x64-Setup.exe"
@@ -80,6 +136,7 @@ def windows(work, qt, build, output, version, signed):
         run(installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-",
             f"/DIR={folder}", f"/TYPE={mode}", timeout=180)
         verify(folder, mode, work / mode / "data")
+    verify_windows_maintenance(installer, work)
     return installer
 
 
@@ -118,9 +175,11 @@ def make_installer(work, bundle, version, identity):
     contents = image / "Install GrigDesk.app/Contents"
     resources = contents / "Resources"
     resources.mkdir(parents=True)
+    (resources / "installer.json").write_text(json.dumps(installer_texts()), encoding="utf-8")
     executable = contents / "MacOS/Install"
     executable.parent.mkdir()
-    run("xcrun", "swiftc", "-O", HERE / "install.swift", "-o", executable)
+    run("xcrun", "swiftc", "-O", "-parse-as-library", HERE / "maintenance.swift",
+        HERE / "install.swift", "-o", executable)
     write_plist(contents / "Info.plist", {
         "CFBundleExecutable": "Install", "CFBundleIdentifier": "com.grigdesk.install",
         "CFBundlePackageType": "APPL", "CFBundleName": "Install GrigDesk",
@@ -145,6 +204,10 @@ def mac(work, qt, build, output, version, identity):
     """Испытываем установщик именно с подключённого образа.
     Нотарификация подписанного DMG выполняется перед его проверкой.
     """
+    check = work / "test-maintenance"
+    run("xcrun", "swiftc", "-parse-as-library", HERE / "maintenance.swift",
+        HERE / "test_maintenance.swift", "-o", check)
+    run(check, timeout=60)
     bundle = prepare_mac_client(work, qt, build, identity)
     image = make_installer(work, bundle, version, identity)
     arch = "arm64" if target() == "darwin-arm64" else "x64"

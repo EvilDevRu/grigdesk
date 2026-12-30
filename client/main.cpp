@@ -98,6 +98,11 @@ int main(int argc, char **argv) {
         if (argc != 2) {
             parser.showHelp(2);
         }
+        // Клиент Remote проверит API выбранной машины через штатный профиль.
+        // Владельца установки и соответствие пути подтвердит ядро перед запросом.
+        const auto data = qEnvironmentVariable("GRIGDESK_DESKTOP_DATA_DIR");
+        auto dir = QDir(data).filePath("qt").toUtf8();
+        GrigdeskConfigure(dir.data(), 0, deviceVault);
         return GrigdeskApplyReady();
     }
 #endif

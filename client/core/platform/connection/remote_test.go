@@ -105,6 +105,8 @@ func (p *peer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/system/runtime-identity":
+		fmt.Fprint(w, `{"api":{"major":0,"minor":7}}`)
 	case "/api/factory/widget-summary":
 		if p.beforeSummary != nil {
 			p.beforeSummary()
@@ -407,6 +409,15 @@ func TestBackgroundSummary(t *testing.T) {
 	}
 
 	transport.Select(nil)
+	Configure(m.dir, 0, m.vault)
+	t.Cleanup(func() { Configure("", 0, nil) })
+	if _, failure := ReadServerIdentity(ctx, m.dir+"-other"); failure != "profilesUnavailable" {
+		t.Fatal("Путь к другому профилю принят для обновления")
+	}
+	identity, failure := ReadServerIdentity(ctx, m.dir)
+	if failure != "" || string(identity) != `{"api":{"major":0,"minor":7}}` || transport.Valid(-1) {
+		t.Fatal("Не прочитана версия API выбранного сервера", failure)
+	}
 	if _, failure := ReadSelected(ctx, m.dir, "", path, 4096); failure != "keyringUnavailable" {
 		t.Fatal(failure)
 	}
@@ -415,6 +426,9 @@ func TestBackgroundSummary(t *testing.T) {
 		t.Fatal("Фоновая сводка потребовала активации профиля", failure)
 	}
 	p.revoked.Store(true)
+	if data, failure := ReadServerIdentity(ctx, m.dir); len(data) != 0 || failure == "" {
+		t.Fatal("После отзыва устройства получена версия API")
+	}
 	if data, failure := ReadSelected(ctx, m.dir, sealed, path, 4096); len(data) != 0 || failure == "" {
 		t.Fatal("Сводка доступна после отзыва")
 	}

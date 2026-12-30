@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from backend import runtime, runtime_pin
+from package import MAINTENANCE, MODES, installer_texts, windows_messages
 from verify import check_manifest, verify
 
 
@@ -17,6 +18,20 @@ class DesktopPackageTest(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.backend = self.root / "backend"
         self.backend.mkdir()
+
+    def test_installer_actions(self):
+        """На обеих платформах и в обоих языках доступны все пять действий.
+        Сверяем локализованные строки после преобразования для Inno Setup.
+        """
+        translations = installer_texts()
+        windows_messages(self.root)
+        lines = (self.root / "messages.isl").read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(MAINTENANCE, ("update", "repair", "change", "uninstall", "purge"))
+        for language in ("ru", "en"):
+            table = translations[language]
+            for key in (*MAINTENANCE, *MODES, "purgeConfirm"):
+                self.assertIn(f"{language}.gd_{key}={table[key]}", lines)
+            self.assertIn("DELETE", table["purgeConfirm"])
 
     def test_runtime_requires_expected_archive(self):
         """Для всех трёх платформ используем общий номер и разные суммы.

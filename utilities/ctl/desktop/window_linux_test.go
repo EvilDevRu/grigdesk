@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -93,9 +94,45 @@ func TestWindowRegistration(t *testing.T) {
 	// Готовое задание другой установки или только окна не разрешает
 	// командой обновления пары остановить сервер.
 	save("update/job.json", map[string]string{"id": "task", "stage": "ready", "scope": "pair"})
-	if err := applyPair(t.Context(), layout); err == nil || err.Error() != "release_local_update_not_ready" {
+	err = applyReady(t.Context(), layout, nil)
+	if err == nil || err.Error() != "release_local_update_not_ready" {
 		t.Fatal("Удалённый профиль допустил применение пары", err)
 	}
+	save("update/job.json", map[string]string{"id": "task", "stage": "ready", "scope": "desktop"})
+	err = applyReady(t.Context(), layout, nil)
+	if err == nil || err.Error() != "release_remote_api_unavailable" {
+		t.Fatal("Готовое задание принято без проверки API", err)
+	}
+
+	// Фиксируем содержимое запроса до запуска рабочего процесса. Нарочно
+	// возвращаем пустой ответ, чтобы передача не завершилась без подтверждения.
+	const capture = "#!/bin/sh\ntest \"$*\" = \"control handoff --json\" || exit 1\ncat >request\n"
+	if err := os.WriteFile(root+"/update/maintenance", []byte(capture), 0700); err != nil {
+		t.Fatal(err)
+	}
+	save("update/maintenance.json", map[string]any{
+		"schema": 1, "installationId": id, "size": len(capture),
+		"sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(capture))),
+	})
+	api := func(_ context.Context, profile string) (uint64, uint64, error) {
+		if profile != home+"/profile/qt" {
+			t.Fatal("Запрошена другая машина", profile)
+		}
+		return 0, 7, nil
+	}
+	if err := applyReady(t.Context(), layout, api); err == nil || err.Error() != "release_handoff_invalid" {
+		t.Fatal("Ответ без подтверждения принят", err)
+	}
+	raw, err := os.ReadFile(root + "/request")
+	var request struct {
+		StopLocal *bool
+		RemoteAPI map[string]uint64
+	}
+	if err != nil || json.Unmarshal(raw, &request) != nil || request.StopLocal == nil || *request.StopLocal ||
+		len(request.RemoteAPI) != 2 || request.RemoteAPI["major"] != 0 || request.RemoteAPI["minor"] != 7 {
+		t.Fatal("Неверное разрешение обновления клиента", string(raw), err)
+	}
+
 	done := make(chan struct{})
 	close(done)
 	save("update/worker.json", map[string]string{"jobId": "task", "nonce": "previous", "state": "drained"})

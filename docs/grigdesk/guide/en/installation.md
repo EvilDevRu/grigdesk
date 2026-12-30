@@ -25,9 +25,8 @@ Both installers offer three modes.
   **GrigDesk Server.command** on macOS. Leave the terminal open while using the server.
 
 You do not need WSL, a Linux host or a separate installation of Node.js or npm.
-The default server data directory is `~/.grigdesk` in your home folder. Quit before
-updating manually. To switch modes on Windows, uninstall the previous application
-first and keep your data folder.
+The default server data directory is `~/.grigdesk` in your home folder.
+To switch modes, reopen the installer and select **Change components**.
 
 ## Before you begin on Linux
 
@@ -82,6 +81,46 @@ dependencies before disconnecting.
   Open GrigDesk from the applications menu as your regular user. The first launch
   installs the application in your profile. The dev channel network .deb requires
   internet access. Removing the system package preserves your user installation and data.
+
+## How to change or remove an installation
+
+Finish active tasks, close GrigDesk and stop the local server for this installation.
+[Back up your data](data-and-backups.md) outside the application folders.
+Run the installer as the user who installed GrigDesk.
+
+- On Windows, open the GrigDesk setup executable and keep the original program folder.
+  On macOS, open **Install GrigDesk** from the DMG.
+- On Linux, run `sh ./grigdesk-install`. Add `--root /absolute/path` for a custom
+  location. For an extracted ZIP, add `--source-dir "$PWD"`.
+  For a .deb installation, open **Manage GrigDesk** in the applications menu
+  or run `/usr/bin/grigdesk --manage` without sudo.
+
+When the installer finds the application, select an action.
+
+1. **Update GrigDesk** keeps the current components. Use the installer for the new release.
+   On Linux, [finish the update](updates.md) with a separate command.
+2. **Repair installation** restores program files from the same release.
+3. **Change components** lets you select Local, Remote or Server while keeping your data.
+   Use the installer for the currently installed release.
+4. **Uninstall GrigDesk and keep data** removes the program and shortcuts.
+   Use this option if you plan to reinstall GrigDesk.
+5. **Uninstall GrigDesk and delete data** also removes local data.
+   Review the paths and type `DELETE` only after verifying your backup.
+   History, attachments and settings in the deleted folders cannot be recovered.
+
+Other GrigDesk installations on this computer may share these folders.
+Remote servers and projects outside the listed folders are unaffected.
+Cleanup only affects the components currently installed. For example, after
+switching from Local to Remote, the local server's data is preserved.
+On Windows and macOS, cleanup covers the default locations of the installed components.
+Manually moved data and the device key in the system key store are preserved.
+On Linux, the installer tracks data and profile folders assigned to this installation.
+If ownership cannot be verified, uninstall and keep the data.
+If an update is ready, uninstalling while keeping data asks for separate permission
+to discard the staged update. Declining cancels the uninstall. If you have already
+confirmed the update, [finish it](updates.md) first.
+The system .deb package remains installed. Remove it separately with your package
+manager to prevent reinstallation the next time you launch GrigDesk.
 
 ## Building from source
 

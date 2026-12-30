@@ -44,7 +44,7 @@ func (command Command) Run(
 	if len(args) > 0 && args[0] == "install-online" {
 		options, err := install.ParseOptions(args[1:])
 		if err == nil {
-			err = install.Run(ctx, options)
+			err = install.Run(ctx, options, update.UnconfirmedReady)
 		}
 		if errors.Is(err, install.ErrUpdateRequiresCurrent) {
 			err = prepareUpdate(ctx, options)
@@ -98,11 +98,22 @@ func (command Command) Run(
 	return 1
 }
 
+// Проверка выпуска и подготовка идут в два приёма. Между ними могла
+// смениться установка, поэтому снова берём блокировку и сверяем выбор.
 func prepareUpdate(ctx context.Context, options install.Options) error {
 	if options.Migrate {
 		return install.ErrUpdateRequiresCurrent
 	}
-	layout, err := installation.Open(options.Root)
+	if err := installation.CheckParents(options.Root); err != nil {
+		return err
+	}
+	unlock, err := installation.AcquireLock(options.Root + ".install-lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	layout, err := install.OpenSelected(options)
 	if err != nil {
 		return err
 	}

@@ -152,9 +152,10 @@ func confirmBoot(ctx context.Context, layout *installation.Layout, version, rele
 	return err
 }
 
-// ApplyLocalUpdate вызывается только явной командой установленного окна.
-// При обновлении удалённого профиля нужны данные живого API, которых у CLI нет.
-func ApplyLocalUpdate(ctx context.Context) error {
+// ApplyWindowUpdate вызывается только явной командой установленного окна.
+// Номер API получает сам клиент через проверенное подключение выбранной машины.
+func ApplyWindowUpdate(ctx context.Context,
+	remoteAPI func(context.Context, string) (uint64, uint64, error)) error {
 	layout, err := windowLayout()
 	if err != nil {
 		return err
@@ -163,25 +164,40 @@ func ApplyLocalUpdate(ctx context.Context) error {
 		return errors.New("maintenance_installation_required")
 	}
 	defer layout.Close()
-	return applyPair(ctx, layout)
+	return applyReady(ctx, layout, remoteAPI)
 }
 
-// Сначала связываем текущий процесс с готовым заданием через штатный handoff.
-// Остановку сервера и смену поколения выполняет только сам maintenance.
-func applyPair(ctx context.Context, layout *installation.Layout) error {
+// Готовое задание должно точно соответствовать режиму. В remote запрещаем
+// остановку сервера и передаём только полученный от него диапазон API.
+func applyReady(ctx context.Context, layout *installation.Layout,
+	remoteAPI func(context.Context, string) (uint64, uint64, error)) error {
 	job, err := readWindowJob(layout)
 	if err != nil {
 		return err
 	}
-	if layout.Receipt.Mode != "local" || job.Stage != "ready" || job.Scope != "pair" || job.ID == "" {
+	local := layout.Receipt.Mode == "local" && job.Scope == "pair"
+	remote := layout.Receipt.Mode == "remote" && job.Scope == "desktop"
+	if !local && !remote || job.Stage != "ready" || job.ID == "" {
 		return errors.New("release_local_update_not_ready")
+	}
+	var api map[string]uint64
+	if remote {
+		profile := filepath.Join(layout.Receipt.UserData, "qt")
+		if remoteAPI == nil || installation.CheckParents(profile) != nil {
+			return errors.New("release_remote_api_unavailable")
+		}
+		major, minor, err := remoteAPI(ctx, profile)
+		if err != nil {
+			return err
+		}
+		api = map[string]uint64{"major": major, "minor": minor}
 	}
 	owner, err := windowOwner()
 	if err != nil {
 		return err
 	}
 	reply, err := windowControl(ctx, layout, "handoff", map[string]any{
-		"jobId": job.ID, "desktop": owner, "stopLocal": true, "remoteApi": nil,
+		"jobId": job.ID, "desktop": owner, "stopLocal": local, "remoteApi": api,
 	})
 	if err != nil {
 		return err
@@ -190,6 +206,12 @@ func applyPair(ctx context.Context, layout *installation.Layout) error {
 	if json.Unmarshal(reply, &handoff) != nil || handoff.JobID != job.ID || handoff.Nonce == "" {
 		return errors.New("release_handoff_invalid")
 	}
+	return launchWorker(ctx, layout, job.ID, handoff.Nonce)
+}
+
+// Остановку сервера и смену поколения выполняет только сам maintenance.
+// Окно дожидается подтверждения работника именно для выданной попытки.
+func launchWorker(ctx context.Context, layout *installation.Layout, jobID, nonce string) error {
 	helper, err := layout.Maintenance()
 	if err != nil {
 		return err
@@ -197,7 +219,7 @@ func applyPair(ctx context.Context, layout *installation.Layout) error {
 	defer helper.Close()
 	// Worker должен пережить выход клиента. У него нет унаследованных
 	// потоков окна, иначе команда запуска не дождётся закрытия канала.
-	worker := helper.CommandContext(context.Background(), "apply", job.ID)
+	worker := helper.CommandContext(context.Background(), "apply", jobID)
 	worker.Dir = layout.Receipt.Root
 	worker.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := worker.Start(); err != nil {
@@ -208,7 +230,7 @@ func applyPair(ctx context.Context, layout *installation.Layout) error {
 		defer close(done)
 		_ = worker.Wait()
 	}()
-	return awaitDrain(ctx, layout, job.ID, handoff.Nonce, done)
+	return awaitDrain(ctx, layout, jobID, nonce, done)
 }
 
 // После drained процесс обязан выйти, чтобы worker мог сменить указатель.

@@ -1,5 +1,5 @@
 {
-  "applyLocalUpdate": "Stop the local server and apply the prepared client and server update",
+  "applyLocalUpdate": "Apply the prepared client update. Restart the local server in Local mode or check the selected server API in Remote mode",
   "resetBankOne": "{count} banked reset",
   "resetBankFew": "{count} banked resets",
   "resetBankMany": "{count} banked resets",

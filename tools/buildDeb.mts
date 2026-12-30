@@ -4,11 +4,14 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { parseReleaseChannelIndex } from '../shared/runtime/installedUpdateContracts.ts';
+import ru from '../shared/i18n/assets/locales/ru/installer.json' with { type: 'json' };
+import en from '../shared/i18n/assets/locales/en/installer.json' with { type: 'json' };
 
 import { debDependencies, offlinePackageFiles } from './linuxOfflinePackage.mts';
 
 const execute = promisify(execFile);
 const installerCommand = '  exec /usr/lib/grigdesk/grigdesk-install install local --launch';
+const manageCommand = '  exec /usr/lib/grigdesk/grigdesk-install "$@"';
 
 /**
  * Загрузчик deb выполняет установку в пределах пользователя и передаёт управление
@@ -25,7 +28,16 @@ const BOOTSTRAP = [
   '  exit 1',
   'fi',
   '',
+  'if [ "${1:-}" = --manage ]; then',
+  '  shift',
+  manageCommand,
+  'fi',
+  '',
   'if [ ! -f "$HOME/.local/lib/grigdesk/current.json" ] || [ ! -x "$HOME/.local/bin/grigdesk" ]; then',
+  '  if [ -f "$HOME/.local/lib/grigdesk/installation.json" ]; then',
+  '    set --',
+  '  ' + manageCommand,
+  '  fi',
   installerCommand,
   'fi',
   '',
@@ -43,8 +55,22 @@ const DESKTOP_ENTRY = [
   '',
 ].join('\n');
 
-export const OFFLINE_DEB_BOOTSTRAP = BOOTSTRAP.replace(installerCommand,
-  installerCommand + ' --source-dir /usr/lib/grigdesk');
+// Пользовательский grigdesk.desktop имеет приоритет над системным после
+// установки. Отдельное имя оставляет обслуживание доступным и после неё.
+export const DEB_MANAGE_ENTRY = [
+  '[Desktop Entry]',
+  'Type=Application',
+  `Name=${en.manage}`,
+  `Name[ru]=${ru.manage}`,
+  'Exec=/usr/bin/grigdesk --manage',
+  'Terminal=true',
+  'Categories=Settings;',
+  '',
+].join('\n');
+
+export const OFFLINE_DEB_BOOTSTRAP = BOOTSTRAP
+  .replace(installerCommand, installerCommand + ' --source-dir /usr/lib/grigdesk')
+  .replaceAll(manageCommand, manageCommand + ' --source-dir /usr/lib/grigdesk');
 export const DEB_DESKTOP_ENTRY = DESKTOP_ENTRY;
 
 type DebBuildInput = {
@@ -140,6 +166,8 @@ export async function buildDeb(input: DebBuildInput): Promise<string> {
     await fs.mkdir(path.join(tree, 'usr/share/applications'), { recursive: true, mode: 0o755 });
     await fs.writeFile(path.join(tree, 'usr/share/applications/grigdesk.desktop'),
       DESKTOP_ENTRY, { mode: 0o644 });
+    await fs.writeFile(path.join(tree, 'usr/share/applications/grigdesk-manage.desktop'),
+      DEB_MANAGE_ENTRY, { mode: 0o644 });
 
     for (const directory of [
       '.', 'DEBIAN', 'usr', 'usr/bin', 'usr/lib', 'usr/lib/grigdesk', 'usr/share', 'usr/share/applications',
@@ -147,7 +175,8 @@ export async function buildDeb(input: DebBuildInput): Promise<string> {
       await fs.chmod(path.join(tree, directory), 0o755);
     }
 
-    for (const file of ['DEBIAN/control', 'usr/share/applications/grigdesk.desktop']) {
+    for (const file of ['DEBIAN/control', 'usr/share/applications/grigdesk.desktop',
+      'usr/share/applications/grigdesk-manage.desktop']) {
       await fs.chmod(path.join(tree, file), 0o644);
     }
 

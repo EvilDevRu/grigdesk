@@ -3,6 +3,7 @@ package install
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -79,14 +80,10 @@ func prepare(ctx context.Context, options Options, release selectedRelease, inte
 		StageID: installation.FileIdentity(stageInfo), ParentID: installation.FileIdentity(parent),
 		Files: tree, Outputs: publications(boundOptions(options), receipt, pointer),
 	}
-	data, err := installation.JSONBytes(saved)
-	if err != nil {
-		return preparation{}, err
-	}
 	if err := installation.SyncDirectory(stage); err != nil {
 		return preparation{}, err
 	}
-	if err := installation.PublishFile(intent, data, 0o600); err != nil {
+	if err := publishPrivateRecord(intent, saved); err != nil {
 		return preparation{}, err
 	}
 	retain = true
@@ -152,6 +149,16 @@ func stageFiles(ctx context.Context, stage, source string, release selectedRelea
 	return nil
 }
 
+// Локальные записи содержат номера устройств и inode вплоть до uint64.
+// Канонизация подписанного формата округляет такие числа через float64.
+func publishPrivateRecord(path string, record any) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	return installation.PublishFile(path, append(data, '\n'), 0o600)
+}
+
 func publishJSON(path string, payload any) error {
 	data, err := installation.JSONBytes(payload)
 	if err != nil {
@@ -170,7 +177,7 @@ func verifyTree(root string, want map[string]installation.FileProof) (map[string
 		if err != nil {
 			return err
 		}
-		if relative == "current.json" && want != nil {
+		if want != nil && (relative == "current.json" || relative == registrationPath) {
 			return nil
 		}
 		if entry.IsDir() {
@@ -253,11 +260,12 @@ func publishAt(ctx context.Context, saved preparation, intent string, checkpoint
 	if err := confirmStage(root, saved); err != nil {
 		return err
 	}
-	for _, folder := range []string{saved.Options.DataHome, saved.Options.UserData} {
-		if err := installation.CheckParents(folder); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(folder, 0o700); err != nil {
+	if err := ensureProfiles(saved.Options); err != nil {
+		return err
+	}
+	if runtime.GOOS == "linux" {
+		record := newRegistration(saved.Options, saved.Receipt)
+		if err := publishPrivateRecord(filepath.Join(root, registrationPath), record); err != nil {
 			return err
 		}
 	}

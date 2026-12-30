@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { withWorkDirectory } from '../shared/node/files.ts';
 import { sha256File } from '../shared/node/hash.ts';
 import { offlinePackageFiles } from './linuxOfflinePackage.mts';
-import { OFFLINE_DEB_BOOTSTRAP, DEB_DESKTOP_ENTRY } from './buildDeb.mts';
+import { OFFLINE_DEB_BOOTSTRAP, DEB_DESKTOP_ENTRY, DEB_MANAGE_ENTRY } from './buildDeb.mts';
 
 const execute = promisify(execFile);
 const toolOptions = { timeout: 180_000, maxBuffer: 1024 * 1024 };
@@ -180,6 +180,7 @@ export async function verifyLinuxPackages(directory: string,
     ...files.map((name) => `usr/lib/grigdesk/${name}`),
     'usr/bin/grigdesk',
     'usr/share/applications/grigdesk.desktop',
+    'usr/share/applications/grigdesk-manage.desktop',
   ]);
 
   await withWorkDirectory(directory, async (work) => {
@@ -193,7 +194,7 @@ export async function verifyLinuxPackages(directory: string,
       ['usr/lib', ['grigdesk']],
       ['usr/lib/grigdesk', files],
       ['usr/share', ['applications']],
-      ['usr/share/applications', ['grigdesk.desktop']],
+      ['usr/share/applications', ['grigdesk.desktop', 'grigdesk-manage.desktop']],
     ] as const) {
       const target = path.join(work, entry);
 
@@ -207,6 +208,7 @@ export async function verifyLinuxPackages(directory: string,
     for (const [file, text, mode] of [
       ['usr/bin/grigdesk', OFFLINE_DEB_BOOTSTRAP, 0o755],
       ['usr/share/applications/grigdesk.desktop', DEB_DESKTOP_ENTRY, 0o644],
+      ['usr/share/applications/grigdesk-manage.desktop', DEB_MANAGE_ENTRY, 0o644],
     ] as const) {
       const entry = path.join(work, file);
       const stat = await fs.lstat(entry);

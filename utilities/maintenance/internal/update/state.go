@@ -66,6 +66,19 @@ func readJob(layout *installation.Layout, relative string) (*Job, installation.M
 	if err != nil {
 		return nil, installation.Manifest{}, err
 	}
+	return decodeJob(layout, data)
+}
+
+// UnconfirmedReady использует те же проверки, что и применение обновления.
+// Отказаться от пакета можно лишь до подтверждения и смены указателя.
+func UnconfirmedReady(layout *installation.Layout, data []byte, current installation.Pointer) bool {
+	job, _, err := decodeJob(layout, data)
+	return err == nil && job.Stage == "ready" && job.Intent == nil && equalPointers(job.Previous, current)
+}
+
+// Проверяем закрытый формат задания и подпись пакета по одному снимку.
+// Для удаления этот снимок также должен совпадать с выбором в диалоге.
+func decodeJob(layout *installation.Layout, data []byte) (*Job, installation.Manifest, error) {
 	var job Job
 	if !closed(data, &job, "format", "id", "requestId", "installationId", "manifestDigest", "scope",
 		"envelope", "previous", "target", "stage", "createdAt", "updatedAt", "progress", "error", "intent") ||

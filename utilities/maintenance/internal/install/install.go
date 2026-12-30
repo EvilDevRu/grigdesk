@@ -32,6 +32,10 @@ type Options struct {
 	Cache      string `json:"-"`
 	Migrate    bool   `json:"-"`
 	Expected   string `json:"-"`
+	Action     string `json:"-"`
+	ReceiptSHA string `json:"-"`
+	ReadySHA   string `json:"-"`
+	Confirm    string `json:"-"`
 }
 
 type publication struct {
@@ -68,6 +72,8 @@ func ParseOptions(argv []string) (Options, error) {
 		"--release": &options.Index, "--source-dir": &options.Source, "--cache-dir": &options.Cache,
 		"--mode": &options.Mode, "--bin-dir": &options.BinDir, "--applications-dir": &options.AppsDir,
 		"--unit-dir": &options.UnitDir, "--expected-current-sha": &options.Expected,
+		"--action": &options.Action, "--expected-receipt-sha": &options.ReceiptSHA,
+		"--confirm-purge": &options.Confirm, "--expected-ready-sha": &options.ReadySHA,
 	}
 	seen := make(map[string]bool)
 	for len(argv) > 0 {
@@ -92,14 +98,20 @@ func ParseOptions(argv []string) (Options, error) {
 		options.Migrate && !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(options.Expected) {
 		return Options{}, errors.New("release_cutover_consent_mismatch")
 	}
+	if err := options.validateAction(); err != nil {
+		return Options{}, err
+	}
 	if !slices.Contains([]string{"local", "server", "remote"}, options.Mode) {
 		return Options{}, errors.New("installation_mode_invalid")
 	}
 	for _, path := range []string{options.Root, options.DataHome, options.UserData, options.BinDir,
-		options.AppsDir, options.UnitDir, options.Index} {
+		options.AppsDir, options.UnitDir} {
 		if !validPath(path) {
 			return Options{}, errors.New("installation_input_invalid")
 		}
+	}
+	if !options.removing() && !validPath(options.Index) {
+		return Options{}, errors.New("installation_input_invalid")
 	}
 	for _, path := range []string{options.Cache, options.Source} {
 		if path != "" && !validPath(path) {
@@ -118,20 +130,26 @@ func ParseOptions(argv []string) (Options, error) {
 		return Options{}, err
 	}
 	if options.Mode == "local" {
-		data := os.Getenv("XDG_DATA_HOME")
-		if data == "" {
-			home, _ := os.UserHomeDir()
-			data = filepath.Join(home, ".local", "share")
-			if runtime.GOOS == "darwin" {
-				data = filepath.Join(home, "Library", "Application Support")
-			}
-		}
-		options.Descriptor = filepath.Join(data, "grigdesk", "desktop", "runtime.json")
+		options.Descriptor = descriptorPath()
 		if !validPath(options.Descriptor) {
 			return Options{}, errors.New("installation_input_invalid")
 		}
 	}
 	return options, nil
+}
+
+// Местная пара регистрируется в каталоге данных рабочего стола.
+// При смене режима используем то же правило, что и при первой установке.
+func descriptorPath() string {
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		home, _ := os.UserHomeDir()
+		data = filepath.Join(home, ".local", "share")
+		if runtime.GOOS == "darwin" {
+			data = filepath.Join(home, "Library", "Application Support")
+		}
+	}
+	return filepath.Join(data, "grigdesk", "desktop", "runtime.json")
 }
 
 // validateDarwinPaths отклоняет пересечения до создания путей, в том числе при
@@ -178,36 +196,56 @@ func ReadRelease(index string) (installation.Manifest, []byte, error) {
 	return installation.SignedIndex(data)
 }
 
-// Run ставит подписанный v3 в чистый корень либо продолжает ранее начатую публикацию.
-func Run(ctx context.Context, options Options) error {
-	manifest, envelope, err := ReadRelease(options.Index)
-	if err != nil {
+// Run ставит подписанный v3, продолжает публикацию или обслуживает выбранную копию.
+// Проверку готового пакета выполняет владелец формата журнала под обеими блокировками.
+func Run(ctx context.Context, options Options, ready CheckReady) error {
+	if err := options.validateAction(); err != nil {
 		return err
 	}
-	if manifest.Format != 3 {
-		return errors.New("release_go_target_required")
+	var release selectedRelease
+	if !options.removing() {
+		manifest, envelope, err := ReadRelease(options.Index)
+		if err != nil {
+			return err
+		}
+		if manifest.Format != 3 {
+			return errors.New("release_go_target_required")
+		}
+		arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
+		if manifest.Platform.OS != runtime.GOOS || manifest.Platform.Arch != arch {
+			return errors.New("release_platform_incompatible")
+		}
+		release = selectedRelease{Manifest: manifest, Envelope: envelope}
 	}
-	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
-	if manifest.Platform.OS != runtime.GOOS || manifest.Platform.Arch != arch {
-		return errors.New("release_platform_incompatible")
+	// Удаление программы с сохранением данных допустимо и после переноса
+	// профиля. При очистке проверяем именно выбранные пути в purgeTargets.
+	dirs := []string{options.Root, options.BinDir, options.AppsDir, options.UnitDir}
+	if !options.removing() {
+		dirs = append(dirs, options.DataHome, options.UserData)
 	}
-	for _, dir := range []string{options.Root, options.DataHome, options.UserData, options.BinDir,
-		options.AppsDir, options.UnitDir} {
+	for _, dir := range dirs {
 		if err := installation.CheckParents(dir); err != nil {
 			return err
 		}
 	}
 	parent := filepath.Dir(options.Root)
-	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return err
+	if options.Action == "" {
+		if err := os.MkdirAll(parent, 0o700); err != nil {
+			return err
+		}
 	}
 	lock, err := installation.AcquireLock(options.Root + ".install-lock")
 	if err != nil {
 		return err
 	}
 	defer lock()
-	release := selectedRelease{Manifest: manifest, Envelope: envelope}
 	intent := options.Root + ".installing.json"
+	if options.Action != "" {
+		if _, err := os.Lstat(intent); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("installation_intent_conflict")
+		}
+		return maintain(ctx, options, release, ready)
+	}
 	pending, err := loadIntent(intent, options, release)
 	if err == nil {
 		return publish(ctx, pending, intent)
@@ -267,6 +305,10 @@ func loadIntent(path string, options Options, release selectedRelease) (preparat
 }
 
 func boundOptions(options Options) Options {
+	options.Action = ""
+	options.ReceiptSHA = ""
+	options.ReadySHA = ""
+	options.Confirm = ""
 	options.Index = ""
 	options.Source = ""
 	options.Cache = ""

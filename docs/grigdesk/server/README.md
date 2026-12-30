@@ -1,6 +1,6 @@
 # Сервер и доступ
 
-- [Сервер и клиент для Windows x64 и macOS в GitHub Actions](desktop-installers.md)
+- [Установщики Windows и macOS, обслуживание компонентов и проверки GitHub Actions](desktop-installers.md)
 
 - [Профили доступа исполнителей: приватные ревизии, восстановление и сохранение прежнего .env](../chat/access-profile-rules.md)
 - [Чтение аудио и видео для клиента Qt с проверкой области чата](../chat/assistant-media-links.md)
@@ -38,7 +38,7 @@
 - [Подтверждение TLS-привязки, готовность relay и диагностика отказов](phone-pairing-confirmation.md)
 - [Управляемый direct-вход, PHONE:2 и общий client relay](phone-access.md)
 - [Первый импорт папки данных, синхронный граф и ленивый Go maintenance](early-data-home-imports.md)
-- [Установщик Linux, офлайн-ZIP, .deb и проверка кандидата](lightweight-installer.md)
+- [Установка и обслуживание в Linux, офлайн-ZIP, .deb и проверка кандидата](lightweight-installer.md)
 - [Darwin: проверка сервера, владение сессией Go-раннера и допуск обновления](darwin-process-identity.md)
 - [История автономного установщика: потоковый хвост архивов, ограничение postject и проверка ELF](installer-archive-tail.md)
 - [Подписанный канал сайта, защита от отката, офлайн-приёмка и справка RU/EN](site-release-channel.md)
@@ -130,7 +130,7 @@
 
 ## История решений
 
-- [Установка и обновление, роли компонентов и подтверждение запуска после загрузки QML](installed-release-updates.md)
+- [Обновление Local, Remote и Server, совместимость API и подтверждение запуска Qt](installed-release-updates.md)
 - [Общая настройка chatTitle и отдельный запрос названия чата](../chat/automatic-titles.md)
 - [Среда профиля и сверка условий запуска с доски](../pipeline/qt-client.md#запуск-из-задачи)
 - [Карта маршрутов и выбор текущей публикации или черновика](../pipeline/route-editor.md#просмотр-из-qt)

@@ -10,17 +10,18 @@ import (
 	"os"
 	"time"
 
+	"grigdesk.local/tools/client/core/application"
 	"grigdesk.local/tools/utilities/ctl/desktop"
 )
 
-// GrigdeskApplyReady передаёт управление для подготовленной пары окно-сервер.
+// GrigdeskApplyReady передаёт управление для подготовленной пары или отдельного окна.
 // Только явный запуск с --apply-update разрешает остановить местный сервер.
 //
 //export GrigdeskApplyReady
 func GrigdeskApplyReady() C.int {
 	ctx, cancel := context.WithTimeout(context.Background(), 290*time.Second)
 	defer cancel()
-	if err := desktop.ApplyLocalUpdate(ctx); err != nil {
+	if err := desktop.ApplyWindowUpdate(ctx, application.SelectedServerAPI); err != nil {
 		fmt.Fprintln(os.Stderr, "GrigDesk Qt: --apply-update:", err)
 		return 1
 	}

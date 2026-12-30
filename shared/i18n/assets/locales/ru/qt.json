@@ -1,5 +1,5 @@
 {
-  "applyLocalUpdate": "Остановить местный сервер и применить готовое обновление окна и сервера",
+  "applyLocalUpdate": "Применить готовое обновление окна. В Local перезапустить местный сервер, в Remote проверить API выбранной машины",
   "resetBankOne": "{count} банка",
   "resetBankFew": "{count} банки",
   "resetBankMany": "{count} банок",

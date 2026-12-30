@@ -549,12 +549,18 @@ func (layout *Layout) VerifyInstaller(directory, digest string) error {
 	if !sha256Text.MatchString(digest) || CheckParents(directory) != nil {
 		return errors.New("release_installer_signature_invalid")
 	}
-	script, err := ProveFile(filepath.Join(directory, "grigdesk-install"))
+	// Только штатный каталог .deb содержит скрипт пакетного менеджера.
+	// Для него основанием служит подпись, у пользовательских копий сверяем и владельца.
+	readScript := ReadOwnedOrdinary
+	if runtime.GOOS == "linux" && directory == "/usr/lib/grigdesk" {
+		readScript = ReadOrdinary
+	}
+	script, err := readScript(filepath.Join(directory, "grigdesk-install"), 64<<10)
 	if err != nil {
 		return err
 	}
 	proof, err := ReadOrdinary(filepath.Join(directory, "grigdesk-install.sha256"), 4096)
-	expected := "GrigDesk installer v1\n" + script.SHA256 + "  grigdesk-install\n" + digest + "\n"
+	expected := "GrigDesk installer v1\n" + Hash(script) + "  grigdesk-install\n" + digest + "\n"
 	if err != nil || string(proof) != expected {
 		return errors.New("release_installer_signature_invalid")
 	}

@@ -8,6 +8,22 @@ import (
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
+// ReadServerIdentity доступна только для профиля, выбранного самим приложением.
+// Используем существующую привязку без активации сессии рабочего окна.
+func ReadServerIdentity(ctx context.Context, profile string) ([]byte, string) {
+	shared.Lock()
+	client := shared.client
+	shared.Unlock()
+	if client == nil || client.dir != profile || client.vault == nil {
+		return nil, "profilesUnavailable"
+	}
+	identity, ok := client.vault("")
+	if !ok || identity == "" {
+		return nil, "keyringUnavailable"
+	}
+	return ReadSelected(ctx, profile, identity, "/api/system/runtime-identity", 64<<10)
+}
+
 // ReadSelected читает сводку без активации профиля, перепривязки и запуска служб.
 // При изменении выбора во время запроса отбрасываем ответ прежнего компьютера.
 func ReadSelected(ctx context.Context, dir, identity, path string, limit int64) ([]byte, string) {

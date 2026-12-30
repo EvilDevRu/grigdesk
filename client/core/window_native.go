@@ -4,14 +4,14 @@ package main
 
 import "C"
 
-import "grigdesk.local/tools/client/core/platform/connection"
+import "grigdesk.local/tools/client/core/application"
 
 // GrigdeskProbeNative проверяет локальную пару из установленного пакета.
 // Обычный запуск эту точку входа не вызывает.
 //
 //export GrigdeskProbeNative
 func GrigdeskProbeNative() C.int {
-	if connection.ProbeNative() {
+	if application.ProbeNative() {
 		return 0
 	}
 	return 1

@@ -1,7 +1,11 @@
 # Updates and recovery
 
 Save your work and [back up your data](data-and-backups.md) before changing versions.
-Run `grigdesk-ctl status --json` on the computer with the installed application.
+On Windows and macOS, launch the new installer and choose **Update GrigDesk**.
+Use the installer for the current version to repair or change components.
+The [installation guide](installation.md) covers all five actions.
+
+The commands below apply to Linux. Run `grigdesk-ctl status --json`.
 The `mode` field identifies the components on that computer.
 
 ## Qt client and local server
@@ -12,17 +16,23 @@ window itself, open About or run `grigdesk --version`.
 
 - In `local` mode, the window and local server move to a new version together.
   A standalone server update will return `pair_update_required`.
-- In `remote` mode, this computer has only the client. The owner of the remote
-  server handles updates on that machine.
-- In `local` mode, prepare the update with the installer. Once the job reaches `ready`,
-  finish active tasks, close the window and run `grigdesk --apply-update`. The command
-  restarts the server and opens the new window. Closing Qt alone keeps the current
-  version. The command is unavailable in `remote` mode.
+- In `remote` mode only the client changes. Select a paired computer and check
+  that it is reachable. The client checks API compatibility before switching.
+  If the connection fails, reconnect and retry. The remote server keeps running.
 
-Running a verified installer again with the same paths and mode checks your installation.
-For a newer version it can prepare files and leave a job in the `ready` state.
-For offline packages, keep the release directory and pass `--source-dir "$PWD"`.
-Avoid copying files directly over the application.
+Run the new installer and choose **Update GrigDesk**. In the terminal, you can
+run `sh ./grigdesk-install --action update` directly. For an offline package,
+add `--source-dir "$PWD"`. The installer verifies the files for an existing version
+or prepares an update for a newer release. Once the job reaches `ready`, finish active
+tasks, close the window and run `grigdesk --apply-update`. In Local mode, the command
+restarts the local server. A new window opens in both modes. Closing Qt alone
+keeps the current version.
+
+If the older Remote client only supports `--apply-update` in Local mode, back up
+your data and [uninstall while keeping your data](installation.md). If an update
+is ready, confirm separately that you want to discard it. Install the new release
+in Remote mode using the original profile directory. If the update has already
+started, complete it or run recovery first.
 
 ## Standalone server
 
@@ -32,7 +42,7 @@ active, select a channel with `grigdesk-ctl server update-channel release` or
 `grigdesk-ctl server update-channel dev`.
 
 1. Check for an available release with `grigdesk-ctl server check-updates --json`.
-2. Run `grigdesk-ctl server update --json` to prepare it and check that the job
+2. Run `grigdesk-ctl server update --json` or choose Update in the installer. Check that the job
    reaches `ready`.
 3. When you can interrupt work, run `grigdesk-ctl server resume-update --restart`.
    This option authorizes stopping the server and applying the release.
