@@ -176,7 +176,7 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   assert.ok(runtimeStep >= 0 && runtimeStep < checkStep);
   assert.ok(verify.steps[runtimeStep].run.includes(qtPreparation));
 
-  const transition = verify.steps.findIndex((step) => step.run?.includes('verifyQtTransition.mts'));
+  const transition = verify.steps.findIndex((step) => step.run?.includes('runQtTransition.mts'));
   const keyInstall = verify.steps.findIndex((step) => step.run?.includes('rehearsalKey.mts install'));
 
   assert.ok(runtimeStep < transition && transition < keyInstall && keyInstall < checkStep);
@@ -184,10 +184,8 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   assert.equal(verify.steps[transition].env.LINUX_BUILD_ARTIFACT_ID,
     '${{ needs.build.outputs.artifact_id }}');
   assert.equal(verify.steps[transition].env.NODE_TEST_MAX_RSS_MB, '4096');
-  assert.match(verify.steps[transition].run, /bwrap --unshare-pid --unshare-net --die-with-parent/u);
-  assert.match(verify.steps[transition].run, /--ro-bind \/ \/ --dev \/dev --proc \/proc/u);
-  assert.match(verify.steps[transition].run, /-- bash tests\/run-node-tests-safe.sh tools\/ci\/verifyQt/u);
-  assert.doesNotMatch(verify.steps[transition].run, /\|\||sudo/u);
+  assert.equal(verify.steps[transition].run.trim(),
+    'bash tests/run-node-tests-safe.sh tools/ci/runQtTransition.mts');
 
   const preview = verify.steps.find((step) => step.run?.includes('tools/release-publish.mts'));
 
@@ -294,6 +292,44 @@ test('RW-PLATFORMS: переключатели задают сборку и во
   assert.deepEqual(doc.jobs.build.needs, ['plan', 'server', 'qt']);
   assert.deepEqual(doc.jobs.verify.needs, ['plan', 'build']);
   assert.match(doc.jobs.publish.if, /inputs.channel == 'dev'/u);
+});
+
+test('RW-QT-PID: сторож остаётся снаружи, отказ изоляции останавливает переход', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qt observer '));
+  const argv = path.join(root, 'args');
+  const legacy = path.join(root, 'legacy-linux');
+  const output = path.join(repository, 'release-artifacts');
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'bwrap'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS"\nexit 47\n',
+    { mode: 0o700 });
+
+  const result = spawnSync(process.execPath, ['tools/ci/runQtTransition.mts'], {
+    cwd: repository,
+    env: {
+      PATH: root,
+      ARGS: argv,
+      TMPDIR: root,
+      RUNNER_TEMP: root,
+    },
+    encoding: 'utf8',
+    timeout: 15_000,
+  });
+
+  assert.equal(result.status, 47, result.stderr);
+
+  const args = (await fs.readFile(argv, 'utf8')).trimEnd().split('\n');
+  const work = args[args.indexOf('TMPDIR') + 1];
+
+  assert.equal(path.dirname(work), root);
+  assert.deepEqual(args, [
+    '--unshare-pid', '--unshare-net', '--die-with-parent',
+    '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+    '--bind', work, work, '--setenv', 'TMPDIR', work,
+    '--bind', legacy, legacy, '--bind', output, output,
+    '--', process.execPath, path.join(repository, 'tools/ci/verifyQtTransition.mts'), output, legacy,
+  ]);
+  await assert.rejects(fs.lstat(work), { code: 'ENOENT' });
 });
 
 test('RW-REHEARSAL: полный прогон в отдельной ветке без ключей выпуска и публикации', async (t) => {
