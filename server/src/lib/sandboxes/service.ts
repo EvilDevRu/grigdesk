@@ -28,6 +28,7 @@ import { listFactoryProfiles, PROFILE_RE } from '../profiles.ts';
 import { readProfileServiceHost } from '../profileServiceHost.ts';
 import { releaseSlot, reservedTasks, reserveSlot } from '../sandboxSlots.ts';
 import { readProcessIdentity } from '../speech/modelJobsProcess.ts';
+import { createSerialQueue } from '../trackers/serialQueue.ts';
 import {
   SANDBOX_ACTION_ID_RE,
   SANDBOX_TASK_RE,
@@ -117,6 +118,13 @@ export interface SandboxService {
   jobLog(task: string): Promise<SandboxJobLog>;
   resume(): Promise<void>;
   stop(): void;
+}
+
+interface WatchedJob {
+  record: SandboxJournalRecord;
+  pendingResult?: SandboxJournalRecord;
+  source: 'child' | 'journal';
+  serial: ReturnType<typeof createSerialQueue>;
 }
 
 const DEFAULT_SWEEP_MS = 15000;
@@ -232,7 +240,7 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
 
   // Живые задания держатся в памяти: тик слежения обязан стоить одно чтение журнала
   // этапов на задание, а не обход всего журнала установки.
-  const running = new Map<string, SandboxJournalRecord>();
+  const running = new Map<string, WatchedJob>();
   const activityGuard = options.sandboxActivityGuard
     ?? createSandboxActivityGuard({ stateDir });
   let sweep: NodeJS.Timeout | null = null;
@@ -246,15 +254,43 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
     }
   }
 
-  async function save(record: SandboxJournalRecord) {
-    if (record.state === 'running') {
-      running.set(record.task, record);
-    } else {
-      running.delete(record.task);
+  /**
+   * У каждого запуска своя очередь. Шаг, который ещё читает журнал, завершит запись
+   * до итога процесса. Обход из прежнего запуска не затронет следующее задание стенда.
+   */
+  function track(record: SandboxJournalRecord, source: WatchedJob['source']): WatchedJob {
+    const job = {
+      record,
+      source,
+      serial: createSerialQueue(),
+    };
+
+    running.set(record.task, job);
+
+    return job;
+  }
+
+  /**
+   * Вызывается внутри очереди задания. Сначала сохраняем снимок на диске для обзора,
+   * затем обновляем состояние для следующего обхода и отправляем событие карточке.
+   */
+  async function save(job: WatchedJob, record: SandboxJournalRecord) {
+    if (record.state !== 'running') {
+      job.pendingResult = record;
     }
 
     await writeSandboxJournalRecord(journalDir, record);
+    job.record = record;
+
+    if (record.state !== 'running' && running.get(record.task) === job) {
+      running.delete(record.task);
+    }
+
     announce('sandbox-progress', toSandboxJob(record));
+
+    if (record.state !== 'running') {
+      announce('sandboxes-changed', { task: record.task });
+    }
   }
 
   /**
@@ -448,12 +484,20 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
   ): Promise<SandboxJournalRecord> {
     await fs.mkdir(journalDir, { recursive: true });
 
-    const log = await fs.open(record.log, 'a');
+    const output = await fs.open(record.log, 'a');
+
     await lease.assertPathIdentity();
+
     const child = spawn(command.file, command.args, {
       detached: true,
-      stdio: ['ignore', log.fd, log.fd, lease.inheritedFd()],
+      stdio: ['ignore', output.fd, output.fd, lease.inheritedFd()],
       env: { ...process.env, ...env },
+    });
+    // Быстрый скрипт может выйти до первого await. При ошибке запуска Node
+    // может не прислать exit, поэтому результат принимаем один раз по любому из двух событий.
+    const exited = new Promise<boolean>((resolve) => {
+      child.once('exit', (code) => resolve(code === 0));
+      child.once('error', () => resolve(false));
     });
     const identity = child.pid ? readProcessIdentity(child.pid) : null;
     const started: SandboxJournalRecord = {
@@ -462,17 +506,20 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
       starttime: identity?.starttime ?? null,
       cmdline: identity?.cmdline ?? null,
     };
-    const saved = save(started);
+    const job = track(started, 'child');
+    const saved = job.serial(() => save(job, started));
 
-    // Подписка на выход идёт СРАЗУ за spawn: скрипт умеет отказать на первой же
-    // проверке, и подписка после await пропустила бы такой выход целиком.
-    child.on('exit', (code) => {
-      void saved.then(() => finish(record.task, code === 0));
+    void exited.then((ok) => job.serial(() => finish(job, ok))).catch((error) => {
+      log?.warn({ task: record.task, error }, 'не удалось сохранить итог задания стенда');
     });
 
-    await saved;
-    await log.close();
-    child.unref();
+    try {
+      await saved;
+    } finally {
+      child.unref();
+      await output.close();
+    }
+
     watch();
 
     return started;
@@ -482,12 +529,11 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
    * Итог задания: у подъёма правду о причине знает журнал этапов профиля, у сноса —
    * его собственный вывод (там же предупреждение об оставленном worktree).
    */
-  async function finish(task: string, ok: boolean) {
-    const record = running.get(task) || await readSandboxJournalRecord(journalDir, task);
+  async function finish(job: WatchedJob, ok: boolean) {
+    const { record } = job;
+    const { task } = record;
 
-    if (!record || record.state !== 'running') {
-      running.delete(task);
-
+    if (running.get(task) !== job) {
       return;
     }
 
@@ -500,14 +546,13 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
     // Прогон профиля не снимает слот и не читает журнал этапов: его итог — код выхода
     // скрипта и хвост вывода, где скрипт печатает сверку или причину отказа.
     if (record.action === 'run') {
-      await save({
+      await save(job, {
         ...record,
         state: failed ? 'failed' : 'done',
         label: failed ? 'прогон завершился с ошибкой' : 'прогон выполнен',
         message: output || (failed ? 'процесс завершился с ошибкой' : ''),
         finishedAt: new Date().toISOString(),
       });
-      announce('sandboxes-changed', { task });
 
       return;
     }
@@ -516,7 +561,7 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
       releaseSlot({ stateDir, task });
     }
 
-    await save({
+    await save(job, {
       ...record,
       state: failed ? 'failed' : 'done',
       index: stage?.index ?? record.index,
@@ -525,41 +570,62 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
       message: failed ? (output || stage?.label || 'процесс завершился с ошибкой') : output,
       finishedAt: new Date().toISOString(),
     });
-    announce('sandboxes-changed', { task });
   }
 
   /**
-   * Обход живых заданий: свежий шаг подъёма и процессы, потерянные после перезапуска.
-   * Идёт по карте в памяти, поэтому стоимость не зависит от возраста установки.
+   * Свой дочерний процесс может сменить команду через exec или исчезнуть из /proc
+   * до получения exit. Проверка снимка нужна только после восстановления из журнала.
+   */
+  async function refreshJob(job: WatchedJob) {
+    const { record } = job;
+
+    if (running.get(record.task) !== job) {
+      return;
+    }
+
+    // Если журнал временно недоступен, повторяем только запись принятого итога.
+    // Слот уже освобождён, а код выхода получить второй раз невозможно.
+    if (job.pendingResult) {
+      await save(job, job.pendingResult);
+
+      return;
+    }
+
+    if (job.source === 'journal' && !processAlive(record)) {
+      await finish(job, false);
+
+      return;
+    }
+
+    if (record.action === 'run') {
+      const step = await readRunStep(record.log);
+
+      if (step && step !== record.label) {
+        await save(job, { ...record, label: step });
+      }
+
+      return;
+    }
+
+    const stage = record.action === 'up' ? await readSandboxStage(stateDir, record.task) : null;
+
+    if (stage && (stage.index !== record.index || stage.label !== record.label)) {
+      await save(job, {
+        ...record,
+        index: stage.index,
+        total: stage.total,
+        label: stage.label,
+      });
+    }
+  }
+
+  /**
+   * Обходим только живые задания в памяти. Повторный тик в момент завершения
+   * увидит результат предыдущей записи и пропустит уже снятое с наблюдения задание.
    */
   async function refresh() {
-    for (const record of [...running.values()]) {
-      if (!processAlive(record)) {
-        await finish(record.task, false);
-
-        continue;
-      }
-
-      if (record.action === 'run') {
-        const step = await readRunStep(record.log);
-
-        if (step && step !== record.label) {
-          await save({ ...record, label: step });
-        }
-
-        continue;
-      }
-
-      const stage = record.action === 'up' ? await readSandboxStage(stateDir, record.task) : null;
-
-      if (stage && (stage.index !== record.index || stage.label !== record.label)) {
-        await save({
-          ...record,
-          index: stage.index,
-          total: stage.total,
-          label: stage.label,
-        });
-      }
+    for (const job of [...running.values()]) {
+      await job.serial(() => refreshJob(job));
     }
 
     if (!running.size && sweep) {
@@ -574,18 +640,22 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
    * процесс умер, ничего не записав. Второго вотчера того же каталога не заводим.
    */
   function watch() {
+    const tick = () => {
+      void refresh().catch((error) => {
+        log?.warn({ error }, 'не удалось обновить журнал стендов');
+      });
+    };
+
     if (subscribe && !unsubscribe) {
       unsubscribe = subscribe((event) => {
         if (event === 'state-change' && running.size) {
-          void refresh();
+          tick();
         }
       });
     }
 
     if (!sweep && running.size) {
-      sweep = setInterval(() => {
-        void refresh();
-      }, sweepMs);
+      sweep = setInterval(tick, sweepMs);
       sweep.unref?.();
     }
   }
@@ -1045,7 +1115,7 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
      */
     async jobLog(input) {
       const task = requireTask(String(input));
-      const record = running.get(task) || await readSandboxJournalRecord(journalDir, task);
+      const record = running.get(task)?.record || await readSandboxJournalRecord(journalDir, task);
 
       if (!record) {
         throw new SandboxError('job_missing', `по стенду ${task} заданий GrigDesk не было`, 404);
@@ -1075,11 +1145,9 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
      * возвращаются под наблюдение, исчезнувшие перестают вечно «идти».
      */
     async resume() {
-      running.clear();
-
       for (const record of await readSandboxJournal(journalDir)) {
-        if (record.state === 'running') {
-          running.set(record.task, record);
+        if (record.state === 'running' && !running.has(record.task)) {
+          track(record, 'journal');
         }
       }
 

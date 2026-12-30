@@ -41,6 +41,8 @@ Demo mode, including Android, changes only the sample data in app memory.
    Select Working copies → Add, paste the path and check it. Add the folder, select Save
    and try opening it from the sandbox again. The folder stays registered in the project.
 5. Select a profile action, enter its parameters and review the confirmation.
+   While the action runs, the card shows the last line of output.
+   Wait for the result. If the server stayed up, success means the script exited with code 0.
    Expand Job log to see the output. If the sandbox never appeared or has been removed,
    open Recent jobs below the list. In a short window, use the history icon to the right
    of the search field. Use the arrow in its place to return to the list of sandboxes.
