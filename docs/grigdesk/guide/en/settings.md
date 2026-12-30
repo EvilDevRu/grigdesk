@@ -138,9 +138,12 @@ key when changing regions. To disconnect, select **Remove key** and confirm.
 **Install** reappears after the saved key is removed.
 
 Select the version to open the Installation tab. Agents that support manual updates
-offer **Update** here even without a dot. If you use an external copy of
-[Harness](deepseek.md), **Install** on this tab switches DeepSeek, GLM and Qwen
-to the shared Harness release for the server.
+offer **Update** here even without a dot.
+
+DeepSeek, GLM and Qwen share one copy of [Harness](deepseek.md). Before you confirm,
+the dialog lists the affected agents. If you use an external file, selecting **Install**
+on this tab shows a warning that installation will switch all three agents to a managed
+copy. GrigDesk keeps the external file.
 
 Before an install, update or reinstall, the window waits up to 12 minutes for a plan.
 The server may download the package and check its dependencies during this time.

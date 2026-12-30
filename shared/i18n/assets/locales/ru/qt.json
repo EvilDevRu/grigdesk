@@ -2959,6 +2959,8 @@
   "prefAgentInstallUnavailable": "Установка недоступна на этой машине. Проверьте вкладку «Установка».",
   "prefAgentUsesBundled": "Для операции будут использованы Node.js и npm из комплекта GrigDesk.",
   "prefAgentUserPrefix": "В плане выбран доступный для записи пользовательский каталог npm.",
+  "prefAgentSharedHarness": "Все перечисленные исполнители используют одну копию Harness.",
+  "prefAgentSwitchHarness": "GrigDesk перейдёт на управляемую копию Harness. Внешний файл сохранится.",
   "prefAgentNoHarnessPlatform": "В выпуске Harness нет файла для платформы сервера.",
   "prefAgentPlanChanged": "План устарел. Откройте операцию заново и проверьте изменения.",
   "prefAgentModelsWarning": "Список моделей не обновился. На вкладке «Обзор» нажмите ↻.",

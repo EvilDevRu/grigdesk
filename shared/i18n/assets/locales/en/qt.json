@@ -2959,6 +2959,8 @@
   "prefAgentInstallUnavailable": "Installation is unavailable on this machine. Check Installation.",
   "prefAgentUsesBundled": "This operation will use the Node.js and npm bundled with GrigDesk.",
   "prefAgentUserPrefix": "The plan uses a writable npm directory in your user profile.",
+  "prefAgentSharedHarness": "The listed agents share one copy of Harness.",
+  "prefAgentSwitchHarness": "GrigDesk will switch to a managed copy of Harness and keep the external file.",
   "prefAgentNoHarnessPlatform": "This Harness release has no file for the server platform.",
   "prefAgentPlanChanged": "The plan is out of date. Reopen the operation and review the changes.",
   "prefAgentModelsWarning": "The model list did not refresh. Select ↻ on the Overview tab.",

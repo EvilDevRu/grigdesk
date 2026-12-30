@@ -6,6 +6,10 @@ import "../../client/ui/modules/settings" as Settings
 TestCase {
     id: suite
     name: "AgentInstaller"
+    when: windowShown
+    visible: true
+    width: 720
+    height: 600
 
     readonly property var card: ({
         id: "agent",
@@ -55,6 +59,13 @@ TestCase {
         labels: new Proxy({}, {
             get: (labels, key) => String(key)
         })
+    }
+
+    Component {
+        id: planDialog
+        Settings.AgentInstallDialog {
+            parent: suite
+        }
     }
 
     SignalSpy {
@@ -223,6 +234,35 @@ TestCase {
         flow.confirm()
         compare(reader.sent.length, 3)
         verify(!flow.result())
+    }
+
+    // В одном плане могут быть коды без текста и сообщения старого сервера.
+    // Проверяем реальные строки окна до подтверждения операции.
+    function test_planWarnings() {
+        const dialog = createTemporaryObject(planDialog, suite, {flow})
+        const warnings = [
+            {code: "distribution_shared", message: ""},
+            {code: "distribution_switch_managed", message: ""},
+            {code: "bundled_provider_node", message: "Node"},
+            {code: "npm_prefix_fallback", message: "npm"},
+            {code: "other", message: "Проверьте каталог."},
+            {code: "other", message: "  "}
+        ]
+
+        flow.begin(card, "update")
+        reader.received({info: Object.assign({}, plan, {warnings})})
+        dialog.showPlan()
+        tryCompare(dialog, "opened", true)
+
+        const rows = findChild(dialog, "agentInstallWarnings")
+        verify(rows.itemAt(0).visible && rows.itemAt(1).visible)
+        compare(rows.itemAt(0).text, "prefAgentSharedHarness")
+        compare(rows.itemAt(1).text, "prefAgentSwitchHarness")
+        compare(rows.itemAt(2).text, "prefAgentUsesBundled")
+        compare(rows.itemAt(3).text, "prefAgentUserPrefix")
+        compare(rows.itemAt(4).text, "Проверьте каталог.")
+        verify(!rows.itemAt(5).visible)
+        dialog.close()
     }
 
     // Новая версия и готовность окружения проверяются независимо.

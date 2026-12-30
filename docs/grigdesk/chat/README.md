@@ -53,7 +53,8 @@
 - [Наличие CLI: видимость топбара, заморозка лимитов и автоматический возврат](provider-cli-presence.md)
 - [Оставшаяся копия после удаления npm: версии и обычные действия](provider-native-after-uninstall.md)
 - [Копия официального установщика: своя группа при 0775, причины отказов, удаление и восстановление](provider-native-lifecycle.md)
-- [Окно обслуживания CLI и Harness, срок и отмена подготовки, подтверждение и прогресс](provider-lifecycle-preparation.md)
+- [Окно обслуживания CLI и Harness](provider-lifecycle-preparation.md) — срок и отмена подготовки,
+  предупреждения, подтверждение и прогресс.
 - [Две формы Bash: ссылки на один CLI не блокируют переустановку](provider-shell-symlink-identity.md)
 - [Опись внешних CLI, успешное время замера и границы прогноза](external-cli-diagnostics.md)
 - [Проверка лимитов Kimi сохраняет путь к пользовательскому Node.js](kimi-usage-node-path.md)

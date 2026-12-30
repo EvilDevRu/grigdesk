@@ -16,6 +16,12 @@ Sheet {
     readonly property string problem: flow.problem || flow.readError
     readonly property bool preparing: flow.request === "prepare"
     readonly property bool waiting: !problem && (preparing || flow.tracking)
+    readonly property var warningLabels: new Map([
+        ["distribution_shared", labels.prefAgentSharedHarness],
+        ["distribution_switch_managed", labels.prefAgentSwitchHarness],
+        ["bundled_provider_node", labels.prefAgentUsesBundled],
+        ["npm_prefix_fallback", labels.prefAgentUserPrefix]
+    ])
     readonly property string versions: {
         const from = plan?.fromVersion || agent?.version || ""
         const latest = ["install", "update"].includes(flow.operation) ? agent?.latest : ""
@@ -156,12 +162,12 @@ Sheet {
                     subtle: true
                 }
                 Repeater {
+                    objectName: "agentInstallWarnings"
                     model: dialog.plan?.warnings || []
                     SettingsHint {
                         required property var modelData
-                        text: modelData.code === "bundled_provider_node" ? dialog.labels.prefAgentUsesBundled
-                            : modelData.code === "npm_prefix_fallback" ? dialog.labels.prefAgentUserPrefix
-                            : modelData.message
+                        text: dialog.warningLabels.get(modelData.code) || modelData.message || ""
+                        visible: text.trim().length > 0
                         ink: Skin.colors.pending
                         symbol: "alert"
                     }
