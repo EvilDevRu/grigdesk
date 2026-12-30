@@ -95,6 +95,50 @@ func expect(t *testing.T, result Reply, reason string) {
 	}
 }
 
+// Контракт диктовки возвращает только состояние и выбранную модель.
+// Неверный путь или неизвестная операция отбрасываются до сетевого запроса.
+func TestSpeechInstaller(t *testing.T) {
+	const pending = `{"installed":false,"managed":true,"job":{"stage":"model","status":"running",` +
+		`"operation":"install","output":"HIDDEN","error":"HIDDEN"}}`
+	q := Query{Kind: "read", Resource: "speechInstallation"}
+	state := run(t, q, get(speechInstallPath, pending))
+	expect(t, state, "")
+	if state.Info.(fields)["status"] != "running" {
+		t.Fatalf("Потерян статус установки: %v", state.Info)
+	}
+	expect(t, run(t, q, get(speechInstallPath, `{"managed":true,"installed":false}`)), "invalid")
+
+	q.Kind = "action"
+	q.Action = "install"
+	q.Target = "small"
+	expect(t, run(t, q, send("POST", speechInstallPath+"/install", `{"modelId":"small"}`, pending)), "")
+	q.Target = "../other"
+	expect(t, run(t, q), "invalid")
+	q.Action = "other"
+	expect(t, run(t, q), "invalid")
+	q.Action = "uninstall"
+	q.Target = ""
+	expect(t, run(t, q, send("POST", speechInstallPath+"/uninstall", "{}",
+		`{"installed":false,"managed":true,"job":null}`)), "")
+}
+
+// Поддерживаем старый сервер с пресетами и новый с выбранной моделью.
+// Служебные поля ответа в окно не попадают.
+func TestSpeechBackend(t *testing.T) {
+	legacy := speech([]byte(`{"settings":{"quality":"fast"}}`))
+	expect(t, legacy, "")
+	if legacy.Info.(fields)["selected"] != "small" {
+		t.Fatal(legacy.Info)
+	}
+	win := speech([]byte(`{"settings":{"model":"large-v3"},"capabilities":{"dictationBackend":"windows-whisper",` +
+		`"dictationModel":"large-v3","cuda":{"state":"HIDDEN"},"local":{"ready":true}}}`))
+	expect(t, win, "")
+	info := win.Info.(fields)
+	if info["selected"] != "large-v3" || info["windows"] != true || info["ready"] != true {
+		t.Fatal(info)
+	}
+}
+
 // Параллельное изменение незатронутого поля арбитра должно сохраниться.
 // Модель с разделителем внутри имени возвращается серверу целиком.
 func TestPreferences(t *testing.T) {

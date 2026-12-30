@@ -195,6 +195,8 @@ const EMPTY_LOCAL = Object.freeze({
 
 /** Единый runtime для локальной диктовки и detached video jobs. */
 export class SpeechRuntime {
+  private readonly windowsWhisper?: import('./windowsWhisper.ts').WindowsWhisper;
+
   readonly mediaDir: string;
 
   readonly jobsDir: string;
@@ -255,6 +257,7 @@ export class SpeechRuntime {
   private transcriptions = 0;
 
   constructor({
+    windowsWhisper,
     mediaDir,
     jobsDir = path.join(mediaDir, 'jobs'),
     mediaHfDir = process.env.GRIGDESK_MEDIA_HF_DIR || path.join(path.dirname(mediaDir), 'hf'),
@@ -269,6 +272,7 @@ export class SpeechRuntime {
     autoCudaProbeTimeoutMs = 5_000,
     deps = {},
   }: {
+    windowsWhisper?: import('./windowsWhisper.ts').WindowsWhisper;
     mediaDir: string;
     jobsDir?: string;
     mediaHfDir?: string;
@@ -293,6 +297,8 @@ export class SpeechRuntime {
     if (!Number.isFinite(warmupTtlMs) || warmupTtlMs <= 0) {
       throw new TypeError('SpeechRuntime warmupTtlMs должен быть положительным');
     }
+
+    this.windowsWhisper = windowsWhisper;
     this.mediaDir = mediaDir;
     this.jobsDir = jobsDir;
     this.mediaHfDir = mediaHfDir;
@@ -408,7 +414,28 @@ export class SpeechRuntime {
     this.cudaDecisionCache = null;
   }
 
+  /**
+   * Проба принадлежит одному поколению настроек и одному движку.
+   * Устаревший ответ не должен заменять результат завершившейся установки.
+   */
   async #probeReadiness(generation: number): Promise<SpeechReadiness> {
+    const readiness = this.windowsWhisper
+      ? await this.windowsWhisper.readiness()
+      : await this.#probePython();
+
+    if (generation === this.diagnosticGeneration) {
+      this.readinessCache = { generation, value: readiness };
+      this.readinessSnapshot = readiness;
+    }
+
+    return readiness;
+  }
+
+  /**
+   * Внешний Python и штатный venv проверяют окружение и наличие весов независимо.
+   * Каждая из двух диагностик даёт собственную причину отказа.
+   */
+  async #probePython(): Promise<SpeechReadiness> {
     const env = this.#pythonEnv();
     const [preflightResult, modelsResult] = await Promise.allSettled([
       this.deps.preflight({ pythonPath: this.pythonPath, env }),
@@ -437,7 +464,8 @@ export class SpeechRuntime {
           fix: modelsResult.reason?.message || 'повторить проверку',
         })
       : null;
-    const readiness = Object.freeze({
+
+    return Object.freeze({
       environmentReady: Boolean(report.ok) && !modelCacheCheck,
       environmentChecks: Object.freeze([
         ...(report.checks || []),
@@ -446,11 +474,6 @@ export class SpeechRuntime {
       models: Object.freeze(models),
       venvPython: report.venvPython ?? this.pythonPath,
     });
-    if (generation === this.diagnosticGeneration) {
-      this.readinessCache = { generation, value: readiness };
-      this.readinessSnapshot = readiness;
-    }
-    return readiness;
   }
 
   #readinessForGeneration(generation: number): Promise<SpeechReadiness> {
@@ -477,18 +500,23 @@ export class SpeechRuntime {
     const local = localCapability(readiness, dictation.model);
     const canaryModel = readiness.models.find((model) => model.cached) || null;
     let cuda: CudaState;
+
     try {
-      cuda = normalizeCuda(await this.deps.runCudaCanary({
-        pythonPath: this.pythonPath,
-        env: this.#pythonEnv(),
-        model: canaryModel,
-      }));
+      cuda = this.windowsWhisper ? { state: 'no_device', reason: 'cpu_only' }
+        : normalizeCuda(await this.deps.runCudaCanary({
+          pythonPath: this.pythonPath,
+          env: this.#pythonEnv(),
+          model: canaryModel,
+        }));
     } catch (error) {
       cuda = normalizeCuda({ state: 'probe_failed', reason: (error as Error).message });
     }
+
     const snapshot: Record<string, unknown> = Object.freeze({
       ok: local.ready,
       ready: local.ready,
+      dictationModel: dictation.model,
+      ...(this.windowsWhisper ? { dictationBackend: 'windows-whisper' } : {}),
       checks: readiness.environmentChecks,
       ...readiness,
       venvPython: readiness.venvPython,
@@ -794,6 +822,10 @@ export class SpeechRuntime {
     optionsRevision?: string | null;
   } = {}): Promise<{ warmupId: string; expiresAt: number; optionsRevision: string }> {
     if (this.closed) throw speechUnavailable('SpeechRuntime уже остановлен');
+    if (this.windowsWhisper) {
+      throw speechUnavailable('В Windows доступно распознавание готовой записи.');
+    }
+
     // Detached download может закончиться без polling/settings GET. Подбираем его
     // до cached readiness, иначе реально появившаяся модель останется missing.
     await this.reconcileModelJobs();
@@ -1082,6 +1114,10 @@ export class SpeechRuntime {
     onEvent?: ((event: unknown) => void) | null;
   } = {}) {
     if (signal?.aborted) throw abortError();
+    if (this.windowsWhisper) {
+      throw speechUnavailable('В Windows доступно распознавание готовой записи.');
+    }
+
     if (onEvent != null && typeof onEvent !== 'function') {
       throw new TypeError('Speech stream onEvent должен быть функцией');
     }
@@ -1255,6 +1291,11 @@ export class SpeechRuntime {
       await this.#finishWarmup(warmup);
       throw error;
     }
+
+    if (this.windowsWhisper) {
+      return this.windowsWhisper.transcribe(filePath, requestedSpeech, signal);
+    }
+
     let ownedWorkDir = false;
     if (!workDir) {
       this.deps.mkdirSync(this.mediaDir, { recursive: true });
@@ -1395,9 +1436,14 @@ export class SpeechRuntime {
     };
   }
 
+  /**
+   * После закрытия прекращаем активные распознавания вместе с прогревами.
+   * Владение дочерними процессами остаётся у соответствующего движка.
+   */
   async shutdown(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.windowsWhisper?.close();
     const streams = [...this.streams.values()];
     const records = [...this.warmups.values()];
     this.warmups.clear();

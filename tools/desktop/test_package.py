@@ -14,6 +14,7 @@ from backend import runtime, runtime_pin
 from package import MAINTENANCE, MODES, attach_image, installer_texts, windows_messages
 from provision import provide_go_modules, select_mac_drivers
 from verify import check_manifest, verify
+from windows_whisper import stage_whisper
 
 
 class DesktopPackageTest(unittest.TestCase):
@@ -52,6 +53,16 @@ class DesktopPackageTest(unittest.TestCase):
                 runtime(self.backend / "node", self.root, name)
             self.assertFalse((self.backend / "node").exists())
         self.assertEqual(len(hashes), 3)
+
+    def test_whisper_requires_expected_archive(self):
+        """Повреждённая загрузка не добавляет в поставку ни одного файла.
+        Проверка не требует сети или исполняемых файлов Windows.
+        """
+        digest = "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"
+        (self.root / digest).write_bytes(b"corrupt")
+        with self.assertRaises(ValueError):
+            stage_whisper(self.backend / "whisper", self.root)
+        self.assertFalse((self.backend / "whisper").exists())
 
     def test_server_inventory(self):
         """Сверяем содержимое, а не только размер и наличие файла.

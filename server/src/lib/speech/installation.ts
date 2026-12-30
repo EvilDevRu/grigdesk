@@ -27,6 +27,7 @@ export class SpeechInstallError extends Error {
 }
 
 interface InstallationOptions {
+  windowsWhisper?: import('./windowsWhisper.ts').WindowsWhisper;
   dataHome: string;
   rootDir: string;
   pythonPath: string;
@@ -133,6 +134,10 @@ export class SpeechInstallationService {
    * Наличие файлов проверяется заново перед каждой операцией, включая удаление.
    */
   private async inspect(): Promise<Omit<SpeechInstallation, 'job'>> {
+    if (this.options.windowsWhisper) {
+      return this.options.windowsWhisper.inspect();
+    }
+
     const stat = await fs.lstat(this.venv).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') {
         return null;
@@ -410,7 +415,14 @@ export class SpeechInstallationService {
   private async perform(operation: SpeechInstallOperation, cuda: boolean | undefined, model: SpeechModel)
     : Promise<void> {
     try {
-      if (operation === 'uninstall') {
+      if (this.options.windowsWhisper) {
+        if (cuda && operation !== 'uninstall') {
+          throw new Error('В комплекте Windows распознавание речи работает на CPU.');
+        }
+
+        await this.options.windowsWhisper.install(operation, model.modelId, this.abort.signal,
+          (value) => this.stage(value));
+      } else if (operation === 'uninstall') {
         const marker = await fs.stat(path.join(this.venv, 'pyvenv.cfg')).catch(() => null);
 
         if (!marker?.isFile()) {

@@ -362,6 +362,11 @@ QtObject {
 
             if (job.check) {
                 verifyWrite(job, values)
+            } else if (job.resource === "speechInstallation" && reply.info?.status
+                       && reply.info.status !== "running") {
+                // Установка меняет готовность без изменения черновика.
+                // Получаем итог после завершения проверки модели на сервере.
+                load("speech", "", true)
             } else if (job.resource === "providers" && job.action !== "sync") {
                 // Обзор может первым узнать о восстановлении доступа. После его чтения
                 // сверяем каталог окна. При событии SSE окно уже запросило этот снимок.

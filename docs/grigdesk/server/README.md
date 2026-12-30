@@ -1,7 +1,7 @@
 # Сервер и доступ
 
 - [Установщики Windows и macOS](desktop-installers.md) — обслуживание компонентов, модули Go,
-  сверка копии DMG, Node.js и npm для установки исполнителей, подписи и проверки GitHub Actions.
+  сверка копии DMG, Node.js и npm для установки исполнителей, Whisper для Windows и проверки GitHub Actions.
 
 - [Профили доступа исполнителей: приватные ревизии, восстановление и сохранение прежнего .env](../chat/access-profile-rules.md)
 - [Чтение аудио и видео для клиента Qt с проверкой области чата](../chat/assistant-media-links.md)

@@ -114,8 +114,10 @@ func examplePage(resource string) Reply {
 		return exampleProviders()
 	case "access":
 		return exampleAccess()
+	case "speechInstallation":
+		return Reply{Info: fields{"managed": false, "installed": false}}
 	case "speech":
-		return Reply{Values: fields{
+		return Reply{Info: fields{"ready": false, "selected": "medium"}, Values: fields{
 			"language":                "auto",
 			"quality":                 "balanced",
 			"videoQuality":            "balanced",

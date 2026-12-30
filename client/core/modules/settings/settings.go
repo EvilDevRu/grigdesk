@@ -125,6 +125,9 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 			"client_bind_failed":      "prefBindFailed",
 		},
 	}
+	if strings.HasPrefix(path, speechInstallPath+"/") {
+		options.ErrorCodes["speech_install_unavailable"] = "prefSpeechBusy"
+	}
 	if path == quotaLoginPath {
 		options.ErrorCodes["unavailable"] = "prefQuotaUnavailable"
 		options.ErrorCodes["unsupported"] = "prefQuotaUnavailable"
@@ -213,6 +216,8 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 	switch q.Resource {
 	case "storage":
 		return storageSettings(ctx, port, q)
+	case "speechInstallation":
+		return speechInstallation(ctx, port, q)
 	case "storageSummary":
 		if q.Kind == "read" {
 			return readStorageSummary(ctx, port)

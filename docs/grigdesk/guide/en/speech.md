@@ -9,6 +9,20 @@ Your device records the audio and the selected server transcribes it.
 On Linux, make sure `parec` is available. On Android, allow GrigDesk to
 record audio the first time you tap the microphone.
 
+### Installing a dictation model
+
+1. In the selected computer’s settings, open **Speech and meetings** → **Speech models**.
+2. Select a model and apply your changes. Try `small` first. The Windows build needs
+   about 190 MB for `small` or 540 MB for `medium`.
+3. Click **Install** and confirm the download. Use **Update** if the environment already
+   exists or you have selected another model. Closing settings does not stop installation.
+4. Wait for the selected model to become available. On Windows, allow desktop apps to
+   access the microphone in system privacy settings.
+
+The Windows package processes recorded dictation on the server CPU without a Python installation.
+Meeting transcription requires a server configured with Python and FFmpeg. The server owner
+manages external environments. Removing speech recognition preserves your models and dictionary.
+
 ## What to do
 
 1. Open a chat and tap the microphone next to the message box. If recording did

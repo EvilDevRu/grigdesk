@@ -11,6 +11,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
+import { GgmlCache } from '../../server/src/lib/speech/ggmlCache.ts';
+import { WindowsWhisper } from '../../server/src/lib/speech/windowsWhisper.ts';
 import { SpeechInstallationService } from '../../server/src/lib/speech/installation.ts';
 import { registerSpeechInstallation } from '../../server/src/modules/settings/speechInstallation.ts';
 import { SpeechRuntime } from '../../server/src/lib/speech/runtime.ts';
@@ -327,6 +329,118 @@ async function installedOutcome(service) {
 
   throw new Error('Установщик не завершился');
 }
+
+test('Windows: недокачанные веса и внешний redirect не заменяют имеющуюся модель', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'speech-ggml-'));
+  const directory = path.join(root, 'whisper.cpp');
+  const target = path.join(directory, 'ggml-small-q5_1.bin');
+
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(directory);
+  writeFileSync(target, 'previous');
+
+  for (const response of [new Response('short'), Response.redirect('https://other.invalid/file')]) {
+    const cache = new GgmlCache(root, async (url, options) => {
+      assert.equal(url.host, 'huggingface.co');
+      assert.equal(options.redirect, 'manual');
+      assert.equal(options.credentials, 'omit');
+
+      return response;
+    });
+
+    await assert.rejects(cache.prepare('small', new AbortController().signal, assert.fail), /модел/);
+    assert.deepEqual(readdirSync(directory), [path.basename(target)]);
+    assert.equal(readFileSync(target, 'utf8'), 'previous');
+    assert.equal(await cache.lookup('small'), null);
+  }
+});
+
+test('Windows: от установки и контрольного WAV до диктовки и удаления без Python', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'windows-voice-'));
+  const decoder = path.join(root, 'runtime', 'whisper', 'whisper-cli.exe');
+  const sample = path.join(root, 'dictation.wav');
+  const files = path.join(root, 'models');
+  const model = path.join(files, 'weights.bin');
+  const calls = [];
+  const cache = new GgmlCache(files);
+
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.dirname(decoder), { recursive: true });
+  writeFileSync(decoder, '');
+  mkdirSync(files);
+  writeFileSync(model, 'offline');
+
+  t.mock.method(cache, 'prepare', async (id, signal, check) => {
+    assert.equal(id, 'small');
+    assert.equal(signal.aborted, false);
+    await check(model);
+  });
+  t.mock.method(cache, 'lookup', async (id) => id === 'small' ? model : null);
+  t.mock.method(cache, 'statuses', async () => [{ modelId: 'small', cached: true }]);
+
+  const windowsWhisper = new WindowsWhisper({
+    rootDir: root,
+    mediaHfDir: files,
+    dataHome: root,
+    cache,
+    runner: async (exe, args, options) => {
+      assert.equal(exe, decoder);
+      assert.equal(options.cwd, path.dirname(decoder));
+      assert.deepEqual(Object.keys(options.env).sort(), ['SystemRoot', 'TEMP', 'TMP']);
+      assert.equal(args[1], model);
+      calls.push(args);
+
+      if (args[3] !== sample) {
+        copyFileSync(args[3], sample);
+      }
+
+      return { code: 0, stdout: ' Готово.\r\nПроверка.\n' };
+    },
+  });
+  const runtime = new SpeechRuntime({
+    mediaDir: path.join(root, 'media'),
+    windowsWhisper,
+    settings: { quality: 'fast', language: 'ru' },
+  });
+  const service = new SpeechInstallationService({
+    dataHome: root,
+    pythonPath: '',
+    rootDir: root,
+    windowsWhisper,
+    prepareMaintenance: () => runtime.prepareMaintenance(),
+    refresh: () => runtime.invalidateCapabilities(),
+  });
+
+  t.after(() => runtime.shutdown());
+  t.after(() => service.close());
+  assert.equal((await runtime.capabilities()).ready, false);
+  await service.start('install', false, 'small');
+  assert.equal((await installedOutcome(service)).job.status, 'succeeded');
+
+  const ready = await runtime.capabilities();
+
+  assert.equal(ready.ready, true);
+  assert.equal(ready.dictationBackend, 'windows-whisper');
+  assert.equal(ready.dictationModel, 'small');
+  assert.equal(calls.length, 1);
+
+  const result = await runtime.transcribe({ filePath: sample });
+
+  assert.equal(result.transcript.segments[0].text, 'Готово. Проверка.');
+  assert.equal(result.transcript.duration, 1);
+  assert.ok(calls[1].includes('ru'));
+
+  await assert.rejects(runtime.transcribe({ filePath: model }), /WAV/);
+  await service.start('update', false, 'small');
+  assert.equal((await installedOutcome(service)).job.status, 'succeeded');
+  assert.equal(calls.length, 3);
+
+  await service.start('uninstall');
+  assert.equal((await installedOutcome(service)).installed, false);
+  assert.equal((await runtime.capabilities()).ready, false);
+  assert.ok(existsSync(model));
+  await assert.rejects(runtime.transcribe({ filePath: sample }), /недоступно/);
+});
 
 test('UI установки речи: install/update/uninstall сохраняют кэш и проверяют результат', async (t) => {
   const fx = installationFixture(t);

@@ -189,6 +189,8 @@ func action(ctx context.Context, port int, q Query) Reply {
 		return quotaLogin(ctx, port, q)
 	case "installation":
 		return install(ctx, port, q)
+	case "speechInstallation":
+		return speechInstallation(ctx, port, q)
 	case "version":
 		if q.Action == "check" {
 			return version(ctx, port, true)

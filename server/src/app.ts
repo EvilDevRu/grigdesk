@@ -57,6 +57,7 @@ import {
 } from './lib/packageInstall/configuration.ts';
 import { SYSTEM } from './lib/pluginsRegistry.ts';
 import { SpeechRuntime } from './lib/speech/index.ts';
+import { WindowsWhisper } from './lib/speech/windowsWhisper.ts';
 import { SpeechInstallationService } from './lib/speech/installation.ts';
 import { ModelJobManager } from './lib/speech/modelJobs.ts';
 import { listProjects } from './lib/profiles.ts';
@@ -828,18 +829,25 @@ async function build(desktopParent: DesktopParent | null) {
       return false;
     }
   };
+  const windowsWhisper = process.platform === 'win32' && runtimeKind() === 'packaged'
+    && !process.env.GRIGDESK_MEDIA_PYTHON ? new WindowsWhisper(config) : undefined;
   const speechRuntime = new SpeechRuntime({
+    windowsWhisper,
     mediaDir: config.mediaDir,
     mediaHfDir: config.mediaHfDir,
     pythonPath: config.mediaPython,
   });
-  speechRuntime.attachModelJobs(new ModelJobManager({
-    jobsDir: path.join(config.mediaDir, 'model-jobs'),
-    mediaHfDir: config.mediaHfDir,
-    pythonPath: config.mediaPython,
-    benchmarkAudioPath: config.speechBenchmarkAudioPath,
-    onModelReady: () => speechRuntime.invalidateCapabilities(),
-  }));
+
+  if (!windowsWhisper) {
+    speechRuntime.attachModelJobs(new ModelJobManager({
+      jobsDir: path.join(config.mediaDir, 'model-jobs'),
+      mediaHfDir: config.mediaHfDir,
+      pythonPath: config.mediaPython,
+      benchmarkAudioPath: config.speechBenchmarkAudioPath,
+      onModelReady: () => speechRuntime.invalidateCapabilities(),
+    }));
+  }
+
   speechRuntime.applyRuntimeSettings(prefs.read().speech as Record<string, unknown> | undefined);
   const media = new MediaAdapter({ mediaDir: config.mediaDir, speechRuntime });
   const inboxAttachmentAnalyzer = new InboxAttachmentAnalyzer({
@@ -1424,6 +1432,7 @@ async function build(desktopParent: DesktopParent | null) {
     diagnosticLogging,
     speechRuntime,
     speechInstallation: new SpeechInstallationService({
+      windowsWhisper,
       dataHome: config.dataHome,
       rootDir: config.rootDir,
       pythonPath: config.mediaPython,

@@ -127,6 +127,65 @@ TestCase {
         reads.received({values})
     }
 
+    Component {
+        id: speechCard
+        SettingsUI.SpeechInstallation {
+            id: card
+            width: 800
+            property var confirmed
+            property var sent: []
+            pane: ({
+                visible: true,
+                editing: true,
+                busy: false,
+                desk: {port: 1},
+                labels: new Proxy({prefSpeechDownload: "Модель %1"}, {
+                    get: (labels, key) => labels[key] || String(key)
+                }),
+                actions: {
+                    ask: (title, detail, action, callback) => card.confirmed = callback,
+                    run: (query, done) => {
+                        card.sent = card.sent.concat([query])
+                        done({unknown: true})
+                    }
+                },
+                session: form
+            })
+        }
+    }
+
+    // Согласие требуется для каждой операции. Даже при потере ответа POST
+    // только опрашиваем статус, а готовность читаем после завершения проверки.
+    function test_speechInstallation() {
+        form.load("speech")
+        const info = {selected: "small", windows: true, ready: false}
+        reads.received({values: {model: "small"}, info})
+        const card = createTemporaryObject(speechCard, suite)
+        verify(card)
+        tryVerify(() => !!form.reading)
+        compare(form.reading.name, "speechInstallation")
+        reads.received({info: {managed: true, installed: false}})
+        verify(card.canStart)
+        card.request("install", "Установить")
+        compare(card.sent.length, 0)
+        card.confirmed()
+        compare(card.sent[0].target, "small")
+        compare(form.reading.name, "speechInstallation")
+        reads.received({info: {managed: true, status: "running", stage: "model"}})
+        verify(!card.canStart)
+        form.load("speechInstallation", "", true)
+        reads.received({info: {managed: true, installed: true, status: "succeeded"}})
+        compare(form.reading.name, "speech")
+        reads.received({values: {model: "small"}, info: Object.assign({}, info, {ready: true})})
+        compare(card.sent.length, 1)
+        verify(card.canStart)
+        verify(card.status().includes("small"))
+        card.request("uninstall", "Удалить")
+        card.confirmed()
+        compare(card.sent[1].target, "")
+        compare(card.sent[1].action, "uninstall")
+    }
+
     // Снимок привязан к активной странице. Позднее нажатие в старом
     // диалоге и опоздавший ответ просчёта не должны отправить удаление.
     function test_storageRelease() {

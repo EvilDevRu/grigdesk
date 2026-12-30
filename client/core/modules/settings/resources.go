@@ -235,8 +235,10 @@ func speech(raw []byte) Reply {
 	var reply struct {
 		Settings     fields
 		Capabilities struct {
-			Local struct{ Ready bool }
-			Cuda  struct{ State string }
+			Local            struct{ Ready bool }
+			Cuda             struct{ State string }
+			DictationBackend string
+			DictationModel   string
 		}
 	}
 	if json.Unmarshal(raw, &reply) != nil || reply.Settings == nil {
@@ -248,10 +250,29 @@ func speech(raw []byte) Reply {
 		}
 	}
 	result := project(reply.Settings, speechRules)
-	result.Info = fields{
-		"ready": reply.Capabilities.Local.Ready,
-		"cuda":  reply.Capabilities.Cuda.State,
+	selected := reply.Capabilities.DictationModel
+	if selected == "" || !model(selected) {
+		selected, _ = reply.Settings["model"].(string)
+		if selected == "" || !model(selected) {
+			selected = "medium"
+			switch reply.Settings["quality"] {
+			case "fast":
+				selected = "small"
+			case "accurate":
+				selected = "large-v3-turbo"
+			}
+		}
 	}
+	info := fields{
+		"ready":    reply.Capabilities.Local.Ready,
+		"windows":  reply.Capabilities.DictationBackend == "windows-whisper",
+		"selected": selected,
+	}
+	state := reply.Capabilities.Cuda.State
+	if oneOf("ready", "no_device", "missing_library", "probe_failed")(state) {
+		info["cuda"] = state
+	}
+	result.Info = info
 	return result
 }
 

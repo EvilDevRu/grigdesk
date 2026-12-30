@@ -10,6 +10,8 @@ import subprocess
 import tarfile
 import zipfile
 
+from windows_whisper import stage_whisper
+
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "server/build"
@@ -152,6 +154,8 @@ def stage(work, cache, identity="-"):
     backend.mkdir()
     server.mkdir()
     runtime(backend / "runtime/node", cache, name)
+    if name == "windows-x64":
+        stage_whisper(backend / "runtime/whisper", cache / "whisper.cpp-b5907")
     production_dependencies(work, server)
     mac = name.startswith("darwin-")
     overlay = darwin_tools(work, backend, identity) if mac else []
