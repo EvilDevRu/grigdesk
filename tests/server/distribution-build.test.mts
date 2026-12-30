@@ -39,8 +39,9 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
     filter: (source) => !generated.includes(source) && !source.split(path.sep).includes('node_modules'),
   });
 
-  // Отпечаток рецепта читает версии Go и правила сборки окна из снимка источника.
-  for (const name of ['go.mod', 'go.sum', 'tests/run-go-utilities.sh',
+  // Отпечаток рецепта читает из снимка источника версии Go, оба сценария
+  // запуска тестов и правила сборки окна до выполнения пробных команд.
+  for (const name of ['go.mod', 'go.sum', 'tests/run-go-utilities.sh', 'tests/run-node-tests-safe.sh',
     'client/CMakeLists.txt', 'client/terminal/Terminal.cmake']) {
     await fs.mkdir(path.dirname(path.join(box.root, name)), { recursive: true });
     await fs.copyFile(path.join(repository, name), path.join(box.root, name));

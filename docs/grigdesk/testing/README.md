@@ -845,7 +845,7 @@ Git и неизменность основной копии. Без пути к 
 - [Родитель фикстуры в артефактах: создание и GRIGDESK_ARTIFACTS_DIR без пути машины](artifact-fixture-parent.md)
 - [Реальный GLM: policy и home фикстуры вне системного tmp, скрываемого песочницей](glm-sandbox-fixture-root.md)
 - [Короткий engine-фильтр может совпасть с именем checkout](engine-filter-path.md)
-- [Временные папки тестов при явном TMPDIR, сторож с setsid на Darwin и предел Unix-сокета](node-guard-temp-root.md)
+- [TMPDIR, снимок dist build, сторож с setsid на Darwin и предел Unix-сокета](node-guard-temp-root.md)
 - [История. Transition-stub создаёт inert-предка Teleport-модалки в тесте фокуса](modal-transition-stub.md)
 - [Фикстуры чистой установки: import closure, tracker, metadata и независимость от CI PATH/версии](clean-checkout-shared-sources.md)
 - [История. Общий Node-модуль не должен попадать в браузерную программу типов по шаблону](shared-node-typecheck.md)
