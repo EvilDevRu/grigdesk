@@ -23,16 +23,13 @@ func (e execution) workspaceGuard(
 	before := func(prompt string) (string, error) {
 		var err error
 		baseline, err = e.snapshotWorkspace(ctx)
+		if err == nil && e.checks.tree != nil && !bytes.Equal(baseline, e.checks.tree) {
+			return "", fmt.Errorf("workspace guard: после проверки аудита изменилось рабочее дерево")
+		}
 		return prompt, err
 	}
 	after := func(result runner.DispatchResult) error {
-		verify := ctx
-		if ctx.Err() != nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			verify = cleanup
-		}
-		current, err := e.snapshotWorkspace(verify)
+		current, err := e.snapshotAfterRun(ctx)
 		if err != nil || !bytes.Equal(baseline, current) {
 			return fmt.Errorf("workspace guard: агент изменил checkout или снимок недоступен")
 		}
@@ -42,6 +39,17 @@ func (e execution) workspaceGuard(
 		return nil
 	}
 	return before, after
+}
+
+// snapshotAfterRun проверяет рабочее дерево и после остановки процесса.
+// Отмена команды не должна скрыть запись в исходники при завершении тестов или агента.
+func (e execution) snapshotAfterRun(ctx context.Context) ([]byte, error) {
+	if ctx.Err() == nil {
+		return e.snapshotWorkspace(ctx)
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return e.snapshotWorkspace(cleanup)
 }
 
 // snapshotWorkspace сравнивает HEAD, индекс, tracked diff и untracked содержимое.

@@ -197,7 +197,8 @@ const route = {
 };
 if (standEnv) route.stand_env = JSON.parse(standEnv);
 const prompts = {};
-if (['read-agent', 'read-agent-terminal', 'read-agent-after-command', 'write-agent'].includes(transaction)) {
+if (['read-agent', 'read-agent-terminal', 'read-agent-after-command', 'write-agent',
+  'plan-audit'].includes(transaction)) {
   const plan = structuredClone(base.ROUTE_DEFINITIONS.feature.route.nodes.find((node) => node.id === 'plan'));
   if (transaction === 'write-agent') {
     plan.policy.filesystem = 'workspace-write';
@@ -209,6 +210,19 @@ if (['read-agent', 'read-agent-terminal', 'read-agent-after-command', 'write-age
   route.entry = 'plan';
   route.nodes = [plan, gate];
   route.sequence.main = ['plan', 'gate_accept'];
+  if (transaction === 'plan-audit') {
+    const skeptic = structuredClone(plan);
+    skeptic.id = 'skeptic';
+    skeptic.runKey = 'SKEPTIC';
+    skeptic.on.done = {next: 'audit'};
+    const audit = structuredClone(plan);
+    audit.id = 'audit';
+    audit.runKey = 'AUDIT';
+    audit.policy.browser = 'forbid';
+    plan.on.done = {next: 'skeptic'};
+    route.nodes.splice(1, 0, skeptic, audit);
+    route.sequence.main.splice(1, 0, 'skeptic', 'audit');
+  }
   if (transaction === 'read-agent-after-command') {
     verify.on.done = {next:'plan'};
     route.entry = 'verify';

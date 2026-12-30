@@ -29,6 +29,11 @@ func (e execution) runAgent(
 	if filesystem == "transactional-write" {
 		return e.runTransactionAgent(ctx, cursor, node, key)
 	}
+	// У каждого визита своя копия execution. Повтор провайдера сохраняет проверки этого визита,
+	// возврат маршрута строит их заново по текущему дереву и действующему профилю.
+	if rc, err := e.prepareAgentChecks(ctx, cursor, key); err != nil {
+		return cursor, rc, err
+	}
 	prompt, err := e.agentPrompt(cursor, key)
 	if err != nil {
 		return cursor, 78, err
@@ -36,6 +41,25 @@ func (e execution) runAgent(
 	request, err := e.runnerRequest(ctx, cursor, node, key, prompt)
 	if err != nil {
 		return cursor, 78, err
+	}
+	visit, rc, err := e.beginAgentVisit(cursor, key)
+	if err != nil {
+		return cursor, rc, err
+	}
+	startedAt := time.Now()
+	if e.checks.suite.ID != "" {
+		// Только зарегистрированный визит вправе запустить проверку на стенде.
+		// В частности, прежний незакрытый визит не должен породить новый вызов профиля.
+		if rc, err := e.runAuditTests(ctx, cursor, e.checks.suite); err != nil {
+			if rc == 75 {
+				return cursor, rc, errors.Join(err, e.markHumanHold(visit))
+			}
+			if failure := e.recordClosedAgent(visit, runner.DispatchResult{}, err, startedAt, false); failure != nil {
+				return cursor, 75, errors.Join(err, failure)
+			}
+			return cursor, rc, err
+		}
+		request.Prompt = e.checks.prompt + "\n\n" + request.Prompt
 	}
 	var guardErr error
 	if filesystem == "state-only" {
@@ -46,12 +70,7 @@ func (e execution) runAgent(
 			return guardErr
 		}
 	}
-	visit, rc, err := e.beginAgentVisit(cursor, key)
-	if err != nil {
-		return cursor, rc, err
-	}
 	e.traceRunner(visit, &request)
-	startedAt := time.Now()
 	result, err := e.dispatchAgent(ctx, request)
 	if canCloseAgentRefusal(result, err) {
 		rc, failure := e.finishAgentRefusal(visit, result, err, startedAt)
@@ -109,9 +128,17 @@ func (e execution) runAgent(
 func (e execution) checkAgentEvidence(
 	ctx context.Context, cursor state.StageSnapshot, key string, result *runner.DispatchResult,
 ) (string, int, error) {
+	if err := e.checks.applyAudit(result); err != nil {
+		return "", 78, err
+	}
 	outcome := result.Terminal.Result
 	if outcome != "done" && outcome != "skipped" {
 		return "", 0, nil
+	}
+	if e.checks.allowed != "" {
+		if err := route.ValidatePlanChecks(e.request.Store.StateDir, e.attempt.Task, e.checks.allowed); err != nil {
+			return rejectAgentEvidence(result, err.Error())
+		}
 	}
 	var document *state.FrozenOutput
 	var output route.StageOutput
@@ -240,6 +267,9 @@ func (e execution) stagePrompt(
 	if err != nil {
 		return "", err
 	}
+	if e.checks.prompt != "" {
+		prompt += "\n\n" + e.checks.prompt
+	}
 	note, err := e.request.Store.StageInstruction(e.attempt.Task, e.attempt.ID, cursor.CurrentNode)
 	if err != nil {
 		return "", fmt.Errorf("чтение указания при возврате: %w", err)
@@ -336,8 +366,12 @@ func (e execution) runnerRequest(
 	request.Environment = append(append([]string{}, request.Environment...),
 		"FACTORY_ROUTE_BROWSER_POLICY="+browser, "FACTORY_ROUTE_BROWSER_ROUTES_DIR="+e.attempt.RoutesDir)
 	request.Environment = slices.DeleteFunc(request.Environment, func(entry string) bool {
-		return strings.HasPrefix(entry, "FACTORY_STAGE_RESULT_CHECK=")
+		return strings.HasPrefix(entry, "FACTORY_STAGE_RESULT_CHECK=") ||
+			strings.HasPrefix(entry, "FACTORY_PLAN_CHECKS=")
 	})
+	if e.checks.allowed != "" {
+		request.Environment = append(request.Environment, "FACTORY_PLAN_CHECKS="+e.checks.allowed)
+	}
 	if check := hooks.StageResultCheck(ctx, e.invoke, request.Task, key); check != "" {
 		request.Environment = append(request.Environment, "FACTORY_STAGE_RESULT_CHECK="+check)
 	}

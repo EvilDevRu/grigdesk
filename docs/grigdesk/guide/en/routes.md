@@ -17,6 +17,10 @@ The project environment shows where work happens and how to check the result.
 A library can run tests without a site. A web project can use its own startup process.
 You can view and create routes without Docker. The project determines runtime requirements.
 
+When assigning checks, consider each stage's permissions. See
+[how the pipeline checks the plan](pipelines.md#check-that-the-plan-can-run)
+and when the profile can rerun tests during an audit.
+
 ### Create or edit a route
 
 1. Select **New route** or describe a change below the diagram. For example, “Reproduce

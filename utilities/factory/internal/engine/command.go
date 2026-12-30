@@ -77,7 +77,12 @@ func (e execution) runCommand(
 func (e execution) attemptInvocation() hooks.Invocation {
 	invocation := e.invoke
 	attemptDir := filepath.Dir(filepath.Dir(e.artifacts.ticket))
+	auditTests := "0"
+	if e.supportsAuditTests() {
+		auditTests = "1"
+	}
 	invocation.Env = slices.Concat(invocation.Env, []string{
+		"ROUTE_V2_AUDIT_TESTS=" + auditTests,
 		"ROUTE_V2_ATTEMPT_DIR=" + attemptDir,
 		"ROUTE_V2_ROUTES_DIR=" + e.attempt.RoutesDir,
 		"ROUTE_V2_PROFILE=" + e.attempt.Profile,

@@ -388,6 +388,9 @@ func (run Run) statusEnvironment(provider string, deferred bool) ([]string, *os.
 	if check := environmentMap(run.Environment)["FACTORY_STAGE_RESULT_CHECK"]; check != "" {
 		env = append(env, "FACTORY_STAGE_RESULT_CHECK="+check)
 	}
+	if checks := environmentMap(run.Environment)["FACTORY_PLAN_CHECKS"]; checks != "" {
+		env = append(env, "FACTORY_PLAN_CHECKS="+checks)
+	}
 	if deferred {
 		dir := run.Store.StatusRequestDir(id)
 		if err := os.Mkdir(dir, 0700); err != nil {

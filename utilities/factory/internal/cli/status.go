@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"grigdesk.local/tools/utilities/factory/internal/host"
+	"grigdesk.local/tools/utilities/factory/internal/route"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
 
@@ -166,6 +167,13 @@ func statusResultArgs(args []string) (state.StatusSubmission, error) {
 // verifyStatusPreflight передаёт ответ проверке профиля до публикации.
 // Непригодный скрипт оставляет обязательную доверенную проверку принимающей стороне.
 func verifyStatusPreflight(id state.RunIdentity, result string, diagnostic io.Writer) int {
+	allowed := os.Getenv("FACTORY_PLAN_CHECKS")
+	if (id.Stage == "PLAN" || id.Stage == "SKEPTIC") && allowed != "" && result != "failed" {
+		dir := firstNonempty(os.Getenv("FACTORY_STATE"), os.Getenv("STATE_DIR"))
+		if err := route.ValidatePlanChecks(dir, id.Task, allowed); err != nil {
+			return statusError(diagnostic, "stage-result", 65, err)
+		}
+	}
 	path := os.Getenv("FACTORY_STAGE_RESULT_CHECK")
 	if result == "failed" || path == "" {
 		return 0

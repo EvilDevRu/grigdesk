@@ -115,6 +115,7 @@ function childEnvironment(context: RunContext): NodeJS.ProcessEnv {
     FACTORY_STATUS_MODE: 'request',
     FACTORY_STATUS_REQUEST_DIR: context.requestDir,
     FACTORY_LOOP_ROLE: context.env.FACTORY_LOOP_ROLE || '',
+    FACTORY_PLAN_CHECKS: context.env.FACTORY_PLAN_CHECKS || '',
     ...(context.env.FACTORY_CONTROL_ROOT ? {
       FACTORY_CONTROL_ROOT: context.env.FACTORY_CONTROL_ROOT
     } : {}),

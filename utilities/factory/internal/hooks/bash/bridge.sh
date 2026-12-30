@@ -81,6 +81,17 @@ case "$operation" in
     require_hook profile_route_command
     profile_route_command "$@"
     ;;
+  audit-describe)
+    [[ $# -eq 2 ]] || exit 78
+    if declare -F profile_route_audit_tests >/dev/null; then
+      profile_route_audit_tests "$1" "$2" audit AUDIT describe
+    fi
+    ;;
+  audit-run)
+    [[ $# -eq 6 && "$3:$4" == audit:AUDIT ]] || exit 78
+    require_hook profile_route_audit_tests
+    profile_route_audit_tests "$1" "$2" "$3" "$4" run "$5" "$6"
+    ;;
   node-evidence)
     [[ $# -eq 7 ]] || exit 78
     require_hook profile_route_node_evidence_check

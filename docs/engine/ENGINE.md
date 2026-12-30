@@ -74,6 +74,13 @@ factory
 ```
 
 Пакет `internal/engine` запускает исполнителей через адаптеры `internal/runner`.
+В `agent_checks.go` этапы `PLAN` и `SKEPTIC` получают [доступные проверки](../grigdesk/pipeline/stage-checks.md)
+из графа и цепочек допущенных исполнителей. `route.ValidatePlanChecks` сверяет пометки
+плана в `stage-result` и при приёме результата хостом. В отдельной рабочей копии
+`AUDIT` с правами `state-only` может получить свежий результат [тестов профиля](PROFILE-CONTRACT.md#независимый-повтор-тестов-в-аудите).
+Движок запускает их после `beginAgentVisit` и до выдачи первой эпохи провайдеру.
+Файловый сторож сверяет исходники и после завершения проверки по Stop.
+
 Write roots и state transport принадлежат adapter-ам. Codex получает разрешённые roots через
 повторяемый `--add-dir`. DeepSeek V1 получает одну writable root — cwd; дополнительные
 каталоги остаются только prompt-контекстом, а status проходит отдельным host MCP.

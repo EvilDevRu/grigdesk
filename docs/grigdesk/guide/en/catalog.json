@@ -239,6 +239,8 @@
       "status",
       "stage",
       "queue",
+      "stage capabilities",
+      "audit tests",
       "Qt pipeline"
     ]
   },

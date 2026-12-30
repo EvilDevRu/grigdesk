@@ -90,6 +90,24 @@ stopped attempt from its card if the pinned catalog and route were moved.
 If the pinned Go version still requires the old path, ask the agent to rebind the
 attempt and retry closing it.
 
+## Check that the plan can run
+
+During planning and plan review, the agent receives a list of checks available
+at each [route](routes.md) stage. Access to source files alone does not grant network,
+Docker or [browser](browser.md) access. To test a lost connection, assign that check
+to a browser stage that supports offline mode.
+
+The agent marks the required capabilities in the plan. If a stage lacks a marked
+capability, GrigDesk points to the line and asks the agent to choose a suitable
+stage before plan approval. For older plans without markers, check the assignments
+manually.
+
+If the project profile allows server tests during an audit, GrigDesk runs the
+preselected suite each time an isolated task enters the audit stage. The auditor
+receives a fresh result before starting work. Check the log for details. Skipped
+tests need separate evidence. A positive review cannot override a failed test.
+The agent does not need general access to Docker.
+
 ## Start a task in the Qt client
 
 1. Open a [board task](tasks.md) and select **Send to pipeline**. Check the project and route.

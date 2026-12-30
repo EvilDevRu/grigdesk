@@ -104,6 +104,7 @@ function childEnvironment(context: RunContext): NodeJS.ProcessEnv {
     FACTORY_STATUS_MODE: 'request',
     FACTORY_STATUS_REQUEST_DIR: context.requestDir,
     FACTORY_LOOP_ROLE: context.loopRole,
+    FACTORY_PLAN_CHECKS: process.env.FACTORY_PLAN_CHECKS || '',
   };
   const resultCheck = process.env.FACTORY_STAGE_RESULT_CHECK;
   if (resultCheck && path.isAbsolute(resultCheck) && !resultCheck.includes('\0')) {

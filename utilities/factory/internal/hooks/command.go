@@ -52,6 +52,14 @@ var (
 // RunCommand исполняет только выбранный фабрикой command-хук.
 // Принимается один проверенный объект stdout, отдельно от диагностик профиля.
 func RunCommand(ctx context.Context, invocation Invocation, input CommandInput) (CommandVerdict, int, error) {
+	return runVerdict(ctx, invocation, "command", input)
+}
+
+// runVerdict применяет одинаковые правила остановки и разбора ответа профиля.
+// Операцию выбирает вход хоста, из контекста и текста агента она не читается.
+func runVerdict(
+	ctx context.Context, invocation Invocation, operation string, input CommandInput,
+) (CommandVerdict, int, error) {
 	if !commandTask.MatchString(input.Task) || !commandEntity.MatchString(input.Route) ||
 		!commandEntity.MatchString(input.Node) || !commandRunKey.MatchString(input.RunKey) ||
 		!commandEntity.MatchString(input.CommandID) {
@@ -60,14 +68,14 @@ func RunCommand(ctx context.Context, invocation Invocation, input CommandInput) 
 	if err := CheckFile(input.ContextFile, "context"); err != nil {
 		return CommandVerdict{}, 78, err
 	}
-	result := runBridge(ctx, invocation, "command",
+	result := runBridge(ctx, invocation, operation,
 		input.Task, input.Route, input.Node, input.RunKey, input.CommandID, input.ContextFile)
 	// Хук может успеть обработать TERM и вернуть 0. После подтверждённого закрытия
 	// дерева отмена владельца всё равно ведёт к восстановлению транзакции.
 	if result.OwnedTreeClosed && errors.Is(ctx.Err(), context.Canceled) {
 		return CommandVerdict{}, 130, ctx.Err()
 	}
-	if err := hookFailure("command", result); err != nil {
+	if err := hookFailure(operation, result); err != nil {
 		return CommandVerdict{}, result.RC, err
 	}
 	if result.OutputOverflow {
