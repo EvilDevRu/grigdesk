@@ -2,9 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import "../../components"
-import "../../services"
-import "../../theme"
+import "../services"
+import "../theme"
 
 Column {
     id: row

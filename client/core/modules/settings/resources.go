@@ -43,6 +43,8 @@ var resources = map[string]resource{
 	},
 }
 
+var modelSpeed = oneOf("", "standard", "fast", "ultrafast")
+
 var prefRules = map[string]rule{
 	"providerUsageAutoRefresh": boolean,
 	"gitRefreshBeforeRun":      boolean,
@@ -52,7 +54,7 @@ var prefRules = map[string]rule{
 	"chatTitleEnabled":         boolean,
 	"chatTitleModel":           modelKey,
 	"chatTitleEffort":          text(32),
-	"chatTitleSpeed":           oneOf("", "standard", "fast", "ultrafast"),
+	"chatTitleSpeed":           modelSpeed,
 	"showAllModels":            boolean,
 	"httpCompression":          boolean,
 	"chatAutoCompactWindow":    number(0, 2147483647),
@@ -96,7 +98,7 @@ func preferenceModel(ref any) (string, bool) {
 		return "", true
 	}
 	value, ok := ref.(map[string]any)
-	if !ok || !validModel(value) {
+	if !ok || !validModel(value, false) {
 		return "", false
 	}
 	return value["provider"].(string) + "/" + value["model"].(string), true

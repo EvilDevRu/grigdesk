@@ -11,19 +11,20 @@ import (
 )
 
 type option struct {
-	Key        string   `json:"key"`
-	Type       string   `json:"type"`
-	Label      string   `json:"label"`
-	Hint       string   `json:"hint,omitempty"`
-	Disabled   bool     `json:"disabled,omitempty"`
-	Secret     bool     `json:"secret,omitempty"`
-	Min        *float64 `json:"min,omitempty"`
-	Max        *float64 `json:"max,omitempty"`
-	Step       *float64 `json:"step,omitempty"`
-	Options    []string `json:"options,omitempty"`
-	Capability string   `json:"requiresCapability,omitempty"`
-	ConfirmOn  string   `json:"confirmOn,omitempty"`
-	ConfirmOff string   `json:"confirmOff,omitempty"`
+	Key           string   `json:"key"`
+	Type          string   `json:"type"`
+	Label         string   `json:"label"`
+	Hint          string   `json:"hint,omitempty"`
+	Disabled      bool     `json:"disabled,omitempty"`
+	Secret        bool     `json:"secret,omitempty"`
+	Min           *float64 `json:"min,omitempty"`
+	Max           *float64 `json:"max,omitempty"`
+	Step          *float64 `json:"step,omitempty"`
+	Options       []string `json:"options,omitempty"`
+	Capability    string   `json:"requiresCapability,omitempty"`
+	SupportsSpeed bool     `json:"supportsSpeed,omitempty"`
+	ConfirmOn     string   `json:"confirmOn,omitempty"`
+	ConfirmOff    string   `json:"confirmOff,omitempty"`
 }
 
 // Декларации от адаптера считаются данными. Форма знает конечный набор
@@ -57,7 +58,7 @@ func (o option) accepts(value any) bool {
 	case "text", "string":
 		return text(4096)(value)
 	case "model":
-		return validModel(value)
+		return validModel(value, o.SupportsSpeed)
 	case "providers":
 		ids, ok := value.([]any)
 		if !ok {
@@ -74,20 +75,27 @@ func (o option) accepts(value any) bool {
 	return false
 }
 
-// Ссылка на модель допускает дополнительное поле усилия. Произвольные
-// ключи из манифеста не должны попасть в данные выбора исполнителя.
-func validModel(value any) bool {
+var modelFields = map[string]rule{
+	"provider": text(128),
+	"model":    text(256),
+	"effort":   text(32),
+	"speed":    modelSpeed,
+}
+
+// Усилие и скорость необязательны. Умолчание для скорости плагина
+// передаём отсутствием ключа, а сам ключ требует явной поддержки в схеме.
+func validModel(value any, supportsSpeed bool) bool {
 	if value == nil {
 		return true
 	}
 	ref, ok := value.(map[string]any)
-	if !ok || (len(ref) != 2 && len(ref) != 3) {
+	if !ok || !validPatch(ref, modelFields) {
 		return false
 	}
 	provider, _ := ref["provider"].(string)
-	effort, exists := ref["effort"]
-	return identifier.MatchString(provider) && text(256)(ref["model"]) && ref["model"] != "" &&
-		(len(ref) == 2 || exists && text(32)(effort))
+	model, _ := ref["model"].(string)
+	speed, specified := ref["speed"]
+	return identifier.MatchString(provider) && model != "" && (!specified || supportsSpeed && speed != "")
 }
 
 type plugin struct {

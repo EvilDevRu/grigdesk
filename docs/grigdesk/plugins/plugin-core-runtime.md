@@ -18,7 +18,7 @@ model-only вызовы через `options.core`. Отдельного `options
 | `sandboxes()` | Живой обзор песочниц, включая привязку к проекту и состояние стенда. |
 | `holdSandbox(task)` | Action lease общего guard; ручка содержит проверку владения и `release()`. |
 | `readSourceText(root, relative, limit)` | Начало обычного текстового файла, до `limit + 1` символов для обнаружения усечения. |
-| `validateModel(ref)` | Проверка каталога, model-only capability и выбранного effort без вызова модели. |
+| `validateModel(ref)` | Проверка каталога, model-only capability, усилия и скорости без вызова модели. |
 | `modelText(input)` | Одноразовый model-only вызов с отменой, timeout и квитанцией. |
 | `lock(directory)` | Общий mkdir-lock с проверкой PID/starttime и освобождением своего владения. |
 | `digest(value)` | SHA256 канонического JSON; порядок ключей не меняет отпечаток. |
@@ -40,6 +40,11 @@ Node выбирается ядром: в source это текущий Node, в �
 сессию. После выбора модели `core` повторно проверяет включение плагина, затем вызывает
 его `beforeCall`. Выключение во время resolver запрещает оплачиваемый вызов.
 Timeout — целое число от 1 до 300000 мс, текст и ответ — до 131072 символов.
+
+У `PluginModelRef` есть необязательное поле `speed` со значениями `standard`, `fast`
+и `ultrafast`. В `validateModel` и `modelText` передают исходный выбор целиком.
+Допуск скорости проверяется до `beforeCall`. Параметры скорости применяются только
+к конкретному вызову. [Объявление поля настройки](plugin-architecture.md#модель-усилие-и-скорость).
 
 Текстовый model-only поддерживают также DeepSeek и допущенный режим GLM через отдельный
 `runUntrusted` и [закрытый профиль DSH](../chat/dsh-model-only.md). Они не получают tools,

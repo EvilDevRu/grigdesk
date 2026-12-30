@@ -369,6 +369,26 @@ TestCase {
         compare(saved.count, 0)
     }
 
+    // Прежняя пустая скорость не разрешает перенести ускорение, которое
+    // выбрал кто-то другой, на новую модель автоматического названия.
+    function test_modelSpeedConflict() {
+        const before = {
+            chatTitleModel: "provider/first",
+            chatTitleEffort: "",
+            chatTitleSpeed: ""
+        }
+        read("prefs", before)
+        form.put(book.field("chatTitleModel", "prefs"), "provider/second")
+        form.apply()
+        compare(writes.calls[0].before, before)
+        const values = Object.assign({}, before, {chatTitleSpeed: "fast"})
+        writes.received({error: "settingsConflict", values})
+        verify(!form.valid)
+        form.undo(form.blocked[0])
+        compare(form.value("prefs", "chatTitleModel"), "provider/first")
+        compare(form.value("prefs", "chatTitleSpeed"), "fast")
+    }
+
     // Удалённое поле не должно снова появиться при объединении ответа
     // с остальной схемой. Соседний плагин в том же ответе не участвует.
     function test_missingSetting() {
@@ -513,6 +533,38 @@ TestCase {
         compare(form.value("prefs", "arbiterEffort"), "high")
         compare(form.value("prefs", "arbiterAuto"), true)
         compare(form.edits.length, 1)
+    }
+
+    // В локальном профиле восстанавливается также режим доступа. Черновик
+    // совпадает с исходным снимком даже при повторном выборе параметров.
+    function test_undoPreferredModel() {
+        profile.prefs = {
+            preferred: "provider/first",
+            preferredMode: "read",
+            preferredEffort: "max",
+            preferredSpeed: "ultrafast"
+        }
+        form.start()
+        form.put(book.field("preferred"), "provider/second")
+        form.put(book.field("preferredMode"), "")
+        form.put(book.field("preferredEffort"), "high")
+        form.put(book.field("preferredSpeed"), "standard")
+        form.undo(form.edit("device", "preferred"))
+        compare(form.draft, profile.prefs)
+        compare(form.edits.length, 0)
+    }
+
+    // Стандартный режим без ускорения не требует отдельной строки.
+    // Сброс сохранённого режима доступен даже при исчезновении модели.
+    function test_speedOptions() {
+        const standard = book.speeds({chatSpeedModes: ["standard"]})
+        verify(!book.showSpeed(standard, ""))
+        verify(book.showSpeed(book.speeds(null), "fast"))
+        verify(book.showSpeed(book.speeds({chatSpeedModes: ["ultrafast"]}), ""))
+        verify(book.unavailableSpeed(standard, "fast"))
+        verify(!book.unavailableSpeed(standard, "standard"))
+        verify(!book.unavailableSpeed(book.speeds(null), ""))
+        verify(!book.unavailableSpeed(book.speeds({chatSpeedModes: ["ultrafast"]}), "ultrafast"))
     }
 
     // Успешное чтение обзора и ручная перепроверка сообщают об изменении

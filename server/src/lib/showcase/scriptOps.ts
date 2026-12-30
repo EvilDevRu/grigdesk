@@ -173,6 +173,13 @@ export function createScriptOps(deps: ScriptOpsDeps) {
       log: {},
     }) as Record<string, unknown> | null;
 
+    if (target?.error === 'unsupported_speed') {
+      throw new ShowcaseError(
+        'unsupported_speed',
+        'Выбранное ускорение недоступно. Измените скорость в настройках плагина «Презентации».',
+        409,
+      );
+    }
     if (!target || target.ok !== true) {
       throw new ShowcaseError(
         'model_unavailable',

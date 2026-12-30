@@ -16,6 +16,8 @@ import type { PluginManifest, PluginSetting } from '../../lib/pluginsRegistry.ts
 import { resolvePluginDocs } from '../../lib/pluginDocs.ts';
 import type { PluginDocsEntry } from '../../lib/pluginDocs.ts';
 import { normalizePluginCategory } from '../../../../shared/plugins/pluginsContracts.ts';
+import { isChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
+import { isRecord } from '../../../../shared/lib/objects.ts';
 import type { PrefsStore } from '../../lib/prefsStore.ts';
 import type { GrigDeskConfig } from '../../config.ts';
 import type { PluginInstallPort } from '../../lib/packageInstall/service.ts';
@@ -456,9 +458,21 @@ async function pluginsModule(fastify: FastifyInstance, opts: PluginsModuleOption
       (m.settings || []).map((setting) => [setting.key, setting]),
     );
     const values: Record<string, unknown> = {};
+
     for (const [k, v] of Object.entries((request.body || {}).values || {})) {
       const setting = settings.get(k);
-      if (!setting) continue;
+
+      if (!setting) {
+        continue;
+      }
+      if (setting.type === 'model' && isRecord(v) && 'speed' in v
+        && (setting.supportsSpeed !== true || typeof v.speed !== 'string' || !isChatSpeed(v.speed))) {
+        return reply.code(400).send({
+          error: 'bad_preference',
+          message: 'Проверьте скорость модели в настройках плагина.',
+        });
+      }
+
       // Область по исполнителям — только массив строк-идентификаторов без повторов:
       // всё остальное превратилось бы в «все» или в вечный отказ на стороне плагина.
       if (setting.type === 'providers') {

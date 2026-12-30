@@ -93,6 +93,57 @@ const verdict = (over = {}) => ({
   ...over,
 });
 
+// Настройка модели проходит через один резолвер у входящих, кода,
+// встреч, сценариев и плановых ворот. Общий адаптер не хранит выбор запроса.
+test('скорость одноразового разбора проверяется по модели и не меняет соседний запуск', async () => {
+  const runs = [];
+  const executor = {
+    untrustedInput: { text: true },
+    chatSpeed: {
+      modes: ['standard', 'fast', 'ultrafast'],
+      apply: (settings, speed) => ({ ...settings, chosen: speed }),
+    },
+    async runUntrusted(input) {
+      assert.equal(this, executor);
+      runs.push(input.providerSettings);
+
+      return { reply: JSON.stringify(verdict()) };
+    },
+  };
+  const model = {
+    id: 'm/v2',
+    efforts: ['high'],
+    chatSpeedModes: ['ultrafast'],
+  };
+  const local = { keep: true };
+  const options = {
+    item: item(),
+    providerSettings: { test: local },
+    modelsRegistry: async () => ({ test: [model] }),
+    executorResolver: async () => executor,
+  };
+  const ref = {
+    provider: 'test',
+    model: model.id,
+    effort: 'high',
+  };
+
+  for (const speed of ['ultrafast', 'standard', undefined]) {
+    const modelRef = normalizeInboxTriageModel({ ...ref, speed });
+    const result = await runInboxTriage({ ...options, modelRef });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(runs.at(-1), speed ? { keep: true, chosen: speed } : local);
+    assert.deepEqual(local, { keep: true });
+  }
+
+  const unavailable = await runInboxTriage({ ...options, modelRef: { ...ref, speed: 'fast' } });
+
+  assert.deepEqual(unavailable, { ok: false, error: 'unsupported_speed' });
+  assert.equal(normalizeInboxTriageModel({ ...ref, speed: 'turbo' }), null);
+  assert.equal(runs.length, 3);
+});
+
 test('triage model хранится строгой provider/model парой', () => {
   assert.deepEqual(normalizeInboxTriageModel({ provider: ' claude ', model: ' opus ' }), {
     provider: 'claude', model: 'opus',

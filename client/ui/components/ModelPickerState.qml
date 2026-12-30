@@ -1,5 +1,5 @@
 import QtQuick
-import "../../state"
+import "../state"
 
 QtObject {
     id: picker
@@ -12,8 +12,12 @@ QtObject {
 
     property string query: ""
     property string group: "all"
+    property bool untrustedOnly: false
 
-    readonly property var models: catalog.selectable
+    // Ограничение относится ко всему списку, в том числе к поиску,
+    // закреплённым и недавним моделям из обычного чата.
+    readonly property var models: untrustedOnly
+        ? catalog.selectable.filter(entry => entry.untrustedText) : catalog.selectable
     readonly property var providers: groups()
     readonly property bool multiple: providers.length > 1
     readonly property bool searching: !!query.trim()

@@ -222,6 +222,7 @@ func (c connection) send(request mutation) Page {
 			"goto_rejected":                "pipeRejected",
 			"comment_too_long":             "pipeLong",
 			"hold_pending":                 "pipePreparing",
+			"unsupported_speed":            "prefSpeedUnavailable",
 		},
 	}
 	if c.closing() {

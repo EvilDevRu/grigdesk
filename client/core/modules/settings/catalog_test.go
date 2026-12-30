@@ -57,6 +57,34 @@ func TestPluginForm(t *testing.T) {
 	}
 }
 
+// Старые поля плагинов принимают прежнюю пару с усилием. Для нового
+// поля разрешены только известные скорости, отдельно или с усилием.
+func TestPluginModelSpeed(t *testing.T) {
+	legacy := option{Type: "model"}
+	current := option{Type: "model", SupportsSpeed: true}
+	ref := map[string]any{"provider": "agent", "model": "a/b"}
+	for _, effort := range []string{"", "high"} {
+		if effort != "" {
+			ref["effort"] = effort
+		}
+		if !legacy.accepts(ref) || !current.accepts(ref) {
+			t.Fatal(ref)
+		}
+		for _, speed := range []any{"standard", "fast", "ultrafast", "", nil, "unsupported", 1} {
+			ref["speed"] = speed
+			valid := speed == "standard" || speed == "fast" || speed == "ultrafast"
+			if legacy.accepts(ref) || current.accepts(ref) != valid {
+				t.Fatal(ref)
+			}
+		}
+		delete(ref, "speed")
+	}
+	ref["extra"] = true
+	if current.accepts(ref) || !current.accepts(nil) {
+		t.Fatal(ref)
+	}
+}
+
 // Подтверждение даётся конкретному тексту и направлению действия.
 // При смене предупреждения окно не вправе молча сохранить переключатель.
 func TestProviderControl(t *testing.T) {

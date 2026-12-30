@@ -4,9 +4,12 @@
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { isChatSpeed, type ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
+import { recordOrEmpty } from '../../../../shared/lib/objects.ts';
 import { trimmedText } from '../../../../shared/lib/text.ts';
 
 import { resolveModelRef } from '../chat/modelRef.ts';
+import { prepareChatSpeed } from '../chat/speed.ts';
 import type { ExecutorAdapter } from '../executors/index.ts';
 import { boundedText, exactKeys, jsonCandidates } from '../modelJson.ts';
 import { getExecutor } from '../executors/index.ts';
@@ -100,6 +103,7 @@ export interface InboxTriageModelRef {
   provider: string;
   model: string;
   effort?: string;
+  speed?: ChatSpeed;
 }
 
 // Что решено по карточке или по одному поводу. `judge` означает «нужен ход модели»,
@@ -202,6 +206,10 @@ function clamp(value: unknown, limit: number): string {
   return `${result.slice(0, Math.max(0, limit - 1)).trimEnd()}…`;
 }
 
+/**
+ * Одна и та же ссылка проходит через проверку готовности и запуск автомата.
+ * Неизвестная скорость не должна превращаться в неявный выбор исполнителя.
+ */
 export function normalizeInboxTriageModel(value: unknown): InboxTriageModelRef | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
 
@@ -209,13 +217,22 @@ export function normalizeInboxTriageModel(value: unknown): InboxTriageModelRef |
   const provider = bounded(raw.provider, INBOX_TRIAGE_LIMITS.modelSegment);
   const model = bounded(raw.model, INBOX_TRIAGE_LIMITS.modelSegment);
 
-  if (!provider || !model) return null;
+  const speed = raw.speed === '' ? null : raw.speed;
+
+  if (!provider || !model || !isChatSpeed(speed)) {
+    return null;
+  }
 
   // Эффорт здесь только принимается на веру: допустимость уровня знает реестр,
   // а он ещё не прочитан. Сверка — в resolveInboxTriageTarget.
   const effort = bounded(raw.effort, INBOX_TRIAGE_LIMITS.modelSegment);
 
-  return effort ? { provider, model, effort } : { provider, model };
+  return {
+    provider,
+    model,
+    ...(effort ? { effort } : {}),
+    ...(speed ? { speed } : {}),
+  };
 }
 
 /**
@@ -696,6 +713,27 @@ export function buildInboxAutoTask({ item, verdict, sourceUrl: override = null }
 }
 
 /**
+ * Все потребители одноразового разбора получают одну проверку скорости.
+ * Оборачиваем только их вызов, сохраняя исходный адаптер и настройки других задач.
+ */
+function withModelSpeed(
+  executor: UntrustedExecutor,
+  model: ResolvedTriageModel | undefined,
+  speed: ChatSpeed,
+): UntrustedExecutor {
+  const apply = prepareChatSpeed(executor, model, speed);
+
+  return {
+    untrustedInput: executor.untrustedInput,
+    chatSpeed: executor.chatSpeed,
+    runUntrusted: (input) => executor.runUntrusted!({
+      ...input,
+      providerSettings: apply(recordOrEmpty(input.providerSettings)),
+    }),
+  };
+}
+
+/**
  * Разрешает модель только вместе с отдельным transport для недоверенного ввода.
  * Наличие обычного coding executor.run здесь недостаточно и fallback запрещён.
  */
@@ -753,6 +791,14 @@ export async function resolveInboxTriageTarget({
       return { ok: false, error: 'unsupported_media' };
     }
   }
+  if (ref.speed) {
+    try {
+      executor = withModelSpeed(executor, resolved.model, ref.speed);
+    } catch {
+      return { ok: false, error: 'unsupported_speed' };
+    }
+  }
+
   return {
     ok: true,
     ref: resolved.modelRef,

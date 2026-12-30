@@ -1,3 +1,4 @@
+import type { ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
 import type { ProjectDetail, ProjectSummary } from '../../../shared/runtime/projectsContracts.ts';
 import type { SandboxOverview } from '../../../shared/plugins/sandboxes/sandboxContracts.ts';
 
@@ -5,6 +6,7 @@ export interface PluginModelRef {
   provider: string;
   model: string;
   effort?: string | null;
+  speed?: ChatSpeed;
 }
 
 export interface PluginModelReceipt {

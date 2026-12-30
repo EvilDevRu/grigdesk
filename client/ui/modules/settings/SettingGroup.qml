@@ -10,38 +10,77 @@ ColumnLayout {
     readonly property var pane: source.pane
     readonly property var catalog: pane.desk.catalog
     readonly property bool modelField: source.kind === "model"
-    readonly property var model: catalog.modelByKey(catalog.key(source.value))
-    readonly property bool restricted: source.field.requiresCapability === "untrustedText"
+    readonly property var entry: modelField ? catalog.modelByKey(catalog.key(source.value)) : null
+    readonly property var model: source.field.requiresCapability === "untrustedText"
+        && !entry?.untrustedText ? null : entry
 
     spacing: Skin.space.md
 
-    Choice {
-        objectName: "pref-" + group.source.key
+    // У плагина одна атомарная настройка. Возврат параметра к умолчанию
+    // удаляет только его ключ и сохраняет второй параметр и исходную пару.
+    function setParameter(key, value) {
+        const next = Object.assign({}, source.value)
+        if (value) {
+            next[key] = value
+        } else {
+            delete next[key]
+        }
+        source.put(next)
+    }
+
+    Loader {
+        active: group.modelField
+        visible: active
         Layout.fillWidth: true
-        visible: group.modelField
-        items: group.pane.book.modelItems(group.restricted)
-        label: group.source.field.title
-        value: group.catalog.key(group.source.value)
-        onPicked: id => {
-            const m = group.catalog.modelByKey(id)
-            group.source.put(m ? {model: m.id, provider: m.provider} : null)
+        sourceComponent: SettingModel {
+            source: group.source
         }
     }
-    Choice {
+    component Parameter: RowLayout {
+        id: parameter
+        required property string key
+        required property string title
+        required property var items
+        readonly property string value: group.source.value?.[key] || ""
+
         Layout.fillWidth: true
-        visible: group.modelField && items.length > 1
-        items: group.pane.book.levels(group.model)
-        label: group.pane.labels.effort
-        value: group.source.value?.effort || ""
-        onPicked: id => {
-            const item = Object.assign({}, group.source.value)
-            if (id) {
-                item.effort = id
-            } else {
-                delete item.effort
-            }
-            group.source.put(item)
+        spacing: Skin.space.lg
+        Caption {
+            Layout.fillWidth: true
+            text: parameter.title
+            color: Skin.colors.soft
         }
+        Choice {
+            objectName: "pref-" + group.source.key + "-" + parameter.key
+            Layout.preferredWidth: Math.min(group.source.inputWidth, group.width * 0.6)
+            label: parameter.title
+            items: parameter.items
+            value: parameter.value
+            onPicked: id => group.setParameter(parameter.key, id)
+        }
+    }
+    Parameter {
+        key: "effort"
+        title: group.pane.labels.effort
+        items: group.pane.book.levels(group.model)
+        visible: group.modelField && (!!value || items.length > 1)
+    }
+    Parameter {
+        id: speed
+        key: "speed"
+        title: group.pane.labels.speed
+        items: group.pane.book.speeds(group.model)
+        visible: group.modelField && !!group.source.field.supportsSpeed
+            && group.pane.book.showSpeed(items, value)
+    }
+    Caption {
+        readonly property bool unavailable: group.pane.book.unavailableSpeed(speed.items, speed.value)
+        Layout.fillWidth: true
+        visible: speed.visible
+        text: unavailable ? group.pane.labels.prefSpeedUnavailable : group.pane.labels.prefTitleSpeedHint
+        color: unavailable ? Skin.colors.warn : Skin.colors.muted
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
     }
     Repeater {
         model: group.modelField ? [] : group.catalog.chatProviders

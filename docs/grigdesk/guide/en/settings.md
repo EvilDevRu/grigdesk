@@ -25,8 +25,8 @@ previous color. The next time you open the Qt client on Android, the swift, wave
 indicator and primary connection button use your saved accent. Turning off animations keeps
 the waves and indicator still. The lavender swift and the blue and purple background
 of the GrigDesk app icon keep their colors when you change the app theme or accent.
-The language changes when you apply your preferences. Under Chats, pick a model
-and its options for new conversations. Existing conversations keep their own settings.
+The language changes when you apply your preferences. Under Chats → New chat, pick a model,
+access mode, effort and speed for new conversations on this device. Existing chats keep their settings.
 Modes that require explicit selection are never inherited. Under Editor, set
 wrapping and indentation. Enable saving on focus loss and trimming trailing whitespace
 independently. Use Shortcuts to change the key combination for opening settings.
@@ -57,7 +57,10 @@ Demo mode does not connect accounts or install software.
   On the MCP tab, wait for the selected agent's server list. A message tells you if
   the agent does not provide a list.
 - Under Automation, configure pipeline start, context compaction and the arbiter.
-  Under Speech and meetings, choose a dictation language and recognition models.
+- Under Automation → Chat titles, keep Chat model or select a dedicated model and its options.
+  Turn off Generate chat titles with AI to keep the start of the first message as the title
+  and skip the additional request.
+- Under Speech and meetings, choose a dictation language and recognition models.
 - Under Integrations, connect GitHub and Telegram. For GitHub, enter the owner and
   repository. Each name starts with an ASCII letter or digit and can contain ASCII
   letters, digits, hyphens, periods and underscores.
@@ -74,10 +77,22 @@ Demo mode does not connect accounts or install software.
 - System provides autostart, VPN, response compression, a server version check,
   session status and logging level. Checking the version does not install an update.
 
+**Choose a model and speed.** Select the model field and type a model or agent name.
+As in [chat](chats.md), selecting a star updates your shared favorites immediately.
+When several agents are available, Quick picks shows favorites and recent models.
+For chat titles and analysis of external content, the picker lists only compatible agents.
+
+Speed appears alongside effort when the model supports acceleration. Plugins offer this
+option for meeting and inbox analysis, commit messages and presentations. Faster modes
+may use more quota or credits. Standard turns acceleration off. If a saved mode becomes
+unavailable, select Default to reset it. Switching models resets model options.
+Picking the same model again keeps them.
+
 **Review and cancel.** Dots in the menu mark edited sections. Select the count at the
 bottom to compare old and new values. Select a row to return to the setting or use its
-undo arrow to revert the change. Undoing the arbiter model also restores its previous
-effort. For secret fields, review shows that the value changed. Select Apply to save.
+undo arrow to revert the change. Undoing a model change restores its previous effort
+and speed, as well as the access mode for new chats. For secret fields, review shows
+that the value changed. Select Apply to save.
 If someone changed a value on the server, compare the values and select Keep my change or undo the row. When a
 request fails, accepted changes remain on the server. Retrying sends only pending changes.
 

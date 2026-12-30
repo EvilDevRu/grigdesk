@@ -14,7 +14,7 @@
 - [Выбор доски и проекта в Qt](workspace-layout.md#выбор-доски) и
   [создание задачи на выбранной доске](http-and-realtime.md#доска-для-ручной-задачи)
 - [Подтверждения и предупреждения в карточке Qt](action-toasts.md)
-- [Общий автомат](state-machine.md)
+- [Общий автомат, модель и скорость разбора](state-machine.md)
 - [Разбиение карточки на несколько задач](task-splitting.md)
 - [Три независимых состояния](independent-states.md)
 - [Activation и решения](activation-and-decisions.md)

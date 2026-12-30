@@ -55,6 +55,7 @@ var failures = map[string]string{
 	"no_model":              "videoNoModel",
 	"unknown_model":         "videoNoModel",
 	"unsafe_model_provider": "videoUnsafe",
+	"unsupported_speed":     "prefSpeedUnavailable",
 	"registry_failed":       "videoModelFailure",
 	"executor_unavailable":  "videoModelFailure",
 	"run_failed":            "videoModelFailure",

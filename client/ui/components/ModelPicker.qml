@@ -2,13 +2,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import "../../components"
-import "../../theme"
+import "../theme"
 
 Item {
     id: view
     required property var desk
     required property string currentKey
+    property bool untrustedOnly: false
     readonly property var labels: desk.labels
     readonly property bool compact: width < Skin.limits.modelColumns
     readonly property bool multiple: picker.multiple
@@ -37,6 +37,7 @@ Item {
         favorites: view.desk.modelHistory.favorites
         recent: view.desk.modelHistory.recent
         currentKey: view.currentKey
+        untrustedOnly: view.untrustedOnly
     }
 
     /**

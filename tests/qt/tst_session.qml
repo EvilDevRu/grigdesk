@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import QtCore
 import "../../client/ui/state" as State
+import "../../client/ui/components" as Components
 import "../../client/ui/modules/chats" as Chats
 import "../../client/ui/services" as Services
 
@@ -112,7 +113,7 @@ TestCase {
         id: workspace
     }
 
-    Chats.ModelPickerState {
+    Components.ModelPickerState {
         id: picker
         catalog: directory
         labels: ({
@@ -161,6 +162,7 @@ TestCase {
         library.storage.index = ""
         picker.favorites = []
         picker.recent = []
+        picker.untrustedOnly = false
         picker.reset()
     }
 
@@ -245,9 +247,9 @@ TestCase {
      */
     function test_picker() {
         directory.models = [
-            {provider: "A", id: "one", name: "One"},
+            {provider: "A", id: "one", name: "One", untrustedText: true},
             {provider: "B", providerName: "Beta", id: "one", name: "One", aliases: ["model-1.0"]},
-            {provider: "B", id: "two"},
+            {provider: "B", id: "two", untrustedText: true},
             {provider: "C", id: "hidden", extra: true}
         ]
         picker.reset()
@@ -272,6 +274,13 @@ TestCase {
         compare(picker.active, "quick")
         compare(picker.rows.map(row => row.key), ["B/one", "A/one", "B/two"])
         compare(picker.rows[1].heading, "Недавние")
+        picker.untrustedOnly = true
+        compare(picker.rows.map(row => row.key), ["A/one", "B/two"])
+        compare(picker.providers[1].entries.length, 1)
+        picker.query = "model10"
+        compare(picker.rows.length, 0)
+        picker.untrustedOnly = false
+        picker.query = ""
         directory.models = directory.models.slice(1, 3).reverse()
         verify(!picker.multiple)
         compare(picker.rows.map(row => row.key), ["B/one", "B/two"])

@@ -519,6 +519,37 @@ test('версия промпта объявлена и попадает в ре
   assert.match(SCRIPT_PROMPT_VERSION, /^showcase-script-/);
 });
 
+test('недоступное ускорение сценария требует сменить скорость до запуска', async () => {
+  const ref = {
+    provider: 'fixture',
+    model: 'review',
+    speed: 'fast',
+  };
+  const ops = createScriptOps({
+    assertEnabled() {},
+    limits: () => ({ maxScenes: 20 }),
+    readProject: async () => ({
+      title: 'Ролик',
+      ref: { kind: 'sandbox', id: 'demo' },
+      target: { status: 'ready', scope: { profile: 'demo', targetFingerprint: 'fp' } },
+    }),
+    acquireTargetLease: async () => null,
+    targets: { selectedInternalScope: async () => ({ screens: SCREENS }) },
+    scriptModelRef: () => ref,
+    resolveScriptModel: async ({ modelRef }) => {
+      assert.deepEqual(modelRef, ref);
+
+      return { ok: false, error: 'unsupported_speed' };
+    },
+  });
+
+  await assert.rejects(ops.generateBrief('demo', 'Обзор'), {
+    code: 'unsupported_speed',
+    status: 409,
+    message: /скорость/,
+  });
+});
+
 test('лимит Codex останавливает сценарий с понятной причиной и HTTP 429', async () => {
   const ops = createScriptOps({
     voices: null,

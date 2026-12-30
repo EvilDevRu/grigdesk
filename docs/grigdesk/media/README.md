@@ -17,7 +17,7 @@
 - [Ссылки установки системных зависимостей речи](speech-dependency-links.md)
 - [Установка Whisper, проверка PCM и модель GGML для локального Android](speech-installation.md)
 - [Встреча из нескольких файлов](multi-file-meetings.md)
-- [Видео в Qt, общий с чатом плеер и постановка задач по встрече](qt-meetings.md)
+- [Видео в Qt, плеер, модель и скорость разбора встречи, постановка задач](qt-meetings.md)
 - [Кадр записи: превью до постановки и вложение к задаче](frame-preview-and-attachments.md)
 - [Кому и в какой проект](task-assignment.md)
 - [Пошаговый мастер вместо одной длинной страницы](meeting-wizard.md)

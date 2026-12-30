@@ -2578,6 +2578,7 @@
   "prefTitleModelHint": "The model receives the start of the first message without attachments or project context. Chat model uses low effort when available.",
   "prefTitleEffortHint": "Auto uses low effort if available. Otherwise, the model default applies.",
   "prefTitleSpeedHint": "Faster modes may use more quota or credits.",
+  "prefSpeedUnavailable": "The selected speed boost is unavailable. Change the speed or select Default.",
   "prefCompactChat": "Chat compaction threshold, tokens",
   "prefCompactStage": "Stage compaction threshold, tokens",
   "prefCompactHint": "Enter 0 to use the provider’s threshold.",

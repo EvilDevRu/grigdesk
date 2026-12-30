@@ -1,5 +1,13 @@
 # Выбор модели: исполнители, поиск и адаптив
 
+В Qt чат и настройки открывают `client/ui/components/ModelPicker.qml`.
+Поиск, группы, недавние и звёзды управляются общим `ModelPickerState`.
+На узком экране группы располагаются над списком, на широком слева.
+Правила отбора описаны в [доступности моделей](unavailable-executor-model-selection.md),
+сохранение параметров в [настройках Qt](../overview/qt-client.md#модели-в-настройках).
+
+## История клиента Web
+
 В `ChatSession.vue` каталог моделей использует общий `ProviderModelSelect` поверх
 `UiSelect` с `searchable` и `groupNavigation`. Та же обёртка работает в арбитре и
 [История. модельных полях плагинов](../ui-history/provider-model-select.md).

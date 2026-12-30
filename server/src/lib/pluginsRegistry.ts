@@ -69,6 +69,8 @@ export const SYSTEM: PluginManifest[] = [
         key: 'triageModel',
         label: 'Модель для разбора встречи',
         type: 'model',
+        requiresCapability: 'untrustedText',
+        supportsSpeed: true,
         // Своя настройка, а не общая с «Входящими»: там модель читает обращение
         // одного человека, здесь — разговор нескольких, и выбор модели у этих
         // задач разный. Молчаливого fallback на чужой плагин нет: он связал бы
@@ -101,6 +103,7 @@ export const SYSTEM: PluginManifest[] = [
         key: 'commitMessageModel',
         label: 'Модель для сообщения коммита',
         type: 'model',
+        supportsSpeed: true,
         hint: 'Кнопка генерации читает только staged diff и предлагает одно название '
           + 'коммита. Diff считается недоверенным вводом, поэтому подходят исполнители '
           + 'с безопасным model-only режимом: Claude и GPT через Codex.',
@@ -153,6 +156,8 @@ export const SYSTEM: PluginManifest[] = [
         key: 'triageModel',
         label: 'Модель для разбора',
         type: 'model',
+        requiresCapability: 'untrustedText',
+        supportsSpeed: true,
         hint: 'Одна модель разбирает обращения всех активных каналов. '
           + 'Нужен безопасный Inbox-режим и поддержка изображений: '
           + 'подходят Claude и GPT через Codex. '
@@ -418,6 +423,7 @@ export const SYSTEM: PluginManifest[] = [
         key: 'scriptModel',
         label: 'Модель для брифа и сценария',
         type: 'model',
+        supportsSpeed: true,
         hint: 'Модель составляет сценарий и проверяет кадры пробного прохода. '
           + 'Нужны поддержка изображений и безопасный режим недоверенного ввода: '
           + 'подходят Claude и GPT через Codex.',

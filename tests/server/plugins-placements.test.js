@@ -51,6 +51,34 @@ async function pluginFixture(t, initial = {}) {
   };
 }
 
+test('поля встроенных моделей объявляют скорость и сохраняют её с усилием', async (t) => {
+  const { app, readPrefs } = await pluginFixture(t);
+  const model = {
+    provider: 'test',
+    model: 'm/v2',
+    effort: 'max',
+    speed: 'fast',
+  };
+  const catalog = (await app.inject('/api/plugins')).json().plugins;
+
+  for (const id of ['video', 'code', 'inbox', 'showcase']) {
+    const spec = catalog.find((plugin) => plugin.id === id).settings.find((row) => row.type === 'model');
+    const save = (value) => app.inject({
+      method: 'PUT',
+      url: `/api/plugins/${id}/settings`,
+      payload: { values: { [spec.key]: value } },
+    });
+
+    assert.equal(spec.requiresCapability, 'untrustedText');
+    assert.equal(spec.supportsSpeed, true);
+    assert.equal((await save(model)).statusCode, 200);
+    assert.equal((await save({ ...model, speed: 'priority' })).statusCode, 400);
+    assert.deepEqual(readPrefs().pluginSettings[id][spec.key], model);
+    assert.equal((await save(null)).statusCode, 200);
+    assert.equal(readPrefs().pluginSettings[id][spec.key], null);
+  }
+});
+
 test('изменение размещения извещает открытые панели только при смене состояния', async (t) => {
   const { app, events } = await pluginFixture(t);
   const slot = 'provider.popover.after-bars';

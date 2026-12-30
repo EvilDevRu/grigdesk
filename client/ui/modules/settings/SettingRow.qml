@@ -30,7 +30,11 @@ Item {
     readonly property bool invalid: !!change?.invalid || !!change?.conflict || !!storageIssue
     readonly property bool omitted: value === undefined
     readonly property bool allowed: !omitted && !field.disabled && applicable()
-    readonly property string hint: omitted ? labels.prefMissing : invalid ? problem() : field.hint || ""
+    readonly property var speeds: kind === "modelSpeed" ? pane.book.choices(field) : []
+    readonly property bool unavailableSpeed: kind === "modelSpeed"
+        && pane.book.unavailableSpeed(speeds, value)
+    readonly property string hint: omitted ? labels.prefMissing : invalid ? problem()
+        : unavailableSpeed ? labels.prefSpeedUnavailable : field.hint || ""
     readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
         ? Skin.sizes.editorMin : Math.min(width * 0.49, inputWidth)
     readonly property real captionWidth: stacked ? width : Math.max(0, width - controlWidth - Skin.space.xl)
@@ -48,16 +52,14 @@ Item {
     Layout.minimumWidth: 0
     visible: (resource === "device" || session.ready(resource)) && hasOptions()
 
-    // Не предлагаем скорость, если у модели только стандартный режим.
-    // Прежний выбор при исчезновении режима оставляем доступным для сброса.
+    // Для настроек устройства и сервера действуют возможности одной
+    // и той же модели. У названий чатов без отдельной модели нет параметров.
     function hasOptions() {
-        if (resource !== "prefs" || value) {
-            return true
+        if (kind === "modelSpeed") {
+            return pane.book.showSpeed(speeds, value)
         }
-        if (key === "chatTitleSpeed") {
-            return pane.book.choices(field).length > 2
-        }
-        return key !== "chatTitleEffort" || pane.book.choices(field).length > 1
+        return resource !== "prefs" || key !== "chatTitleEffort" || !!value
+            || pane.book.choices(field).length > 1
     }
 
     // Зависимые поля остаются видимыми с текущим значением. Их отключение
@@ -77,7 +79,7 @@ Item {
                 return pane.draft.notifications
             }
             if (key.startsWith("preferred") && key !== "preferred") {
-                return pane.book.choices(field).length > 1
+                return !!value || pane.book.choices(field).length > 1
             }
         }
         if (resource === "storage" && key === "interruptedDays") {
@@ -87,7 +89,7 @@ Item {
             return pane.desk.port > 0 && (key === "enabled" || !!session.value(resource, "enabled"))
         }
         if (resource === "prefs" && key === "arbiterEffort") {
-            return pane.book.choices(field).length > 1
+            return !!value || pane.book.choices(field).length > 1
         }
         if (resource === "prefs" && ["chatTitleModel", "chatTitleSpeed", "chatTitleEffort"].includes(key)) {
             return !!session.value("prefs", "chatTitleEnabled")
@@ -202,6 +204,9 @@ Item {
             if (row.wideDensity) {
                 return segments
             }
+            if (row.kind === "modelKey") {
+                return modelInput
+            }
             return row.group ? complex : dropdown
         }
     }
@@ -213,7 +218,7 @@ Item {
         y: (row.stacked ? control.y + control.height : title.y + title.height) + Skin.space.xs
         visible: !!row.hint
         text: row.hint
-        color: row.invalid ? Skin.colors.warn : Skin.colors.muted
+        color: row.invalid || row.unavailableSpeed ? Skin.colors.warn : Skin.colors.muted
         lineHeight: Skin.text.reading
         elide: Text.ElideNone
         wrapMode: Text.Wrap
@@ -258,12 +263,16 @@ Item {
         }
     }
     Component {
+        id: modelInput
+        SettingModel { source: row }
+    }
+    Component {
         id: dropdown
         Choice {
             objectName: "pref-" + row.key
             label: row.field.title
             Accessible.description: row.hint
-            items: row.pane.book.choices(row.field)
+            items: row.kind === "modelSpeed" ? row.speeds : row.pane.book.choices(row.field)
             value: String(row.value ?? "")
             onPicked: id => {
                 const item = items.find(option => option.id === id)

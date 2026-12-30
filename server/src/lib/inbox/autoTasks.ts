@@ -805,11 +805,14 @@ export class InboxAutoTasks {
           return 'channel_halted';
         }
       }
+
       try {
         triaged = await this.triage({
           item,
           attachmentAnalysis,
-          modelRef: ref,
+          // Пока готовились вложения, человек мог отключить ускорение.
+          // Пара уже сверена, её параметры берём из последней проверки.
+          modelRef: gates.ref,
           config: this.config,
           providerSettings: await this._settings(),
           log: this.log,
@@ -846,7 +849,8 @@ export class InboxAutoTasks {
       }
       this.log.warn?.({ channel: channel.id, itemRef: item.ref, code: triaged?.error },
         'inbox: auto triage returned no verdict');
-      if (['executor_unavailable', 'unsafe_model_provider'].includes(code)) {
+
+      if (['executor_unavailable', 'unsafe_model_provider', 'unsupported_speed'].includes(code)) {
         return { haltAll: code };
       }
 

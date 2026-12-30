@@ -34,6 +34,7 @@ var failures = map[string]string{
 	"git_busy":             "editorBusy",
 	"no_base":              "editorNoBase",
 	"no_model":             "editorNoModel",
+	"unsupported_speed":    "prefSpeedUnavailable",
 	"no_upstream":          "editorUpstream",
 	"no_remote":            "editorUpstream",
 	"too_large":            "editorTooLarge",

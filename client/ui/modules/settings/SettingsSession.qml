@@ -237,6 +237,7 @@ QtObject {
         if (!same(old, value) || invalid) {
             remaining.push(Object.assign({}, field, {
                 before: previous ? previous.before : old,
+                related: previous?.related || modelContext(field),
                 conflict: !!previous?.conflict,
                 value,
                 invalid
@@ -256,12 +257,16 @@ QtObject {
         if (saving) {
             return
         }
-        const dependent = item.resource === "prefs" ? modelParameters(item.key) : []
+        const dependent = modelParameters(item.key)
         edits = edits.filter(other => !matches(other, item)
-            && !(other.resource === "prefs" && dependent.includes(other.key)))
+            && !(other.resource === item.resource && dependent.includes(other.key)))
         discardDisabledBoard(item)
         if (item.resource === "device") {
-            draft = Object.assign({}, draft, {[item.key]: profile.prefs[item.key]})
+            const restored = Object.assign({}, draft)
+            for (const key of [item.key].concat(dependent)) {
+                restored[key] = profile.prefs[key]
+            }
+            draft = restored
         }
         error = ""
     }
@@ -269,10 +274,34 @@ QtObject {
     // Зависимые поля сбрасываются одной группой при выборе другой модели.
     // Отмена модели возвращает вместе с ней прежние параметры.
     function modelParameters(key) {
+        if (key === "preferred") {
+            return ["preferredMode", "preferredEffort", "preferredSpeed"]
+        }
         if (key === "chatTitleModel") {
             return ["chatTitleEffort", "chatTitleSpeed"]
         }
         return key === "arbiterModel" ? ["arbiterEffort"] : []
+    }
+
+    // Скорость и усилие зависят от пары, которую видел человек. При смене
+    // самой пары проверяем также параметры, даже если они уже были пусты.
+    function modelContext(field) {
+        const result = {}
+        if (field.resource !== "prefs") {
+            return result
+        }
+
+        const values = page("prefs").values
+        for (const model of ["arbiterModel", "chatTitleModel"]) {
+            const parameters = modelParameters(model)
+            const related = field.key === model ? parameters : parameters.includes(field.key) ? [model] : []
+            for (const key of related) {
+                if (values[key] !== undefined) {
+                    result[key] = values[key]
+                }
+            }
+        }
+        return result
     }
 
     // После явного решения принимаем текущий снимок за исходную точку.
@@ -280,8 +309,12 @@ QtObject {
     function keep(item) {
         const live = page(item.resource).values?.[item.key]
         if (live !== undefined && !saving) {
-            edits = edits.map(other => matches(other, item)
-                ? Object.assign({}, item, {before: live, conflict: false}) : other)
+            const accepted = Object.assign({}, item, {
+                before: live,
+                related: modelContext(item),
+                conflict: false
+            })
+            edits = edits.map(other => matches(other, item) ? accepted : other)
             error = ""
         }
     }
@@ -297,6 +330,7 @@ QtObject {
                 return item
             }
             const conflict = !same(item.before, values[item.key])
+                || Object.keys(item.related).some(key => !same(item.related[key], values[key]))
             return item.conflict === conflict ? item : Object.assign({}, item, {conflict})
         })
     }
@@ -398,8 +432,10 @@ QtObject {
         const selected = remote.map(item => group(item)).sort()[0]
         const entries = remote.filter(item => group(item) === selected)
         const first = entries[0]
-        const patch = {}
-        const before = {}
+        // Go проверит и связанные поля. В HTTP попадут только изменения
+        // после сверки со свежим снимком, без расширения черновика.
+        const before = Object.assign({}, ...entries.map(item => item.related))
+        const patch = Object.assign({}, before)
         for (const item of entries) {
             patch[item.key] = item.value
             before[item.key] = item.before

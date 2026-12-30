@@ -9,6 +9,9 @@ QtObject {
     required property SettingsSession session
     readonly property var labels: desk.labels
     readonly property var draft: session.draft
+    readonly property RunnerLabels words: RunnerLabels {
+        labels: index.labels
+    }
 
     // Каждое описание раздела задаёт постоянный адрес, подпись, значок
     // и порядок вкладок. Поиск и узкое меню используют те же адреса.
@@ -68,10 +71,10 @@ QtObject {
             ["rightHidden", "prefToolHidden", "order"]
         ]),
         group("messages", 0, "device", [
-            ["preferred", "preferredModel", "choice", "prefModelHint"],
+            ["preferred", "preferredModel", "modelKey", "prefModelHint"],
             ["preferredMode", "mode", "choice", "prefModeHint"],
             ["preferredEffort", "effort", "choice"],
-            ["preferredSpeed", "speed", "choice"]
+            ["preferredSpeed", "speed", "modelSpeed", "prefTitleSpeedHint"]
         ]),
         group("messages", 1, "device", [
             ["measure", "readingWidth", "choice"],
@@ -136,18 +139,18 @@ QtObject {
             ["stageAutoCompactWindow", "prefCompactStage", "number", "prefCompactHint"]
         ]),
         group("automation", 2, "prefs", [
+            ["arbiterModel", "prefArbiterModel", "modelKey"],
+            ["arbiterEffort", "prefArbiterEffort", "choice"],
             ["arbiterAuto", "prefAnalyze", "toggle", "prefAnalyzeHint"],
-            ["arbiterModel", "prefArbiterModel", "choice"],
-            ["arbiterEffort", "prefArbiterEffort", "choice"]
         ]),
         group("automation", 3, "prefs", [
             ["runSilenceWindow", "prefSilence", "number", "prefSilenceHint"]
         ]),
         group("automation", 5, "prefs", [
             ["chatTitleEnabled", "prefTitleEnabled", "toggle", "prefTitleHint"],
-            ["chatTitleModel", "prefTitleModel", "choice", "prefTitleModelHint"],
+            ["chatTitleModel", "prefTitleModel", "modelKey", "prefTitleModelHint"],
             ["chatTitleEffort", "effort", "choice", "prefTitleEffortHint"],
-            ["chatTitleSpeed", "speed", "choice", "prefTitleSpeedHint"]
+            ["chatTitleSpeed", "speed", "modelSpeed", "prefTitleSpeedHint"]
         ]),
         group("integrations", 0, "trackers", [["default", "prefDefaultBoard", "choice"]]),
         group("speech", 0, "speech", [
@@ -377,24 +380,30 @@ QtObject {
         }))
     }
 
-    // У одноразового запроса нет доступа к инструментам обычного чата.
-    // При пустой паре модель выбирает сервер для каждого разговора отдельно.
-    function modelItems(restricted = false, empty = labels.defaults) {
-        const catalog = desk.catalog
-        const items = restricted ? catalog.choices.filter(entry =>
-            catalog.modelByKey(entry.id)?.untrustedText) : catalog.choices
-
-        return [{id: "", label: empty}].concat(items)
+    // У названий пустая пара оставляет выбор самому чату.
+    function modelEmpty(key) {
+        return key === "chatTitleModel" ? labels.prefTitleCurrent : labels.defaults
+    }
     }
 
     function levels(model, empty = labels.defaults) {
         const values = [""].concat(Array.from(model?.efforts || []))
-        return options(values, values.map(v => v ? labels[v] || v : empty))
+        return options(values, values.map(v => v ? words.effort(v) : empty))
     }
 
     function speeds(model) {
         const modes = Array.from(model?.chatSpeedModes || [])
-        return options([""].concat(modes), [labels.defaults].concat(modes.map(k => labels[k] || k)))
+        return options([""].concat(modes), [labels.defaults].concat(modes.map(k => words.speed(k))))
+    }
+
+    // Устаревшую скорость можно вернуть к умолчанию. В остальных случаях
+    // поле полезно только при наличии ускоренного режима у конкретной модели.
+    function showSpeed(items, value) {
+        return !!value || items.some(item => item.id === "fast" || item.id === "ultrafast")
+    }
+
+    function unavailableSpeed(items, value) {
+        return !!value && value !== "standard" && !items.some(item => item.id === value)
     }
 
     function titleModel() {
@@ -425,9 +434,6 @@ QtObject {
         switch (key) {
         case "language":
             return options(["ru", "en"], ["Русский", "English"])
-        case "preferred":
-        case "arbiterModel":
-            return modelItems()
         case "preferredEffort":
             return levels(selected)
         case "preferredMode":
@@ -438,8 +444,6 @@ QtObject {
                 })))
         case "preferredSpeed":
             return speeds(selected)
-        case "chatTitleModel":
-            return modelItems(true, l.prefTitleCurrent)
         case "chatTitleEffort":
             return levels(titleModel(), l.auto)
         case "chatTitleSpeed":
@@ -504,9 +508,19 @@ QtObject {
         if (item.secret || item.type === "secret") {
             return "••••"
         }
-        if (item.type === "model") {
-            return value?.model ? [value.provider, value.model, value.effort].filter(Boolean).join(" · ")
-                : labels.defaults
+        if (item.type === "model" || item.type === "modelKey") {
+            const key = item.type === "model" ? desk.catalog.key(value) : value
+            const entry = desk.catalog.modelByKey(key)
+            const name = entry ? [entry.providerName || entry.provider, entry.name || entry.id]
+                : [key || modelEmpty(item.key)]
+            return name.concat(value?.effort && words.effort(value.effort),
+                value?.speed && words.speed(value.speed)).filter(Boolean).join(" · ")
+        }
+        if (item.type === "modelSpeed") {
+            return words.speed(value)
+        }
+        if (value && ["arbiterEffort", "chatTitleEffort", "preferredEffort"].includes(item.key)) {
+            return words.effort(value)
         }
         if (Array.isArray(value)) {
             const entries = desk.sections

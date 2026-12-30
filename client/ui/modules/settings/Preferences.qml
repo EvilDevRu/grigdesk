@@ -214,7 +214,7 @@ Sheet {
             edits.put(index.field("customAccent"), "")
         }
         if (key === "preferred" && value !== draft.preferred) {
-            for (const name of ["preferredMode", "preferredEffort", "preferredSpeed"]) {
+            for (const name of edits.modelParameters(key)) {
                 edits.put(index.field(name), "")
             }
         }

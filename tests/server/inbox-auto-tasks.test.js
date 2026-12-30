@@ -720,6 +720,25 @@ test('fair cursor не даёт нерешаемой голове навсегд
   assert.deepEqual(fixture.calls.task.map((call) => call.ref), [deep.ref]);
 });
 
+test('изменение скорости до запроса применяется без замены модели', async () => {
+  const model = {
+    provider: 'claude',
+    model: 'opus',
+    speed: 'fast',
+  };
+  const fixture = harness({
+    model,
+    channels: [inboxChannel('telegram', [inboxItem('telegram', 'speed')])],
+    gate: async () => {
+      fixture.live.model = { ...model, speed: 'standard' };
+    },
+  });
+
+  await fixture.worker.tick({ nowMs: NOW });
+  assert.equal(fixture.calls.triage.length, 1);
+  assert.deepEqual(fixture.calls.triage[0].modelRef, { ...model, speed: 'standard' });
+});
+
 test('generation/activation/model recheck отбрасывает устаревший model result', async () => {
   const candidate = inboxItem('telegram', 'race');
   let gates = 0;

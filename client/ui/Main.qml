@@ -54,6 +54,7 @@ ApplicationWindow {
     readonly property alias routes: routesSession
     readonly property Profile profile: DeviceProfile
     readonly property alias catalog: directory
+    readonly property alias modelHistory: chatArea.modelHistory
     readonly property alias usageFeed: limits
     readonly property alias agentInstaller: installer
     readonly property alias database: database

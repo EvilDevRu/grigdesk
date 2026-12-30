@@ -5444,7 +5444,11 @@ private slots:
         click("tint-1");
         snapshot("preferences-style", "settingsSurface");
         click("section-messages");
-        choose("pref-preferred", Qt::Key_Down);
+        click("pref-preferred");
+        click("modelGroup-provider:Codex");
+        click("pickModel-Codex/Mini");
+        QTRY_COMPARE(item("pref-preferred")->property("displayText").toString(), "GPT Mini");
+        choose("pref-preferredSpeed", Qt::Key_End);
         snapshot("preferences-chat", "settingsSurface");
         click("section-automation");
         QTRY_VERIFY(item("pref-pipelineAutoStart") && item("pref-pipelineAutoStart")->isVisible());
@@ -5457,6 +5461,7 @@ private slots:
         snapshot("preferences-changes", "settingsSurface");
         click("undo-preferred");
         QTRY_VERIFY(!item("undo-preferred"));
+        QVERIFY(!item("undo-preferredSpeed"));
         click("result-pipelineAutoStart");
         QTRY_VERIFY(item("pref-pipelineAutoStart"));
         QCOMPARE(item("pref-pipelineAutoStart")->property("checked").toBool(), !first);
@@ -5492,11 +5497,20 @@ private slots:
         QVERIFY(item("pref-chatTitleEnabled")->property("checked").toBool());
         QVERIFY(item("pref-chatTitleModel") && item("pref-chatTitleSpeed") && item("pref-chatTitleEffort"));
         QCOMPARE(item("pref-chatTitleModel")->property("displayText").toString(), "Модель чата");
-        QCOMPARE(item("pref-chatTitleModel")->property("count").toInt(), 4);
         QVERIFY(!item("pref-chatTitleSpeed")->isVisible());
         QVERIFY(!item("pref-chatTitleEffort")->isVisible());
         snapshot("preferences-chat-titles-default", "settingsSurface");
-        choose("pref-chatTitleModel", Qt::Key_Down);
+        click("pref-chatTitleModel");
+        click("modelGroup-all");
+        QCOMPARE(item("modelResults")->property("count").toInt(), 3);
+        QVERIFY(!item("modelGroup-provider:Claude"));
+        click("modelSearch");
+        QTRY_VERIFY(item("modelSearch")->hasActiveFocus());
+        item("modelSearch")->setProperty("text", "sonnet");
+        QTRY_COMPARE(item("modelResults")->property("count").toInt(), 0);
+        item("modelSearch")->setProperty("text", "gpt-5.3");
+        QTRY_COMPARE(item("modelResults")->property("count").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(item("pref-chatTitleSpeed")->isVisible());
         choose("pref-chatTitleEffort", Qt::Key_End);
         choose("pref-chatTitleSpeed", Qt::Key_End);
@@ -5515,7 +5529,9 @@ private slots:
         QVERIFY(!item("pref-chatTitleEnabled")->property("checked").toBool());
         click("pref-chatTitleEnabled");
         QCOMPARE(item("pref-chatTitleSpeed")->property("value").toString(), "fast");
-        choose("pref-chatTitleModel", Qt::Key_Down);
+        click("pref-chatTitleModel");
+        click("modelGroup-provider:Qwen");
+        click("pickModel-Qwen/Qwen Max");
         QTRY_VERIFY(!item("pref-chatTitleSpeed")->isVisible());
         QCOMPARE(item("pref-chatTitleEffort")->property("value").toString(), "");
         click("reviewSettings");
@@ -5526,9 +5542,75 @@ private slots:
         QTRY_VERIFY(item("pref-chatTitleSpeed") && item("pref-chatTitleSpeed")->isVisible());
         QCOMPARE(item("pref-chatTitleSpeed")->property("value").toString(), "fast");
         QCOMPARE(item("pref-chatTitleEffort")->property("value").toString(), "high");
-        choose("pref-chatTitleModel", Qt::Key_Home);
+        click("pref-chatTitleModel");
+        click("resetModel");
         click("applySettings");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    // Схема плагина ограничивает каталог ещё до поиска. Снимок перед
+    // записью и ответ на PUT сохраняют составной идентификатор и оба параметра.
+    void settingsPluginModel() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        SettingsFixture fixture;
+        const auto base = fixture.server.extra;
+        QJsonObject saved;
+        fixture.server.extra = [&](const QByteArray &path, const QByteArray &request) {
+            if (path == "/api/providers") {
+                return QByteArray(R"({"providers":[
+                    {"id":"atlas","name":"Atlas","available":true,"capabilities":{"untrustedText":true},
+                     "chatSpeed":{"modes":["standard","fast","ultrafast"]},
+                     "models":[{"id":"a/b","name":"Atlas Pro","efforts":["low","max"],
+                                "chatSpeedModes":["ultrafast"]}]},
+                    {"id":"other","available":true,"models":[{"id":"hidden"}]}]})");
+            }
+            if (path == "/api/plugins") {
+                return QByteArray(R"({"plugins":[{"id":"notes","name":"Заметки","enabled":true,
+                    "settings":[{"key":"writer","label":"Модель заметок","type":"model",
+                     "requiresCapability":"untrustedText","supportsSpeed":true}],
+                    "values":{"writer":null}}]})");
+            }
+            if (path == "/api/plugins/notes/settings") {
+                const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4));
+                const auto values = body.object().value("values").toObject();
+                saved = values.value("writer").toObject();
+                return QJsonDocument(QJsonObject{{"ok", true}, {"values", values}}).toJson();
+            }
+            return base(path, request);
+        };
+        fixture.server.install();
+        fixture.server.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        auto *root = engine.rootObjects().first();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("card-0"));
+        click("settings");
+        click("section-plugins");
+        const auto field = QStringLiteral("pref-notes/field/writer");
+        click(field);
+        QTRY_VERIFY(item("pickModel-atlas/a/b"));
+        QCOMPARE(item("modelResults")->property("count").toInt(), 1);
+        click("pickModel-atlas/a/b");
+        choose(field + "-effort", Qt::Key_End);
+        choose(field + "-speed", Qt::Key_End);
+        QCOMPARE(item(field + "-speed")->property("count").toInt(), 3);
+        click(field);
+        click("pickModel-atlas/a/b");
+        QCOMPARE(item(field + "-speed")->property("value").toString(), "ultrafast");
+        snapshot("preferences-plugin-model", "settingsSurface");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(saved.value("provider").toString(), "atlas");
+        QCOMPARE(saved.value("model").toString(), "a/b");
+        QCOMPARE(saved.value("effort").toString(), "max");
+        QCOMPARE(saved.value("speed").toString(), "ultrafast");
     }
 
     // Системное закрытие оставляет черновик до явного решения. После
@@ -6170,6 +6252,15 @@ private slots:
         QCOMPARE(itemBounds("settingsPreview"), compact);
 
         const auto mobile = itemBounds("pref-preferred");
+
+        click("pref-preferred");
+        QTRY_VERIFY(item("settingsModelPicker"));
+        QTRY_VERIFY(window->contentItem()->boundingRect().contains(itemBounds("settingsModelPicker")));
+        click("modelGroup-provider:Codex");
+        snapshot("preferences-model-phone");
+        click("closeModels");
+        QTRY_VERIFY(!item("settingsModelPicker"));
+        QCOMPARE(item("pref-preferred")->property("value").toString(), "");
 
         settingsTab(1);
         QTRY_COMPARE(itemBounds("pref-measure"), mobile);

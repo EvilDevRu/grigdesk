@@ -187,6 +187,7 @@ TypeScript должны согласовываться с API. Их совмес
 | `server/src/lib/projects/profileRepos.ts` | Репозитории профиля для паспорта, рабочих папок и обновления Git при запуске ([источники путей](projects-api.md)) |
 | `server/src/lib/chat/visionModel.ts` | Выбор vision-модели из живого каталога провайдера по `inputModalities`: первая чат-пригодная запись, без модели в UI |
 | `server/src/lib/runnerState.ts` | `profileRunnerSpeed` проверяет скорость в настройках профиля и графе |
+| `server/src/lib/chat/speed.ts` | `prepareChatSpeed` проверяет скорость до запуска, `applyChatSpeed` сразу применяет её к копии параметров исполнителя |
 | `server/src/lib/chat/visionRoots.ts:chatVisionRoots` | Корни vision-инструмента: рабочая область разговора, вложения и только собственные артефакты запусков; общая папка артефактов прав чтения не даёт |
 | `shared/runtime/storageCleanup.ts` | Контракты [хранилища проекта](../server/project-storage.md), действия, выбор категорий, настройки машины и расчёт резерва для хода |
 | `shared/node/storageFolders.ts` | Проверка и удаление тем и запусков по дескрипторам, учёт общих inode в серверном API, ctl и при автоматической очистке |

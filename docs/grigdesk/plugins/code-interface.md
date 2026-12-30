@@ -449,7 +449,10 @@ tools, MCP и сессии, без обычного executor fallback. До па
 oldPath распознанного rename; summary явно включает --find-renames независимо от diff.renames,
 сохраняя настройки Git у прежних callers. Происхождение произвольных публичных копий не
 определяется. Лимит патча прежний; 1–3 предложения задаются prompt, ≤500 символов проверяются.
-Пустая разрешённая группа даёт empty_group; no_model/unsafe_model_provider — 409,
+У сводки и подсказки для сообщения коммита общие
+[модель, усилие и скорость](plugin-architecture.md#модель-усилие-и-скорость).
+Пустая разрешённая группа даёт empty_group. Для no_model, unsafe_model_provider
+и unsupported_speed код ответа 409, для
 registry_failed/run_failed/bad_model_reply — 502, с видимой ошибкой и повтором.
 
 Один запрос на панель; повторный pending click не создаёт POST. Закрываемое сообщение не

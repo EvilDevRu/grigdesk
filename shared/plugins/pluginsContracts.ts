@@ -6,6 +6,7 @@
 // по нему заголовки групп. Второй копии названий нет, поэтому неизвестная категория
 // чужого плагина не заводит на экране новую группу — она уходит в «Прочее».
 
+import type { ChatSpeed } from '../chat/chatSpeed.ts';
 import type { PluginInstallInfo } from './pluginInstallContracts.ts';
 
 // Ссылка плагина в навигации — только декларация, кода фронта она не даёт.
@@ -45,14 +46,16 @@ export interface PluginSetting {
   step?: number;
   options?: string[];
   requiresCapability?: string;
+  supportsSpeed?: boolean;
 }
 
-// Сохранённый выбор настройки типа `model`: пара «исполнитель + модель» и уровень
-// усилия запуска. Склеенной строкой её не хранят — id модели сам бывает с двоеточиями.
+// Модель хранится вместе с параметрами ответа. Поле скорости добавляется
+// только при явной поддержке со стороны потребителя настройки.
 export interface PluginModelValue {
   provider: string;
   model: string;
   effort?: string;
+  speed?: ChatSpeed;
 }
 
 // Готовность плагина к работе: что ему нужно на машине и что из этого он умеет
