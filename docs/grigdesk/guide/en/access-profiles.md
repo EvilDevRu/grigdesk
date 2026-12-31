@@ -16,22 +16,20 @@ The selection applies to conversations, service calls and pipelines.
    There is no need to enter your key again.
    A check mark means the selected profile is ready to use. Removing the program changes this
    status to Not installed. Installing the program and signing in are separate steps.
-   In the top-bar executor menu, connection buttons sit below limits and forecast in a shared segmented control.
-   The active connection is filled; overflow connections are under “…”. Clicking the current one does not switch again.
-   The row appears only with multiple accounts. The header gear opens settings for managing connections.
+   To switch connections, open the Access tab and select Activate next to another verified profile.
 
-Add profile is above the list. The circular arrow restores sign-in, the pencil opens Edit profile,
-and the bin deletes an inactive connection after confirmation. The name and new API key share one dialog.
-To rename only, leave the key empty and select Save: the current key is kept, running agents continue,
-and readiness and statistics are preserved. A new key is verified before saving; if account confirmation
-is needed, the name and key change together after confirmation. Buttons match the Settings dialog.
-These actions save immediately without the general Apply button.
+In GrigDesk Qt, select the pencil to rename a profile. This preserves the key, running agents
+and usage statistics. To replace the API key or restore CLI access, select the circular arrow
+labelled **Sign in again**. If you also change the profile name while replacing the key,
+both changes take effect after verification and any required confirmation.
+The bin deletes an inactive connection after confirmation. Profile changes take effect immediately
+without the general Apply button.
 
 GLM API and Coding Plan profiles have distinct keys and statistics. DeepSeek sign-in warns if account identity
 cannot be determined. The old key remains until confirmation; cancelling changes nothing.
 Confirmation preserves the profile and history but begins new executor memory with a note.
 
-Restore sign-in affects the chosen profile without activating an inactive one.
+Signing in again affects only the chosen profile. An inactive profile stays inactive.
 To delete the active profile, first select another. Switching is available only when the executor has no active
 conversations or unfinished pipelines. Work, approval waits, background work and sleep count as activity;
 a paused pipeline also holds access. Disabled buttons explain why and update automatically when work ends.
