@@ -296,7 +296,7 @@
 - [Грабли исполнителей и моделей](executor-and-model-pitfalls.md)
 - [Запрет прямого SSH — настройка каждого исполнителя, а не общая политика UI](executor-ssh-policy.md)
 - [Инвалидация каталога учитывает ВСЕ входы](model-catalog-invalidation.md)
-- [Проверка версий CLI, индикаторы и обновление из строки лимитов и настроек Qt](cli-update-indicator.md)
+- [Версия выбранного CLI, индикаторы и обновление из лимитов и настроек Qt](cli-update-indicator.md)
 - [Окно установки поверх настроек, сохранение отказа запуска и совместимость со старым сервером](provider-install-window-recovery.md)
 - [Новые модели Anthropic обнаруживаются сами](anthropic-model-discovery.md)
 - [Контракт адаптера ИИ и проверка синхронных и асинхронных списков режимов](executor-adapter-boundary.md)

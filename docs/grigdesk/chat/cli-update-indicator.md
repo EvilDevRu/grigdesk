@@ -4,6 +4,11 @@
   через `POST /api/providers/check-updates`. Claude/Codex используют свои официальные пакеты,
   Kimi в host — `@moonshot-ai/kimi-code`, соответствующий native release. В contained Kimi
   не проверяет host latest и не предлагает обновление. Пустой ответ не затирает прежний latest.
+- В карточке готовой npm-копии `version` содержит номер выбранного пакета, если он
+  целиком совпал с отдельным словом в выводе `--version`. Поэтому название CLI рядом
+  с тем же номером больше не создаёт видимость обновления. При расхождении, в том числе
+  в суффиксе предварительной версии, остаётся полный ответ CLI.
+  Проверка карточки через HTTP — `tests/server/provider-install-inventory.test.js`.
 - `latest`/`updateAvailable`/`checkedAt` приходят в карточках `/api/providers`; изменение
   публикуется через `providers-update`. Пока latest неизвестен, точки нет. Автообновления нет.
 - В [GrigDesk Qt](../overview/qt-client.md#лимиты-исполнителей) точка видна также

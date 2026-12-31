@@ -130,6 +130,8 @@ the update for that agent.
 The circular arrow on the right checks only the quota.
 
 In Agents → Overview, select **Check for updates** to check versions.
+For programs installed via npm, the list shows the installed package version.
+If a program reports a different version, GrigDesk shows its full response.
 The circular arrow beside it refreshes agent data and models. Select **Install**
 beside a missing agent to review a plan for the selected server. You can install Claude,
 GPT (Codex), MiniMax Code and Kimi Code here on Linux, Windows and macOS.

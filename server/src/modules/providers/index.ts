@@ -329,6 +329,13 @@ async function providersModule(
         selectedCopy.version = parseVersion(version)?.join('.') ?? null;
       }
 
+      // В выводе --version бывает и название программы. В таком случае окно обновления
+      // показывает переход на ту же версию. Убираем подпись только при точном
+      // совпадении номера с выбранным рабочим npm-пакетом, включая суффикс версии.
+      const packageVersion = ok && selectedCopy?.source === 'npm' && selectedCopy.state === 'ready'
+        ? selectedCopy.version : null;
+      const displayVersion = packageVersion && version?.split(/\s+/u).includes(packageVersion)
+        ? packageVersion : version;
       const canServiceCopy = !external || selectedCopy?.source === 'npm'
         || selectedCopy?.source === 'native';
       const canUpdate = !!ok && !!installation?.update && canServiceCopy;
@@ -360,7 +367,7 @@ async function providersModule(
         kind: ex.kind === 'api' ? 'api' : 'cli',
         bin: ex.bin(config),
         color: ex.color,
-        version,
+        version: displayVersion,
         auth: auth.mode,
         authLabel: auth.label,
         available: ok && auth.available,

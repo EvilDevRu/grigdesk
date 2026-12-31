@@ -213,6 +213,29 @@ test('inventory только для opt-in; discovery не запускает in
   assert.equal(calls.commands.length, 0);
 });
 
+test('карточка убирает название CLI только при точном совпадении версии выбранной npm-копии', async (t) => {
+  const home = await fixture(t);
+  const copy = await npmCopy(path.join(home, 'prefix'));
+
+  for (const [banner, expected] of [
+    ['agent-cli 1.2.3', '1.2.3'],
+    ['1.2.3 (Agent Code)', '1.2.3'],
+    ['agent-cli 1.2.30', 'agent-cli 1.2.30'],
+    ['agent-cli 1.2.3-rc.1', 'agent-cli 1.2.3-rc.1'],
+  ]) {
+    const { app, calls } = await installFixture(t, {
+      before: banner,
+      env: { HOME: home, PATH: path.dirname(copy.alias) },
+      provider: { externalCli: () => definition, bin: () => copy.alias },
+    });
+    const response = await app.inject('/api/providers');
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().providers[0].version, expected);
+    assert.equal(calls.commands.length, 0);
+  }
+});
+
 test('origin отличает доказанный внутренний prefix от пользовательской копии', async (t) => {
   const home = await fixture(t);
   const copy = await npmCopy(path.join(home, 'prefix'));
