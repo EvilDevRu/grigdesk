@@ -5,14 +5,16 @@ On Windows and macOS, launch the new installer and choose **Update GrigDesk**.
 Use the installer for the current version to repair or change components.
 The [installation guide](installation.md) covers all five actions.
 
+Settings → System → Updates shows the version of the selected server. If the server has
+no update channel, the page directs you to the installer. On a local server with an update
+channel, you can check for updates here. Open About to see the client version.
+
 The commands below apply to Linux. Run `grigdesk-ctl status --json`.
 The `mode` field identifies the components on that computer.
 
 ## Qt client and local server
 
-In Settings → System, the client displays the version of the selected server.
-You can request fresh information for a local machine. To see the version of the
-window itself, open About or run `grigdesk --version`.
+You can also run `grigdesk --version` to see the client version.
 
 - In `local` mode, the window and local server move to a new version together.
   A standalone server update will return `pair_update_required`.

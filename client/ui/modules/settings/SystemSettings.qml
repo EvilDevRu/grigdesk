@@ -10,6 +10,7 @@ ColumnLayout {
     readonly property var labels: pane.labels
     readonly property var session: pane.session
     readonly property var version: status.page.info
+    readonly property bool installerOnly: !!version?.installerOnly
     readonly property var stats: processes.page.info
     readonly property var vpn: session.page("vpn").info
     readonly property var logging: session.page("logging").info
@@ -57,24 +58,30 @@ ColumnLayout {
             title: view.labels.prefServerVersion
             value: view.version?.running.productVersion || "—"
         }
+        SettingsHint {
+            visible: view.installerOnly
+            text: view.labels.prefInstallerUpdate
+        }
         SettingsDetail {
+            visible: !view.installerOnly
             title: view.labels.prefLatest
             value: view.version?.latest?.version || "—"
             ink: view.version?.updateAvailable ? Skin.colors.ok : Skin.colors.ink
         }
         SettingsDetail {
-            visible: !!view.version?.checkedAt
+            visible: !view.installerOnly && !!view.version?.checkedAt
             title: view.labels.prefChecked
             value: view.version?.checkedAt ? new Date(view.version.checkedAt).toLocaleString() : ""
         }
         SettingsHint {
-            visible: !!view.version?.checkError || !!view.version?.updateAvailable
+            visible: !view.installerOnly && (!!view.version?.checkError || !!view.version?.updateAvailable)
             text: view.version?.checkError ? view.labels.prefCheckFailed : view.labels.prefNewVersion
             ink: view.version?.checkError ? Skin.colors.warn : Skin.colors.ok
             subtle: true
         }
         DeskButton {
             objectName: "settingsVersion"
+            visible: !view.installerOnly
             Layout.maximumWidth: view.width - Skin.space.gutter
             text: view.labels.prefCheck
             symbol: "refresh"

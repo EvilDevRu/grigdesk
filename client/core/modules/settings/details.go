@@ -48,9 +48,10 @@ type release struct {
 	Latest struct {
 		Version string `json:"version"`
 	} `json:"latest"`
-	Update  bool      `json:"updateAvailable"`
-	Checked string    `json:"checkedAt"`
-	Error   *struct{} `json:"checkError"`
+	Update        bool      `json:"updateAvailable"`
+	Checked       string    `json:"checkedAt"`
+	Error         *struct{} `json:"checkError"`
+	InstallerOnly bool      `json:"installerOnly,omitempty"`
 }
 
 type marketEntry struct {
@@ -96,11 +97,22 @@ func version(ctx context.Context, port int, check bool) Reply {
 	if reason != "" {
 		return failure(reason)
 	}
-	var status release
+
+	var status struct {
+		release
+		Capability struct {
+			Kind     string `json:"kind"`
+			CanCheck *bool  `json:"canCheck"`
+		} `json:"updateCapability"`
+	}
 	if json.Unmarshal(raw, &status) != nil || status.Running.Version == "" {
 		return failure("invalid")
 	}
-	return Reply{Info: status}
+
+	capability := status.Capability
+	status.InstallerOnly = capability.Kind == "package" && capability.CanCheck != nil && !*capability.CanCheck
+
+	return Reply{Info: status.release}
 }
 
 // Адреса для справочных страниц фиксированы. Явное обновление каталога

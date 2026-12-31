@@ -50,12 +50,21 @@ const channelWith = (version) => {
 });
 };
 
+test('Сервер без канала версий предлагает обновление установщиком', async (t) => {
+  const service = new PackagedReleaseService(await packageRoot(t));
+  const status = await service.getStatus();
+
+  assert.equal(status.updateCapability.kind, 'package');
+  assert.equal(status.updateCapability.canCheck, false);
+});
+
 test('PRC-1: свежая версия канала появляется в checkRemote с packageUpdate', async (t) => {
   const service = new PackagedReleaseService(await packageRoot(t), undefined,
     { channel: channelWith('0.3.0') });
   const status = await service.checkRemote();
 
   assert.equal(status.updateAvailable, true);
+  assert.equal(status.updateCapability.canCheck, true);
   assert.equal(status.latest?.version, '0.3.0');
   assert.equal(status.latest?.tag, 'v0.3.0');
   assert.equal(status.packageUpdate?.archiveSha256, 'b'.repeat(64));

@@ -206,7 +206,11 @@ export class PackagedReleaseService {
 
     const status: ReleaseStatus = {
       installed: { version: installed ?? manifest.version },
-      updateCapability: { kind: 'package', message: PACKAGE_UPDATE_MESSAGE },
+      updateCapability: {
+        kind: 'package',
+        message: PACKAGE_UPDATE_MESSAGE,
+        canCheck: Boolean(this.options.channel),
+      },
       running: {
         ...version,
         sha: manifest.contentId,

@@ -85,7 +85,11 @@ export interface LatestRelease {
  */
 export interface ReleaseStatus {
   installed?: { version: string };
-  updateCapability?: { kind: 'source' } | { kind: 'package'; message: string };
+  updateCapability?: { kind: 'source' } | {
+    kind: 'package';
+    message: string;
+    canCheck?: boolean;
+  };
   running: RunningRelease;
   checkout: CheckoutState;
   latest: LatestRelease | null;

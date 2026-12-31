@@ -2860,6 +2860,7 @@
   "prefCheck": "Check for updates",
   "prefNewVersion": "New version available",
   "prefChecked": "Last checked",
+  "prefInstallerUpdate": "To update GrigDesk, run the new installer on the computer running the server.",
   "prefCheckFailed": "The server could not check for updates.",
   "prefLive": "Live sessions",
   "prefNoProcesses": "No active sessions",

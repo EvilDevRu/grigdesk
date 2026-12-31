@@ -95,6 +95,32 @@ func expect(t *testing.T, result Reply, reason string) {
 	}
 }
 
+// Только явный отказ пакетного сервера отключает проверку версии.
+// От старых серверов получаем прежний ответ без признака возможности.
+func TestPackageVersionCheck(t *testing.T) {
+	for _, tc := range []struct {
+		capability string
+		installer  bool
+	}{
+		{`{"kind":"package","canCheck":false,"message":"HIDDEN"}`, true},
+		{`{"kind":"package","canCheck":true}`, false},
+		{`{"kind":"package"}`, false},
+		{`{"kind":"source","canCheck":false}`, false},
+		{"null", false},
+	} {
+		raw := `{"running":{"productVersion":"0.3.0"},"installerOnly":true,"updateCapability":` +
+			tc.capability + "}"
+		q := Query{Kind: "read", Resource: "version"}
+		reply := run(t, q, get("/api/system/version", raw))
+		expect(t, reply, "")
+
+		data, err := json.Marshal(reply.Info)
+		if err != nil || strings.Contains(string(data), `"installerOnly":true`) != tc.installer {
+			t.Errorf("Для %s получено %s (%v)", tc.capability, data, err)
+		}
+	}
+}
+
 // Контракт диктовки возвращает только состояние и выбранную модель.
 // Неверный путь или неизвестная операция отбрасываются до сетевого запроса.
 func TestSpeechInstaller(t *testing.T) {
