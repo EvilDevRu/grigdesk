@@ -160,11 +160,15 @@ export class SpeechInstallationService {
     return this.serialized(async () => {
       await this.load();
 
-      if (this.task && this.job?.status !== 'running') {
+      // Пока inspect проверяет файлы, установка может перейти к записи
+      // итога. Снимок до проверки не выдаст успех при занятой диктовке.
+      const job = this.job ? { ...this.job } : null;
+
+      if (this.task && job?.status !== 'running') {
         await this.task;
       }
 
-      return { ...await this.inspect(), job: this.job ? { ...this.job } : null };
+      return { ...await this.inspect(), job };
     });
   }
 

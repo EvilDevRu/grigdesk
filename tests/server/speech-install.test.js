@@ -310,7 +310,7 @@ function installationFixture(t, options = {}) {
 
 /**
  * Ожидание ограничено временем и читает серверный исход, не повторяя операцию.
- * Терминальный результат освобождает lock в том же микротакте завершения задачи.
+ * Увидев итог, можно сразу использовать модель без дополнительной задержки.
  */
 async function installedOutcome(service) {
   const deadline = Date.now() + 15_000;
@@ -319,8 +319,6 @@ async function installedOutcome(service) {
     const current = await service.current();
 
     if (current.job?.status !== 'running') {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-
       return current;
     }
 
@@ -353,6 +351,66 @@ test('Windows: недокачанные веса и внешний redirect не
     assert.equal(readFileSync(target, 'utf8'), 'previous');
     assert.equal(await cache.lookup('small'), null);
   }
+});
+
+test('Windows: готовность диктовки не опережает завершение обслуживания', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'speech-ready-'));
+  const installed = Promise.withResolvers();
+  const refreshing = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  let maintenance = false;
+  let ready = false;
+  const service = new SpeechInstallationService({
+    dataHome: root,
+    rootDir: root,
+    pythonPath: '',
+    prepareMaintenance: async () => {
+      maintenance = true;
+
+      return () => {
+        maintenance = false;
+      };
+    },
+    windowsWhisper: {
+      install: () => installed.promise,
+      inspect: async () => {
+        // Пока GET проверяет файлы, установка уже завершилась, но запись
+        // результата и освобождение диктовки ещё впереди.
+        if (maintenance) {
+          installed.resolve();
+          await refreshing.promise;
+        }
+
+        return { managed: true, installed: ready };
+      },
+    },
+    refresh: () => {
+      ready = true;
+      refreshing.resolve();
+
+      return finish.promise;
+    },
+  });
+
+  t.after(async () => {
+    installed.resolve();
+    finish.resolve();
+    await service.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  await service.start('install', false, 'small');
+
+  const pending = await service.current();
+
+  assert.equal(maintenance, true);
+  assert.equal(pending.job.status, 'running');
+  finish.resolve();
+
+  const done = await installedOutcome(service);
+
+  assert.equal(done.job.status, 'succeeded');
+  assert.equal(done.installed, true);
+  assert.equal(maintenance, false);
 });
 
 test('Windows: от установки и контрольного WAV до диктовки и удаления без Python', async (t) => {
