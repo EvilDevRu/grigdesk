@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Popup {
@@ -30,7 +31,9 @@ Popup {
             return ""
         }
         if (!group) {
-            return [desk.projectTitle(first.project), first.modelName].filter(Boolean).join(" · ")
+            const entry = first.modelName && desk.catalog.chatModel(first.provider, first.modelName)
+            const model = Format.modelLabel(entry, first.modelName)
+            return [desk.projectTitle(first.project), model].filter(Boolean).join(" · ")
         }
         if (!multiple) {
             return first.label

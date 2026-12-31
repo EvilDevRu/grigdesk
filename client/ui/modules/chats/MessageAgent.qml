@@ -16,7 +16,7 @@ RowLayout {
     readonly property var model: catalog.chatModel(message.provider, modelId)
     readonly property string provider: message.provider || model?.provider || ""
     readonly property string title: model?.providerName || icon.mark?.name || provider || labels.assistant
-    readonly property string modelLabel: model?.name || modelId
+    readonly property string modelLabel: Format.modelLabel(model, modelId)
     readonly property color ink: failed ? Skin.colors.warn : system ? Skin.colors.muted : icon.ink
     readonly property int tile: message.narrow ? Skin.sizes.avatarRow : Skin.sizes.avatar
 

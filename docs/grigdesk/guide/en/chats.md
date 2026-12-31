@@ -194,8 +194,12 @@ The ring also appears in background chats and stays still when animations are of
 The message preview or draft starts directly below the chat title. In **GrigDesk Qt**,
 **Draft** refers to text and attachments on this device. Once the server confirms receipt,
 the message preview returns unless you have already started another draft.
-Hover over the row
-to see the project name, provider, and model. When you select a project on the left rail,
+Hover over the row to see the project name, provider, and model.
+To keep the model visible, turn on **Settings → Chats → Chat list → Models in chat list**.
+A narrow row shortens the name. Hover over the row to see the full name.
+While the list of models loads or a model is unavailable, the row and the chat menu
+may show a shorter model name. Your selection stays the same.
+When you select a project on the left rail,
 its name appears below the search field. Matching text is highlighted in chat titles and previews.
 An unread reply gives the chat a bold title and a highlighted time or date, even with
 previews off. The bar on the left marks the open chat.

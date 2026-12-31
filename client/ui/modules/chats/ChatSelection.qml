@@ -87,6 +87,7 @@ QtObject {
                     id: row.id,
                     label: desk.catalog.chatLabel(row, desk.labels.newChat),
                     project: row.project,
+                    provider: row.provider,
                     modelName: row.modelName,
                     pinned: row.pinned,
                     unread: row.unread,

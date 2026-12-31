@@ -1996,6 +1996,56 @@ private slots:
     }
 
     /**
+     * Имя модели в строке, подсказке и меню зависит от доступного каталога.
+     * Загрузка и потеря каталога не должны менять ключ сохранённого разговора.
+     */
+    void chatModelLabels() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("card-1") && item("chatModel-1"));
+        activate(window);
+
+        auto *sidebar = item("sidebar");
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(sidebar && catalog);
+        QQmlExpression pair(engine.rootContext(), sidebar, R"(
+            pages.setProperty(1, "provider", "deepseek")
+            pages.setProperty(1, "modelName", '["service","flash"]')
+        )");
+        pair.evaluate();
+        QVERIFY2(!pair.hasError(), qPrintable(pair.error().toString()));
+
+        auto *row = item("card-1")->parentItem();
+        const auto key = QStringLiteral(R"(["service","flash"])");
+        QTRY_COMPARE(row->property("modelName").toString(), key);
+        QCOMPARE(item("chatModel-1")->property("text").toString(), "flash");
+
+        const auto previous = catalog->property("models");
+        const QVariantMap entry{
+            {"id", key},
+            {"provider", "deepseek"},
+            {"providerName", "DeepSeek"},
+            {"name", "Flash Test"}
+        };
+        QVERIFY(catalog->setProperty("models", QVariantList{entry}));
+        QTRY_COMPARE(item("chatModel-1")->property("text").toString(), "Flash Test");
+        QCOMPARE(row->property("hint").toString(), "North · DeepSeek · Flash Test");
+
+        const auto point = itemBounds("card-1").center().toPoint();
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, point);
+        QTRY_VERIFY(!itemBounds("chat-menu-detail").isEmpty());
+        QCOMPARE(item("chat-menu-detail")->property("text").toString(), "North · Flash Test");
+        QVERIFY(catalog->setProperty("models", previous));
+        QTRY_COMPARE(item("chat-menu-detail")->property("text").toString(), "North · flash");
+        QCOMPARE(item("chatModel-1")->property("text").toString(), "flash");
+        QCOMPARE(row->property("modelName").toString(), key);
+    }
+
+    /**
      * Первый чат в демо открыт и прочитан, второй ждёт чтения. У них разные
      * исполнители. Отключение превью сохраняет знак и выделение времени.
      * Знак строки — аватар проекта с бейджем исполнителя: кольцо работы появляется

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Sheet {
@@ -162,7 +163,8 @@ Sheet {
                             spacing: Skin.space.xs
                             Caption {
                                 Layout.fillWidth: true
-                                text: pane.session.displayModel?.name || pane.chat.model || pane.labels.model
+                                text: Format.modelLabel(pane.session.displayModel,
+                                    pane.chat.modelRef?.model || pane.chat.model) || pane.labels.model
                                 font.weight: Skin.text.medium
                             }
                             Caption {

@@ -423,7 +423,9 @@ Rectangle {
                     readonly property string draftLabel: writing ? sidebar.labels.draft : ""
                     readonly property string detail: [draftLabel, snippet].filter(Boolean).join(" · ")
                     readonly property string agentId: provider || modelInfo?.provider || ""
-                    readonly property string hint: [projectName, agentId, modelName]
+                    readonly property string agentName: modelInfo?.providerName || agentId
+                    readonly property string modelLabel: Format.modelLabel(modelInfo, modelName)
+                    readonly property string hint: [projectName, agentName, modelLabel]
                         .filter(Boolean).join(" · ")
                     readonly property bool running: sidebar.desk.runningIds?.has(key) ?? false
                     // Бейдж исполнителя сливается со строкой: берём её цвет вместе с фоном панели.
@@ -582,11 +584,12 @@ Rectangle {
                                     }
                                     Caption {
                                         objectName: "chatModel-" + card.index
-                                        visible: !!card.modelName && card.prefs.modelsInList
+                                        visible: !!card.modelLabel && card.prefs.modelsInList
                                         Layout.maximumWidth: Math.min(82, button.availableWidth * 0.27)
                                         color: agent.ink
                                         font.pixelSize: Skin.text.meta
-                                        text: card.modelName
+                                        elide: Text.ElideMiddle
+                                        text: card.modelLabel
                                     }
                                 }
                             }

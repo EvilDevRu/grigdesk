@@ -335,6 +335,23 @@ TestCase {
     }
 
     /**
+     * Каталог имеет приоритет над сохранённым ключом. Без него краткая подпись
+     * берётся только из пары непустых строк, обычные имена остаются как есть.
+     */
+    function test_modelLabel() {
+        const key = '["official","flash"]'
+        compare(Services.Format.modelLabel({name: "Flash 4.1"}, key), "Flash 4.1")
+        compare(Services.Format.modelLabel({name: key}, key), "flash")
+        compare(Services.Format.modelLabel(null, key), "flash")
+        compare(Services.Format.modelLabel(null, '["a"," b "]'), "b")
+        compare(Services.Format.modelLabel(null, "old"), "old")
+        compare(Services.Format.modelLabel(null, ""), "")
+        for (const raw of ["[test]", "[]", '["a",3]', '["","b"]', '["a","b","c"]']) {
+            compare(Services.Format.modelLabel(null, raw), raw)
+        }
+    }
+
+    /**
      * Список может прийти до каталога. Явная пара имеет приоритет, а модель
      * без исполнителя пригодна для выбора значка только при одном совпадении.
      */

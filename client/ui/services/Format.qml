@@ -24,6 +24,28 @@ QtObject {
         return value.replace(/&/g, "&amp;").replace(/</g, "&lt;")
     }
 
+    /**
+     * Составной ключ Harness хранит источник и модель. Для подписи без каталога
+     * берём только имя модели, ключ для запуска и поиска оставляем целым.
+     */
+    function modelLabel(entry, id) {
+        const name = entry?.name || id || ""
+        if (!name.startsWith("[")) {
+            return name
+        }
+
+        try {
+            const pair = JSON.parse(name)
+            if (Array.isArray(pair) && pair.length === 2
+                    && pair.every(value => typeof value === "string" && value.trim())) {
+                return pair[1].trim()
+            }
+        } catch (error) {
+            // Обычное название модели тоже может начинаться со скобки.
+        }
+        return name
+    }
+
     function time(stamp) {
         return Qt.formatDateTime(new Date(stamp), "hh:mm")
     }

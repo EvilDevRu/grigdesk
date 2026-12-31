@@ -27,8 +27,8 @@ AbstractButton {
     readonly property color ink: access ? Skin.colors.pending
         : active ? Skin.colors.accent : modelChoice ? Skin.colors.ink : Skin.colors.soft
     readonly property string provider: displayModel?.provider || reply.modelRef?.provider || ""
-    readonly property string modelName: displayModel?.name || reply.modelRef?.model
-        || reply.model || labels.model
+    readonly property string modelName: Format.modelLabel(displayModel, reply.modelRef?.model
+        || reply.model) || labels.model
     readonly property string accessName: mode ? words.mode(mode) : reply.mode || labels.mode
     readonly property string effortName: reply.effort ? words.effort(reply.effort) : labels.replyDefault
     readonly property string speedName: reply.speed ? words.speed(reply.speed) : labels.replyDefault

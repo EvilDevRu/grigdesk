@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 ColumnLayout {
@@ -107,7 +108,7 @@ ColumnLayout {
                     provider: view.chat.modelRef?.provider || ""
                     tint: view.source?.providerColor || ""
                     title: [view.source?.providerName || provider,
-                        view.source?.name || view.chat.modelRef?.model || view.chat.model]
+                        Format.modelLabel(view.source, view.chat.modelRef?.model || view.chat.model)]
                         .filter(Boolean).join(" · ")
                 }
                 Glyph {
