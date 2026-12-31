@@ -66,6 +66,11 @@ TestCase {
         return {
             builtinPlugins: {sample: {name, fields: {model: {label: title}}}},
             builtinProviders: {agent: {}},
+            pluginSlots: {
+                provider: {
+                    popover: {"after-bars": title}
+                }
+            },
             blockDirectSsh: action,
             blockDirectSshHint: hint,
             allowDirectSshConfirm: prompt
@@ -580,6 +585,31 @@ TestCase {
         compare(book.dynamic(foreign, field, "plugins").title, field.label)
         compare(book.dynamic(named, Object.assign({}, field, {label: "prefNone"}), "plugins").title,
             "prefNone")
+    }
+
+    // Слоты в каталоге образуют вложенное дерево, а в форме имеют плоский ключ.
+    // За пределами встроенного модуля и для новых подписей сохраняется текст сервера.
+    function test_pluginSlotLabels() {
+        const card = {
+            system: true,
+            id: "sample"
+        }
+        const item = {
+            key: "sample/slot/provider.popover.after-bars",
+            label: "Модель"
+        }
+
+        compare(book.dynamic(card, item, "plugins").title, "Model")
+        card.system = false
+        compare(book.dynamic(card, item, "plugins").title, "Модель")
+        card.system = true
+        item.label = "Новое описание"
+        compare(book.dynamic(card, item, "plugins").title, "Новое описание")
+        item.label = "Модель"
+        item.key = "sample/slot/provider.popover.unknown"
+        compare(book.dynamic(card, item, "plugins").title, "Модель")
+        item.key = "another/slot/provider.popover.after-bars"
+        compare(book.dynamic(card, item, "plugins").title, "Модель")
     }
 
     // До ответа последнего каталога пустая выдача ещё может измениться.

@@ -30,12 +30,36 @@ QtObject {
         })
     }
 
+    // Имя места в окне записано в манифесте через точки. В каталоге
+    // этому имени соответствует путь от pluginSlots до строковой подписи.
+    function slotLabel(catalog, id) {
+        let label = catalog?.pluginSlots
+
+        for (const part of id.split(".")) {
+            if (!label || typeof label !== "object" || !Object.prototype.hasOwnProperty.call(label, part)) {
+                return null
+            }
+            label = label[part]
+        }
+
+        return typeof label === "string" ? {label} : null
+    }
+
     // Ключи слотов, включения плагина и его полей различаются.
     // У нескольких исполнителей есть общий переключатель с общей подписью.
     function entry(catalog, card, key, plugin) {
         if (plugin) {
+            if (!card.system) {
+                return null
+            }
+
+            const slot = card.id + "/slot/"
+            if (key.startsWith(slot)) {
+                return slotLabel(catalog, key.slice(slot.length))
+            }
+
             const prefix = card.id + "/field/"
-            return card.system && key.startsWith(prefix)
+            return key.startsWith(prefix)
                 ? catalog?.builtinPlugins?.[card.id]?.fields?.[key.slice(prefix.length)] : null
         }
         const adapter = catalog?.builtinProviders?.[card.id]

@@ -482,7 +482,7 @@ const QVariantMap &clientCatalogs() {
                 QVariantMap entries;
                 for (const auto &key : {"builtinProviders", "builtinPlugins", "builtinProviderText",
                                          "blockDirectSsh", "blockDirectSshHint", "allowDirectSshConfirm",
-                                         "kimiAllowDirectSshConfirm"}) {
+                                         "kimiAllowDirectSshConfirm", "pluginSlots"}) {
                     entries.insert(key, source.value(key).toVariant());
                 }
                 settings.insert(code, entries);

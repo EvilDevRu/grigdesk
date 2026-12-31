@@ -15,6 +15,7 @@ use a drop-down list of tabs.
 Search uses labels and descriptions. Enter an agent name and wait for the catalog to load.
 Select the agent in the results to jump to its row in the overview.
 You can search for agent options and built-in plugin settings in the interface language.
+This includes where a plugin appears, such as the forecast in the provider popover.
 For a third-party plugin or a new server option, use the label shown in the form.
 Results exclude field values, access profiles and pairing strings.
 

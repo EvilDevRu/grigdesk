@@ -6616,6 +6616,21 @@ private slots:
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
     }
 
+    // Проверяем набор, действительно переданный из ресурсов на сторону QML.
+    // Языковые файлы могут содержать ключ, которого ещё нет в списке моста.
+    void checkPlacementCatalogs() {
+        const auto catalogs = clientCatalogs().value("settings").toMap();
+
+        for (const auto &code : {"ru", "en"}) {
+            const auto group = catalogs.value(code).toMap().value("pluginSlots").toMap();
+            const auto fields = group.value("provider").toMap().value("popover").toMap();
+            const auto title = fields.value("after-bars").toString();
+
+            QVERIFY(!title.isEmpty());
+            QCOMPARE(title.startsWith("Provider popover"), QString(code) == "en");
+        }
+    }
+
     // Схема плагина ограничивает каталог ещё до поиска. Снимок перед
     // записью и ответ на PUT сохраняют составной идентификатор и оба параметра.
     void settingsPluginModel() {
