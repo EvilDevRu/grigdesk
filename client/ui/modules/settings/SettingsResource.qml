@@ -9,6 +9,7 @@ RowLayout {
     required property string resource
     property string entity: ""
     property bool requested: true
+    property bool guidance: false
     readonly property var session: pane.session
     readonly property var labels: pane.labels
     readonly property bool loading: session.loading(resource, entity)
@@ -41,7 +42,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         text: state.loading ? state.labels.loading : state.labels[state.problem] || state.labels.invalid
-        color: state.loading ? Skin.colors.muted : Skin.colors.warn
+        color: state.loading || state.guidance ? Skin.colors.muted : Skin.colors.warn
         wrapMode: Text.Wrap
     }
     DeskButton {

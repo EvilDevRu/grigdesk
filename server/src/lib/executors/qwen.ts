@@ -39,8 +39,11 @@ const adapter: ExecutorAdapter = {
   },
   bin: (config) => selectedDeepSeekBinary(qwenConfig(config)),
   distributionInstallGroup: deepSeekDeliveryGroup,
-  prepareDistribution: (config, request, environment) =>
-    prepareDeepSeekDistribution(qwenConfig(config), request, environment),
+  async prepareDistribution(config, request, environment) {
+    await requireQwenSandbox();
+
+    return prepareDeepSeekDistribution(qwenConfig(config), request, environment);
+  },
   distributionActions: (config) => deepSeekDistributionActions(qwenConfig(config)),
   refreshDistribution: (config, signal, force) => refreshDeepSeekDelivery(qwenConfig(config), signal, force),
   installDistribution: runPreparedDistribution,
@@ -75,10 +78,11 @@ const adapter: ExecutorAdapter = {
     let result: ExecutorProbe = { ok: false, version: null };
 
     try {
+      await requireQwenSandbox();
+
       const runtime = await resolveDeepSeekRuntimeAsync(settings);
 
       result = await probeDeepSeekRuntime(settings, runtime);
-      await requireQwenSandbox();
       requireQwenHarnessRuntime(runtime);
 
       return result;
@@ -92,6 +96,8 @@ const adapter: ExecutorAdapter = {
         ok: false,
         version: null,
         code,
+        ...(code === 'platform_capability_unsupported' || code === 'qwen_sandbox_unavailable'
+          ? { requirement: 'linux-bwrap' as const } : {}),
         error: message,
       };
     }

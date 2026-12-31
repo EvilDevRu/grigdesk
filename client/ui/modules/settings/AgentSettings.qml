@@ -20,7 +20,8 @@ ColumnLayout {
     spacing: Skin.space.xl
 
     function status(card) {
-        return card?.available ? labels.prefReady : card?.installed ? labels.prefNeedsLogin
+        return card?.requiresLinuxSandbox ? labels.prefAgentLinuxSandbox
+            : card?.available ? labels.prefReady : card?.installed ? labels.prefNeedsLogin
             : labels.prefNotInstalled
     }
 

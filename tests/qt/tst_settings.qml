@@ -764,4 +764,11 @@ TestCase {
         verify(form.valid)
         verify(!form.saving)
     }
+
+    // Переключатель общий для всех исполнителей. Сюда нельзя подставлять
+    // подсказку входа, в которой требуется имя конкретного сервиса.
+    function test_usageRefreshHint() {
+        const field = book.field("providerUsageAutoRefresh", "prefs")
+        compare(field.hint, book.labels.prefQuotaAutoHint)
+    }
 }

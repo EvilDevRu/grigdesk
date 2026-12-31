@@ -88,3 +88,20 @@ func TestInstallationErrorCodes(t *testing.T) {
 		expect(t, run(t, q, response), label)
 	}
 }
+
+// Подсказка об ограничении платформы исходит от подключённого сервера.
+// Окну нужны известные признаки, а не произвольное описание ошибки.
+func TestAgentLinuxRequirement(t *testing.T) {
+	for _, requirement := range []string{"linux-bwrap", "HIDDEN", ""} {
+		var raw providerRecord
+		data := `{"id":"test","requirement":"` + requirement + `","requiresLinuxSandbox":true}`
+		if err := json.Unmarshal([]byte(data), &raw); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := json.Marshal(raw.card(fields{}))
+		if err != nil || strings.Contains(string(payload), "HIDDEN") ||
+			strings.Contains(string(payload), `"requiresLinuxSandbox":true`) != (requirement == "linux-bwrap") {
+			t.Fatalf("Некорректное требование для %q", requirement)
+		}
+	}
+}

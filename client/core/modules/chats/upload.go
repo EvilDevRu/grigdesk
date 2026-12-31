@@ -124,7 +124,14 @@ func transcribe(ctx context.Context, port int, pcm []byte) Page {
 	}
 
 	path := "/api/chat/transcribe"
-	raw, failure := transport.Request(ctx, port, "POST", path, buf.Bytes(), w.FormDataContentType())
+	raw, failure := transport.Exchange(ctx, port, "POST", path, buf.Bytes(), transport.Options{
+		MIME:       w.FormDataContentType(),
+		ErrorCodes: map[string]string{"speech_model_missing": "speechModelMissing"},
+	})
+	if failure == "speechModelMissing" {
+		return Page{Error: failure}
+	}
+
 	var result struct{ Text string }
 	if failure != "" || json.Unmarshal(raw, &result) != nil || strings.TrimSpace(result.Text) == "" {
 		return Page{Error: "speechUnavailable"}

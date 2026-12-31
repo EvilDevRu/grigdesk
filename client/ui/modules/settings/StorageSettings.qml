@@ -38,6 +38,7 @@ ColumnLayout {
         id: settings
         pane: view.pane
         resource: "storage"
+        guidance: problem === "prefStorageUnavailable"
     }
     SettingsResource {
         id: summary

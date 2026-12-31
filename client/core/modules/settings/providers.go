@@ -20,17 +20,18 @@ type setting struct {
 }
 
 type provider struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Color          string `json:"color"`
-	Version        string `json:"version"`
-	Latest         string `json:"latest"`
-	AuthLabel      string `json:"authLabel"`
-	QuotaLogin     string `json:"quotaLogin,omitempty"`
-	Available      bool   `json:"available"`
-	Installed      bool   `json:"installed"`
-	MCP            bool   `json:"mcp"`
-	AccessProfiles struct {
+	ID                   string `json:"id"`
+	Name                 string `json:"name"`
+	Color                string `json:"color"`
+	Version              string `json:"version"`
+	Latest               string `json:"latest"`
+	AuthLabel            string `json:"authLabel"`
+	QuotaLogin           string `json:"quotaLogin,omitempty"`
+	Available            bool   `json:"available"`
+	Installed            bool   `json:"installed"`
+	RequiresLinuxSandbox bool   `json:"requiresLinuxSandbox,omitempty"`
+	MCP                  bool   `json:"mcp"`
+	AccessProfiles       struct {
 		Supported bool `json:"supported"`
 	} `json:"accessProfiles"`
 	Installation    *directory.Installation `json:"installation,omitempty"`
@@ -45,6 +46,7 @@ type providerRecord struct {
 	directory.QuotaAccess
 	Controls          []setting `json:"settings"`
 	Kind              string
+	Requirement       string
 	ConnectionEnabled bool `json:"credentialConnection"`
 	Credentials       []credentialField
 	Distribution      struct{ InstalledVersion string }
@@ -64,6 +66,7 @@ func (p *providerRecord) UnmarshalJSON(data []byte) error {
 // Редактор общих настроек принимает только объявленные переключатели и числа.
 func (p providerRecord) card(values fields) provider {
 	card := p.provider
+	card.RequiresLinuxSandbox = p.Requirement == "linux-bwrap"
 	// Для общей поставки сравниваются версии пакета. Вложенный CLI имеет
 	// собственную версию, которую нельзя сопоставлять с доступным обновлением.
 	if card.Installed && p.Distribution.InstalledVersion != "" {

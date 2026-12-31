@@ -127,7 +127,9 @@ QtObject {
             ["port", "prefPort", "number", "", 1, 65535]
         ]),
         group("agents", 2, "prefs", [["showAllModels", "prefAllModels", "toggle", "prefAllHint"]]),
-        group("agents", 3, "prefs", [["providerUsageAutoRefresh", "prefQuota", "toggle", "prefQuotaHint"]]),
+        group("agents", 3, "prefs", [
+            ["providerUsageAutoRefresh", "prefQuota", "toggle", "prefQuotaAutoHint"]
+        ]),
         group("automation", 0, "prefs", [
             ["gitRefreshBeforeRun", "prefSync", "toggle", "prefSyncHint"],
             ["pipelineAutoStart", "prefAutoStart", "toggle", "prefStartHint"]

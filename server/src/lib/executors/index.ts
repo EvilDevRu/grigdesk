@@ -231,6 +231,7 @@ import { normalizeExecutorType } from '../../../../shared/chat/executorTypes.ts'
 // Ответ проверки установки: найден ли бинарь и какую версию он назвал сам.
 export interface ExecutorProbe {
   ok: boolean;
+  requirement?: 'linux-bwrap';
   version: string | null;
   code?: string;
   error?: string;

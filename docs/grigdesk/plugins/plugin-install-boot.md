@@ -20,6 +20,9 @@ OnClose ждёт весь installer lifetime и durable callbacks до выхо�
 
 Для `owner.lock` macOS использует `flock` из проверенного Homebrew Cellar,
 а Linux — системный `/usr/bin/flock`.
+В Windows сервис возвращает `platform_unsupported` до захвата блокировки. Загрузка внешних
+пакетов остаётся закрытой. Qt различает это состояние и сбой восстановления журнала,
+позволяет настроить встроенные плагины и отключает действия установки из Git.
 
 Второй owner или повреждённый installer state сохраняют встроенный API и безопасный
 recoveryError. Соответствующие user trees не импортируются; неизвестный global state

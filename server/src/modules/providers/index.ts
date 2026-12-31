@@ -270,8 +270,9 @@ async function providersModule(
 
       const distribution = ex.distribution?.(config, probe) || null;
       const managed = distribution?.managed === true;
-      const managedLifecycle = managed && Boolean(ex.prepareDistribution);
-      const distributionActions = distribution?.canInstall ? await ex.distributionActions?.(config) : undefined;
+      const managedLifecycle = managed && !probe.requirement && Boolean(ex.prepareDistribution);
+      const distributionActions = distribution?.canInstall && !probe.requirement
+        ? await ex.distributionActions?.(config) : undefined;
       let installation = managed ? null : await resolveProviderInstallation(ex, config,
         serviceEnv, opts.providerInstall?.runtimePaths);
       const home = serviceEnv.HOME || os.homedir();
@@ -363,6 +364,7 @@ async function providersModule(
         auth: auth.mode,
         authLabel: auth.label,
         available: ok && auth.available,
+        ...(probe.requirement ? { requirement: probe.requirement } : {}),
         // Setup-only карточка видна здесь, но отсутствует в runtime-реестре чатов.
         chatEnabled,
         ...(chatEnabled && ex.chatSpeed ? { chatSpeed: { modes: [...ex.chatSpeed.modes] } } : {}),
@@ -439,7 +441,7 @@ async function providersModule(
         // Индикатор «вышла новая версия» — из фоновой проверки (updates), не из этого запроса:
         // ходить в сеть на каждый рендер топбара незачем.
         latest: managed ? distribution?.availableVersion ?? null : updates.get(ex.id)?.latest ?? null,
-        updateAvailable: managed ? Boolean(!distribution?.external
+        updateAvailable: managed ? Boolean(!probe.requirement && !distribution?.external
           && distribution?.installedVersion && distribution.availableVersion)
           : Boolean(updates.get(ex.id)?.outdated),
         checkedAt: updates.get(ex.id)?.at || null,

@@ -178,7 +178,8 @@ read the text and button before confirming.
 
 ## Configure quota refresh
 
-Executors has one Automatic quota refresh switch above card selection.
+Open **Agents → Limits**. If the list is empty, connect an agent on the **Access** tab.
+The **Refresh quotas automatically** switch applies to all agents.
 It defaults off, including upgraded installations without a saved choice, and applies to all devices using the server.
 Apply saves it; before application the old choice remains and cancellation restores the original.
 Other windows receive it while keeping unsaved input and warning about conflicts.
@@ -233,7 +234,7 @@ used. In a short window the content scrolls while the title stays in place.
 
 Open **Settings → Server → Storage** and check the machine name. This section requires
 a GrigDesk server on Linux with storage settings support. A connected phone shows the
-same server's storage.
+same server's storage. If you see a Linux requirement, check the selected server in the top bar.
 
 - **Overview** shows free space on the artifact volume, the last automatic check and
   the last manual cleanup. Refresh reads existing figures. Select **Measure usage**

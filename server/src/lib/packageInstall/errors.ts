@@ -17,6 +17,10 @@ export class PluginInstallError extends Error {
 }
 
 export const PLUGIN_INSTALL_ERRORS: Record<string, { status: number; message: string }> = {
+  platform_unsupported: {
+    status: 503,
+    message: 'Установка пакетов из Git доступна на сервере Linux или macOS.',
+  },
   source_url_invalid: {
     status: 400,
     message: "Адрес не подходит. Поддерживаются https://, ssh://, git@хост:путь и "

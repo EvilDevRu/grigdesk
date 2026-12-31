@@ -49,7 +49,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: usagePage.feed.loading ? usagePage.labels.usageChecking
             : usagePage.feed.failed ? usagePage.labels.usageError
-            : usagePage.labels.prefNoAgents
+            : usagePage.labels.prefNoUsageProviders
     }
     DeskButton {
         visible: usagePage.feed.failed

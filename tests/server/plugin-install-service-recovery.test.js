@@ -326,3 +326,18 @@ test('M38: A17 committed и A19 precommit crash восстанавливаютс
       });
     }
   });
+
+test('Windows не требует восстановления незапущенного установщика из Git', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+
+  Object.defineProperty(process, 'platform', { ...descriptor, value: 'win32' });
+  t.after(() => Object.defineProperty(process, 'platform', descriptor));
+
+  const { service, npmCalls } = await serviceFixture(t);
+  const state = await service.recover();
+
+  assert.equal(service.health()?.code, 'platform_unsupported');
+  assert.equal(state.blockedIds, '*');
+  assert.equal(state.error.code, 'platform_unsupported');
+  assert.deepEqual(npmCalls, []);
+});

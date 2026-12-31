@@ -37,8 +37,12 @@ ColumnLayout {
             onClicked: view.connectService()
         }
     }
+    SettingsHint {
+        visible: !!view.agent.requiresLinuxSandbox
+        text: view.labels.prefAgentSandboxHint
+    }
     SettingsCard {
-        visible: !view.agent.connection
+        visible: !view.agent.connection && !view.agent.requiresLinuxSandbox
         SettingsDetail {
             title: view.labels.prefInstalledVersion
             value: view.agent?.version || view.labels.prefNotInstalled

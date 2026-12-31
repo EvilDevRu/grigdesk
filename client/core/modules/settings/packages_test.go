@@ -3,6 +3,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -105,5 +106,21 @@ func TestPackageSource(t *testing.T) {
 	for _, token := range []string{"", "wrong", fmt.Sprintf("%064d", 0) + "a"} {
 		q.Input = map[string]string{"token": token}
 		expect(t, run(t, q), "invalid")
+	}
+}
+
+// Недоступность установки из Git не маскирует сбой журнала. Даже при
+// неизвестном коде передаём наличие отказа и не показываем его сырой текст.
+func TestPackagePlatform(t *testing.T) {
+	for _, code := range []string{"platform_unsupported", "recovery_required", "HIDDEN"} {
+		raw := `{"job":null,"recoveryError":{"code":"` + code + `","message":"HIDDEN","unsupported":true}}`
+		result := packageStatus([]byte(raw), "", true)
+		expect(t, result, "")
+		payload, err := json.Marshal(result.Info)
+		if err != nil || strings.Contains(string(payload), "HIDDEN") ||
+			result.Info.(packageState).Recovery == nil ||
+			strings.Contains(string(payload), `"unsupported":true`) != (code == "platform_unsupported") {
+			t.Fatalf("Некорректная причина недоступности установки для %q", code)
+		}
 	}
 }

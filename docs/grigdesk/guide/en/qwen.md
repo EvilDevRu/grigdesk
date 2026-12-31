@@ -1,6 +1,8 @@
 # Connect Qwen
 
 GrigDesk runs Qwen through the shared DeepSeek Harness on Linux with bwrap.
+If the overview says “Requires Linux with bwrap”, select a server with that sandbox.
+Installing Harness for another agent on Windows or macOS will not enable Qwen.
 Open **Settings → AI providers → Providers → Qwen → Overview** to install, update, reinstall,
 roll back, or remove the shared Harness npm package. These actions also apply to DeepSeek and GLM. If the card reports
 an early build, select **Check for updates** and install the offered release.

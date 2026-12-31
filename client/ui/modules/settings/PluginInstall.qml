@@ -13,17 +13,19 @@ ColumnLayout {
     readonly property string status: job?.status || ""
     readonly property bool preparing: ["running", "applying"].includes(status)
     readonly property bool pending: ["running", "ready", "awaiting_restart"].includes(status)
-    readonly property bool recovery: !!jobs.page.info?.recoveryError || status === "recovery_required"
-    readonly property bool available: jobs.ready && !jobs.problem && !jobs.loading && !recovery && !pane.busy
-        && !pending && !preparing
+    readonly property bool unsupported: !!jobs.page.info?.recoveryError?.unsupported
+    readonly property bool recovery: status === "recovery_required"
+        || (!unsupported && !!jobs.page.info?.recoveryError)
+    readonly property bool available: jobs.ready && !jobs.problem && !jobs.loading && !recovery
+        && !unsupported && !pane.busy && !pending && !preparing
     readonly property bool dirty: session.edits.some(item => item.resource === "plugins")
-    readonly property bool reviewable: status === "ready" && !!job?.reviewToken && !recovery
+    readonly property bool reviewable: status === "ready" && !!job?.reviewToken && !recovery && !unsupported
     readonly property bool failed: ["failed", "interrupted"].includes(status)
     readonly property bool shown: preparing || pending || recovery || failed || status === "done" && followed
     property bool followed: false
 
     spacing: Skin.space.md
-    visible: jobs.visible || shown
+    visible: jobs.visible || shown || unsupported
     Layout.fillWidth: true
     Layout.minimumWidth: 0
 
@@ -152,7 +154,11 @@ ColumnLayout {
         }
     }
     SettingsHint {
-        visible: view.shown
+        visible: view.unsupported && !view.recovery
+        text: view.labels.prefGitPlatform
+    }
+    SettingsHint {
+        visible: view.shown && (!view.unsupported || view.recovery)
         symbol: "puzzle"
         title: view.recovery ? view.labels.prefRecoveryRequired
             : view.status === "ready" ? view.labels.prefGitReady
@@ -168,7 +174,7 @@ ColumnLayout {
             : view.status === "done" ? Skin.colors.ok : Skin.colors.accent
     }
     GridLayout {
-        visible: view.pending && !view.recovery
+        visible: view.pending && !view.recovery && !view.unsupported
         columns: view.width < Skin.limits.boardCompact ? 1 : 2
         Layout.fillWidth: true
         Layout.minimumWidth: 0

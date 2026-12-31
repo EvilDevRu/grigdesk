@@ -7,7 +7,8 @@ separately installed packages. Search by name or identifier.
 
 Built-in plugins are enabled by default. If you have changed a switch, the saved
 setting applies. Only install external packages from trusted sources.
-Installation changes files on the selected server.
+Installation changes files on the selected server. Installing from Git requires a Linux
+or macOS server. On Windows, you can configure built-in plugins.
 
 ## What to do
 

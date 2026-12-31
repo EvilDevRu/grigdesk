@@ -219,6 +219,12 @@ export class PluginInstallService {
   async recover(): Promise<PluginRecoveryResult> {
     this.recovery ??= (async () => {
       try {
+        // В Windows нет владельца журнала и окружения для Git/npm. Сохраняем
+        // запрет импорта внешних пакетов с отдельной причиной для клиента.
+        if (process.platform === 'win32') {
+          throw installError('platform_unsupported');
+        }
+
         this.owner = await acquireKernelFileLock({
           lockPath: path.join(this.workDir, 'owner.lock'),
           binary: process.platform === 'darwin' ? undefined : '/usr/bin/flock',

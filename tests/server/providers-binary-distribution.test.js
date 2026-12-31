@@ -453,3 +453,36 @@ test('карточки сохраняют операции восстановл�
     assert.equal(card.installation.canUninstall, true);
   }
 });
+
+test('на Windows карточка с требованием Linux не предлагает установку общего Harness', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+
+  Object.defineProperty(process, 'platform', { ...descriptor, value: 'win32' });
+  t.after(() => Object.defineProperty(process, 'platform', descriptor));
+
+  const absent = await qwen.probe({ deepseekBin: 'missing' });
+
+  assert.equal(absent.requirement, 'linux-bwrap');
+  assert.equal(absent.ok, false);
+  await assert.rejects(qwen.prepareDistribution({}, { action: 'install' }, {}), {
+    code: 'platform_capability_unsupported',
+  });
+
+  // Остальные адаптеры работают с настоящей файловой системой стенда.
+  Object.defineProperty(process, 'platform', descriptor);
+  t.mock.method(qwen, 'probe', async () => absent);
+
+  const { app } = await fixture(t);
+  const response = await app.inject('/api/providers');
+
+  assert.equal(response.statusCode, 200);
+
+  const providers = response.json().providers;
+  const card = providers.find((item) => item.id === 'qwen');
+
+  assert.equal(card.requirement, 'linux-bwrap');
+  assert.equal(card.available, false);
+  assert.equal(card.installation, undefined);
+  assert.equal(card.updateAvailable, false);
+  assert.equal(providers.find((item) => item.id === 'deepseek').installation.canInstall, true);
+});

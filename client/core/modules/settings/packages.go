@@ -80,9 +80,24 @@ type packageJob struct {
 	} `json:"error"`
 }
 
+type packageHealth struct {
+	Unsupported bool `json:"unsupported,omitempty"`
+}
+
+// В окно передаём только известное ограничение платформы. Другие ошибки
+// по-прежнему блокируют установку и требуют проверки журнала на сервере.
+func (h *packageHealth) UnmarshalJSON(data []byte) error {
+	var source struct{ Code string }
+	if err := json.Unmarshal(data, &source); err != nil {
+		return err
+	}
+	h.Unsupported = source.Code == "platform_unsupported"
+	return nil
+}
+
 type packageState struct {
-	Job      *packageJob `json:"job"`
-	Recovery *struct{}   `json:"recoveryError"`
+	Job      *packageJob    `json:"job"`
+	Recovery *packageHealth `json:"recoveryError"`
 }
 
 // Вводим только адрес источника, без пароля и параметров запроса.

@@ -15,7 +15,7 @@
 - [Qwen Token Plan в voice: каталог голосов и языков, инструкции, ударения и потоковый WAV](voice-qwen-token-plan.md)
 
 - [Ссылки установки системных зависимостей речи](speech-dependency-links.md)
-- [Установка Whisper в Qt, проверка PCM и модели GGML для Windows и Android](speech-installation.md)
+- [Установка Whisper в Qt, отсутствие модели диктовки, проверка PCM и модели GGML для Windows и Android](speech-installation.md)
 - [Встреча из нескольких файлов](multi-file-meetings.md)
 - [Видео в Qt, плеер, модель и скорость разбора встречи, постановка задач](qt-meetings.md)
 - [Кадр записи: превью до постановки и вложение к задаче](frame-preview-and-attachments.md)

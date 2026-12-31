@@ -19,6 +19,9 @@ record audio the first time you tap the microphone.
 4. Wait for the selected model to become available. On Windows, allow desktop apps to
    access the microphone in system privacy settings.
 
+If chat prompts you to install a dictation model, open **Speech and meetings → Speech models**.
+Select **Install** or **Update**, wait until the model is ready, then dictate again.
+
 The Windows package processes recorded dictation on the server CPU without a Python installation.
 Meeting transcription requires a server configured with Python and FFmpeg. The server owner
 manages external environments. Removing speech recognition preserves your models and dictionary.

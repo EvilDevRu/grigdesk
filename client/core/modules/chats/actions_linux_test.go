@@ -693,3 +693,25 @@ func TestNewBoardDiscussion(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+// После удаления модели диктовка ведёт к настройкам речи. Для других ошибок
+// пользователь получает общее сообщение без технических подробностей ответа.
+func TestDictationModelMissing(t *testing.T) {
+	for code, want := range map[string]string{
+		"speech_model_missing": "speechModelMissing",
+		"unknown":              "speechUnavailable",
+	} {
+		t.Run(code, func(t *testing.T) {
+			port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "POST" || r.URL.Path != "/api/chat/transcribe" {
+					t.Errorf("Неожиданный запрос %s %s", r.Method, r.URL.Path)
+				}
+				w.WriteHeader(http.StatusConflict)
+				io.WriteString(w, `{"error":"`+code+`","message":"HIDDEN"}`)
+			})
+			if p := transcribe(t.Context(), port, make([]byte, 3200)); p.Error != want {
+				t.Errorf("Получено %q, ожидалось %q", p.Error, want)
+			}
+		})
+	}
+}
