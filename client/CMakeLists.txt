@@ -181,7 +181,8 @@ function(add_client name entry)
     qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
     qt_add_resources(${name} guide PREFIX "/guide" BASE "${guide}" FILES ${guide_files})
     qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
-        FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")
+        FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json"
+              "${catalogs}/ru/settings.json" "${catalogs}/en/settings.json")
     qt_add_resources(${name} wordmark PREFIX "/splash" BASE "../docs/images/brand"
         FILES ../docs/images/brand/grigdesk-wordmark-light.svg
               ../docs/images/brand/grigdesk-wordmark-graphite.svg)

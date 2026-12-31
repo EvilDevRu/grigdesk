@@ -14,6 +14,8 @@ section list. When tabs do not fit, Agents shows a row of icons. Other sections
 use a drop-down list of tabs.
 Search uses labels and descriptions. Enter an agent name and wait for the catalog to load.
 Select the agent in the results to jump to its row in the overview.
+You can search for agent options and built-in plugin settings in the interface language.
+For a third-party plugin or a new server option, use the label shown in the form.
 Results exclude field values, access profiles and pairing strings.
 
 In Appearance and Chats, select **Preview** above the settings to hide or show the sample

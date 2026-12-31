@@ -60,9 +60,27 @@ TestCase {
         profile: profile
     }
 
+    // Только содержимое реестра участвует в переводе встроенных полей.
+    // Внешние подписи намеренно совпадают с образцами в этом каталоге.
+    function definitions(name, title, action, hint, prompt) {
+        return {
+            builtinPlugins: {sample: {name, fields: {model: {label: title}}}},
+            builtinProviders: {agent: {}},
+            blockDirectSsh: action,
+            blockDirectSshHint: hint,
+            allowDirectSshConfirm: prompt
+        }
+    }
+
     SettingsUI.SettingsIndex {
         id: book
         desk: ({
+            language: "en",
+            catalogs: {settings: {
+                ru: definitions("Видео", "Модель", "Запретить SSH", "Настройка исполнителя",
+                    "Подтвердите действие"),
+                en: definitions("Video", "Model", "Block SSH", "Agent preference", "Confirm action")
+            }},
             labels: new Proxy({prefNone: "Пусто"}, {
                 get: (labels, key) => labels[key] || String(key)
             }),
@@ -497,6 +515,71 @@ TestCase {
                 query: "sample-cli"
             })
         }
+    }
+
+    // Слова в запросе сверяются с той же строкой, которую рисует форма.
+    // Дополнительное предупреждение нового сервера должно доходить без потерь.
+    function test_agentDeclarations() {
+        const card = {id: "agent", name: "Sample"}
+        const entry = {
+            key: "agent/blockDirectSsh",
+            type: "toggle",
+            label: "Запретить SSH",
+            hint: "Настройка исполнителя",
+            confirmOff: "Подтвердите действие"
+        }
+        card.settings = [entry]
+        form.load("providers")
+        reads.received({items: [card], values: {[entry.key]: true}})
+        const field = book.dynamic(card, entry, "providers")
+        compare(field.title, "Block SSH")
+        compare(field.hint, "Agent preference")
+        compare(book.results("Block SSH Sample").map(item => item.key), [entry.key])
+        compare(book.results("agent preference").map(item => item.key), [entry.key])
+        compare(book.confirmation(field, false), "Confirm action")
+        compare(field.confirmOff, "Подтвердите действие")
+        const changed = Object.assign({}, entry, {confirmOff: entry.confirmOff + " ещё раз"})
+        const newer = book.dynamic(card, changed, "providers")
+        compare(book.confirmation(newer, false), changed.confirmOff)
+        compare(entry.label, "Запретить SSH")
+
+        let seen = ""
+        let accept
+        const pane = Object.assign({}, pluginPane, {
+            labels: {prefMissing: "Missing", prefConfirm: "Confirm"},
+            actions: {
+                ask: (title, message, action, callback) => {
+                    seen = message
+                    accept = callback
+                }
+            }
+        })
+        const row = createTemporaryObject(boardToggle, suite, {pane, field})
+        verify(row)
+        row.put(false)
+        compare(seen, "Confirm action")
+        verify(!form.dirty)
+        accept()
+        form.apply()
+        compare(writes.calls[0].input.confirm, entry.confirmOff)
+    }
+
+    // Совпадение имени или ключа не даёт внешнему модулю чужой перевод.
+    // Изменённое на сервере описание и собственная подпись остаются дословными.
+    function test_pluginDeclarations() {
+        const plugin = {system: true, id: "sample", name: "Видео", description: "Новый текст"}
+        const field = {key: "sample/field/model", label: "Модель", hint: "Другая подсказка"}
+        const named = book.namedPlugin(plugin)
+        compare(named.name, "Video")
+        compare(named.description, plugin.description)
+        const row = book.dynamic(named, field, "plugins")
+        compare(row.title, "Model")
+        compare(row.hint, field.hint)
+        const foreign = Object.assign({}, plugin, {system: false})
+        compare(book.namedPlugin(foreign).name, plugin.name)
+        compare(book.dynamic(foreign, field, "plugins").title, field.label)
+        compare(book.dynamic(named, Object.assign({}, field, {label: "prefNone"}), "plugins").title,
+            "prefNone")
     }
 
     // До ответа последнего каталога пустая выдача ещё может измениться.

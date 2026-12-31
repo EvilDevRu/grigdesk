@@ -140,7 +140,8 @@ Item {
         const prompt = next ? field.confirmOn : field.confirmOff
         if (!invalid && prompt && !session.same(baseline, next)) {
             const item = Object.assign({}, field, {confirm: prompt})
-            pane.actions.ask(field.title, prompt, labels.prefConfirm, () => session.put(item, next))
+            const message = pane.book.confirmation(field, next)
+            pane.actions.ask(field.title, message, labels.prefConfirm, () => session.put(item, next))
             return
         }
         if (resource === "direct" && key === "enabled" && !next) {

@@ -9,6 +9,10 @@ QtObject {
     required property SettingsSession session
     readonly property var labels: desk.labels
     readonly property var draft: session.draft
+    readonly property SettingsDeclarations declarations: SettingsDeclarations {
+        catalogs: index.desk.catalogs?.settings
+        language: index.desk.language || "ru"
+    }
     readonly property RunnerLabels words: RunnerLabels {
         labels: index.labels
     }
@@ -257,8 +261,9 @@ QtObject {
 
     // Схема объявления полей общая для поиска, формы и строки изменений.
     // Ключ привязан к модулю и владельцу, совпадение подписей безопасно.
-    function dynamic(card, field, resource) {
+    function dynamic(card, item, resource) {
         const plugin = resource === "plugins"
+        const field = declarations.field(card, item, plugin)
         return Object.assign({}, field, {
             title: field.label || field.key.split("/").pop(),
             section: plugin ? "plugins" : "agents",
@@ -284,7 +289,12 @@ QtObject {
         return privileged ? labels.prefConfirmAgent + "\n" + (field.hint || "") : ""
     }
 
-    function namedPlugin(card) {
+    function confirmation(field, on) {
+        return declarations.confirmation(field, on)
+    }
+
+    function namedPlugin(item) {
+        const card = declarations.plugin(item)
         const name = card.system && card.name === card.id ? labels[card.id] : ""
         return name ? Object.assign({}, card, {name}) : card
     }

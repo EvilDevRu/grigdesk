@@ -466,13 +466,29 @@ void PageReader::reset() {
 const QVariantMap &clientCatalogs() {
     static const auto catalogs = [] {
         QVariantMap result;
+        QVariantMap settings;
         for (const auto &code : {"ru", "en"}) {
             QFile file(QString(":/languages/%1/qt.json").arg(code));
             if (!file.open(QFile::ReadOnly)) {
                 return QVariantMap{};
             }
             result.insert(code, QJsonDocument::fromJson(file.readAll()).object().toVariantMap());
+
+            // Только декларации встроенных модулей. У служебных сообщений
+            // клиента свой плоский каталог, совпадения ключей не меняют его.
+            QFile fields(QString(":/languages/%1/settings.json").arg(code));
+            if (fields.open(QFile::ReadOnly)) {
+                const auto source = QJsonDocument::fromJson(fields.readAll()).object();
+                QVariantMap entries;
+                for (const auto &key : {"builtinProviders", "builtinPlugins", "builtinProviderText",
+                                         "blockDirectSsh", "blockDirectSshHint", "allowDirectSshConfirm",
+                                         "kimiAllowDirectSshConfirm"}) {
+                    entries.insert(key, source.value(key).toVariant());
+                }
+                settings.insert(code, entries);
+            }
         }
+        result.insert("settings", settings);
         return result;
     }();
     return catalogs;

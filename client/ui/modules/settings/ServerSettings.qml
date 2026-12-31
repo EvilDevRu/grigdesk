@@ -133,7 +133,7 @@ ColumnLayout {
                 id: pluginFields
                 PluginFields {
                     pane: view.pane
-                    card: module.card
+                    card: module.card ? view.pane.book.namedPlugin(module.card) : null
                 }
             }
             Component {
