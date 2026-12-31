@@ -414,6 +414,8 @@ test('Windows: от установки и контрольного WAV до ди
   t.after(() => runtime.shutdown());
   t.after(() => service.close());
   assert.equal((await runtime.capabilities()).ready, false);
+  await assert.rejects(runtime.transcribe({ filePath: sample }), { code: 'speech_model_missing' });
+  assert.equal(calls.length, 0);
   await service.start('install', false, 'small');
   assert.equal((await installedOutcome(service)).job.status, 'succeeded');
 
@@ -439,7 +441,18 @@ test('Windows: от установки и контрольного WAV до ди
   assert.equal((await installedOutcome(service)).installed, false);
   assert.equal((await runtime.capabilities()).ready, false);
   assert.ok(existsSync(model));
-  await assert.rejects(runtime.transcribe({ filePath: sample }), /недоступно/);
+  await assert.rejects(runtime.transcribe({ filePath: sample }), { code: 'speech_model_missing' });
+  assert.equal(calls.length, 3);
+
+  // Повреждение комплекта или метки нельзя выдавать за отсутствие модели.
+  writeFileSync(path.join(root, 'state', 'speech-install', 'windows-whisper'), 'foreign');
+  runtime.invalidateCapabilities();
+  await assert.rejects(runtime.transcribe({ filePath: sample }), { code: 'speech_unavailable' });
+  rmSync(path.join(root, 'state', 'speech-install', 'windows-whisper'));
+  rmSync(decoder);
+  runtime.invalidateCapabilities();
+  await assert.rejects(runtime.transcribe({ filePath: sample }), { code: 'speech_unavailable' });
+  assert.equal(calls.length, 3);
 });
 
 test('UI установки речи: install/update/uninstall сохраняют кэш и проверяют результат', async (t) => {

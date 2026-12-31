@@ -82,12 +82,14 @@ export class WindowsWhisper {
   async readiness(): Promise<SpeechReadiness> {
     const state = await this.inspect();
     const exe = await fs.lstat(this.binary).catch(() => null);
-    const ready = state.installed && Boolean(exe?.isFile());
+    // Отсутствие метки отключает все модели, включая уже скачанные.
+    // Сам декодер при этом исправен. В чате предложим установить модель.
+    const ready = state.managed && Boolean(exe?.isFile());
 
     return {
       environmentReady: ready,
       environmentChecks: [{ name: 'Whisper для Windows', ok: ready }],
-      models: ready ? await this.cache.statuses() : [],
+      models: ready && state.installed ? await this.cache.statuses() : [],
       venvPython: '',
     };
   }

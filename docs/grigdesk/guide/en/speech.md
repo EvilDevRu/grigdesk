@@ -21,6 +21,8 @@ record audio the first time you tap the microphone.
 
 If chat prompts you to install a dictation model, open **Speech and meetings → Speech models**.
 Select **Install** or **Update**, wait until the model is ready, then dictate again.
+On Windows, select **Install** again after removing speech recognition. GrigDesk checks
+the cached model and reuses it if the file passes verification.
 
 The Windows package processes recorded dictation on the server CPU without a Python installation.
 Meeting transcription requires a server configured with Python and FFmpeg. The server owner
