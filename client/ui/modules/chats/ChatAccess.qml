@@ -155,7 +155,8 @@ ColumnLayout {
             Caption {
                 visible: !view.modes.length
                 Layout.fillWidth: true
-                text: view.target ? view.labels.modelNoModes : view.labels.noModel
+                text: view.target ? view.labels.modelNoModes
+                    : view.labels[view.pane.desk.catalog.modelProblem] || view.labels.noModel
                 color: Skin.colors.soft
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone

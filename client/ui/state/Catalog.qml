@@ -13,6 +13,11 @@ QtObject {
     property string error: ""
     property bool fetching: false
 
+    // Пустой каталог требует проверки установки и доступа. Ограничения
+    // конкретного выбора объясняем только при наличии моделей на сервере.
+    readonly property string modelProblem: fetching ? "loading"
+        : error || (models.length ? "noModel" : "noChatModels")
+
     property var projects: []
     property var tasks: []
     property string workspaceError: ""

@@ -55,8 +55,7 @@ ColumnLayout {
     }
     SettingsHint {
         visible: view.chat && view.tab === 0 && (!view.catalog.models.length || !!view.catalog.error)
-        text: view.catalog.fetching ? view.labels.loading
-            : view.labels[view.catalog.error] || view.labels.noModel
+        text: view.labels[view.catalog.modelProblem] || view.labels.noModel
         ink: Skin.colors.pending
     }
     RowLayout {
@@ -76,7 +75,7 @@ ColumnLayout {
             text: view.labels.agents + "   ›"
             ink: Skin.colors.accent
             flatStyle: true
-            onClicked: view.pane.go("agents", 2)
+            onClicked: view.pane.go("agents", view.catalog.models.length ? 2 : 0)
         }
     }
     SettingsCard {

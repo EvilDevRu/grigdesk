@@ -103,7 +103,7 @@
 - [Освобождение directory lock во время уборки reclaim](deepseek-cache-lock-release.md)
 - [Одноразовый вызов DeepSeek и GLM: текст и изображения без инструментов, изоляция и отмена](dsh-model-only.md)
 - [Области дополнительных настроек: чаты, конвейеры и непроверенная ACP-схема](native-settings-consumers.md)
-- [Общий каталог Qt, стартовые модели при смене доступа, фильтр поиска и избранного](unavailable-executor-model-selection.md)
+- [Общий каталог Qt, пустой список, стартовые модели, поиск и избранное](unavailable-executor-model-selection.md)
 
 ### Kimi
 

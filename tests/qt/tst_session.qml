@@ -156,6 +156,8 @@ TestCase {
         writerStub.last = null
         transcript.requested = ""
         directory.models = []
+        directory.error = ""
+        directory.fetching = false
         directory.tasks = []
         directory.showAllModels = false
         library.port = 8140
@@ -1101,6 +1103,23 @@ TestCase {
         form.chooseProject("other")
         compare(form.worktree, "")
         compare(form.repo, "")
+    }
+
+    // Состояния загрузки и ошибки важнее подсказки для пустой установки.
+    // Модели могут скрыться из-за ограничений конкретного поля уже после чтения каталога.
+    function test_missingModelReason() {
+        compare(directory.modelProblem, "noChatModels")
+        directory.refreshModels()
+        compare(directory.modelProblem, "loading")
+        registry.received({error: "offline"})
+        compare(directory.modelProblem, "offline")
+        registry.received({rows: {models: []}})
+        compare(directory.modelProblem, "noChatModels")
+
+        picker.untrustedOnly = true
+        registry.received({rows: {models: [{provider: "A", id: "local"}]}})
+        compare(picker.models.length, 0)
+        compare(directory.modelProblem, "noModel")
     }
 
     // Старую модель можно использовать в уже открытом чате. Новая беседа

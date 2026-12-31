@@ -205,7 +205,8 @@ Item {
                     Caption {
                         Layout.fillWidth: true
                         text: picker.catalog.fetching && !picker.models.length ? view.labels.loading
-                            : picker.searching ? view.labels.modelNotFound : view.labels.noModel
+                            : picker.searching ? view.labels.modelNotFound
+                            : view.labels[picker.catalog.modelProblem] || view.labels.noModel
                         color: Skin.colors.muted
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
