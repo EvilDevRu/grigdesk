@@ -270,7 +270,8 @@ SettingsDialog {
                 objectName: "settingsCredential-" + modelData.id
                 Layout.fillWidth: true
                 labels: wizard.labels
-                placeholderText: modelData.label
+                placeholderText: (modelData.labelKey && wizard.labels[modelData.labelKey]) || modelData.label
+                Accessible.name: placeholderText
                 sensitive: modelData.kind !== "text"
                 onTextEdited: wizard.validate()
                 onCleared: wizard.validate()

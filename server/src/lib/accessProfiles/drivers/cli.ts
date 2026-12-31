@@ -39,6 +39,7 @@ export function cliAccess(homeKey: string, homeName: string,
       label: 'CLI',
       fields: [],
       isolated: false,
+      limitationKey: 'prefProfileCliLimit',
       limitation: 'Добавление доступно только без работы исполнителя; общие хранилища CLI не изолированы.',
     }],
     // У стандартного пути CLI может ещё не быть ни программы, ни входа.
@@ -104,6 +105,7 @@ export const claudeAccess: AccessCapability = {
     fields: [{
       id: 'ANTHROPIC_API_KEY',
       kind: 'secret',
+      labelKey: 'prefCredentialKey',
       label: 'API-ключ',
     }],
     isolated: true,

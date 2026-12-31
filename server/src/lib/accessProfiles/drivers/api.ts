@@ -16,6 +16,7 @@ export const deepSeekAccess: AccessCapability = {
     fields: [{
       id: 'DEEPSEEK_API_KEY',
       kind: 'secret',
+      labelKey: 'prefCredentialKey',
       label: 'API-ключ',
     }],
     isolated: true,
@@ -59,10 +60,12 @@ export const glmAccess: AccessCapability = {
       kind: 'api-key',
       mode: 'api',
       label: 'Обычный API',
+      labelKey: 'prefProfileStandardApi',
       isolated: true,
       fields: [{
         id: 'ZAI_API_KEY',
         kind: 'secret',
+        labelKey: 'prefCredentialKey',
         label: 'API-ключ',
       }],
     },
@@ -75,6 +78,7 @@ export const glmAccess: AccessCapability = {
       fields: [{
         id: 'ZAI_CODING_API_KEY',
         kind: 'secret',
+        labelKey: 'prefProfileCodingKey',
         label: 'API-ключ Coding Plan',
       }],
     },

@@ -19,6 +19,8 @@ test('первый проверенный ключ DeepSeek включается
   const attempt = await createAttempt(f, 'deepseek', method);
 
   assert.equal(initial.activeProfileId, null);
+  assert.equal(method.fields[0].labelKey, 'prefCredentialKey');
+  assert.equal(attempt.step.fields[0].labelKey, 'prefCredentialKey');
   await submit(f, 'deepseek', attempt, { DEEPSEEK_API_KEY: NEW_KEY });
 
   const saved = await settled(f, 'deepseek', attempt);
@@ -69,6 +71,9 @@ test('AP09_api_modes: GLM API и Coding сохраняют разные ключ
   const initial = await profiles(f, 'glm');
   const api = active(initial);
   const coding = await addProfile(f, 'glm', CODING_KEY, 'coding-plan');
+
+  assert.equal(apiMethod(initial, 'api').labelKey, 'prefProfileStandardApi');
+  assert.equal(apiMethod(initial, 'coding-plan').fields[0].labelKey, 'prefProfileCodingKey');
 
   assert.equal((await profiles(f, 'glm')).activeProfileId, api.id);
   await activate(f, coding, 'glm');

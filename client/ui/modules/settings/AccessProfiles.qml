@@ -11,7 +11,12 @@ ColumnLayout {
     readonly property var labels: pane.labels
     readonly property var actions: pane.actions
     readonly property var summary: profiles.page.info
-    readonly property var methods: summary?.methods || []
+    // Только явные ключи адаптера обозначают строки интерфейса.
+    // Подписи старых серверов и пользовательские данные остаются без изменений.
+    readonly property var methods: (summary?.methods || []).map(entry => Object.assign({}, entry, {
+        label: (entry.labelKey && labels[entry.labelKey]) || entry.label,
+        limitation: (entry.limitationKey && labels[entry.limitationKey]) || entry.limitation
+    }))
     readonly property string provider: agent?.id || ""
     readonly property bool supported: !!agent?.accessProfiles.supported
     readonly property bool checking: pane.session.loading("providers")

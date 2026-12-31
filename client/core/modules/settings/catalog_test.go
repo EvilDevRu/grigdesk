@@ -240,6 +240,31 @@ func TestDirectAccess(t *testing.T) {
 	expect(t, Handle(t.Context(), -1, q), "settingsLocalOnly")
 }
 
+// Список способов и конкретный шаг входа передают ключи перевода.
+// Старый текст сохраняется для клиента без нужной строки в словаре.
+func TestAccessLabels(t *testing.T) {
+	const path = "/api/providers/agent/access-profiles"
+	const list = `{"profiles":[],"methods":[{"id":"api","label":"Original","labelKey":"standard",
+		"limitationKey":"limit","fields":[{"id":"token","labelKey":"key"}]}]}`
+	q := Query{Kind: "read", Resource: "access", ID: "agent"}
+	reply := run(t, q, get(path, list))
+	expect(t, reply, "")
+	m := reply.Info.(*accessList).Methods[0]
+	if m.Label != "Original" || m.LabelKey != "standard" || m.LimitationKey != "limit" ||
+		m.Fields[0].LabelKey != "key" {
+		t.Fatal("Потеряны подписи способа входа")
+	}
+
+	const step = `{"id":"try","methodId":"api","state":"pending","step":{"kind":"fields",
+		"fields":[{"id":"token","labelKey":"key","value":"HIDDEN"}]}}`
+	q.Kind, q.Action, q.Target = "action", "poll", "try"
+	reply = run(t, q, get(path+"/attempts/try", step))
+	expect(t, reply, "")
+	if reply.Info.(attempt).Step.Fields[0].LabelKey != "key" {
+		t.Fatal("Потеряна подпись поля на шаге входа")
+	}
+}
+
 // Вход и восстановление используют публичный номер операции. Секреты
 // шага не должны вернуться вместе с подтверждением или ошибкой от сервера.
 func TestAccess(t *testing.T) {

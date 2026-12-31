@@ -146,6 +146,44 @@ TestCase {
         compare(page.models.length, 0)
     }
 
+    // Только явно объявленный ключ перевода меняет подпись поля.
+    // Подпись старого сервера остаётся текстом даже при совпадении с ключом.
+    function test_accessLabels() {
+        const method = {
+            id: "token",
+            kind: "api-key",
+            label: "Standard",
+            labelKey: "prefProfileStandardApi",
+            limitation: "Original",
+            limitationKey: "prefProfileCliLimit"
+        }
+        const page = createTemporaryObject(agentPage, suite, {
+            providerCard: {id: "agent", name: "Agent", color: "", accessProfiles: {supported: true}},
+            accessInfo: {methods: [method], profiles: []},
+            section: 1
+        })
+        const add = findChild(page, "settingsAddProfile")
+        verify(add.enabled)
+        add.clicked()
+        const dialog = actionPort.dialog
+        try {
+            compare(dialog.method.label, suite.labels.prefProfileStandardApi)
+            compare(dialog.method.limitation, suite.labels.prefProfileCliLimit)
+            const fields = [
+                {id: "key", kind: "secret", label: "Original", labelKey: "prefCredentialKey"},
+                {id: "region", kind: "text", label: "prefAccess"}
+            ]
+            dialog.resume({methodId: "token", state: "pending", step: {kind: "fields", fields}})
+            const input = findChild(dialog.contentItem, "settingsCredential-key")
+            compare(input.placeholderText, suite.labels.prefCredentialKey)
+            compare(input.echoMode, TextInput.Password)
+            const legacy = findChild(dialog.contentItem, "settingsCredential-region")
+            compare(legacy.placeholderText, "prefAccess")
+        } finally {
+            dialog.close()
+        }
+    }
+
     // Старая установка могла выбрать стандартный CLI даже без входа.
     // Проверяем переходы в той же строке, когда меняется реальное состояние.
     function test_selectedWithoutAccess() {

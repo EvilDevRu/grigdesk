@@ -10,16 +10,18 @@ import (
 )
 
 type loginField struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	LabelKey string `json:"labelKey,omitempty"`
+	Kind     string `json:"kind"`
 }
 
 type method struct {
 	loginField
-	Fields     []loginField `json:"fields"`
-	Isolated   bool         `json:"isolated"`
-	Limitation string       `json:"limitation"`
+	Fields        []loginField `json:"fields"`
+	Isolated      bool         `json:"isolated"`
+	Limitation    string       `json:"limitation"`
+	LimitationKey string       `json:"limitationKey,omitempty"`
 }
 
 type profile struct {

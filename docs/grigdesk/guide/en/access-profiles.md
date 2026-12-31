@@ -3,12 +3,12 @@
 A profile saves one executor connection. Several can be saved, with one active at a time.
 The selection applies to conversations, service calls and pipelines.
 
-1. Open Settings → Executors, choose an executor and its Access tab.
-2. Select Add profile and enter a name and sign-in method.
-3. For API access, enter the key for the chosen mode in the same dialog and select Save.
-   For CLI access, select Continue and follow the wizard:
-   entering a code on a website and pasting a code from a website are different steps.
-4. Wait for verification and Saved status. Opening a link does not prove sign-in succeeded.
+1. Open Settings → Agents, choose an agent and open the Access tab.
+2. Select Add profile, enter a name, choose a sign-in method and select Continue.
+3. For API access, fill in API key or Coding Plan API key and select Submit.
+   For CLI access, follow the wizard. Entering a code on a website and pasting a code
+   from a website are different steps.
+4. Wait for verification and the “Profile saved” message. Opening a link alone does not confirm sign-in.
 5. The first verified profile is selected automatically when the executor is idle.
    If the executor is busy or you add another profile, select Activate when it is idle.
    You may see “Checking access…” while GrigDesk refreshes the executor list.

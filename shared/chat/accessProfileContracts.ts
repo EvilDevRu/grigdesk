@@ -2,16 +2,19 @@ export interface AccessField {
   id: string;
   kind: 'secret' | 'text' | 'choice';
   label: string;
+  labelKey?: string;
 }
 
 export interface AccessMethod {
   id: string;
   kind: 'api-key' | 'cli';
   label: string;
+  labelKey?: string;
   mode?: string;
   fields: AccessField[];
   isolated: boolean;
   limitation?: string;
+  limitationKey?: string;
 }
 
 export interface AccessProfile {
