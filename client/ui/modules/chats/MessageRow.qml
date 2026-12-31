@@ -258,6 +258,7 @@ Item {
                 visible: row.resultCount > 0
                 desk: row.desk
                 links: row.results
+                bodyParts: row.interrupted ? [] : reply.parts
                 rowIndex: row.index
                 chatId: row.desk.chatId
             }

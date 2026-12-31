@@ -322,7 +322,8 @@ no changes, it opens the file itself.
 its own copy button. You can expand long blocks. **Reply** adds a quote to your draft
 and keeps your existing text and attachments. Send the message when you are ready.
 In narrow windows, table values can appear next to their column labels. Wide tables
-scroll horizontally. Images in replies load automatically. GrigDesk Qt reserves
+scroll horizontally. The first four images in a reply load automatically.
+Select **Load image** for the others. GrigDesk Qt reserves
 space for each image while it loads. If the file is unavailable or the image
 points to an external site, the caption remains visible.
 
@@ -334,7 +335,11 @@ or double-tap. Select the percentage to fit the whole image. Use the left arrow,
 
 When a reply links to prepared files (Markdown, TXT, PDF, DOCX, XLSX, CSV, JSON, ZIP,
 images, audio and video), cards appear under the reply with the name, type and confirmed
-size. Duplicate links are combined. A Markdown or TXT document can be opened in the chat
+size. Duplicate links are combined. If the agent links to an image, the card shows
+a preview even with Markdown turned off. Select the preview to enlarge it. If the
+image already appears in the reply, the card shows only file details and controls.
+
+A Markdown or TXT document can be opened in the chat
 with **Open** and copied in full with **Copy content**. Other files are saved with
 **Download** through the device’s save dialog; **Copy path** copies the path on the
 server. A link in the reply text opens the same card. Cards remain after reopening the

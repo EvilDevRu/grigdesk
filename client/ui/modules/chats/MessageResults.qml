@@ -9,8 +9,8 @@ import "../../services"
 import "../../theme"
 
 /**
- * Явно выданные агентом файлы под ответом. Метаданные читаются лениво для
- * видимой реплики, содержимое — только по нажатию «Открыть» или копированию.
+ * Явно выданные агентом файлы под ответом. После проверки метаданных
+ * загружаем превью картинок, остальные файлы читаем по нажатию.
  * Ссылка в тексте остаётся кликабельной и ведёт к той же карточке.
  */
 Column {
@@ -18,6 +18,7 @@ Column {
     objectName: "chatResults-" + rowIndex
     required property var desk
     required property var links
+    required property var bodyParts
     required property int rowIndex
     required property string chatId
     readonly property var labels: desk.labels
@@ -38,7 +39,47 @@ Column {
     property ListModel model: ListModel {
         id: cards
     }
+    readonly property var previews: imagePreviews()
     spacing: Skin.space.sm
+
+    /**
+     * Если ответ уже показывает картинку, отдельной ссылке для скачивания
+     * достаточно кнопок. Первые четыре места автозагрузки делим с телом ответа.
+     */
+    function imagePreviews() {
+        if (!cards.count) {
+            return {}
+        }
+
+        const embedded = []
+        for (const part of bodyParts) {
+            if (part.kind !== "image") {
+                continue
+            }
+            try {
+                embedded.push(decodeURIComponent(part.path.replace(/^file:(?:\/\/)?(?=\/)/i, "")))
+            } catch (error) {
+                embedded.push(part.path)
+            }
+        }
+
+        const previews = {}
+        let count = embedded.length
+        for (let i = 0; i < cards.count; ++i) {
+            const file = cards.get(i)
+            if (!file.available || file.kind !== "image" || embedded.includes(file.path)) {
+                continue
+            }
+            // Путь карточки уже декодирован. Провайдер читает его как ссылку Markdown.
+            previews[i] = {
+                path: file.path.replace(/[%?#]/g, encodeURIComponent),
+                alt: "",
+                deferred: count >= 4
+            }
+            ++count
+        }
+        return previews
+    }
 
     /**
      * Список ссылок из модели Pages приходит как ListModel или массив.
@@ -596,6 +637,16 @@ Column {
                     text: results.labels.chatResultChecking
                     color: Skin.colors.muted
                     font.pixelSize: Skin.text.caption
+                }
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    active: !!results.previews[card.index]
+                    visible: active
+                    sourceComponent: MessageImage {
+                        desk: results.desk
+                        part: results.previews[card.index] || {path: ""}
+                    }
                 }
                 Caption {
                     Layout.fillWidth: true

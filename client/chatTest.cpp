@@ -4490,6 +4490,84 @@ NODE
     }
 
     /**
+     * Обычная ссылка в середине фразы показывает картинку без клика.
+     * Просмотрщик использует тот же кадр, а вставка с отдельной ссылкой
+     * скачивания не должна показывать вторую копию в карточке.
+     */
+    void resultImages() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        QBuffer png;
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        QVERIFY(QImage(":/icon.png").scaled(180, 180).save(&png, "PNG"));
+        const QString text = "Проверка показала [новую версию](/run/update%20%231.png).\n\n"
+            "![Значок](/run/icon.png)\n\n[Скачать](/run/icon.png)";
+        const QJsonArray rows{QJsonObject{{"role", "assistant"}, {"text", text}}};
+        const QJsonObject chat{{"id", "release"}, {"messages", rows}, {"revision", 1}};
+        const QJsonObject slice{{"offset", 0}, {"end", 1}, {"total", 1}};
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.respond("/api/chat/store/chat/release",
+                        QJsonDocument(QJsonObject{{"chat", chat}, {"window", slice}}).toJson());
+        fixture.respond("/api/chat/release/image", png.data(), "image/png");
+        QList<QByteArray> requests;
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) {
+            if (path == "/api/chat/release/results/meta") {
+                return mediaResultMeta(request, "image", png.size());
+            }
+            if (path == "/api/chat/release/image") {
+                requests.append(request.split(' ').value(1));
+            }
+            return QByteArray{};
+        };
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QTRY_VERIFY(item("chatResult-0-0") && item("chatResult-0-0")->property("available").toBool());
+        QTRY_VERIFY(item("chatResult-0-1") && item("chatResult-0-1")->property("available").toBool());
+        auto *card = item("chatResult-0-0");
+        QTRY_VERIFY(findItem(card, "messageImage"));
+        QTRY_VERIFY(findItem(card, "messageImage")->property("ready").toBool());
+        QVERIFY(!findItem(item("chatResult-0-1"), "messageImage"));
+        QTRY_COMPARE(requests.size(), 2);
+        QVERIFY(requests.contains("/api/chat/release/image?path=%2Frun%2Fupdate+%231.png"));
+        const auto frame = findItem(card, "chatOpenImage");
+        QVERIFY(frame && frame->isVisible() && frame->height() == 180);
+        QVERIFY(itemBounds("chatResult-0-0").contains(frame->mapRectToScene(frame->boundingRect())));
+        QVERIFY(item("chatResultDownload-0-0")->isVisible());
+        QVERIFY(item("chatResultCopyPath-0-0")->isVisible());
+        snapshot("result-image", "chatResult-0-0");
+        const auto center = frame->mapToScene(frame->boundingRect().center()).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
+        QTRY_VERIFY(item("chatCloseImage") && item("chatCloseImage")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item("thread")->isVisible());
+        QCOMPARE(requests.size(), 2);
+
+        // Без разметки вторую картинку теперь показывает сама карточка.
+        auto *profile = window->property("profile").value<QObject *>();
+        QVERIFY(profile);
+        auto prefs = profile->property("prefs").toMap();
+        prefs["markdown"] = false;
+        QVERIFY(profile->setProperty("prefs", prefs));
+        window->resize(390, 960);
+        const auto second = [&]() {
+            auto *result = item("chatResult-0-1");
+            return result ? findItem(result, "messageImage") : nullptr;
+        };
+        QTRY_VERIFY(second() && second()->property("ready").toBool());
+        QTRY_VERIFY(itemBounds("chatResult-0-1").contains(
+            second()->mapRectToScene(second()->boundingRect())));
+        snapshot("result-image-narrow", "chatResult-0-1");
+        prefs["markdown"] = true;
+        QVERIFY(profile->setProperty("prefs", prefs));
+        QTRY_VERIFY(!second() && item("chatResult-0-1"));
+    }
+
+    /**
      * Подготовленные ссылки в ответе дают карточки под репликой: метаданные
      * читаются без содержимого, просмотр и копирование — по нажатию, PDF
      * сохраняется через диалог, удалённый файл явно недоступен. После
@@ -4538,6 +4616,7 @@ NODE
         fixture.keepEvents = true;
         fixture.respond("/api/chat/store/chat/release", historyJson());
         fixture.respond("/api/chat/release/results/file", pdfBytes, "application/pdf");
+        fixture.notFound("/api/chat/release/image");
         fixture.extra = [&](const QByteArray &path, const QByteArray &request) {
             if (path == "/api/chat/store/chat/release") {
                 return historyJson();
@@ -4617,6 +4696,8 @@ NODE
         QTRY_VERIFY(item("chatResult-0-6")->property("available").toBool());
         QCOMPARE(item("chatResult-0-1")->property("kind").toString(), "pdf");
         QCOMPARE(item("chatResult-0-6")->property("kind").toString(), "image");
+        QTRY_VERIFY(findCaption(item("chatResult-0-6"), label("chatImageMissing")));
+        QVERIFY(item("chatResultDownload-0-6")->isVisible());
         QCOMPARE(item("chatResult-0-2")->property("kind").toString(), "xlsx");
         QCOMPARE(item("chatResult-0-3")->property("kind").toString(), "zip");
         QVERIFY(findCaption(item("chatResult-0-5"), "Файл больше недоступен"));
