@@ -94,6 +94,8 @@ TestCase {
             property int section: 0
             property var accessInfo
             property bool loadingProviders: false
+            property bool loadingProfiles: false
+            property var reads: []
             property string catalogProblem: ""
             pane: QtObject {
                 property int tab: page.section
@@ -105,7 +107,12 @@ TestCase {
                 property var actions: actionPort
                 property var session: ({
                     value: () => false,
-                    loading: resource => resource === "providers" && page.loadingProviders,
+                    loading: resource => resource === "providers" ? page.loadingProviders
+                        : resource === "access" && page.loadingProfiles,
+                    load: (resource, id, force) => {
+                        page.reads = page.reads.concat([[resource, id, force]])
+                    },
+                    syncProviders: () => page.reads = page.reads.concat(["sync"]),
                     ready: () => true,
                     problem: resource => resource === "providers" ? page.catalogProblem : "",
                     page: resource => resource === "providers"
@@ -114,6 +121,7 @@ TestCase {
                 property var desk: ({
                     port: 1,
                     localMode: true,
+                    settingsUpdated: resource => page.reads = page.reads.concat([resource]),
                     agentInstaller: installFlow,
                     usageFeed: {busy: false}
                 })
@@ -184,6 +192,69 @@ TestCase {
         }
     }
 
+    function test_profileSync_data() {
+        return [{tag: "rename"}, {tag: "delete"}, {tag: "activate"}]
+    }
+
+    // Запись уже обновила нужные кэши на сервере. Проверяем, что Qt перечитывает
+    // список и запрашивает обычную синхронизацию, без повторного запуска всех CLI.
+    function test_profileSync(data) {
+        const card = {
+            id: "agent",
+            name: "Agent",
+            color: "",
+            installed: true,
+            available: true,
+            accessProfiles: {supported: true}
+        }
+        const info = {
+            revision: 3,
+            switchAllowed: true,
+            activeProfileId: "a",
+            methods: [{
+                id: "cli",
+                label: "CLI",
+                kind: "cli"
+            }],
+            profiles: ["a", "b"].map(id => ({
+                id,
+                name: id,
+                revision: 1,
+                methodId: "cli",
+                authState: "ready"
+            }))
+        }
+        const page = createTemporaryObject(agentPage, suite, {
+            providerCard: card,
+            accessInfo: info,
+            section: 1
+        })
+        const button = findChild(page, data.tag + "-b")
+
+        verify(button.enabled && button.visible)
+        button.clicked()
+
+        if (data.tag === "rename") {
+            actionPort.dialog.proceed()
+        } else {
+            const confirm = acceptRemove
+
+            verify(typeof confirm === "function")
+            confirm()
+        }
+
+        const complete = reply
+
+        compare(sent[0].action, data.tag)
+        verify(typeof complete === "function")
+        complete({})
+
+        compare(page.reads[0], ["access", "agent", true])
+        verify(page.reads.includes("sync"))
+        verify(page.reads.includes("access"))
+        compare(page.reads.length, 3)
+    }
+
     // Старая установка могла выбрать стандартный CLI даже без входа.
     // Проверяем переходы в той же строке, когда меняется реальное состояние.
     function test_selectedWithoutAccess() {
@@ -219,6 +290,11 @@ TestCase {
         compare(findChild(page, "profileStatus-a").text, "prefProfileUnknown")
         page.catalogProblem = ""
         page.providerCard = Object.assign({}, card, {installed: true, available: true})
+        compare(findChild(page, "profileStatus-a").text, "prefProfileActive")
+        page.loadingProfiles = true
+        compare(findChild(page, "profileStatus-a").text, "prefProfileChecking")
+        verify(!findChild(page, "rename-a").enabled)
+        page.loadingProfiles = false
         compare(findChild(page, "profileStatus-a").text, "prefProfileActive")
     }
 

@@ -24,6 +24,8 @@ labelled **Sign in again**. If you also change the profile name while replacing 
 both changes take effect after verification and any required confirmation.
 The bin deletes an inactive connection after confirmation. Profile changes take effect immediately
 without the general Apply button.
+While the list shows **Loading…**, the profile buttons are disabled. They become available
+again once the list updates. Renaming a profile does not start model discovery.
 
 GLM API and Coding Plan profiles have distinct keys and statistics. DeepSeek sign-in warns if account identity
 cannot be determined. The old key remains until confirmation; cancelling changes nothing.

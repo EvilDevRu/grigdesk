@@ -19,8 +19,8 @@ ColumnLayout {
     }))
     readonly property string provider: agent?.id || ""
     readonly property bool supported: !!agent?.accessProfiles.supported
-    readonly property bool checking: pane.session.loading("providers")
-    readonly property bool checkFailed: !!pane.session.problem("providers")
+    readonly property bool checking: profiles.loading || pane.session.loading("providers")
+    readonly property bool checkFailed: !!profiles.problem || !!pane.session.problem("providers")
     readonly property bool compact: width < Skin.limits.panel
     readonly property string pending: actions.unresolved[pane.desk.port + "/" + provider] || ""
     readonly property bool enabledHere: pane.desk.localMode && profiles.ready && !profiles.problem
@@ -33,10 +33,12 @@ ColumnLayout {
         return methods.find(entry => entry.id === id)
     }
 
+    // Сервис сам сбрасывает каталог при смене доступа. Обычная сверка читает
+    // актуальные карточки и не запускает заново все CLI при смене имени.
     function refresh() {
         profiles.refresh()
         pane.desk.settingsUpdated("access")
-        pane.session.load("providers", "", true)
+        pane.session.syncProviders()
     }
 
     // Переключение использует ревизию всего списка, удаление — строки.
@@ -118,6 +120,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: view.labels.prefProfileList
+                + (profiles.loading && profiles.ready ? " · " + view.labels.loading : "")
             font.pixelSize: Skin.text.panelTitle
             font.weight: Skin.text.strong
             wrapMode: Text.Wrap
@@ -170,7 +173,8 @@ ColumnLayout {
                 readonly property bool ready: modelData.authState === "ready"
                 // Выбранный профиль остаётся защищён от удаления даже после удаления CLI.
                 // Зелёная отметка означает, что этим доступом уже можно воспользоваться.
-                readonly property bool active: current && ready && !!view.agent.available && !view.checkFailed
+                readonly property bool active: current && ready && !!view.agent.available
+                    && !profiles.loading && !view.checkFailed
 
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
