@@ -196,9 +196,13 @@ TestCase {
         compare(form.reading.name, "speechInstallation")
         reads.received({info: {managed: true, status: "running", stage: "model"}})
         verify(!card.canStart)
+        const status = findChild(card, "speechStatus")
+        compare(status.value, "prefSpeechModelLoading")
         form.load("speechInstallation", "", true)
         reads.received({info: {managed: true, installed: true, status: "succeeded"}})
         compare(form.reading.name, "speech")
+        verify(!card.canStart)
+        compare(status.value, "prefSpeechChecking")
         reads.received({values: {model: "small"}, info: Object.assign({}, info, {ready: true})})
         compare(card.sent.length, 1)
         verify(card.canStart)
@@ -207,6 +211,46 @@ TestCase {
         card.confirmed()
         compare(card.sent[1].target, "")
         compare(card.sent[1].action, "uninstall")
+        reads.received({info: {managed: true, installed: false, status: "succeeded"}})
+        compare(form.reading.name, "speech")
+        compare(status.value, "loading")
+        verify(!card.canStart)
+        reads.received({values: {model: "small"}, info})
+        compare(status.value, "prefNotInstalled")
+        verify(card.canStart)
+    }
+
+    // Потеря ответа при повторном чтении не означает, что требуется
+    // ещё одно обновление модели. Повторяем только чтение готовности.
+    function test_speechRefreshFailure() {
+        form.load("speech")
+        const info = {selected: "medium", windows: true, ready: false}
+        reads.received({values: {model: "medium"}, info})
+        const card = createTemporaryObject(speechCard, suite)
+        verify(card)
+        tryVerify(() => !!form.reading)
+        const status = findChild(card, "speechStatus")
+        compare(status.value, "loading")
+        reads.received({info: {managed: true, installed: true}})
+        compare(status.value, "prefSpeechModelNeeded")
+        verify(card.canStart)
+
+        card.request("update", "Обновить")
+        card.confirmed()
+        compare(card.sent[0].target, "medium")
+        reads.received({info: {managed: true, installed: true, status: "succeeded"}})
+        compare(status.value, "prefSpeechChecking")
+        reads.received({error: "invalid"})
+        compare(status.value, "prefSpeechStatusUnknown")
+        verify(!card.canStart)
+
+        form.retry("speech")
+        compare(form.reading.name, "speech")
+        compare(status.value, "prefSpeechChecking")
+        reads.received({values: {model: "medium"}, info: Object.assign({}, info, {ready: true})})
+        compare(card.sent.length, 1)
+        verify(status.value.includes("medium"))
+        verify(card.canStart)
     }
 
     // Снимок привязан к активной странице. Позднее нажатие в старом

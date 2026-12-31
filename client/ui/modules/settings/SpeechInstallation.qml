@@ -13,8 +13,10 @@ ColumnLayout {
     readonly property var job: state.page.info || ({})
     readonly property bool running: job.status === "running"
     readonly property bool changed: pane.session.edits.some(edit => edit.resource === "speech")
+    readonly property bool reading: state.loading || !state.ready || pane.session.loading("speech")
+    readonly property bool readFailed: !!state.problem || !!pane.session.problem("speech")
     readonly property bool canStart: !pane.busy && !running && !changed && !!job.managed
-        && !state.loading && !state.problem && !pane.session.loading("speech") && !!speech.selected
+        && !reading && !readFailed && !!speech.selected
     readonly property string problem: failure()
 
     spacing: Skin.space.md
@@ -36,12 +38,20 @@ ColumnLayout {
         return job.dependency === "python_venv" ? labels.prefSpeechPython : labels.prefSpeechFailed
     }
 
+    // Установщик и готовность модели читаются разными запросами. До ответа
+    // второго нельзя предлагать ещё одно обновление или показывать старую модель.
     function status() {
+        if (readFailed) {
+            return labels.prefSpeechStatusUnknown
+        }
         if (running) {
             if (job.stage === "model") {
                 return labels.prefSpeechModelLoading
             }
             return job.stage === "verification" ? labels.prefSpeechChecking : labels.prefAgentInstallBusy
+        }
+        if (reading) {
+            return job.installed ? labels.prefSpeechChecking : labels.loading
         }
         if (speech.ready) {
             return labels.prefReady + " · " + speech.selected

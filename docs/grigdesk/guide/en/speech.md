@@ -16,8 +16,10 @@ record audio the first time you tap the microphone.
    about 190 MB for `small` or 540 MB for `medium`.
 3. Click **Install** and confirm the download. Use **Update** if the environment already
    exists or you have selected another model. Closing settings does not stop installation.
-4. Wait for the selected model to become available. You can start dictating as soon as
-   installation or an update finishes. On Windows, allow desktop apps to access the
+4. While **Checking speech recognition…** is displayed, wait for the selected model to
+   become available. If the check fails, click **Retry loading** to check the status
+   again without reinstalling the model.
+5. You can start dictating as soon as the model is ready. On Windows, allow desktop apps to access the
    microphone in system privacy settings.
 
 If chat prompts you to install a dictation model, open **Speech and meetings → Speech models**.

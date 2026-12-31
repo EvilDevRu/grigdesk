@@ -2882,6 +2882,7 @@
   "prefSpeechModelNeeded": "Click Update to prepare the selected model.",
   "prefSpeechModelLoading": "Downloading and checking the model…",
   "prefSpeechChecking": "Checking speech recognition…",
+  "prefSpeechStatusUnknown": "Could not check whether the model is ready.",
   "prefSpeechInterrupted": "Installation was interrupted. Try again.",
   "prefSpeechFailed": "Installation did not finish. Check the server’s connection and available disk space.",
   "prefSpeechPython": "Install Python 3 with venv on the server.",

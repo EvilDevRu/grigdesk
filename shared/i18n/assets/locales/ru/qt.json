@@ -2882,6 +2882,7 @@
   "prefSpeechModelNeeded": "Для выбранной модели нажмите «Обновить».",
   "prefSpeechModelLoading": "Скачиваем и проверяем модель…",
   "prefSpeechChecking": "Проверяем распознавание…",
+  "prefSpeechStatusUnknown": "Не удалось проверить готовность модели.",
   "prefSpeechInterrupted": "Установка прервана. Повторите операцию.",
   "prefSpeechFailed": "Установка не завершена. Проверьте подключение и свободное место на сервере.",
   "prefSpeechPython": "Установите Python 3 с модулем venv на сервере.",
