@@ -547,7 +547,9 @@ Answers and actions remain in the transcript.
 To resume a draft after closing the Qt window, select the same computer on the same
 device and reopen the conversation. Your text appears in the message field. Attach
 any files and images again. Qt keeps the text on your device until you clear the field
-or the server confirms receipt. On Windows, sign in with the same account you used to type
+or the server confirms receipt. When the server accepts your message, the field clears.
+If you already changed the text or attachments, your new draft stays in the field.
+On Windows, sign in with the same account you used to type
 or dictate the message. In demo mode or when your private folder is unavailable,
 drafts last only until you close the window.
 

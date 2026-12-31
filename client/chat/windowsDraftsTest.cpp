@@ -79,12 +79,13 @@ static bool reopen(const QString &root) {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir profile(QDir::tempPath() + QStringLiteral("/GrigDesk черновик XXXXXX"));
-    if (!profile.isValid() || !reopen(profile.path())) {
+    if (!profile.isValid() || !WindowsDrafts::canSave(WindowsDrafts::location(profile.path()))
+        || !reopen(profile.path())) {
         return 1;
     }
 
     const auto file = profile.filePath("drafts/chat.drafts");
-    if (!rejectShared()) {
+    if (!rejectShared() || WindowsDrafts::canSave({})) {
         return 2;
     }
 

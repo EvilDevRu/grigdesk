@@ -89,7 +89,9 @@ QtObject {
         if (lastQuote?.key === name && text !== lastQuote.result) {
             lastQuote = null
         }
-        if (text || files.length) {
+        // Если удалить запись не удалось, пустое значение в окне перекрывает
+        // старый текст на диске. Иначе get() тут же вернул бы его в редактор.
+        if (text || files.length || (scope && storage && storage.value(name, ""))) {
             next[name] = {
                 text: text,
                 files: Array.from(files)

@@ -87,6 +87,34 @@ TestCase {
     }
 
     /**
+     * Если диск отклонил удаление, повторное чтение вернёт старую строку.
+     * После квитанции ни список, ни поле не должны её восстановить.
+     */
+    function test_clearWhenStorageRefuses() {
+        failOnWarning(/.*/)
+        const store = open()
+        store.removeStoredText = name => false
+        const job = {chatId: "blocked", text: "отправлено"}
+        store.put("sibling", "сосед", [])
+        store.put("blocked", job.text, [])
+        store.flush()
+        compare(store.storage.value(store.key("blocked")), job.text)
+
+        store.acknowledge(job)
+        compare(store.storage.value(store.key("blocked")), job.text)
+        compare(store.get("blocked").text, "")
+        compare(store.get("sibling").text, "сосед")
+        store.port = 8141
+        store.put("blocked", "другая машина", [])
+        store.port = 8140
+        compare(store.get("blocked").text, "")
+
+        store.put("blocked", "следующая реплика", [])
+        store.acknowledge(job)
+        compare(store.get("blocked").text, "следующая реплика")
+    }
+
+    /**
      * Профиль может исчезнуть до окончания отложенной записи.
      * При восстановлении хранилища текст ещё можно сохранить.
      */

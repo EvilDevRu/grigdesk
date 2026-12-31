@@ -637,7 +637,13 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
         return;
     }
 
-    options.insert("draftLocation", draftLocation());
+    auto drafts = draftLocation();
+#ifdef Q_OS_WIN
+    if (!WindowsDrafts::canSave(drafts)) {
+        drafts.clear();
+    }
+#endif
+    options.insert("draftLocation", drafts);
     options.insert("exitReader", QVariant::fromValue(new PageReader(0, &engine)));
     auto dir = profile.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8()
                                  : profile.toUtf8();

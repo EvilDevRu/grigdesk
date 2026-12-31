@@ -4,7 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QStandardPaths>
+#include <QUuid>
 #include <QUrl>
 #include <qt_windows.h>
 #include <aclapi.h>
@@ -132,6 +134,32 @@ inline QUrl location(const QString &root = QStandardPaths::writableLocation(
     }
 
     return QUrl::fromLocalFile(path);
+}
+
+/**
+ * При синхронизации Qt заменяет файл целиком. В Wine копия иногда получает
+ * общий доступ даже в закрытой папке. До загрузки черновиков проверяем такую
+ * замену на служебной метке без пользовательского текста.
+ */
+inline bool canSave(const QUrl &location) {
+    if (location.isEmpty()) {
+        return false;
+    }
+
+    QFile probe(location.toLocalFile() + "." + QUuid::createUuid().toString(QUuid::Id128));
+    if (!probe.open(QFile::WriteOnly | QFile::NewOnly, QFile::ReadOwner | QFile::WriteOwner)) {
+        return false;
+    }
+    probe.close();
+    const auto cleanup = qScopeGuard([&] {
+        probe.remove();
+    });
+
+    QSettings settings(probe.fileName(), QSettings::IniFormat);
+    settings.setValue("probe", true);
+    settings.sync();
+
+    return settings.status() == QSettings::NoError && privateEntry(probe.fileName(), false);
 }
 
 }
