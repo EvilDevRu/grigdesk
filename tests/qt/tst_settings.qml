@@ -484,6 +484,43 @@ TestCase {
         verify(!form.dirty)
     }
 
+    Component {
+        id: catalogSearch
+        SettingsUI.SettingsResults {
+            width: 720
+            pane: ({
+                labels: book.labels,
+                book,
+                session: form,
+                reviewing: false,
+                machine: "Local",
+                query: "sample-cli"
+            })
+        }
+    }
+
+    // До ответа последнего каталога пустая выдача ещё может измениться.
+    // После загрузки исполнитель доступен по имени без повторного ввода запроса.
+    function test_searchCatalogLoading() {
+        const results = createTemporaryObject(catalogSearch, suite)
+        verify(results)
+        compare(results.resultCount, 0)
+        const hint = findChild(results, "settingsSearchHint")
+        verify(hint)
+        compare(hint.title, "")
+        compare(hint.text, book.labels.loading)
+        reads.received({items: []})
+        compare(hint.text, book.labels.loading)
+        reads.received({items: [{id: "sample-cli", name: "Sample CLI"}]})
+        compare(results.indexing, false)
+        compare(results.resultCount, 1)
+        compare(results.items[0].entity, "sample-cli")
+        results.pane = Object.assign({}, results.pane, {query: "empty-catalog-query"})
+        compare(results.resultCount, 0)
+        compare(hint.title, book.labels.prefNoResults)
+        compare(hint.text, book.labels.prefTryOther)
+    }
+
     // В выдачу попадает подпись строкового параметра, а не его значение.
     // В сверке обычная строка видна, секрет маскируется независимо от значения.
     function test_searchAndDisplay() {

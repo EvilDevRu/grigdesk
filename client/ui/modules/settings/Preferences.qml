@@ -114,7 +114,8 @@ Sheet {
         menu = false
         review = false
         query = ""
-        target = field
+        target = field ? "pref-" + field
+            : section === "agents" && tab === 0 && entity ? "settingsAgent-" + entity : ""
         message = ""
         scroll.contentY = 0
         form.forceActiveFocus()
@@ -253,11 +254,17 @@ Sheet {
         if (!target || !visible || !editing) {
             return
         }
-        const item = lookup(form, "pref-" + target)
+        const item = lookup(form, target)
         if (item?.visible) {
             target = ""
-            reveal(item)
             item.forceActiveFocus(Qt.ShortcutFocusReason)
+            // После выхода из поиска возвращается строка вкладок над списком.
+            // Прокручиваем по её итоговой высоте, пока фокус остаётся на результате.
+            Qt.callLater(() => {
+                if (item?.activeFocus && visible && editing) {
+                    reveal(item)
+                }
+            })
         }
     }
 

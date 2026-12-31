@@ -7181,6 +7181,19 @@ private slots:
         QTRY_VERIFY(itemBounds("agentInstallDialog").isEmpty());
         QVERIFY(!itemBounds("preferences").isEmpty());
 
+        // В низком окне последний исполнитель находится под нижней границей.
+        // Поиск должен вывести его строку в область просмотра и передать ей фокус.
+        window->resize(880, 640);
+        QTRY_COMPARE(window->width(), 880);
+        QTRY_VERIFY(item("settingsSearch") && item("settingsSearch")->isVisible());
+        item("settingsSearch")->setProperty("text", "Tripo");
+        QTRY_VERIFY(item("result-agents-0") && item("result-agents-0")->isVisible());
+        click("result-agents-0");
+        QTRY_VERIFY(item("settingsAgent-tripo") && item("settingsAgent-tripo")->hasActiveFocus());
+        QTRY_VERIFY(itemBounds("settingsScroll").contains(itemBounds("settingsAgent-tripo")));
+        QVERIFY(item("settingsAgent-tripo")->property("selected").toBool());
+        snapshot("agent-search-overview", "settingsSurface");
+
         window->resize(1360, 920);
         QTRY_COMPARE(window->width(), 1360);
         click("closeSettings");

@@ -12,7 +12,9 @@ Select the gear or press Ctrl+comma. Use Ctrl+F to find a section, tab or indivi
 setting. On a phone, use the magnifying glass to search and the top arrow to open the
 section list. When tabs do not fit, Agents shows a row of icons. Other sections
 use a drop-down list of tabs.
-Search uses labels and descriptions. Results exclude field values, access profiles and pairing strings.
+Search uses labels and descriptions. Enter an agent name and wait for the catalog to load.
+Select the agent in the results to jump to its row in the overview.
+Results exclude field values, access profiles and pairing strings.
 
 In Appearance and Chats, select **Preview** above the settings to hide or show the sample
 conversation. It stays open or closed as you switch tabs within the section. In a short

@@ -12,6 +12,7 @@ ColumnLayout {
     readonly property var book: pane.book
     readonly property var session: pane.session
     readonly property bool review: pane.reviewing
+    readonly property bool indexing: !review && (session.loading("plugins") || session.loading("providers"))
     readonly property var items: review ? session.edits : book.results(pane.query)
     readonly property bool remote: items.some(item => book.server(item.section))
 
@@ -39,10 +40,12 @@ ColumnLayout {
         ink: Skin.colors.pending
     }
     SettingsHint {
+        objectName: "settingsSearchHint"
         visible: !view.items.length
         symbol: view.review ? "check" : "search"
-        title: view.review ? view.labels.prefNoChanges : view.labels.prefNoResults
-        text: view.review ? view.labels.prefReviewEmpty : view.labels.prefTryOther
+        title: view.review ? view.labels.prefNoChanges : view.indexing ? "" : view.labels.prefNoResults
+        text: view.review ? view.labels.prefReviewEmpty :
+            view.indexing ? view.labels.loading : view.labels.prefTryOther
     }
     Repeater {
         model: [false, true]
