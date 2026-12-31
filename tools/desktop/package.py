@@ -71,6 +71,9 @@ def build_qt(work, qt):
     else:
         args.append("-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0")
     run(*args)
+    if sys.platform == "win32":
+        run("cmake", "--build", build, "--target", "qt_windows_drafts_test", "--parallel", "3")
+        run(build / "qt_windows_drafts_test.exe", timeout=30)
     run("cmake", "--build", build, "--target", "grigdesk-qt", "--parallel", "3")
     return build
 

@@ -34,6 +34,10 @@
 
 #include "libgrigdesk_core.h"
 
+#ifdef Q_OS_WIN
+#include "chat/windowsDrafts.h"
+#endif
+
 /**
  * Демо не обращается к серверу. Каталог встроен в Qt вместе с файлами статей.
  * Обращение по сети из обычного окна обрабатывает модуль workspace в Go.
@@ -71,6 +75,9 @@ static QVariantMap demoGuide(const QString &language) {
  * При отказе оставляем черновики в памяти окна.
  */
 static QUrl draftLocation() {
+#ifdef Q_OS_WIN
+    return WindowsDrafts::location();
+#else
     const QFileInfo target(QSettings().fileName() + ".drafts");
     const auto access = QFile::ReadOwner | QFile::WriteOwner;
 
@@ -86,6 +93,7 @@ static QUrl draftLocation() {
     }
 
     return QUrl::fromLocalFile(target.filePath());
+#endif
 }
 
 /**

@@ -95,6 +95,10 @@ CPU-версию whisper.cpp b5907 и её лицензию. Архив и ли�
 `windows.iss`, на Mac `install.swift` раскрывает выбранные компоненты из образа
 через `ditto` и заменяет только установку со своей меткой.
 
+В Windows перед сборкой приложения `package.py` выполняет `qt_windows_drafts_test`.
+Во временном каталоге проверяются [сохранение и очистка текста черновика](../overview/qt-chat.md#черновики-сообщений),
+отказ при общем доступе и подмене файла папкой. Тест в установщик не входит.
+
 Временный Qt SDK на раннере macOS сохраняет драйвер SQLite. До запуска
 [`macdeployqt`](https://doc.qt.io/qt-6/macos-deployment.html#the-macos-deployment-tool)
 `provision.py` исключает из него три неиспользуемых драйвера Mimer, ODBC и PostgreSQL.
