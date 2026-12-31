@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  isProviderLifecycleMigrationPreparation, isProviderLifecycleSnapshot,
+  isProviderLifecycleMigrationPreparation, isProviderLifecyclePreparation, isProviderLifecycleSnapshot,
 } from '../../shared/chat/providerLifecycleContracts.ts';
 
 const target = (providerId) => ({
@@ -47,6 +47,60 @@ const done = {
   outcome: 'migrated',
   finishedAt: 200,
 };
+
+test('Windows сохраняет последний результат установки и абсолютные пути в плане', () => {
+  const prefix = 'C:\\Users\\Test User\\AppData\\Roaming\\npm';
+  const base = {
+    ...done,
+    operation: 'install',
+    outcome: 'installed',
+    stage: 'cleanup',
+    terminal: {
+      status: 'needs_setup',
+      reason: 'terminal_setup_required',
+      shell: 'other',
+      binDirectory: prefix,
+    },
+  };
+  const saved = {
+    ...snapshot,
+    active: null,
+    recent: { first: base },
+  };
+  const plan = {
+    schemaVersion: 2,
+    token: 'test',
+    expiresAt: 123,
+    providerId: 'first',
+    operation: 'install',
+    installationId: null,
+    method: 'npm',
+    fromVersion: null,
+    targetVersion: '1.0.0',
+    command: 'npm install',
+    prefix,
+    affectedProviderIds: ['first'],
+    footprint: [{
+      path: prefix + '\\tool.cmd',
+      action: 'install',
+      reason: 'npm',
+    }],
+    shellChanges: [],
+    warnings: [],
+  };
+
+  assert.equal(isProviderLifecycleSnapshot(saved), true);
+  assert.equal(isProviderLifecyclePreparation(plan), true);
+  assert.equal(isProviderLifecyclePreparation({ ...plan, prefix: 'd:/tools' }), true);
+
+  for (const bad of ['C:relative', '\\relative', 'C:\\bad\0name', '::::', 'npm', 'C:/' + 'a'.repeat(4096)]) {
+    assert.equal(isProviderLifecyclePreparation({ ...plan, prefix: bad }), false);
+    assert.equal(isProviderLifecycleSnapshot({
+      ...saved,
+      recent: { first: { ...base, terminal: { ...base.terminal, binDirectory: bad } } },
+    }), false);
+  }
+});
 
 test('v2 допускает aggregate recent только у затронутых providers', () => {
   assert.equal(isProviderLifecycleSnapshot(snapshot), true);

@@ -19,6 +19,7 @@ import { createInterface } from 'node:readline';
 import { npmLatest } from './_npmLatest.ts';
 import type { ProviderInstallationContext } from './index.ts';
 import { npmInstallCommand } from '../providerInstall/commands.ts';
+import { externalPackages } from '../providerInstall/externalPackages.ts';
 import { withRetry } from '../retry.ts';
 import { usagePercentOrNull } from '../providerUsage.ts';
 import type { ProviderUsagePatch, UsageBar } from '../providerUsage.ts';
@@ -3564,8 +3565,7 @@ export default {
    */
   externalCli() {
     return {
-      packageId: '@openai/codex',
-      binName: 'codex',
+      ...externalPackages.codex,
       configKey: 'codexBin',
       envKey: 'GRIGDESK_CODEX_BIN',
     };

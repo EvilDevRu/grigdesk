@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
 import { artifactsPath } from '../../shared/runtime/dataHome.ts';
+import { isWindowsNpmScript } from '../../server/src/lib/providerInstall/windowsNpmEntry.ts';
 import {
   acquireCliLease, inspectCliLeases, terminateCliLeaseHolders,
 } from '../../server/src/lib/providerInstall/leases.ts';
@@ -33,6 +34,37 @@ async function fixture(t) {
     resourceKey: 'a'.repeat(64),
   };
 }
+
+test('Windows запускает через Node только файл bin выбранного npm-пакета', async (t) => {
+  const { directory } = await fixture(t);
+  const variants = [
+    ['kimi', '@moonshot-ai/kimi-code', 'kimi', 'dist/main.mjs'],
+    ['codex', '@openai/codex', 'codex', 'bin/codex.js'],
+    ['minimax', '@minimax-ai/code', 'mcode', 'cli.js'],
+    ['claude', '@anthropic-ai/claude-code', 'claude', 'cli.cjs'],
+  ];
+
+  for (const [provider, name, bin, entry] of variants) {
+    const root = path.join(directory, 'node_modules', name);
+    const file = path.join(root, entry);
+    const manifest = path.join(root, 'package.json');
+    const other = path.join(root, 'other.js');
+
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, '');
+    await fs.writeFile(other, '');
+    await fs.writeFile(manifest, JSON.stringify({ name, bin: { [bin]: entry } }));
+
+    assert.equal(await isWindowsNpmScript(provider, file), true);
+    assert.equal(await isWindowsNpmScript(provider, other), false);
+    assert.equal(await isWindowsNpmScript('unknown', file), false);
+    assert.equal(await isWindowsNpmScript('toString', file), false);
+    assert.equal(await isWindowsNpmScript('missing', ''), false);
+
+    await fs.writeFile(manifest, JSON.stringify({ name: 'other', bin: { [bin]: entry } }));
+    assert.equal(await isWindowsNpmScript(provider, file), false);
+  }
+});
 
 test('живые shared readers запрещают exclusive, после обоих release обслуживание разрешено', async (t) => {
   const input = await fixture(t);

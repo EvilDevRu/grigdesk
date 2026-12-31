@@ -21,6 +21,7 @@ import {
 import { npmLatest, parseVersion } from './_npmLatest.ts';
 import type { ProviderInstallationContext } from './index.ts';
 import { npmInstallCommand } from '../providerInstall/commands.ts';
+import { externalPackages } from '../providerInstall/externalPackages.ts';
 import { withRetry } from '../retry.ts';
 import { isolatedFetch, isolatedFetchWithLimits } from '../isolatedFetch.ts';
 import { usagePercentOrNull } from '../providerUsage.ts';
@@ -1831,8 +1832,7 @@ export default {
    */
   externalCli(_config: ClaudeConfig, home: string) {
     return {
-      packageId: '@anthropic-ai/claude-code',
-      binName: 'claude',
+      ...externalPackages.claude,
       configKey: 'claudeBin',
       envKey: 'GRIGDESK_CLAUDE_BIN',
       native: [{

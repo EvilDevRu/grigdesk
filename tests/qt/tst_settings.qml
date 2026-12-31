@@ -670,6 +670,34 @@ TestCase {
         compare(updated.count, 2)
     }
 
+    // Снимок из запроса, начатого до удаления, не должен ненадолго возвращать
+    // прежние операции и модели. Даже при сбое нужен новый запрос.
+    function test_installerDropsStaleCatalog() {
+        form.load("providers")
+        const old = {items: [{id: "tool", installed: true, version: "1"}]}
+
+        reads.received(old)
+        form.syncProviders()
+        form.installationFinished()
+        verify(!form.ready("providers"))
+        reads.received(old)
+        verify(!form.ready("providers"))
+        compare(reads.calls.length, 3)
+        compare(reads.calls[2].action, "sync")
+        reads.received({error: "offline"})
+        verify(!form.ready("providers"))
+        compare(form.problem("providers"), "offline")
+
+        form.retry("providers")
+        reads.received({items: [{id: "tool", installed: false}]})
+        verify(!form.page("providers").items[0].installed)
+        form.installationFinished()
+        verify(!form.ready("providers"))
+        compare(reads.calls[4].action, "sync")
+        reads.received(old)
+        verify(form.page("providers").items[0].installed)
+    }
+
     function test_providerEventDuringRead() {
         form.load("providers")
         form.syncProviders()

@@ -92,6 +92,23 @@ QtObject {
         }
     }
 
+    // После замены CLI меняется идентификатор копии. Старый снимок уже не годится
+    // для следующего плана, даже если его запрос завершится после установки.
+    function installationFinished() {
+        if (!opened || (!loading("providers") && !ready("providers"))) {
+            return
+        }
+
+        pages = Object.assign({}, pages, {providers: null})
+        providersPending = false
+
+        if (reading?.resource === "providers") {
+            reading = Object.assign({}, reading, {obsolete: true})
+        } else {
+            load("providers", "", true, "sync")
+        }
+    }
+
     function loading(resource, id = "") {
         const name = source(resource, id)
         return reading?.name === name || waiting.some(job => job.name === name)
@@ -102,7 +119,10 @@ QtObject {
      * независимые ресурсы, повторный вход переиспользует готовую страницу.
      */
     function load(resource, id = "", refresh = false, action = "") {
-        if (!opened || saving || !resource || resource === "device" || loading(resource, id)) {
+        // После установки запрос можно поставить в очередь сохранения.
+        // readNext отправит его только по завершении записи.
+        const queueSync = resource === "providers" && action === "sync"
+        if (!opened || (saving && !queueSync) || !resource || resource === "device" || loading(resource, id)) {
             return
         }
         const name = source(resource, id)
@@ -348,6 +368,11 @@ QtObject {
         const job = reading
         reading = null
 
+        if (job.obsolete) {
+            providersPending = false
+            load("providers", "", true, "sync")
+            return
+        }
         if (reply.error) {
             const failure = {
                 error: reply.error,

@@ -24,8 +24,15 @@ export interface ExternalCliInventory {
 
 const identity = (value: unknown): value is string => typeof value === 'string'
   && /^[0-9a-f]{64}$/u.test(value);
-const absolute = (value: unknown): value is string => typeof value === 'string'
-  && value.startsWith('/') && value.length <= 4096 && !value.includes('\0');
+
+/**
+ * Клиент и сервер могут работать на разных ОС. Путь записи принадлежит машине
+ * сервера, поэтому проверяем и букву диска Windows независимо от ОС клиента.
+ */
+export function isInstallationPath(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 4096 && !value.includes('\0')
+    && (value.startsWith('/') || /^[a-z]:[\\/]/iu.test(value));
+}
 
 /**
  * Публичный inventory не принимает пути-команды и незнакомые состояния копии.
@@ -48,11 +55,11 @@ export function isExternalCliInventory(value: unknown): value is ExternalCliInve
     if (!isRecord(item) || !identity(item.installationId) || !identity(item.resourceKey)
       || ids.has(item.installationId) || !['npm', 'native', 'unknown'].includes(String(item.source))
       || !['ready', 'broken', 'unverified', 'missing'].includes(String(item.state))
-      || !absolute(item.path) || !['realpath', 'root', 'prefix'].every((key) =>
-        item[key] === null || absolute(item[key]))
+      || !isInstallationPath(item.path) || !['realpath', 'root', 'prefix'].every((key) =>
+        item[key] === null || isInstallationPath(item[key]))
       || !(item.version === null || typeof item.version === 'string' && item.version.length <= 128)
       || !Array.isArray(item.aliases) || !item.aliases.length || item.aliases.length > 512
-      || !item.aliases.every(absolute) || !item.aliases.includes(item.path)
+      || !item.aliases.every(isInstallationPath) || !item.aliases.includes(item.path)
       || item.origin !== undefined && !['user', 'grigdesk'].includes(String(item.origin))) {
       return false;
     }

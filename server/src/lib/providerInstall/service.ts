@@ -1623,6 +1623,9 @@ export class ProviderInstallService {
   private async executeLifecycle(record: LifecycleRecord, job: ProviderLifecycleJob,
     lease: CliLease): Promise<InstallResult> {
     const prepared = record.prepared;
+    // До перечитывания каталога задание владеет admission. Промежуточный
+    // снимок с итоговым статусом и пустым finishedAt не проходит проверку v2.
+    let finalStatus: ProviderLifecycleJob['status'] = 'failed';
     let mutated = false;
     let verified = false;
 
@@ -1737,9 +1740,9 @@ export class ProviderInstallService {
       }
 
       this.state.lifecycleRecovery = null;
-      job.status = 'succeeded';
+      finalStatus = 'succeeded';
     } catch (error) {
-      job.status = mutated ? 'needs_attention' : this.closing ? 'interrupted' : 'failed';
+      finalStatus = mutated ? 'needs_attention' : this.closing ? 'interrupted' : 'failed';
 
       const code = error instanceof InstallEnvironmentError ? error.code
         : error instanceof Error && typeof (error as Error & { code?: unknown }).code === 'string'
@@ -1765,7 +1768,7 @@ export class ProviderInstallService {
             id: prepared.input.definition.packageId,
             bin: prepared.input.definition.binName,
           }, prepared.windowsAliases, prepared.version).catch(() => false)) {
-          job.status = 'failed';
+          finalStatus = 'failed';
           this.state.blockedReason = null;
           this.state.lifecycleRecovery = null;
         }
@@ -1776,7 +1779,7 @@ export class ProviderInstallService {
           && await (prepared.method === 'native'
             ? restoreNativeStrategy(prepared) : restoreNpmStrategy(prepared))
             .catch(() => 'unavailable') === 'restored') {
-          job.status = 'failed';
+          finalStatus = 'failed';
           this.state.blockedReason = null;
           this.state.lifecycleRecovery = null;
         }
@@ -1799,6 +1802,13 @@ export class ProviderInstallService {
         };
       });
 
+      if (verified) {
+        job.stage = 'models';
+        job.targets[0]!.phase = job.stage;
+        job.updatedAt = Date.now();
+        await this.publish().catch(() => {});
+      }
+
       if (mutated) {
         const adapter = (await this.ports.adaptersOf().catch(() => new Map())).get(job.providerId);
         const remaining = job.operation === 'uninstall' && verified && adapter?.probe
@@ -1815,6 +1825,7 @@ export class ProviderInstallService {
         });
       }
 
+      job.status = finalStatus;
       job.finishedAt = Date.now();
       job.updatedAt = job.finishedAt;
       job.targets[0]!.outcome = job.outcome;

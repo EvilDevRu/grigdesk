@@ -15,6 +15,7 @@ import { configureWindowsProcessIdentity } from '../../shared/node/windowsProces
 import { isDirectRun } from '../src/lib/helperEntry.ts';
 import { executableIdentity } from '../src/lib/providerInstall/executableIdentity.ts';
 import { acquireCliLease } from '../src/lib/providerInstall/leases.ts';
+import { isWindowsNpmScript } from '../src/lib/providerInstall/windowsNpmEntry.ts';
 import { InstallEnvironmentError } from '../src/lib/providerInstall/npmEnvironment.ts';
 import { runtimeKind, runtimeRoot } from '../src/lib/runtimePaths.ts';
 import { inspectDarwinSession } from '../src/lib/factoryDarwinSessions.ts';
@@ -138,8 +139,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   let setsid = '';
   let sessionId: number | undefined;
 
-  if (node && (!windows || providerId !== 'minimax' || path.basename(command) !== 'cli.js')
-    || windows && providerId === 'minimax' && !node) {
+  if (node && (!windows || !expectedIdentity)
+    || windows && !node && path.extname(command).toLowerCase() !== '.exe') {
     return 2;
   }
 
@@ -175,7 +176,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     jobId: chatKey ?? undefined,
   });
 
-  if (expectedIdentity && await executableIdentity(command).catch(() => null) !== expectedIdentity) {
+  if (node && !await isWindowsNpmScript(providerId, command)
+    || expectedIdentity && await executableIdentity(command).catch(() => null) !== expectedIdentity) {
     await lease.release();
 
     throw new InstallEnvironmentError('installation_changed', 'Выбранная программа изменилась');

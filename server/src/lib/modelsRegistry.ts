@@ -15,6 +15,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { markSupersededModels } from '../../../shared/chat/modelFamily.ts';
 import { getExecutors } from './executors/index.ts';
+import { catalogChecks } from './catalogChecks.ts';
 import type { ExecutorAdapter } from './executors/index.ts';
 
 // Версия правил составления каталога. Меняем, когда меняется САМ принцип отбора моделей
@@ -91,7 +92,6 @@ interface RegistryCacheEntry {
 
 const registryCache = new Map<string, RegistryCacheEntry>();
 const CACHE_MS = 60_000;
-const CATALOG_CONCURRENCY = 3;
 
 /**
  * Только сервер, который может обновить открытые окна, получает ранний снимок.
@@ -203,7 +203,7 @@ export async function mergeCatalog(
   prov: string,
   ex: ExecutorAdapter,
   config: unknown,
-  deferred?: Set<string>,
+  backgroundTargets?: () => Set<string> | undefined,
 ): Promise<boolean> {
   if (typeof ex?.catalog !== 'function') return false;
   let version = '';
@@ -254,6 +254,10 @@ export async function mergeCatalog(
   // Сохранённый каталог подходит только при совпадении доступа и метаданных.
   // После смены профиля разрешены те же стартовые записи, что при недоступности
   // живого каталога. Пустое состояние без таких записей требует обычного запроса.
+  // Чаты начинают чтение до регистрации модуля исполнителей. Проверяем наличие
+  // подписки после пробы CLI, когда уже известны версия и профиль доступа.
+  const deferred = backgroundTargets?.();
+
   if (deferred && ex.catalogInBackground && ex.catalogLive && installed && accessScope) {
     if (!metadataChanged && !accessChanged && list.length) {
       deferred.add(prov);
@@ -609,7 +613,9 @@ function enqueueRegistryBuild(
   const deferred = new Set<string>();
   const build = entry.queue.then(() => buildModelsRegistry(
     config, refresh || entry.refreshRequired, isCurrent,
-    !refresh && !only && !entry.registry && entry.listeners.size ? deferred : undefined,
+    !refresh && !only && !entry.registry
+      ? () => entry.listeners.size ? deferred : undefined
+      : undefined,
     only,
   ));
   const queued = build.catch(() => undefined);
@@ -705,47 +711,31 @@ async function buildModelsRegistry(
   config: { modelsPath: string },
   refresh: boolean,
   isCurrent: () => boolean,
-  deferred?: Set<string>,
+  backgroundTargets?: () => Set<string> | undefined,
   only?: ReadonlySet<string>,
 ): Promise<ModelsRegistry> {
   const executors = await getExecutors();
   const file = await loadFile(config.modelsPath);
 
-  let dirty = false;
   const meta = file._meta as Record<string, Record<string, unknown>> | undefined;
 
-  // Первая выдача чатов ждёт этот реестр. Независимые CLI проверяем параллельно,
-  // но обе операции с моделями и метаданными одного исполнителя идут по порядку.
-  const pending = executors.values();
-  const length = Math.min(CATALOG_CONCURRENCY, executors.size);
-  const checks = await Promise.allSettled(Array.from({ length }, async () => {
-    for (const ex of pending) {
-      if (only && !only.has(ex.id)) {
-        continue;
-      }
-
-      if (refresh) {
-        delete meta?.[ex.id]?.catalogVersion;
-      }
-
-      const catalogChanged = await mergeCatalog(file, ex.id, ex, config, deferred);
-      const discovered = await mergeDiscovered(file, ex.id, ex, config);
-
-      if (catalogChanged || discovered) {
-        dirty = true;
-      }
+  // Обе операции с моделями и метаданными одного исполнителя идут по порядку.
+  const changes = await catalogChecks(executors.values(), async (ex) => {
+    if (only && !only.has(ex.id)) {
+      return false;
     }
-  }));
 
-  // Очередь файла не должна пускать следующую сборку, пока ещё работает
-  // хотя бы одна проверка предыдущей. Частичный результат не публикуем.
-  const failure = checks.find((check) => check.status === 'rejected');
+    if (refresh) {
+      delete meta?.[ex.id]?.catalogVersion;
+    }
 
-  if (failure) {
-    throw failure.reason;
-  }
+    const catalogChanged = await mergeCatalog(file, ex.id, ex, config, backgroundTargets);
+    const discovered = await mergeDiscovered(file, ex.id, ex, config);
 
-  if (dirty && isCurrent()) {
+    return catalogChanged || discovered;
+  });
+
+  if (changes.some(Boolean) && isCurrent()) {
     await fs.writeFile(config.modelsPath, JSON.stringify(file, null, 2));
   }
 

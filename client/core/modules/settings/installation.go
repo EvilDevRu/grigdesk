@@ -225,6 +225,8 @@ var installationErrors = map[string]string{
 	"version_unavailable":            "prefAgentVersionFailed",
 	"exact_reinstall_unsupported":    "prefAgentInstallUnavailable",
 	"unsupported_action":             "prefAgentInstallUnavailable",
+	"state_unavailable":              "prefAgentStateRead",
+	"state_write_failed":             "prefAgentStateStorage",
 	"windows_private_write_failed":   "prefAgentStateStorage",
 	"process_state_unknown":          "prefAgentProcessUnknown",
 }

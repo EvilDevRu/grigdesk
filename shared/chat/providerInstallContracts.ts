@@ -1,5 +1,5 @@
 import { isRecord } from '../lib/objects.ts';
-import { isExternalCliInventory } from './providerInstallationInventory.ts';
+import { isExternalCliInventory, isInstallationPath } from './providerInstallationInventory.ts';
 import type { ExternalCliInventory } from './providerInstallationInventory.ts';
 
 export type ProviderInstallOperation = 'install' | 'update';
@@ -129,7 +129,7 @@ const isTerminal = (value: unknown): value is ProviderInstallTerminal => {
 
   return ['ready', 'needs_setup', 'conflict'].includes(String(value.status))
     && (value.reason === null || typeof value.reason === 'string')
-    && typeof value.binDirectory === 'string' && value.binDirectory.startsWith('/')
+    && isInstallationPath(value.binDirectory)
     && ['bash', 'other'].includes(String(value.shell));
 };
 
@@ -159,8 +159,7 @@ export function isProviderInstallPreparation(value: unknown): value is ProviderI
     && typeof value.providerId === 'string' && value.providerId.length > 0
     && ['install', 'update'].includes(String(value.operation))
     && typeof value.command === 'string' && value.command.length > 0
-    && (value.prefix === null
-      || (typeof value.prefix === 'string' && value.prefix.startsWith('/')))
+    && (value.prefix === null || isInstallationPath(value.prefix))
     && Array.isArray(value.shellChanges) && value.shellChanges.every(isShellChange)
     && ['none', 'bash', 'manual'].includes(String(value.terminalSetup))
     && Array.isArray(value.warnings) && value.warnings.every(isNotice);

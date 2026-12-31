@@ -12,6 +12,7 @@ import os from 'node:os';
 import { npmLatest } from './_npmLatest.ts';
 import type { ProviderInstallationContext } from './index.ts';
 import { npmInstallCommand } from '../providerInstall/commands.ts';
+import { externalPackages } from '../providerInstall/externalPackages.ts';
 
 import { validateKimiWorkdir } from '../kimi/sandbox.ts';
 import { KIMI_ACP_COMMANDS, nearestKimiProjectRoot, readKimiSkills } from '../kimi/skillCommands.ts';
@@ -256,8 +257,7 @@ export default {
     const root = path.join(home, '.kimi-code/bin');
 
     return {
-      packageId: '@moonshot-ai/kimi-code',
-      binName: 'kimi',
+      ...externalPackages.kimi,
       configKey: 'kimiBin',
       envKey: 'GRIGDESK_KIMI_BIN',
       native: [{ entry: path.join(root, 'kimi'), root }],

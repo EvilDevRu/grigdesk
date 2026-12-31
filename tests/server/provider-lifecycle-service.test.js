@@ -333,6 +333,7 @@ async function fixture(t, options = {}) {
     latestOf: () => options.native ? '2.0.0' : '1.0.0',
     refreshModels: async () => {
       refreshes.push('models');
+      await options.duringRefresh?.(service);
     },
     invalidate: async () => {
       refreshes.push('registry');
@@ -881,6 +882,28 @@ test('конфликт файла привязки сохраняется и р�
   assert.equal(stand.config.fixtureBin, 'fixture');
   assert.equal((await readEnvFile(stand.config.envPath)).FIXTURE_BIN, undefined);
   assert.equal(stand.mutations.length, 1);
+});
+
+test('пока перечитываются модели, активное задание остаётся в работе', async (t) => {
+  let during;
+  const { service } = await fixture(t, {
+    async duringRefresh(owner) {
+      during = await owner.currentLifecycle();
+    },
+  });
+  const plan = await service.prepareLifecycle('fixture', 'reinstall', 'owner');
+  const started = await service.startLifecycle('fixture', 'reinstall', plan.token, 'owner');
+
+  assert.equal((await started.completion).ok, true);
+  assert.equal(during.active.status, 'running');
+  assert.equal(during.active.finishedAt, null);
+  assert.equal(isProviderLifecycleSnapshot(during), true);
+
+  const after = await service.currentLifecycle();
+
+  assert.equal(after.active, null);
+  assert.equal(after.recent.fixture.status, 'succeeded');
+  assert.equal(isProviderLifecycleSnapshot(after), true);
 });
 
 test('переустановка проходит, когда два Bash выбирают разные ссылки на один CLI', async (t) => {

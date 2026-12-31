@@ -17,7 +17,7 @@ const Fastify = require('fastify');
  * Проба удерживается тестом вместо настоящего пятисекундного внешнего вызова.
  * Синтетический адаптер и временные пути исключают доступ к пользовательскому состоянию.
  */
-async function fixture(t) {
+async function fixture(t, catalog = (item) => [item]) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'providers-background-'));
   const app = Fastify();
   const events = [];
@@ -54,7 +54,7 @@ async function fixture(t) {
       modelsPath: path.join(root, 'models.json'),
       providerUsageSeenPath: path.join(root, 'usage.json'),
     },
-    getProviderAdapters: async () => new Map([[adapter.id, adapter]]),
+    getProviderAdapters: async () => new Map(catalog(adapter).map((item) => [item.id, item])),
     getModelsRegistry: async (_config, options) => {
       modelReads.push(!!options?.refresh);
 
@@ -90,6 +90,36 @@ async function fixture(t) {
     },
   };
 }
+
+// Первый исполнитель намеренно медленнее следующих. Порядок карточек задаёт
+// регистрация, а максимальное число процессов не растёт вместе с каталогом.
+test('реестр проверяет до трёх независимых CLI сразу и сохраняет порядок', async (t) => {
+  const ids = ['one', 'two', 'three', 'four', 'five', 'six'];
+  let active = 0;
+  let peak = 0;
+  const own = await fixture(t, (base) => ids.map((id) => ({
+    ...base,
+    id,
+    /**
+     * Считаем одновременные пробы без запуска CLI. Разные задержки меняют порядок
+     * завершения и позволяют проверить соответствие результата исполнителю.
+     */
+    async probe() {
+      active++;
+      peak = Math.max(peak, active);
+      await sleep(id === 'one' ? 100 : 10);
+      active--;
+
+      return { ok: true, version: '1' };
+    },
+  })));
+
+  const response = await own.app.inject('/api/providers?wait=1');
+
+  assert.equal(peak, 3);
+  assert.equal(active, 0);
+  assert.deepEqual(response.json().providers.map((item) => item.id), ids);
+});
 
 test('холодный /api/providers: p95 < 1,5 с, один сбор для вкладок и поздний SSE', async (t) => {
   const own = await fixture(t);

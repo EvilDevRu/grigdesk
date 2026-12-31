@@ -4,6 +4,8 @@ import path from 'node:path';
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import { readContainedText } from '../../../../shared/node/readContainedText.ts';
 
+import { externalPackages } from './externalPackages.ts';
+
 export const windowsCommandSuffixes = ['', '.cmd', '.ps1', '.exe', '.bat', '.com'];
 
 /**
@@ -12,9 +14,16 @@ export const windowsCommandSuffixes = ['', '.cmd', '.ps1', '.exe', '.bat', '.com
  */
 export async function windowsNpmBins(root: string, packageId: string,
   version?: string | null): Promise<Map<string, string>> {
+  const bins = new Map<string, string>();
+
+  // Для отсутствующего пакета в PATH незачем запускать фабрику. Метаданные
+  // существующего пакета по-прежнему читаются только через защищённый дескриптор.
+  if (!await fs.lstat(root).then((entry) => entry.isDirectory(), () => false)) {
+    return bins;
+  }
+
   const text = await readContainedText(root, 'package.json', 128 * 1024).catch(() => null);
   const manifest: unknown = text ? JSON.parse(text) : null;
-  const bins = new Map<string, string>();
 
   if (!isRecord(manifest) || manifest.name !== packageId || version && manifest.version !== version) {
     return bins;
@@ -57,6 +66,30 @@ export async function windowsNpmEntry(root: string, packageId: string, binName: 
 
   return physical && path.relative(declared, physical) === ''
     && await fs.stat(physical).then((stat) => stat.isFile(), () => false) ? physical : null;
+}
+
+/**
+ * Внешний Node может запускать только объявленный bin пакета этого исполнителя.
+ * Повторная проверка в helper под блокировкой исключает подмену обычным JS-файлом.
+ */
+export async function isWindowsNpmScript(providerId: string, command: string): Promise<boolean> {
+  if (!Object.hasOwn(externalPackages, providerId) || !path.isAbsolute(command)
+    || !['.js', '.cjs', '.mjs'].includes(path.extname(command).toLowerCase())) {
+    return false;
+  }
+
+  const { packageId, binName } = externalPackages[providerId as keyof typeof externalPackages];
+  const marker = path.sep + path.join('node_modules', packageId) + path.sep;
+  const index = command.toLowerCase().lastIndexOf(marker.toLowerCase());
+
+  if (index < 0) {
+    return false;
+  }
+
+  const root = command.slice(0, index + marker.length - 1);
+  const entry = await windowsNpmEntry(root, packageId, binName);
+
+  return entry !== null && path.relative(command, entry) === '';
 }
 
 /**

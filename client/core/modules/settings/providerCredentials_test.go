@@ -79,6 +79,8 @@ func TestInstallationErrorCodes(t *testing.T) {
 		"preparation_changed":           "settingsConflict",
 		"installation_conflict":         "prefAgentPathConflict",
 		"installer_strategy_unverified": "prefAgentPackageUnverified",
+		"state_unavailable":             "prefAgentStateRead",
+		"state_write_failed":            "prefAgentStateStorage",
 		"future_install_code":           "prefAgentInstallUnavailable",
 	} {
 		response := send("POST", endpoint, "{}", `{"error":"`+code+`","message":"PRIVATE"}`)

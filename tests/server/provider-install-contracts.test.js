@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { isExternalCliInventory } from '../../shared/chat/providerInstallationInventory.ts';
 import {
   decodeProviderInstallSnapshot,
   isProviderInstallJob,
@@ -86,6 +87,36 @@ const terminal = (overrides = {}) => ({
   binDirectory: '/home/user/.local/bin',
   shell: 'bash',
   ...overrides,
+});
+
+test('Опись CLI допускает абсолютные пути Windows, включая пробелы в prefix', () => {
+  const installationId = 'a'.repeat(64);
+  const prefix = 'D:\\My Tools\\npm';
+  const file = prefix + '\\node_modules\\vendor\\cli.js';
+  const row = {
+    installationId,
+    resourceKey: 'b'.repeat(64),
+    source: 'npm',
+    state: 'ready',
+    path: file,
+    realpath: file,
+    root: prefix + '\\node_modules\\vendor',
+    prefix,
+    version: '1.0.0',
+    aliases: [file],
+  };
+  const inventory = {
+    installations: [row],
+    selectedId: installationId,
+    terminalId: installationId,
+    conflict: false,
+  };
+
+  assert.equal(isExternalCliInventory(inventory), true);
+  assert.equal(isExternalCliInventory({
+    ...inventory,
+    installations: [{ ...row, aliases: [file, 'D:bad'] }],
+  }), false);
 });
 
 test('старый job без terminal остаётся валидным', () => {

@@ -16,6 +16,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getProviderAdapters, isChatExecutor, supportsScopedWorkspace } from '../../lib/executors/index.ts';
 import { normalizeExecutorType } from '../../../../shared/chat/executorTypes.ts';
 import type { ExecutorAdapter } from '../../lib/executors/index.ts';
+import { catalogChecks } from '../../lib/catalogChecks.ts';
 import { getModelsRegistry, invalidateModelsRegistry, watchLiveModels } from '../../lib/modelsRegistry.ts';
 import { writeOperationalEvent } from '../../lib/operationalLog.ts';
 import { parseInTurnCapability } from '../../../../shared/chat/chatInTurnContracts.ts';
@@ -252,9 +253,8 @@ async function providersModule(
     const executors = await adaptersOf();
     const models = await modelsOf(config);
     const fileNames = await envFileNames(config.envPath);
-    const providers = [];
 
-    for (const ex of executors.values()) {
+    return catalogChecks(executors.values(), async (ex) => {
       const type = normalizeExecutorType(ex.type);
       const universal = type === 'universal';
       const chatEnabled = isChatExecutor(ex);
@@ -344,7 +344,7 @@ async function providersModule(
         ? normalizeCommands(await Promise.resolve(ex.commands(config)).catch(() => []))
         : [];
 
-      providers.push({
+      return {
         id: ex.id,
         ...(ex.accessProfiles ? {
           accessProfiles: await accessProfiles.list(ex.id).then((list) => ({
@@ -460,9 +460,8 @@ async function providersModule(
           name: ex.browserCredentials.name,
           origin: ex.browserCredentials.origin,
         } } : {}),
-      });
-    }
-    return providers;
+      };
+    });
   }
 
   type ProviderCatalog = Awaited<ReturnType<typeof buildRegistry>>;

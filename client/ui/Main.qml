@@ -192,7 +192,7 @@ ApplicationWindow {
         }
         onFinished: ownJob => {
             app.settingsUpdated("installation")
-            preferences.session.syncProviders()
+            preferences.session.installationFinished()
             if (!dialogOpen && ownJob && result()?.status !== "succeeded") {
                 app.failure = name + " · " + statusText(result())
             }

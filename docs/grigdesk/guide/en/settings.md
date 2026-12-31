@@ -129,8 +129,10 @@ The circular arrow on the right checks only the quota.
 
 In Agents → Overview, select **Check for updates** to check versions.
 The circular arrow beside it refreshes agent data and models. Select **Install**
-beside a missing agent to review a plan for the selected server. MiniMax Code
-and Kimi Code can be installed from this window on Linux, Windows, and macOS.
+beside a missing agent to review a plan for the selected server. You can install Claude,
+GPT (Codex), MiniMax Code and Kimi Code here on Linux, Windows and macOS.
+After installation or removal, wait for the list to refresh. GrigDesk checks the
+versions and models before showing the available actions.
 **Update** appears when a newer version is available and the server allows the update.
 
 For Tripo, **Install** opens a form for the key and region. After saving, use

@@ -262,6 +262,54 @@ test('ранний каталог содержит только стартову
   assert.equal(otherCalls, 3);
 });
 
+// Модуль чатов может начать чтение раньше регистрации исполнителей при запуске.
+// Ответ от CLI приходит уже после того, как окно сможет получить событие об обновлении.
+test('подписка во время первого probe разрешает не ждать полный каталог', async (t) => {
+  const { config } = await registryFixture(t);
+  const executors = await getExecutors();
+  const started = deferred();
+  const probed = deferred();
+  const live = deferred();
+  let notified = false;
+
+  t.after(() => {
+    probed.resolve();
+    live.resolve();
+  });
+
+  executors.set(PROVIDER, {
+    id: PROVIDER,
+    async probe() {
+      started.resolve();
+      await probed.promise;
+
+      return { ok: true, version: '1' };
+    },
+    catalogLive: true,
+    catalogInBackground: true,
+    seedModels: () => [{ id: 'flash', seed: true }],
+    catalogAccessScope: () => 'first',
+    async catalog() {
+      await live.promise;
+
+      return [{ id: 'live' }];
+    },
+  });
+
+  const early = getModelsRegistry(config);
+
+  await started.promise;
+  t.after(watchLiveModels(config.modelsPath, () => {
+    notified = true;
+  }));
+  probed.resolve();
+  assert.equal(await settle(early, WAIT_MS), 'resolved');
+  assert.deepEqual(ids(await early), ['flash']);
+  live.resolve();
+  await waitFor(() => notified);
+  assert.deepEqual(ids(await getModelsRegistry(config)), ['live']);
+});
+
 test('без подписки разовая проверка дожидается полного каталога', async (t) => {
   const { config } = await registryFixture(t);
   const executors = await getExecutors();

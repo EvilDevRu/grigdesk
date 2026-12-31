@@ -2974,6 +2974,7 @@
   "prefAgentNodeHeaders": "The selected Node.js version is missing headers required to build a dependency.",
   "prefAgentSqliteFailed": "The SQLite check failed. Check the network connection and retry.",
   "prefAgentVersionFailed": "The server could not verify the executor version. Retry the check.",
+  "prefAgentStateRead": "Could not read the installation journal. Check the server data directory and try again.",
   "prefAgentStateStorage": "Could not save the installation journal. Check the server data directory and retry.",
   "prefAgentProcessUnknown": "The server could not check whether the program is in use. Retry the check.",
   "prefAgentInstallUnavailable": "Installation is unavailable on this machine. Check Installation.",

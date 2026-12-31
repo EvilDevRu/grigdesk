@@ -1,4 +1,5 @@
 import { isRecord } from '../lib/objects.ts';
+import { isInstallationPath } from './providerInstallationInventory.ts';
 import {
   isProviderInstallJob,
   type ProviderInstallJob, type ProviderInstallNotice, type ProviderInstallSnapshot,
@@ -160,7 +161,7 @@ export function isProviderLifecycleJob(value: unknown): value is ProviderLifecyc
     || !Array.isArray(value.targets) || value.targets.length !== value.affectedProviderIds.length
     || value.commands !== undefined && (!Array.isArray(value.commands) || value.commands.length > 12
       || !value.commands.every((command) => isRecord(command) && typeof command.name === 'string'
-        && absolutePath(command.file)))
+        && isInstallationPath(command.file)))
     || (value.status === 'running' ? value.finishedAt !== null : value.finishedAt === null)) {
     return false;
   }
@@ -223,7 +224,7 @@ export function isProviderLifecyclePreparation(value: unknown): value is Provide
     || !identity(value.installationId) || !['npm', 'native', 'distribution'].includes(String(value.method))
     || !['fromVersion', 'targetVersion'].every((key) => value[key] === null || typeof value[key] === 'string')
     || typeof value.command !== 'string' || !value.command
-    || !(value.prefix === null || typeof value.prefix === 'string' && value.prefix.startsWith('/'))
+    || !(value.prefix === null || isInstallationPath(value.prefix))
     || !Array.isArray(value.affectedProviderIds) || !value.affectedProviderIds.every(providerId)
     || !value.affectedProviderIds.includes(String(value.providerId)) || value.affectedProviderIds.length > 3
     || new Set(value.affectedProviderIds).size !== value.affectedProviderIds.length
@@ -235,8 +236,7 @@ export function isProviderLifecyclePreparation(value: unknown): value is Provide
     return false;
   }
 
-  return value.footprint.every((item) => isRecord(item) && typeof item.path === 'string'
-    && item.path.startsWith('/')
+  return value.footprint.every((item) => isRecord(item) && isInstallationPath(item.path)
     && ['install', 'replace', 'remove', 'rename', 'cleanup'].includes(String(item.action))
     && typeof item.reason === 'string')
     && value.shellChanges.every((item) => isRecord(item) && typeof item.file === 'string'

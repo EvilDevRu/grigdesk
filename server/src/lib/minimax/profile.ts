@@ -4,8 +4,9 @@
 // формы session/update. Живой ход с моделью владельцем пока не проверялся.
 
 import { RETRY_CONTRACT } from '../chat/retryContract.ts';
+import { externalPackages } from '../providerInstall/externalPackages.ts';
 
-export const MINIMAX_PACKAGE_ID = '@minimax-ai/code';
+export const MINIMAX_PACKAGE_ID = externalPackages.minimax.packageId;
 export const MINIMAX_AGENT_NAME = 'minimax-code';
 export const MINIMAX_TESTED_VERSION = '0.8.8';
 // В этих сборках проверены ещё и изолированный профиль инструментов, вызовы рабочего MCP и выход ACP.

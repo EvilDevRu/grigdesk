@@ -17,6 +17,7 @@ import {
 } from '../minimax/profile.ts';
 import { runMinimaxTurn } from '../minimax/runtime.ts';
 import { npmInstallCommand } from '../providerInstall/commands.ts';
+import { externalPackages } from '../providerInstall/externalPackages.ts';
 import { execFile } from '../providerInstall/externalCliProcess.ts';
 
 const OFFICIAL_INSTALLER = 'curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash';
@@ -85,8 +86,7 @@ const adapter = {
    */
   externalCli(_config: unknown, _home: unknown) {
     return {
-      packageId: MINIMAX_PACKAGE_ID,
-      binName: 'mcode',
+      ...externalPackages.minimax,
       verifySqlite: true,
       configKey: 'minimaxBin',
       envKey: 'GRIGDESK_MINIMAX_BIN',

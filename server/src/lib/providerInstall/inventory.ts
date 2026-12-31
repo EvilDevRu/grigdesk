@@ -246,8 +246,8 @@ async function pathCandidates(input: ExternalCliInventoryInput): Promise<string[
  * Кандидаты ограничены PATH, явной настройкой, штатными native entries и одним уровнем nvm.
  * Пользовательские проекты, история и произвольные подкаталоги HOME не сканируются.
  */
-async function candidatesOf(input: ExternalCliInventoryInput): Promise<string[]> {
-  const candidates = await pathCandidates(input);
+async function candidatesOf(input: ExternalCliInventoryInput, entries: string[]): Promise<string[]> {
+  const candidates = [...entries];
 
   if (path.isAbsolute(input.configuredBin)) {
     candidates.push(input.configuredBin);
@@ -287,7 +287,9 @@ export async function discoverExternalCli(input: ExternalCliInventoryInput): Pro
   const installations = new Map<string, ExternalCliInstallation>();
   const aliases = new Map<string, ExternalCliInstallation>();
 
-  for (const candidate of await candidatesOf(input)) {
+  const entries = await pathCandidates(input);
+
+  for (const candidate of await candidatesOf(input, entries)) {
     const found = await inspect(candidate, input);
 
     if (!found) {
@@ -313,9 +315,9 @@ export async function discoverExternalCli(input: ExternalCliInventoryInput): Pro
 
   let terminal: ExternalCliInstallation | undefined;
 
-  for (const candidate of await pathCandidates(input)) {
+  for (const candidate of entries) {
     const item = aliases.get(aliasKey(candidate));
-    const usable = await fs.stat(candidate).then((stat) => stat.isFile(), () => false)
+    const usable = item && await fs.stat(candidate).then((stat) => stat.isFile(), () => false)
       && await fs.access(candidate, constants.X_OK).then(() => true, () => false);
 
     if (item && usable) {
