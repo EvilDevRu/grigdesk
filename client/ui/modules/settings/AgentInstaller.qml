@@ -18,6 +18,7 @@ QtObject {
     property string readError: ""
     property string selectedInstallation: ""
     property bool retryPlan: false
+    property bool upToDate: false
 
     readonly property var active: snapshot?.active
     readonly property bool following: !!active && !readError
@@ -149,6 +150,7 @@ QtObject {
             protocol: card.installation.lifecycleProtocol || 0
         }
         operation = action
+        upToDate = false
         jobId = ""
         retryPlan = false
         problem = ""
@@ -223,6 +225,7 @@ QtObject {
         snapshot = null
         agent = null
         operation = ""
+        upToDate = false
         jobId = ""
         problem = ""
         readError = ""
@@ -276,7 +279,10 @@ QtObject {
         }
 
         if (step === "prepare") {
-            preview = reply.info
+            // Установленная версия уже актуальна. План, токен и задание
+            // в этом случае не создаются, предыдущий результат сохраняется.
+            upToDate = operation === "update" && reply.info?.outcome === "current"
+            preview = upToDate ? null : reply.info
 
             return
         }

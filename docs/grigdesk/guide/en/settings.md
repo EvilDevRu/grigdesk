@@ -145,7 +145,8 @@ key when changing regions. To disconnect, select **Remove key** and confirm.
 **Install** reappears after the saved key is removed.
 
 Select the version to open the Installation tab. Agents that support manual updates
-offer **Update** here even without a dot.
+offer **Update** here even without a dot. If you already have the latest version
+of Harness, GrigDesk confirms it and ends the check without reinstalling anything.
 
 DeepSeek, GLM and Qwen share one copy of [Harness](deepseek.md). Before you confirm,
 the dialog lists the affected agents. If you use an external file, selecting **Install**

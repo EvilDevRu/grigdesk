@@ -70,7 +70,7 @@
 - [Проверка installer-хуков: точная версия или прежние байты](provider-install-hooks-review-gate.md)
 - [Архив установки Qwen 0.27.2/0.27.3: профили audio-capture и аудит prebuild](qwen-install-hooks.md)
 - [Установка CLI: краткое подтверждение, подробности, token и восстановление](provider-cli-installation.md)
-- [Установка CLI из Qt, проверка программ Windows и подключение Tripo](provider-desktop-setup.md)
+- [Установка и обновление CLI из Qt, проверка программ Windows и подключение Tripo](provider-desktop-setup.md)
 - [Внешний Node/npm, проверка графа из кэша, пользовательский prefix и postinstall Harness](provider-install-npm.md)
 - [Проверка и подключение npm-копии, перенос прежней bin-ссылки](provider-install-npm-binding.md)
 - [Проверка нативного Linux ELF и JavaScript в npm-пакетах исполнителей](provider-install-native-bin.md)

@@ -137,6 +137,9 @@ func install(ctx context.Context, port int, q Query) Reply {
 	}
 	raw, reason := exchange(ctx, port, "POST", path+"/"+q.Target+"/"+q.Action, body)
 	if reason != "" {
+		if reason == "prefAgentCurrent" {
+			return Reply{Info: fields{"outcome": "current"}}
+		}
 		if q.Action == "prepare" && reason == "offline" && ctx.Err() == context.DeadlineExceeded {
 			return failure("prefAgentPrepareTimeout")
 		}

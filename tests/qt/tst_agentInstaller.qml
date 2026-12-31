@@ -197,6 +197,33 @@ TestCase {
         verify(flow.preview && !flow.tracking)
     }
 
+    // Если подготовка уже подтвердила актуальную версию, не запускаем
+    // задание и не предлагаем повторить проверку как неудачную операцию.
+    function test_currentWithoutPlan() {
+        const dialog = createTemporaryObject(planDialog, suite, {flow})
+
+        flow.begin(card, "update")
+        reader.received({info: {outcome: "current"}})
+        dialog.showPlan()
+        tryVerify(() => dialog.visible)
+        verify(!flow.busy && !flow.problem && !flow.preview)
+        compare(findChild(dialog, "agentInstallResult").title, "prefAgentCurrent")
+        compare(findChild(dialog, "agentInstallResult").symbol, "check")
+        compare(dialog.versions, card.version)
+        verify(!findChild(dialog, "agentInstallRetry").visible)
+        verify(!findChild(dialog, "agentInstallConfirm").visible)
+        flow.confirm()
+        flow.retry()
+        compare(reader.sent.length, 1)
+        compare(completed.count, 0)
+        dialog.close()
+
+        flow.begin(card, "reinstall")
+        reader.received({error: "settingsConflict"})
+        compare(flow.problem, "prefAgentPlanChanged")
+        verify(!flow.upToDate)
+    }
+
     // Старый протокол не содержит инвентаризации. При мгновенном
     // завершении обновляем каталог без запуска таймера ожидания.
     function test_immediate() {

@@ -89,6 +89,34 @@ func TestInstallationErrorCodes(t *testing.T) {
 	}
 }
 
+// Актуальная версия — результат проверки обновления до показа команды.
+// У другого действия тот же код ответа не должен означать успех.
+func TestInstallationAlreadyCurrent(t *testing.T) {
+	const endpoint = "/api/providers/installations/v2/deepseek/"
+	q := Query{Kind: "action", Resource: "installation", ID: "deepseek", Protocol: 2,
+		Target: "update", Action: "prepare"}
+	data := `{"error":"distribution_current","message":"HIDDEN"}`
+	check := send("POST", endpoint+"update/prepare", "{}", data)
+	check.status = 409
+	reply := run(t, q, check)
+	expect(t, reply, "")
+	info, ok := reply.Info.(fields)
+	if !ok || len(info) != 1 || info["outcome"] != "current" {
+		t.Fatalf("Ожидался результат без команды и подтверждения, получено %v", reply.Info)
+	}
+
+	q.Target = "reinstall"
+	reinstall := send("POST", endpoint+"reinstall/prepare", "{}", data)
+	reinstall.status = 409
+	expect(t, run(t, q, reinstall), "prefAgentInstallUnavailable")
+
+	q.Target, q.Action = "update", "start"
+	q.Input = map[string]string{"token": "test"}
+	start := send("POST", endpoint+"update/start", `{"preparationToken":"test"}`, data)
+	start.status = 409
+	expect(t, run(t, q, start), "prefAgentInstallUnavailable")
+}
+
 // Подсказка об ограничении платформы исходит от подключённого сервера.
 // Окну нужны известные признаки, а не произвольное описание ошибки.
 func TestAgentLinuxRequirement(t *testing.T) {

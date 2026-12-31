@@ -15,6 +15,7 @@ Sheet {
     readonly property var result: flow.result()
     readonly property string problem: flow.problem || flow.readError
     readonly property bool preparing: flow.request === "prepare"
+    readonly property bool succeeded: flow.upToDate || !problem && result?.status === "succeeded"
     readonly property bool waiting: !problem && (preparing || flow.tracking)
     readonly property var warningLabels: new Map([
         ["distribution_shared", labels.prefAgentSharedHarness],
@@ -25,7 +26,7 @@ Sheet {
     readonly property string versions: {
         const from = plan?.fromVersion || agent?.version || ""
         const latest = ["install", "update"].includes(flow.operation) ? agent?.latest : ""
-        const to = plan?.targetVersion || latest
+        const to = flow.upToDate ? "" : plan?.targetVersion || latest
         return [from, to !== from ? to : ""].filter(Boolean).join("  →  ")
     }
 
@@ -120,12 +121,12 @@ Sheet {
                 SettingsHint {
                     objectName: "agentInstallResult"
                     visible: !dialog.plan && !dialog.waiting
-                    title: dialog.problem ? "" : dialog.flow.statusText(dialog.result)
+                    title: dialog.flow.upToDate ? dialog.labels.prefAgentCurrent
+                        : dialog.problem ? "" : dialog.flow.statusText(dialog.result)
                     text: dialog.problem ? dialog.labels[dialog.problem] || dialog.labels.invalid
                         : dialog.labels[dialog.result?.failure] || dialog.result?.after || ""
-                    ink: !dialog.problem && dialog.result?.status === "succeeded"
-                        ? Skin.colors.ok : Skin.colors.warn
-                    symbol: !dialog.problem && dialog.result?.status === "succeeded" ? "check" : "alert"
+                    ink: dialog.succeeded ? Skin.colors.ok : Skin.colors.warn
+                    symbol: dialog.succeeded ? "check" : "alert"
                 }
                 SettingsHint {
                     visible: !!text && !dialog.problem && !dialog.waiting

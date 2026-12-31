@@ -135,6 +135,10 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 	installation := strings.HasPrefix(path, "/api/providers/") &&
 		(strings.HasSuffix(path, "/prepare") || strings.HasSuffix(path, "/start"))
 	if installation {
+		// Только проверка обновления допускает ответ без плана и без запуска.
+		if strings.HasSuffix(path, "/update/prepare") {
+			options.ErrorCodes["distribution_current"] = "prefAgentCurrent"
+		}
 		for code, label := range installationErrors {
 			options.ErrorCodes[code] = label
 		}
