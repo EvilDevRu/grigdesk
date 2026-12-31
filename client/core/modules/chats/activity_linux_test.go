@@ -66,6 +66,11 @@ func TestLiveTurnRunIDAfterSnapshot(t *testing.T) {
 				`{"chatKey":"chat","runId":"old-run","step":`+
 					`{"k":"tool","id":"old","name":"Read","title":"old.qml","at":1}}`)
 			writeSSE(w, "chat-turn-start", `{"chatKey":"chat","turnId":"turn","runId":"late-run","at":100}`)
+			writeSSE(w, "chat-progress",
+				`{"chatKey":"chat","runId":"late-run","tokens":91,"tokensIsEstimate":true}`)
+			writeSSE(w, "chat-progress", `{"chatKey":"chat","runId":"late-run","tokens":75}`)
+			writeSSE(w, "chat-progress", `{"chatKey":"chat","runId":"old-run","tokens":420}`)
+			writeSSE(w, "chat-progress", `{"chatKey":"other","runId":"late-run","tokens":123}`)
 			writeSSE(w, "chat-step",
 				`{"chatKey":"other","runId":"late-run","step":`+
 					`{"k":"tool","id":"foreign","name":"Bash","title":"rm -rf","at":2}}`)
@@ -88,6 +93,9 @@ func TestLiveTurnRunIDAfterSnapshot(t *testing.T) {
 	turn := waitTurn(t, port, q, func(turn *chat.Turn) bool {
 		return len(turn.Actions) == 1 && turn.Actions[0].Status == "done"
 	})
+	if turn.Tokens != 75 || turn.TokensIsEstimate {
+		t.Fatalf("точный итог своего запуска: %+v", turn)
+	}
 	if turn.Actions[0].Title != "Read" || turn.Actions[0].Detail != "B.qml" ||
 		turn.Actions[0].Key != "a" || turn.Current != nil {
 		t.Fatalf("действия %+v, текущее %+v", turn.Actions, turn.Current)
@@ -153,7 +161,7 @@ func TestLiveTurnMidWorkAndReconnect(t *testing.T) {
 				diff = `@@ -1 +1 @@\n-old\n+new\n+more`
 			}
 			fmt.Fprintf(w, `{"protocol":1,"active":[{"chatKey":"chat","turnId":"turn","runId":"mid-run",
-				"elapsedMs":1200,"steps":[
+				"elapsedMs":1200,"tokens":42,"tokensIsEstimate":true,"steps":[
 					{"k":"tool","id":"m","name":"Edit","title":"Mid.qml","at":10,
 					 "changes":[{"path":"/repo/Mid.qml","kind":"update","diff":"%s"}]},
 					{"k":"res","id":"m","ok":true,"at":11}
@@ -190,6 +198,9 @@ func TestLiveTurnMidWorkAndReconnect(t *testing.T) {
 	turn := waitTurn(t, port, q, func(turn *chat.Turn) bool {
 		return len(turn.Actions) == 1 && turn.Actions[0].Added == 2
 	})
+	if turn.Tokens != 42 || !turn.TokensIsEstimate {
+		t.Fatalf("оценка из снимка: %+v", turn)
+	}
 	if turn.Actions[0].Status != "done" || turn.StartedAt == 0 ||
 		turn.Actions[0].Changes[0].Removed != 1 {
 		t.Fatalf("снимок %+v", turn)

@@ -533,6 +533,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
     let descendantTokens = 0;
     let lastRootTokens = 0;
     let lastRootInfo: Record<string, unknown> = {};
+    let nextPreview = 0;
     const measurements = new Map<string, { inputTokens: number; outputTokens: number }>();
     const reportProgress = (tokens: number, info: Record<string, unknown>) => {
       lastRootTokens = tokens;
@@ -572,6 +573,19 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
         if (delta.trim()) {
           madeProgress = true;
+
+          // До первого текста могут пройти минуты. В окно передаём только
+          // оценку объёма, не чаще раза в секунду и без записи в статистику.
+          const now = performance.now();
+
+          if (options.onProgress && now >= nextPreview) {
+            const { tokens, tokensIsEstimate } = output.total();
+
+            if (tokens > 0 && tokensIsEstimate) {
+              nextPreview = now + 1000;
+              options.onProgress(tokens + descendantTokens, { tokensIsEstimate, previewOnly: true });
+            }
+          }
         }
       } else if (chunk.type === 'text-delta') {
         const delta = String(chunk.text || '');

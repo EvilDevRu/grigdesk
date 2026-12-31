@@ -21,12 +21,12 @@ Column {
     readonly property double startedAt: turn?.startedAt || run?.startedAt || 0
     readonly property bool offline: !desk.connected
     readonly property string state: offline ? "offline" : run?.compact ? "compact"
-        : run?.queued ? "queued" : "running"
+        : run?.queued || run?.state === "queued" ? "queued" : "running"
     readonly property var current: state === "running" ? turn?.current || null : null
     readonly property string label: state === "offline" ? labels.chatTurnOffline
         : state === "compact" ? labels.chatTurnCompact
         : state === "queued" ? labels.chatTurnQueued
-        : current ? pages.projection.action(current.name, current.detail, labels) : labels.chatWorking
+        : current ? pages.projection.action(current.name, current.detail, labels) : progressLabel()
     readonly property string path: current?.path || current?.detail || ""
     // Часы тикают только у видимой строки и останавливаются при потере связи:
     // таймер не должен считать выданную наугад работу.
@@ -48,6 +48,28 @@ Column {
 
     signal interacted()
     signal reveal(Item target)
+
+    /**
+     * Сверка отправки ещё не означает приём. Готовность исполнителя относится
+     * к конкретному ходу, а счётчик вывода может уточняться в обе стороны.
+     */
+    function progressLabel() {
+        if (run?.pending) {
+            return labels.chatTurnChecking
+        }
+        if (turn?.tokens > 0) {
+            const count = Number(turn.tokens).toLocaleString(Qt.locale(desk.language), "f", 0)
+            return labels.chatTurnOutput.replace("{count}", (turn.tokensIsEstimate ? "≈" : "") + count)
+        }
+        if (turn?.steps > 0) {
+            return labels.chatWorking
+        }
+        const active = session.activeRun
+        if (active?.ready && active.turnId === run?.turnId) {
+            return labels.chatTurnReady
+        }
+        return labels.chatTurnAccepted
+    }
 
     function ticking() {
         return startedAt ? Format.elapsed({running: true, started: startedAt / 1000}, now)

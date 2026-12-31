@@ -17,12 +17,20 @@ type Current struct {
 	Path   string `json:"path"`
 }
 
+// TurnOutput показывает объём вывода всего хода. Оценка может уменьшиться
+// после замера. Ноль означает, что пока нечего показывать.
+type TurnOutput struct {
+	Tokens           int64 `json:"tokens,omitempty"`
+	TokensIsEstimate bool  `json:"tokensIsEstimate,omitempty"`
+}
+
 // Turn — публичный снимок идущего хода для индикатора. Строки пояснений и действия
 // имеют ту же проекцию, что у сохранённого ответа, поэтому лента хода строится
 // одной и той же сводкой HistoryProjection. StartedAt — местное время старта,
 // когда событие приходило в окно; ноль означает, что старт не наблюдался.
 // Steps растёт с каждым принятым шагом: окно пересобирает модель лишь после изменения.
 type Turn struct {
+	TurnOutput
 	RunID     string       `json:"runId,omitempty"`
 	Rows      []HistoryRow `json:"rows"`
 	Actions   []Action     `json:"actions"`

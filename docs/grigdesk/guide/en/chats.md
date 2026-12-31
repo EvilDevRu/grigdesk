@@ -308,7 +308,11 @@ or step. A collapsed code block opens if it contains a match. Loading earlier up
 can change the result number while keeping the same step selected.
 
 The line under the latest reply shows the current action and the time since the turn
-started. For example, it may say “Reads file Conversation.qml” or “Working” between calls.
+started. Once the server accepts your message, the line reads “Request received · waiting
+for a reply”. “Agent connected” means the agent can now accept follow-ups. If it reports
+output tokens, you can see the count before the reply arrives. The ≈ symbol marks an
+estimate. The measured count may be lower. A running action takes priority, for example
+“Reads file Conversation.qml”. A reply with no actions or comments may have no timeline to expand.
 A brain icon appears to the left of the action. With animations enabled, the icon pulses
 and the text dims slightly in sync. The timer stays at a steady brightness.
 A queued message reads

@@ -24,6 +24,7 @@ type liveTurn struct {
 	runID      string
 	startedAt  int64
 	window     chat.Window
+	output     chat.TurnOutput
 }
 
 var activity struct {
@@ -102,6 +103,7 @@ func (live *liveTurn) listen(ctx context.Context, q Query, generation int, cance
 		started := time.Now().UnixMilli() - max(0, run.ElapsedMs)
 		activity.Lock()
 		live.runID = run.RunID
+		live.output = run.TurnOutput
 		if live.startedAt == 0 {
 			live.startedAt = started
 		}
@@ -112,6 +114,7 @@ func (live *liveTurn) listen(ctx context.Context, q Query, generation int, cance
 	}
 	for event := range stream {
 		var payload struct {
+			chat.TurnOutput
 			ChatKey   string
 			TurnID    string
 			RunID     string
@@ -129,8 +132,9 @@ func (live *liveTurn) listen(ctx context.Context, q Query, generation int, cance
 				continue
 			}
 			activity.Lock()
-			if payload.RunID != "" {
+			if payload.RunID != "" && payload.RunID != live.runID {
 				live.runID = payload.RunID
+				live.output = chat.TurnOutput{}
 			}
 			if live.startedAt == 0 {
 				if payload.ElapsedMs > 0 {
@@ -147,6 +151,14 @@ func (live *liveTurn) listen(ctx context.Context, q Query, generation int, cance
 			if payload.TurnID == live.turnID {
 				return
 			}
+		case "chat-progress":
+			// Точный замер заменяет оценку целиком. Счётчик не добавляет
+			// в хронологию шаги и не переносится на соседний запуск.
+			activity.Lock()
+			if live.runID != "" && payload.RunID == live.runID {
+				live.output = payload.TurnOutput
+			}
+			activity.Unlock()
 		case "chat-step":
 			if live.accepts(payload.RunID) {
 				live.update(payload.Step)
@@ -189,5 +201,6 @@ func (live *liveTurn) update(step chat.Step) {
 // пишет в него из своей горутины, пока опрос собирает ответ окну.
 func (live *liveTurn) snapshotLocked() *chat.Turn {
 	turn := live.window.Snapshot(live.runID, live.startedAt)
+	turn.TurnOutput = live.output
 	return &turn
 }

@@ -946,6 +946,25 @@ test('web: без названной модели подтверждения н�
   assert.equal('actualModel' in result, false);
 });
 
+test('web: до первого текста передаётся только оценка вывода без содержимого блока', async (t) => {
+  const { progress } = await runWire(t, [
+    thought(''),
+    thought('x'.repeat(60)),
+    thought('y'.repeat(30)),
+    streamChunk({ type: 'usage', usage: { outputTokens: 17 } }),
+  ]);
+
+  assert.deepEqual(progress[0], {
+    tokens: 20,
+    tokensIsEstimate: true,
+    previewOnly: true,
+  });
+  assert.equal(progress.length, 2);
+  assert.equal(progress[1].tokens, 17);
+  assert.equal(progress[1].tokensIsEstimate, false);
+  assert.equal(progress[1].previewOnly, undefined);
+});
+
 test('web: счётчик токенов складывает расход всех запросов хода', async (t) => {
   const { progress } = await runWire(t, [
     attemptFrame('start', 'attempt-1'),
@@ -980,6 +999,7 @@ test('web: счётчик токенов складывает расход вс�
   assert.deepEqual(progress.map((entry) => [entry.tokens, entry.tokensIsEstimate, entry.contextTokens]), [
     [1, true, undefined],
     [100, false, 1000],
+    [110, true, undefined],
     [120, true, undefined],
     [350, false, 6500],
   ]);

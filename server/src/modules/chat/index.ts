@@ -5199,7 +5199,9 @@ async function registerChat(
           // счётчика хода, сбросит его usage.flush перед финалом или фоновый таймер.
           const accounted = Number(runUsageAccounted.get(runId) || 0);
 
-          if (tokens > accounted) {
+          // Промежуточная оценка для индикатора может быть выше точного итога.
+          // Такой замер обновляет только живую строку и снимок запуска.
+          if (info?.previewOnly !== true && tokens > accounted) {
             runUsageAccounted.set(runId, tokens);
             historyWriter.usage.add(chatKey, {
               outputTokens: tokens - accounted,

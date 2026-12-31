@@ -2726,8 +2726,27 @@ private slots:
         const auto request = QString("Проверь ход работы.\n").repeated(42);
         item("input")->setProperty("text", request);
         QTRY_VERIFY(item("send")->isEnabled());
+        auto *desk = item("composer")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        auto *drafts = desk->property("drafts").value<QObject *>();
+        QVERIFY(drafts);
+        QVERIFY(QMetaObject::invokeMethod(drafts, "flush"));
         click("send");
         QTRY_VERIFY_WITH_TIMEOUT(item("turnIndicator") && item("turnIndicator")->isVisible(), 10000);
+        QTRY_COMPARE(item("input")->property("text").toString(), QString());
+        const auto shown = [](const QString &name) {
+            QFile marker(qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT") + "/" + name);
+            return marker.open(QFile::WriteOnly);
+        };
+        QTRY_COMPARE(item("turnCurrent")->property("text").toString(), "Запрос принят · ждём ответа");
+        QVERIFY(shown("turn-accepted"));
+        QTRY_COMPARE(item("turnCurrent")->property("text").toString(), "Исполнитель на связи · ждём ответа");
+        QVERIFY(shown("turn-ready"));
+        QTRY_COMPARE(item("turnCurrent")->property("text").toString(), "Готовит ответ · ≈32 ток.");
+        QCOMPARE(item("turnIndicator")->property("stepCount").toInt(), 0);
+        QVERIFY(shown("turn-estimate"));
+        QTRY_COMPARE(item("turnCurrent")->property("text").toString(), "Готовит ответ · 19 ток.");
+        QVERIFY(shown("turn-measured"));
         QTRY_COMPARE(item("turnCurrent")->property("text").toString(), "Выполняет команду npm test");
         QTRY_VERIFY(!item("turnClock")->property("text").toString().isEmpty());
         QVERIFY(item("progress--1"));

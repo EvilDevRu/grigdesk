@@ -585,6 +585,10 @@ test('Qt называет текущее действие хода, держит
   const held = new Promise(resolve => {
     proceed = resolve;
   });
+  const waitForDisplay = name => waitFor(() => existsSync(path.join(root, device.name, name)), {
+    timeoutMs: 12000,
+    what: name,
+  });
   const executor = {
     id: 'test-provider',
     inTurnInput: capability,
@@ -594,12 +598,19 @@ test('Qt называет текущее действие хода, держит
      */
     async run(options) {
       await options.onSessionCreated('qt-test-session');
+      await waitForDisplay('turn-accepted');
       options.onInTurnReady?.({
         async deliver() {
           return { ok: true, state: 'forwarded' };
         },
         close() {},
       });
+
+      await waitForDisplay('turn-ready');
+      options.onProgress(32, { tokensIsEstimate: true, previewOnly: true });
+      await waitForDisplay('turn-estimate');
+      options.onProgress(19, { tokensIsEstimate: false });
+      await waitForDisplay('turn-measured');
 
       // Время шага ставит исполнитель при публикации: сохранённые шаги несут его,
       // как у настоящих CLI, поэтому итог хода знает свою продолжительность.
@@ -681,6 +692,10 @@ test('Qt называет текущее действие хода, держит
   }
 
   assert.ok(events.some(e => e.event === 'chat-step' && e.data?.step?.id === 'bash'));
+
+  const saved = storedChat(app.chatConfig.chatsDir, 'qt-progress');
+
+  assert.equal(saved.usage.outputTokens, 19, 'оценка для окна не увеличивает расход чата');
   assert.equal(requests.filter(r => r.route === '/api/chat/active').length > 0, true);
 });
 

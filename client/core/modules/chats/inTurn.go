@@ -36,6 +36,7 @@ type receipt struct {
 
 // runRecord — поля одного запуска из /api/chat/active до проекции в окно.
 type runRecord struct {
+	chat.TurnOutput
 	ChatKey   string
 	TurnID    string
 	RunID     string
@@ -100,6 +101,7 @@ func loadActivity(ctx context.Context, port int, id string) (*Activity, string) 
 	if run.RunID != "" {
 		started := time.Now().UnixMilli() - max(0, run.ElapsedMs)
 		status.Turn = activeTurn(run.RunID, started, run.Steps)
+		status.Turn.TurnOutput = run.TurnOutput
 	}
 	return status, ""
 }
