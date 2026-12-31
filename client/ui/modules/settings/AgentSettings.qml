@@ -54,6 +54,16 @@ ColumnLayout {
         id: catalog
         pane: view.pane
         resource: "providers"
+        loadingText: view.labels.prefAgentCatalogLoading
+    }
+    ProgressTrack {
+        objectName: "agentCatalogProgress"
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        visible: catalog.loading && !catalog.ready
+        description: catalog.loadingText
+        indeterminate: true
+        value: 0
     }
     SettingsHint {
         visible: catalog.ready && !view.cards.length

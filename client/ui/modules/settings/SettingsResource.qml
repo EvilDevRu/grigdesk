@@ -10,6 +10,7 @@ RowLayout {
     property string entity: ""
     property bool requested: true
     property bool guidance: false
+    property string loadingText: ""
     readonly property var session: pane.session
     readonly property var labels: pane.labels
     readonly property bool loading: session.loading(resource, entity)
@@ -41,7 +42,8 @@ RowLayout {
     Caption {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        text: state.loading ? state.labels.loading : state.labels[state.problem] || state.labels.invalid
+        text: state.loading ? state.loadingText || state.labels.loading
+            : state.labels[state.problem] || state.labels.invalid
         color: state.loading || state.guidance ? Skin.colors.muted : Skin.colors.warn
         wrapMode: Text.Wrap
     }

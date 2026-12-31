@@ -2894,6 +2894,7 @@
   "prefProfileChecking": "Проверяем доступ…",
   "prefProfileUnknown": "Доступ не подтверждён",
   "prefAgentLoading": "Проверяем исполнителей…",
+  "prefAgentCatalogLoading": "Проверяем исполнителей и модели… Это может занять несколько минут.",
   "prefProfileActive": "Активен",
   "prefProfileChoose": "Активировать",
   "prefProfileLogin": "Повторить вход",

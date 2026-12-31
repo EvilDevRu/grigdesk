@@ -2894,6 +2894,7 @@
   "prefProfileChecking": "Checking access…",
   "prefProfileUnknown": "Access unconfirmed",
   "prefAgentLoading": "Checking agents…",
+  "prefAgentCatalogLoading": "Checking agents and models… This can take a few minutes.",
   "prefProfileActive": "Active",
   "prefProfileChoose": "Activate",
   "prefProfileLogin": "Sign in again",

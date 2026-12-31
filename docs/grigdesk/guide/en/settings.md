@@ -138,9 +138,10 @@ If a program reports a different version, GrigDesk shows its full response.
 The circular arrow beside it refreshes agent data and models. Select **Install**
 beside a missing agent to review a plan for the selected server. You can install Claude,
 GPT (Codex), MiniMax Code and Kimi Code here on Linux, Windows and macOS.
-After installation or removal, wait for the list to refresh. GrigDesk checks the
-versions and models before showing the available actions.
 **Update** appears when a newer version is available and the server allows the update.
+After you install, update or remove an agent, GrigDesk checks versions and models again.
+If the list is still loading, a message and a progress bar show that the check is running.
+This can take a few minutes. The list appears automatically. You don't need to install the agent again.
 
 **Check failed** means GrigDesk found the package but could not verify that
 the program starts. Select the circular arrow on the Overview tab. If the check

@@ -107,6 +107,7 @@ TestCase {
             property int section: 0
             property var accessInfo
             property bool loadingProviders: false
+            property bool catalogReady: true
             property bool loadingProfiles: false
             property var reads: []
             property string catalogProblem: ""
@@ -126,10 +127,10 @@ TestCase {
                         page.reads = page.reads.concat([[resource, id, force]])
                     },
                     syncProviders: () => page.reads = page.reads.concat(["sync"]),
-                    ready: () => true,
+                    ready: resource => resource !== "providers" || page.catalogReady,
                     problem: resource => resource === "providers" ? page.catalogProblem : "",
                     page: resource => resource === "providers"
-                        ? {items: [page.providerCard]} : {info: page.accessInfo}
+                        ? {items: page.catalogReady ? [page.providerCard] : []} : {info: page.accessInfo}
                 })
                 property var desk: ({
                     port: 1,
@@ -140,6 +141,32 @@ TestCase {
                 })
             }
         }
+    }
+
+    // После установки список может надолго исчезнуть до окончания проверки моделей.
+    // Пока нет карточек, объясняем ожидание. Готовые данные и отказ не перекрываем.
+    function test_initialCatalogCheck() {
+        const page = createTemporaryObject(agentPage, suite, {
+            providerCard: waiting,
+            catalogReady: false,
+            loadingProviders: true
+        })
+        const progress = findChild(page, "agentCatalogProgress")
+
+        verify(progress && progress.visible && progress.indeterminate)
+        compare(progress.description, "prefAgentCatalogLoading")
+        verify(!findChild(page, "retry-providers").visible)
+
+        page.catalogReady = true
+        verify(!progress.visible)
+        verify(findChild(page, "settingsAgent-tripo").visible)
+
+        page.catalogReady = false
+        verify(progress.visible)
+        page.loadingProviders = false
+        page.catalogProblem = "offline"
+        verify(!progress.visible)
+        verify(findChild(page, "retry-providers").visible)
     }
 
     // Удаление программы сохраняет справочник сервера. В обзоре и на вкладке
