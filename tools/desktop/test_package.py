@@ -11,9 +11,9 @@ import unittest
 from unittest.mock import patch
 
 from backend import runtime, runtime_pin
-from package import MAINTENANCE, MODES, attach_image, installer_texts, windows_messages
+from package import MAINTENANCE, MODES, attach_image, installer_texts, windows_messages, windows_setup
 from provision import provide_go_modules, select_mac_drivers
-from verify import check_manifest, verify
+from verify import check_manifest, probe_server, verify
 from windows_whisper import stage_whisper
 
 
@@ -39,6 +39,57 @@ class DesktopPackageTest(unittest.TestCase):
                 self.assertIn(f"{language}.gd_{key}={table[key]}", lines)
             self.assertIn("DELETE", table["purgeConfirm"])
 
+    @patch("package.sys.stderr", new_callable=StringIO)
+    @patch("package.subprocess.run")
+    def test_windows_setup_busy(self, execute, stderr):
+        """Отрицательная проверка требует отказа именно из-за занятого приложения.
+        Обычный запуск обязан сохранить код ошибки, неизвестный текст в журнал CI не попадает.
+        """
+        installer = self.root / "Setup.exe"
+        folder = self.root / "install server"
+        messages = installer_texts()
+        error = subprocess.CalledProcessError(7, ["Setup.exe"])
+        message = messages["en"]["busy"]
+
+        def reject(args, **kwargs):
+            """Создаём журнал в переданной папке как настоящий установщик.
+            Следующая команда не должна увидеть сообщение предыдущей.
+            """
+            log, = [Path(arg[5:]) for arg in args if str(arg).startswith("/LOG=")]
+            self.assertFalse(log.exists())
+            log.write_text(f"12:34:56   PrepareToInstall failed: {message}\n", encoding="utf-8-sig")
+            raise error
+
+        execute.side_effect = reject
+        for language in ("ru", "en"):
+            message = messages[language]["busy"]
+            windows_setup(installer, folder, "/MANAGE=change", "/TYPE=remote", expect_busy=True)
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                windows_setup(installer, folder, "/MANAGE=update")
+            self.assertIs(failure.exception, error)
+            self.assertIn("busy", stderr.getvalue())
+
+        for message in (messages["en"]["sameMode"], "unexpected text from setup"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                windows_setup(installer, folder, "/MANAGE=change", "/TYPE=remote", expect_busy=True)
+        self.assertIn("sameMode", stderr.getvalue())
+        self.assertNotIn("unexpected text", stderr.getvalue())
+
+        message = messages["ru"]["busy"]
+        error = subprocess.CalledProcessError(4, ["Setup.exe"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            windows_setup(installer, folder, "/MANAGE=change", "/TYPE=remote", expect_busy=True)
+
+        execute.side_effect = subprocess.CalledProcessError(7, ["Setup.exe"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            windows_setup(installer, folder, "/MANAGE=change", "/TYPE=remote", expect_busy=True)
+
+        execute.side_effect = None
+        with self.assertRaisesRegex(ValueError, "занят"):
+            windows_setup(installer, folder, "/MANAGE=change", "/TYPE=remote", expect_busy=True)
+        windows_setup(installer, folder, "/TYPE=server")
+        self.assertEqual(execute.call_count, 10)
+
     def test_runtime_requires_expected_archive(self):
         """Для всех трёх платформ используем общий номер и разные суммы.
         Повреждённый архив в кэше отвергается до записи целевой программы.
@@ -63,6 +114,24 @@ class DesktopPackageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage_whisper(self.backend / "whisper", self.root)
         self.assertFalse((self.backend / "whisper").exists())
+
+    @patch("verify.http.client.HTTPConnection")
+    @patch("verify.subprocess.Popen")
+    def test_server_shutdown_status(self, start, connect):
+        """Сервер успел сообщить о готовности, но завершился с ошибкой после EOF.
+        Сборка должна остановиться и сохранить точный код завершения для диагностики.
+        """
+        child = start.return_value.__enter__.return_value
+        child.poll.side_effect = [None, 42]
+        child.wait.return_value = 42
+        reply = connect.return_value.getresponse.return_value
+        reply.status = 200
+        reply.read.return_value = b'{"method":"window-key","configured":true}'
+
+        with self.assertRaisesRegex(RuntimeError, "с кодом 42"):
+            probe_server(self.backend, {"GRIGDESK_PORT": "12345"})
+        child.stdin.close.assert_called_once_with()
+        child.kill.assert_not_called()
 
     def test_server_inventory(self):
         """Сверяем содержимое, а не только размер и наличие файла.

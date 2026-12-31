@@ -78,8 +78,9 @@ def probe_server(backend, env):
             else:
                 raise TimeoutError("Не дождались готовности сервера")
             child.stdin.close()
-            if child.wait(timeout=45) != 0:
-                raise RuntimeError("Ошибка завершения сервера")
+            code = child.wait(timeout=45)
+            if code != 0:
+                raise RuntimeError(f"После закрытия канала сервер завершился с кодом {code}")
         finally:
             if child.poll() is None:
                 child.kill()

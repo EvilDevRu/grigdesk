@@ -103,7 +103,10 @@ Finish active tasks, close GrigDesk and stop the local server for this installat
 Run the installer as the user who installed GrigDesk.
 
 - On Windows, open the GrigDesk setup executable and keep the original program folder.
-  On macOS, open **Install GrigDesk** from the DMG.
+  If another program is reading the client or server executable, setup waits up to two seconds.
+  If setup still asks you to close GrigDesk, check that the client and the server for this
+  installation have stopped, then try again.
+- On macOS, open **Install GrigDesk** from the DMG.
 - On Linux, run `sh ./grigdesk-install`. Add `--root /absolute/path` for a custom
   location. For an extracted ZIP, add `--source-dir "$PWD"`.
   For a .deb installation, open **Manage GrigDesk** in the applications menu

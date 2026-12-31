@@ -7,6 +7,8 @@ const
   ChangeAction = 2;
   UninstallAction = 3;
   PurgeAction = 4;
+  SharingViolation = 32;
+  SharingRetries = 8;
 var
   Actions: TInputOptionWizardPage;
   Confirmation: TInputQueryWizardPage;
@@ -69,23 +71,41 @@ end;
 
 // Запущенное окно или Node удерживают исполняемый файл. Просим завершить
 // работу вручную даже в тихом режиме, не закрывая чужие процессы.
-function ProgramIdle(Name: String): Boolean;
+function ProgramIdle(Name: String; var Shared: Boolean): Boolean;
 var
   Handle: THandle;
 begin
+  Shared := False;
   Result := PlainPath(Name);
   if not Result or not FileExists(Name) then
     Exit;
+
   Handle := OpenProgram(Name, $40000000, 0, 0, 3, 0, 0);
   Result := Handle <> THandle(-1);
   if Result then
-    CloseProgram(Handle);
+    CloseProgram(Handle)
+  else
+    Shared := DLLGetLastError = SharingViolation;
 end;
 
+// После закрытия окна другой процесс может ещё читать файл. Повторяем только
+// проверку занятости, каждый раз заново проверяя пути обоих компонентов.
 function Idle: Boolean;
+var
+  Attempt: Integer;
+  Shared: Boolean;
 begin
-  Result := ProgramIdle(InstalledDir + '\client\GrigDesk.exe') and
-    ProgramIdle(InstalledDir + '\backend\runtime\node\bin\node.exe');
+  for Attempt := 0 to SharingRetries do begin
+    Result := ProgramIdle(InstalledDir + '\client\GrigDesk.exe', Shared);
+    if Result then
+      Result := ProgramIdle(InstalledDir + '\backend\runtime\node\bin\node.exe', Shared);
+
+    if Result or not Shared or (Attempt = SharingRetries) then
+      Exit;
+    if Attempt = 0 then
+      Log('GrigDesk: waiting for file sharing');
+    Sleep(250);
+  end;
 end;
 
 // Режим читаем из перечня компонентов. Даже при потере файла клиента

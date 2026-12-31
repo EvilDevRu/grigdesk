@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from backend import ROOT, sign_mac, stage, target
-from verify import verify
+from verify import check_manifest, verify
 
 
 HERE = Path(__file__).resolve().parent
@@ -90,22 +90,65 @@ def sign_windows(file, rehearsal):
         run(tool, "verify", "/pa", file)
 
 
+def setup_rejection(report):
+    """Ищем причину отказа подготовки по точным сообщениям из обоих переводов.
+    Полный журнал Inno содержит пути машины и остаётся во временной папке.
+    """
+    if not report.is_file():
+        return None
+
+    reasons = {value: key for messages in installer_texts().values() for key, value in messages.items()}
+    with report.open(encoding="utf-8-sig", errors="replace") as log:
+        for line in log:
+            _, marker, text = line.partition("PrepareToInstall failed: ")
+            if marker:
+                return reasons.get(text.strip())
+    return None
+
+
+def windows_setup(installer, folder, *options, expect_busy=False):
+    """Для каждой команды создаём собственный журнал, чтобы не принять прежний отказ.
+    Код 7 означает разные причины. Только тест занятого файла ожидает конкретный отказ.
+    """
+    with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+        report = Path(temp) / "setup.log"
+        try:
+            run(installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-",
+                f"/DIR={folder}", f"/LOG={report}", *options, timeout=180)
+        except subprocess.CalledProcessError as error:
+            reason = setup_rejection(report) if error.returncode == 7 else None
+            if expect_busy and reason == "busy":
+                return
+            if reason:
+                print(f"Inno Setup — {reason}", file=sys.stderr)
+            raise
+
+    if expect_busy:
+        raise ValueError("Установщик продолжил работу при занятом файле сервера")
+
+
 def verify_windows_maintenance(installer, work):
     """Испытываем последнее зарегистрированное приложение в папке сборки.
     Посторонний файл и данные сохраняются даже после штатного удаления.
     """
     folder = work / "install server"
-    setup = [installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-", f"/DIR={folder}"]
     entry = folder / "backend/server/desktop.cjs"
     extra = folder / "user-file.txt"
     extra.write_bytes(b"keep")
     entry.unlink()
-    run(*setup, "/MANAGE=repair", "/TYPE=remote", timeout=180)
+    windows_setup(installer, folder, "/MANAGE=repair", "/TYPE=remote")
     if not entry.is_file() or (folder / "client").exists():
         raise ValueError("Восстановление изменило компоненты сервера")
-    run(*setup, "/MANAGE=update", timeout=180)
+    windows_setup(installer, folder, "/MANAGE=update")
     verify(folder, "server", work / "updated" / "data")
-    run(*setup, "/MANAGE=change", "/TYPE=remote", timeout=180)
+
+    # Держим файл открытым дольше всего окна ожидания. После отказа прежний сервер
+    # должен остаться целым, а та же смена компонентов с закрытым файлом — пройти.
+    with (folder / "backend/runtime/node/bin/node.exe").open("rb"):
+        windows_setup(installer, folder, "/MANAGE=change", "/TYPE=remote", expect_busy=True)
+    check_manifest(folder / "backend")
+
+    windows_setup(installer, folder, "/MANAGE=change", "/TYPE=remote")
     verify(folder, "remote", work / "changed" / "data")
     uninstaller, = folder.glob("unins???.exe")
     run(uninstaller, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", timeout=180)
@@ -139,8 +182,7 @@ def windows(work, qt, build, output, version, signed, rehearsal):
         shutil.copyfile(Path(os.environ["RUNNER_TEMP"]) / "rehearsal.pem", output / "rehearsal.pem")
     for mode in MODES:
         folder = work / ("install " + mode)
-        run(installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-",
-            f"/DIR={folder}", f"/TYPE={mode}", timeout=180)
+        windows_setup(installer, folder, f"/TYPE={mode}")
         verify(folder, mode, work / mode / "data")
     verify_windows_maintenance(installer, work)
     return installer
