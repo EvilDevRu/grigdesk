@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"time"
 
@@ -145,7 +146,14 @@ func deleteChat(ctx context.Context, port int, id string) Page {
 // Создание и выбор модели меняют только поля карточки. До смены исполнителя
 // проверяем протокол записи, чтобы старый сервер не успел сбросить сессию.
 func edit(ctx context.Context, port int, q Query) Page {
-	raw, err := transport.Get(ctx, port, "/api/providers?wait=1")
+	// Для пустого чата достаточно свежей карточки выбранного исполнителя.
+	// Прежний сервер игнорирует уточнение и возвращает полный список.
+	path := "/api/providers?wait=1"
+	if q.Kind == "new" && q.Options.ModelRef.Complete() {
+		path += "&chatProvider=" + url.QueryEscape(q.Options.ModelRef.Provider)
+	}
+
+	raw, err := transport.Get(ctx, port, path)
 	if err != "" {
 		return Page{Error: err}
 	}

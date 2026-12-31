@@ -200,6 +200,156 @@ test('сбой фоновой пробы журналируется один р�
   assert.doesNotMatch(JSON.stringify(logged), /private-probe-error/);
 });
 
+// Три медленных CLI без приоритета заблокировали бы проверку четвёртого.
+// Общий список по-прежнему должен следовать порядку регистрации.
+test('новый чат получает готовую карточку раньше общего реестра', async (t) => {
+  const started = [];
+  const ids = ['one', 'two', 'three', 'background-fixture'];
+  const own = await fixture(t, (base) => ids.map((id) => ({
+    ...base,
+    id,
+    async probe() {
+      started.push(id);
+
+      if (id === base.id) {
+        return {
+          ok: true,
+          version: '1',
+        };
+      }
+
+      return base.probe();
+    },
+  })));
+  const release = own.hold();
+
+  t.after(release);
+  own.setModels(['wanted']);
+
+  const selected = '/api/providers?wait=1&chatProvider=background-fixture';
+
+  // Повторный запрос в той же сборке тоже не ждёт соседей.
+  for (let i = 0; i < 2; i++) {
+    const response = await Promise.race([own.app.inject(selected), sleep(1500, null, { ref: false })]);
+
+    assert.ok(response, 'Создание чата ждёт чужие CLI');
+    assert.equal(response.statusCode, 200);
+
+    const cards = response.json().providers;
+
+    assert.deepEqual(cards.map((card) => card.id), ['background-fixture']);
+    assert.equal(cards[0].available, true);
+    assert.deepEqual(cards[0].models.map((model) => model.id), ['wanted']);
+  }
+
+  let finished = false;
+  const full = own.app.inject('/api/providers?wait=1').then((response) => {
+    finished = true;
+
+    return response.json().providers;
+  });
+
+  await setImmediate();
+  assert.equal(finished, false);
+  release();
+  assert.deepEqual((await full).map((card) => card.id), ids);
+  assert.deepEqual(started.sort(), [...ids].sort());
+
+  const missing = await own.app.inject('/api/providers?wait=1&chatProvider=unknown');
+
+  assert.deepEqual(missing.json().providers, []);
+  assert.equal((await own.app.inject(selected)).json().providers.length, 1);
+  assert.deepEqual(own.modelReads, [false]);
+});
+
+// После истечения срока карточки сначала проверяем программу заново. Сброс
+// через удаление во время проверки соседей отзывает также её ранний результат.
+test('истёкшая и отозванная карточки не подтверждают доступ к чату', async (t) => {
+  let now = Date.now();
+
+  t.mock.method(Date, 'now', () => now);
+
+  let slow;
+  const own = await fixture(t, (base) => {
+    slow ??= {
+      ...base,
+      id: 'slow',
+    };
+
+    return [base, slow];
+  });
+  const selected = '/api/providers?wait=1&chatProvider=background-fixture';
+  const warm = await own.app.inject(selected);
+
+  assert.equal(warm.json().providers[0].available, true);
+  await own.app.inject('/api/providers?wait=1');
+  now += 61_000;
+
+  const release = own.hold();
+
+  t.after(release);
+  own.adapter.probe = async () => ({
+    ok: true,
+    version: '2',
+  });
+
+  const renewing = await Promise.race([own.app.inject(selected), sleep(1500, null, { ref: false })]);
+
+  assert.ok(renewing);
+  assert.equal(renewing.json().providers[0].version, '2');
+  assert.equal(own.builds(), 3);
+  await own.app.invalidateProviderRuntime(own.adapter.id, { removed: true });
+  own.adapter.probe = async () => ({ ok: false });
+
+  const removed = await Promise.race([own.app.inject(selected), sleep(1500, null, { ref: false })]);
+
+  assert.ok(removed);
+  assert.equal(removed.json().providers[0].available, false);
+  assert.equal(own.builds(), 4);
+  release();
+
+  const full = await own.app.inject('/api/providers?wait=1');
+
+  assert.equal(full.json().providers[0].available, false);
+  assert.equal(full.json().providers.length, 2);
+});
+
+// Обновление отзывает ещё идущую проверку. Даже если старая версия вернулась
+// первой, новый чат должен дождаться ответа текущего поколения.
+test('проверка исполнителя чата отбрасывает результат до сброса доступа', async (t) => {
+  const own = await fixture(t);
+  const started = [];
+  const gates = [];
+  const selected = '/api/providers?wait=1&chatProvider=background-fixture';
+
+  own.adapter.probe = () => new Promise((resolve) => {
+    gates.push(resolve);
+    started.shift()();
+  });
+
+  const first = new Promise((resolve) => started.push(resolve));
+  const second = new Promise((resolve) => started.push(resolve));
+  const result = own.app.inject(selected).then((response) => response.json().providers);
+
+  await first;
+
+  const refresh = own.app.inject('/api/providers?refresh=1').then((response) => response.json().providers);
+
+  await second;
+  gates[0]({
+    ok: true,
+    version: '1',
+  });
+  await setImmediate();
+  gates[1]({ ok: false });
+
+  const [current, fresh] = await Promise.all([result, refresh]);
+
+  assert.deepEqual(current, fresh);
+  assert.equal(current[0].available, false);
+  assert.deepEqual(own.modelReads, [false, true, false]);
+});
+
 test('wait ждёт холодный общий сбор без refresh каталога и сохраняет быстрый обычный GET', async (t) => {
   const own = await fixture(t);
   const release = own.hold();

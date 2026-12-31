@@ -44,6 +44,9 @@ A clock in place of the plus sign means the chat will open when the check finish
 After you connect DeepSeek on Windows, Flash may appear first. Other available models
 will appear once Harness finishes checking the catalog.
 
+If a model is already selected, the chat can open as soon as GrigDesk checks its agent.
+Checks for other agents continue in the background.
+
 If there are no models for chat, open Settings → Agents.
 When the model list is empty, the Agents button in Chats → New chat opens the overview
 where you can install an agent or configure access.

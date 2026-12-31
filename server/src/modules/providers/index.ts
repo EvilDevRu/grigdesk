@@ -106,6 +106,7 @@ interface ProvidersListRoute {
   Querystring: {
     refresh?: string;
     wait?: string;
+    chatProvider?: string;
   };
 }
 
@@ -378,7 +379,7 @@ async function providersModule(
         ? normalizeCommands(await Promise.resolve(ex.commands(config)).catch(() => []))
         : [];
 
-      return {
+      const card = {
         id: ex.id,
         ...(ex.accessProfiles ? {
           accessProfiles: await accessProfiles.list(ex.id).then((list) => ({
@@ -497,11 +498,44 @@ async function providersModule(
           origin: ex.browserCredentials.origin,
         } } : {}),
       };
-    });
+
+      if (context.isCurrent()) {
+        offerCard(card);
+      }
+
+      return card;
+    }, (executor) => requestedCard(executor.id));
   }
 
   type ProviderCatalog = Awaited<ReturnType<typeof buildRegistry>>;
   type CatalogState = 'probe_failed' | 'not_installed' | 'access_unavailable' | 'ready' | 'no_models';
+
+  const waiting = new Set<{
+    id: string;
+    resolve: (rows: ProviderCatalog) => void;
+  }>();
+  const checked = new Map<string, ProviderCatalog>();
+  let checkedGeneration = -1;
+
+  /**
+   * Отдаём нужную карточку сразу после всех проверок исполнителя.
+   * Остальные проверки продолжают наполнять единый кэш в порядке регистрации.
+   */
+  function offerCard(card: ProviderCatalog[number]): void {
+    const rows = [card];
+
+    checked.set(card.id, rows);
+
+    for (const reader of waiting) {
+      if (reader.id === card.id) {
+        reader.resolve(rows);
+      }
+    }
+  }
+
+  function requestedCard(id: string): boolean {
+    return [...waiting].some((reader) => reader.id === id);
+  }
 
   const coldCatalog: ProviderCatalog = [];
   let coldGeneration: number | null = null;
@@ -557,6 +591,9 @@ async function providersModule(
 
   // Снимок ответа /api/providers: probe — подпроцессы, и гонять их на каждый запрос незачем.
   const registryCache = createUsageReadCache<ProviderCatalog>(async (previous, context) => {
+    checked.clear();
+    checkedGeneration = registryCache.version();
+
     try {
       const providers = await buildRegistry(context);
 
@@ -575,6 +612,10 @@ async function providersModule(
       }
 
       throw error;
+    } finally {
+      if (context.isCurrent()) {
+        checked.clear();
+      }
     }
   }, { maxAgeMs: CACHE_MS });
 
@@ -590,12 +631,44 @@ async function providersModule(
   }
 
   /**
+   * Клиенту нового чата нужна одна проверенная карточка из общей сборки.
+   * Готовый кэш, отсутствие исполнителя и ошибки проходят через обычное строгое чтение.
+   */
+  async function readChatCard(id: string): Promise<ProviderCatalog> {
+    const ready = checked.get(id);
+
+    if (ready && checkedGeneration === registryCache.version()) {
+      return ready;
+    }
+
+    let resolve!: (rows: ProviderCatalog) => void;
+    const early = new Promise<ProviderCatalog>((done) => {
+      resolve = done;
+    });
+    const reader = {
+      id,
+      resolve,
+    };
+
+    waiting.add(reader);
+
+    try {
+      const full = registryCache.read().then((rows) => rows.filter((card) => card.id === id));
+
+      return await Promise.race([early, full]);
+    } finally {
+      waiting.delete(reader);
+    }
+  }
+
+  /**
    * Защищает выход HTTP и декоратора после ожидания общей загрузки реестра.
    * Поколение, сменившееся между завершением loader и продолжением читателя, перечитывается.
    */
   async function readRegistry<Result>(
     consume: (providers: Awaited<ReturnType<typeof buildRegistry>>) => Result,
     background = false,
+    chatProvider?: string,
   ): Promise<Result> {
     for (;;) {
       const version = registryCache.version();
@@ -603,7 +676,7 @@ async function providersModule(
         ? registryCache.readStale(REGISTRY_READ_BUDGET_MS, coldCatalog, () => {
           fastify.sse?.broadcast?.('providers-update', {});
         })
-        : registryCache.read());
+        : chatProvider ? readChatCard(chatProvider) : registryCache.read());
       // Метаданные профиля читаются отдельно от долгих проб CLI и авторизации.
       // Переименование обновляет имя сразу, не запуская пересборку всех исполнителей.
       const current = await Promise.all(providers.map(async (provider) => {
@@ -1411,7 +1484,17 @@ async function providersModule(
       registryCache.clear();
     }
 
-    return readRegistry((providers) => reply.send({ providers, showAllModels }), !force && !wait);
+    const selected = request.query?.chatProvider;
+    const chatProvider = wait && !force && typeof selected === 'string' ? selected : undefined;
+
+    return readRegistry(
+      (providers) => reply.send({
+        providers,
+        showAllModels,
+      }),
+      !force && !wait,
+      chatProvider,
+    );
   });
 
   /**

@@ -290,6 +290,7 @@
 - [Сохранение модели, эффорта и режима при переключении](model-switch-revert.md)
 - [Стабильный владелец runtime: общий raw-ключ для actions Pinia devtools](store-runtime-identity.md)
 - [Реестр моделей, параллельная проверка карточек и первый чат с DeepSeek на Windows](models-registry-cache.md)
+  и [приоритет выбранного исполнителя при создании чата](model-registry-startup.md#проверка-выбранного-исполнителя)
 - [Отправка при холодном каталоге: ожидание готовой модели без ложного отказа](model-registry-startup.md)
 - [Алиасы CLI отдельными пунктами НЕ показываются](cli-model-aliases.md)
 - [Краткий список моделей: подтверждённые семейства и полный каталог Qwen без ложного default](model-shortlist.md)

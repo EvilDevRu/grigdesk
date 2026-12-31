@@ -140,7 +140,7 @@ func (f *apiFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch route {
 	case "GET /api/providers":
-		if r.URL.RawQuery != "wait=1" {
+		if r.URL.RawQuery != "wait=1&chatProvider=test" {
 			f.t.Error("Выбор модели требует готового каталога", r.URL.RawQuery)
 		}
 		io.WriteString(w, sampleModels)
@@ -434,6 +434,39 @@ func TestWorktreeChange(t *testing.T) {
 	q.Revision = 7
 	result := Handle(t.Context(), port, q)
 	if result.Error != "" || result.Chat == nil || result.Chat.Workdir != dir || result.Chat.Revision != 8 {
+		t.Fatal(result)
+	}
+}
+
+// Параметр передаёт серверу только выбранного исполнителя. До записи
+// клиент всё равно проверяет точную модель и доступный режим.
+func TestNewChatChecksSelectedProvider(t *testing.T) {
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/api/providers" {
+			t.Error("Нельзя записывать чат с недоступной моделью", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+
+		values := r.URL.Query()
+		if values.Get("wait") != "1" || values.Get("chatProvider") != "test&refresh=1" || len(values) != 2 {
+			t.Error("Потерян выбранный исполнитель", values)
+		}
+		io.WriteString(w, sampleModels)
+	})
+
+	result := Handle(t.Context(), port, Query{
+		Kind:          "new",
+		ListTurnReady: true,
+		Options: chat.Options{
+			ModelRef: chat.ModelRef{
+				Provider: "test&refresh=1",
+				Model:    "one",
+			},
+			Mode: "read",
+		},
+	})
+	if result.Error != "noModel" {
 		t.Fatal(result)
 	}
 }
