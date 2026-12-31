@@ -28,7 +28,8 @@ AbstractButton {
     readonly property bool actionable: update || install
     readonly property string name: card.name || card.id
     readonly property string status: agents.status(card)
-    readonly property string detail: [status, card.authLabel].filter(Boolean).join("  ·  ")
+    readonly property string detail: card.probeFailed ? status
+        : [status, card.authLabel].filter(Boolean).join("  ·  ")
     readonly property int models: agents.modelsFor(card).length
     readonly property string version: card.version || "—"
     readonly property string latest: card.latest && (card.updateAvailable || !card.version) ? card.latest : ""
@@ -128,6 +129,7 @@ AbstractButton {
                     spacing: Skin.space.sm
                     Dot {
                         color: row.card.available ? Skin.colors.ok
+                            : row.card.probeFailed ? Skin.colors.warn
                             : row.card.installed ? Skin.colors.pending : Skin.colors.muted
                     }
                     TextMetrics {

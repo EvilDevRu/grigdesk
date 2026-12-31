@@ -231,6 +231,7 @@ ColumnLayout {
                                     text: item.active ? view.labels.prefProfileActive
                                         : view.checking ? view.labels.prefProfileChecking
                                         : view.checkFailed ? view.labels.prefProfileUnknown
+                                        : view.agent.probeFailed ? view.labels.prefAgentProbeFailed
                                         : view.agent.installed ? view.labels.prefNeedsLogin
                                         : view.labels.prefNotInstalled
                                     color: item.active ? Skin.colors.ok : Skin.colors.pending

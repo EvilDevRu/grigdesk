@@ -2783,6 +2783,8 @@
   "prefReady": "Available",
   "prefNeedsLogin": "Sign in required",
   "prefNotInstalled": "Not installed",
+  "prefAgentProbeFailed": "Check failed",
+  "prefAgentProbeHint": "Package found. Launch check failed. Refresh the agent list on the Overview tab.",
   "prefSearchAccess": "Access profiles, sign-in, API keys",
   "prefSearchModel": "Available models",
   "prefSearchLimits": "Quotas and balance",

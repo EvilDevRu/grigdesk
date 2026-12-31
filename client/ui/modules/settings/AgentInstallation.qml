@@ -43,6 +43,12 @@ ColumnLayout {
     }
     SettingsCard {
         visible: !view.agent.connection && !view.agent.requiresLinuxSandbox
+        SettingsHint {
+            objectName: "agentProbeHint"
+            visible: !!view.agent.probeFailed
+            text: view.labels.prefAgentProbeHint
+            ink: Skin.colors.warn
+        }
         SettingsDetail {
             title: view.labels.prefInstalledVersion
             value: view.agent?.version || view.labels.prefNotInstalled

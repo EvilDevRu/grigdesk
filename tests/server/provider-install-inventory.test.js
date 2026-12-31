@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { artifactsPath } from '../../shared/runtime/dataHome.ts';
 import { discoverExternalCli } from '../../server/src/lib/providerInstall/inventory.ts';
-import { installFixture } from './helpers/providerInstallFixture.js';
+import { cookie, installFixture } from './helpers/providerInstallFixture.js';
 
 const definition = {
   packageId: '@fixture/agent',
@@ -233,6 +233,119 @@ test('карточка убирает название CLI только при �
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().providers[0].version, expected);
     assert.equal(calls.commands.length, 0);
+  }
+});
+
+// Проверка запуска и поиск установленного пакета независимы. Временный отказ
+// допускает один повтор только для исправной копии и не повторяет проверку входа.
+test('проверка выбранной npm-копии отличает сбой запуска от отсутствующей программы', async (t) => {
+  for (const mode of ['transient', 'persistent', 'broken', 'missing']) {
+    await t.test(mode, async (t) => {
+      const initial = Date.UTC(2030, 0, 1);
+
+      t.mock.timers.enable({
+        apis: ['Date'],
+        now: initial,
+      });
+
+      const home = await fixture(t);
+      const prefix = path.join(home, 'prefix');
+      const alias = path.join(prefix, 'bin/agent');
+
+      if (mode !== 'missing') {
+        await npmCopy(prefix, { broken: mode === 'broken' });
+      }
+
+      let probes = 0;
+      let logins = 0;
+      let usageCalls = 0;
+
+      const { app, calls } = await installFixture(t, {
+        env: {
+          HOME: home,
+          PATH: path.dirname(alias),
+        },
+        provider: {
+          externalCli: () => definition,
+          bin: () => alias,
+          probe: async () => {
+            probes += 1;
+
+            const ok = mode === 'transient' && probes === 2;
+
+            return {
+              ok,
+              version: ok ? 'agent-cli 1.2.3' : null,
+            };
+          },
+          usage: async () => {
+            usageCalls += 1;
+
+            return { state: 'ok' };
+          },
+          auth: async () => {
+            logins += 1;
+
+            return {
+              mode: 'fixture',
+              available: true,
+              label: 'Вход выполнен',
+            };
+          },
+        },
+      });
+      const response = await app.inject('/api/providers?wait=1');
+      const provider = response.json().providers[0];
+      const ready = mode === 'transient';
+      const detected = ready || mode === 'persistent';
+
+      assert.equal(response.statusCode, 200);
+      assert.equal(probes, detected ? 2 : 1);
+      assert.equal(logins, 1);
+      assert.equal(provider.installed, ready);
+      assert.equal(provider.available, ready);
+      assert.equal(!!provider.probeFailed, mode === 'persistent');
+      assert.equal(provider.version, detected ? '1.2.3' : null);
+      assert.equal(calls.commands.length, 0);
+
+      if (mode === 'persistent') {
+        assert.equal(provider.installation.canInstall, false);
+        assert.equal(provider.installation.canUpdate, false);
+        assert.equal(provider.installation.canReinstall, true);
+        assert.equal(provider.installation.canUninstall, true);
+        assert.equal(provider.updateAvailable, false);
+
+        // Сразу после реестра используется его снимок. После истечения срока
+        // повторяем проверку наличия, в том числе при настоящем удалении пакета.
+        const poll = async (elapsed) => {
+          t.mock.timers.setTime(initial + elapsed);
+
+          const response = await app.inject({
+            method: 'POST',
+            url: '/api/providers/usage/refresh',
+            headers: { cookie },
+            payload: { providerId: provider.id },
+          });
+
+          assert.equal(response.statusCode, 200);
+
+          return response.json().usage[provider.id];
+        };
+        const snapshot = await poll(0);
+
+        assert.equal(snapshot.stale, true);
+        assert.doesNotMatch(snapshot.message || '', /удалена/u);
+        assert.equal(probes, 2);
+        assert.deepEqual(await poll(61_000), snapshot);
+        assert.equal(probes, 3);
+
+        await fs.rename(prefix, path.join(home, 'away'));
+        assert.match((await poll(122_000)).message, /удалена/u);
+        await fs.rename(path.join(home, 'away'), prefix);
+        assert.doesNotMatch((await poll(183_000)).message || '', /удалена/u);
+        assert.equal(usageCalls, 0);
+      }
+    });
   }
 });
 

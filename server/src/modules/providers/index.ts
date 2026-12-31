@@ -55,6 +55,8 @@ import { artifactsPath } from '../../../../shared/runtime/dataHome.ts';
 import { resolveExternalCliEnvironment } from '../../lib/providerInstall/userCliEnvironment.ts';
 import type { ExternalCliInventory } from '../../../../shared/chat/providerInstallationInventory.ts';
 
+type CliState = 'ready' | 'missing' | 'probe_failed';
+
 // Серверный config в объёме, который читает реестр. Полная его форма объявлена
 // в config.ts; адаптеры получают его целиком и разбирают сами.
 type ProvidersConfig = {
@@ -196,7 +198,7 @@ async function providersModule(
   const modelsOf = opts.getModelsRegistry || getModelsRegistry;
   const installationChecks = new Map<string, {
     at: number;
-    installed: boolean;
+    state: CliState;
   }>();
 
   registerProviderNativeSettings(fastify, {
@@ -246,6 +248,69 @@ async function providersModule(
   }
 
   /**
+   * Карточка и фоновый опрос лимитов проверяют одну выбранную копию.
+   * Файл другого пакета в PATH не объясняет сбой запуска этой программы.
+   */
+  async function externalInventory(ex: ExecutorAdapter) {
+    const home = serviceEnv.HOME || os.homedir();
+    const external = ex.externalCli?.(config, home);
+
+    if (!external) {
+      return undefined;
+    }
+
+    let env: NodeJS.ProcessEnv = { ...serviceEnv, PATH: '' };
+    let environment: ExternalCliInventory['environment'];
+
+    try {
+      const shell = await resolveExternalCliEnvironment({
+        env: serviceEnv,
+        cliName: external.binName,
+        definition: external,
+        scratch: path.join(opts.providerInstall?.artifactsDir
+          ?? artifactsPath({ env: serviceEnv, home }), 'provider-install-probes'),
+      });
+
+      env = shell.env;
+      environment = { state: 'ready' };
+    } catch {
+      environment = {
+        state: 'unavailable',
+        reason: 'shell_probe_failed',
+      };
+    }
+
+    const legacyRoots = [
+      path.join(opts.providerInstall?.roots?.dataHome
+        ?? path.join(home, '.grigdesk'), 'state', 'npm-global'),
+      opts.providerInstall?.roots?.installationRoot ?? runtimeInstallationRoot(),
+      opts.providerInstall?.roots?.runtimeRoot ?? runtimeRoot(),
+    ];
+
+    const inventory: ExternalCliInventory = {
+      ...await discoverExternalCli({
+        providerId: ex.id,
+        definition: external,
+        configuredBin: String(ex.bin(config)),
+        env,
+        home,
+        legacyRoots,
+      }),
+      environment,
+    };
+    const selectedCopy = inventory.installations.find((entry) =>
+      entry.installationId === inventory.selectedId);
+    const packageVersion = selectedCopy?.source === 'npm' && selectedCopy.state === 'ready'
+      ? selectedCopy.version : null;
+
+    return {
+      inventory,
+      selectedCopy,
+      packageVersion,
+    };
+  }
+
+  /**
    * Собирает карточки из общих источников адаптеров и моделей без чтения MCP.
    * Возможности объявляет исполнитель; подменённые источники изолируют офлайн-стенд.
    */
@@ -259,14 +324,6 @@ async function providersModule(
       const universal = type === 'universal';
       const chatEnabled = isChatExecutor(ex);
       const [probe, auth] = await Promise.all([ex.probe(config), ex.auth(config, deps)]);
-      const { ok, version } = probe;
-
-      if (context.isCurrent()) {
-        installationChecks.set(ex.id, {
-          at: Date.now(),
-          installed: ok,
-        });
-      }
 
       const distribution = ex.distribution?.(config, probe) || null;
       const managed = distribution?.managed === true;
@@ -275,51 +332,22 @@ async function providersModule(
         ? await ex.distributionActions?.(config) : undefined;
       let installation = managed ? null : await resolveProviderInstallation(ex, config,
         serviceEnv, opts.providerInstall?.runtimePaths);
-      const home = serviceEnv.HOME || os.homedir();
-      const external = managed ? null : ex.externalCli?.(config, home);
-      let inventory: ExternalCliInventory | undefined;
+      const external = managed ? undefined : await externalInventory(ex);
+      const { inventory, selectedCopy, packageVersion } = external ?? {};
 
-      if (external) {
-        let env: NodeJS.ProcessEnv = { ...serviceEnv, PATH: '' };
-        let environment: ExternalCliInventory['environment'];
+      // После разового сбоя --version повторяем только проверку программы.
+      // Доступ, установка и команды пользователя никогда не запускаются повторно.
+      const canRetry = !probe.ok && !probe.requirement && packageVersion
+        && context.isCurrent() && !usageAbort.signal.aborted;
+      const { ok, version } = canRetry ? await ex.probe(config) : probe;
+      const probeFailed = !ok && !probe.requirement && !!packageVersion;
 
-        try {
-          const shell = await resolveExternalCliEnvironment({
-            env: serviceEnv,
-            cliName: external.binName,
-            definition: external,
-            scratch: path.join(opts.providerInstall?.artifactsDir
-              ?? artifactsPath({ env: serviceEnv, home }), 'provider-install-probes'),
-          });
-
-          env = shell.env;
-          environment = { state: 'ready' };
-        } catch {
-          environment = { state: 'unavailable', reason: 'shell_probe_failed' };
-        }
-
-        const legacyRoots = [
-          path.join(opts.providerInstall?.roots?.dataHome
-            ?? path.join(home, '.grigdesk'), 'state', 'npm-global'),
-          opts.providerInstall?.roots?.installationRoot ?? runtimeInstallationRoot(),
-          opts.providerInstall?.roots?.runtimeRoot ?? runtimeRoot(),
-        ];
-
-        inventory = {
-          ...await discoverExternalCli({
-            providerId: ex.id,
-            definition: external,
-            configuredBin: String(ex.bin(config)),
-            env,
-            home,
-            legacyRoots,
-          }),
-          environment,
-        };
+      if (context.isCurrent()) {
+        installationChecks.set(ex.id, {
+          at: Date.now(),
+          state: probeFailed ? 'probe_failed' : ok ? 'ready' : 'missing',
+        });
       }
-
-      const selectedCopy = inventory?.installations.find((entry) =>
-        entry.installationId === inventory.selectedId);
 
       if (selectedCopy?.source === 'native') {
         const declared = ex.installation?.(config);
@@ -332,10 +360,8 @@ async function providersModule(
       // В выводе --version бывает и название программы. В таком случае окно обновления
       // показывает переход на ту же версию. Убираем подпись только при точном
       // совпадении номера с выбранным рабочим npm-пакетом, включая суффикс версии.
-      const packageVersion = ok && selectedCopy?.source === 'npm' && selectedCopy.state === 'ready'
-        ? selectedCopy.version : null;
-      const displayVersion = packageVersion && version?.split(/\s+/u).includes(packageVersion)
-        ? packageVersion : version;
+      const versionMatches = packageVersion && version?.split(/\s+/u).includes(packageVersion);
+      const displayVersion = probeFailed || versionMatches ? packageVersion : version;
       const canServiceCopy = !external || selectedCopy?.source === 'npm'
         || selectedCopy?.source === 'native';
       const canUpdate = !!ok && !!installation?.update && canServiceCopy;
@@ -368,6 +394,7 @@ async function providersModule(
         bin: ex.bin(config),
         color: ex.color,
         version: displayVersion,
+        ...(probeFailed ? { probeFailed: true } : {}),
         auth: auth.mode,
         authLabel: auth.label,
         available: ok && auth.available,
@@ -450,7 +477,7 @@ async function providersModule(
         latest: managed ? distribution?.availableVersion ?? null : updates.get(ex.id)?.latest ?? null,
         updateAvailable: managed ? Boolean(!probe.requirement && !distribution?.external
           && distribution?.installedVersion && distribution.availableVersion)
-          : Boolean(updates.get(ex.id)?.outdated),
+          : !probeFailed && Boolean(updates.get(ex.id)?.outdated),
         checkedAt: updates.get(ex.id)?.at || null,
         models: chatEnabled ? models[ex.id] || [] : [],
         modes: modes || [],
@@ -474,7 +501,7 @@ async function providersModule(
   }
 
   type ProviderCatalog = Awaited<ReturnType<typeof buildRegistry>>;
-  type CatalogState = 'not_installed' | 'access_unavailable' | 'ready' | 'no_models';
+  type CatalogState = 'probe_failed' | 'not_installed' | 'access_unavailable' | 'ready' | 'no_models';
 
   const coldCatalog: ProviderCatalog = [];
   let coldGeneration: number | null = null;
@@ -494,7 +521,8 @@ async function providersModule(
       }
 
       const models = new Set(provider.models.map((model) => model.id));
-      const state = !provider.installed ? 'not_installed' : !provider.available ? 'access_unavailable'
+      const state = provider.probeFailed ? 'probe_failed' : !provider.installed ? 'not_installed'
+        : !provider.available ? 'access_unavailable'
         : models.size ? 'ready' : 'no_models';
       const previous = lastCatalog.get(provider.id);
       const removed = previous ? [...previous.models].filter((id) => !models.has(id)).length : 0;
@@ -502,7 +530,9 @@ async function providersModule(
       updated.set(provider.id, { state, models });
 
       if (previous?.state !== state || previous.models.size !== models.size || removed > 0) {
-        writeOperationalEvent('providers.catalog.changed', removed || state === 'no_models' ? 40 : 30, {
+        const warning = removed || state === 'no_models' || state === 'probe_failed';
+
+        writeOperationalEvent('providers.catalog.changed', warning ? 40 : 30, {
           provider: provider.id,
           state,
           modelCount: models.size,
@@ -666,24 +696,27 @@ async function providersModule(
    * Использует свежий probe реестра или прошлого опроса, не собирая тяжёлую карточку.
    * Ошибка probe не доказывает удаление; поздний ответ старого поколения не кэшируется.
    */
-  async function installedOf(ex: ExecutorAdapter, isCurrent: () => boolean): Promise<boolean | undefined> {
+  async function cliState(ex: ExecutorAdapter, isCurrent: () => boolean): Promise<CliState | undefined> {
     const cached = installationChecks.get(ex.id);
 
     if (cached && Date.now() - cached.at < CACHE_MS) {
-      return cached.installed;
+      return cached.state;
     }
 
     try {
-      const { ok } = await ex.probe(config);
+      const probe = await ex.probe(config);
+      const external = !probe.ok && !probe.requirement && isCurrent()
+        ? await externalInventory(ex) : undefined;
+      const state = probe.ok ? 'ready' : external?.packageVersion ? 'probe_failed' : 'missing';
 
       if (isCurrent()) {
         installationChecks.set(ex.id, {
           at: Date.now(),
-          installed: ok,
+          state,
         });
       }
 
-      return ok;
+      return state;
     } catch {
       return undefined;
     }
@@ -700,6 +733,8 @@ async function providersModule(
     usageGenerations.set(ex.id, generation);
     liveUsage.delete(ex.id);
 
+    const restored = !removed && removedRuntimes.has(ex.id);
+
     if (removed) {
       removedRuntimes.add(ex.id);
     } else {
@@ -708,6 +743,7 @@ async function providersModule(
 
     const retained: ProviderUsage = {
       ...(previous ?? normalizeProviderUsage({ state: 'unavailable' })),
+      ...(restored ? { message: '' } : {}),
       ...(removed ? {
         state: 'unavailable',
         message: 'Программа исполнителя удалена. Установи CLI для проверки лимитов.',
@@ -836,20 +872,27 @@ async function providersModule(
     const held = usageBackoff.get(id);
     const isCurrent = () => !usageAbort.signal.aborted && context.isCurrent()
       && (usageGenerations.get(id) ?? 0) === generation;
-    const installed = ex.kind === 'api' || ex.usageRequiresRuntime === false
-      ? true : await installedOf(ex, isCurrent);
+    const presence = ex.kind === 'api' || ex.usageRequiresRuntime === false
+      ? 'ready' : await cliState(ex, isCurrent);
 
     if (!isCurrent()) {
       return;
     }
-    if (installed === false) {
+    if (presence === 'probe_failed') {
+      if (!previous?.stale || removedRuntimes.has(id)) {
+        retainRuntimeUsage(ex, false);
+      }
+
+      return;
+    }
+    if (presence === 'missing') {
       if (!removedRuntimes.has(id) || !previous) {
         retainRuntimeUsage(ex, true);
       }
 
       return;
     }
-    if (installed === true) {
+    if (presence === 'ready') {
       removedRuntimes.delete(id);
     }
     if ((held && held.until > checkedAt || removedRuntimes.has(id)) && previous) {

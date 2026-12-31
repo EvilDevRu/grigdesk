@@ -29,6 +29,7 @@ type provider struct {
 	QuotaLogin           string `json:"quotaLogin,omitempty"`
 	Available            bool   `json:"available"`
 	Installed            bool   `json:"installed"`
+	ProbeFailed          bool   `json:"probeFailed,omitempty"`
 	RequiresLinuxSandbox bool   `json:"requiresLinuxSandbox,omitempty"`
 	MCP                  bool   `json:"mcp"`
 	AccessProfiles       struct {

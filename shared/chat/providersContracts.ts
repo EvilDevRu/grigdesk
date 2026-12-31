@@ -138,6 +138,7 @@ export interface ProviderEntry {
   statusPage?: string;
   kind?: string;
   installed?: boolean;
+  probeFailed?: boolean;
   mcp?: boolean;
   chatEnabled?: boolean;
   modes?: Array<{

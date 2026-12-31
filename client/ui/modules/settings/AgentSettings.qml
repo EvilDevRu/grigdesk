@@ -21,6 +21,7 @@ ColumnLayout {
 
     function status(card) {
         return card?.requiresLinuxSandbox ? labels.prefAgentLinuxSandbox
+            : card?.probeFailed ? labels.prefAgentProbeFailed
             : card?.available ? labels.prefReady : card?.installed ? labels.prefNeedsLogin
             : labels.prefNotInstalled
     }

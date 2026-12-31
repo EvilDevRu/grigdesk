@@ -2783,6 +2783,8 @@
   "prefReady": "Доступен",
   "prefNeedsLogin": "Нужен вход",
   "prefNotInstalled": "Не установлен",
+  "prefAgentProbeFailed": "Сбой проверки",
+  "prefAgentProbeHint": "Пакет найден. Сбой проверки запуска. Обновите список исполнителей в «Обзоре».",
   "prefSearchAccess": "Профили доступа, вход, ключи API",
   "prefSearchModel": "Доступные модели",
   "prefSearchLimits": "Лимиты и баланс",

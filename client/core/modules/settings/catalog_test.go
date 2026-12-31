@@ -140,6 +140,20 @@ func TestDistributionVersions(t *testing.T) {
 	}
 }
 
+// Файл из выбранного npm-пакета есть, но проверка запуска не удалась.
+// В клиенте остаются номер пакета и обслуживание, доступ к чату закрыт.
+func TestPackageProbeFailure(t *testing.T) {
+	const list = `{"providers":[{"id":"cli","version":"1.2.3","probeFailed":true,
+		"available":false,"installed":false,"installation":{"canReinstall":true,"canUninstall":true}}]}`
+	q := Query{Kind: "read", Resource: "providers"}
+	reply := run(t, q, get("/api/providers?wait=1", list))
+	expect(t, reply, "")
+	card := reply.Items.([]provider)[0]
+	if !card.ProbeFailed || card.Installed || card.Available || card.Version != "1.2.3" {
+		t.Fatal(card)
+	}
+}
+
 // Ручная проверка не запускает установку и не вызывает принудительный опрос моделей.
 // Версии и разрешённые действия читаем из актуальной карточки после ответа реестра.
 func TestCheckProviderVersions(t *testing.T) {

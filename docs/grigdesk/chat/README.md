@@ -51,7 +51,7 @@
 - [Codex: ask-hook, повторный stdin и границы строгих ручных подтверждений](codex-hook-approval-limits.md)
 - [Auto-review Codex: запуск, native события, остановка запросов и граница проверки](codex-auto-review-runtime.md)
 - [Удаление CLI: снятие привязки, оставшиеся копии и обновление карточки](provider-uninstall-state.md)
-- [Наличие CLI: видимость топбара, заморозка лимитов и автоматический возврат](provider-cli-presence.md)
+- [Наличие CLI, сбой проверки запуска, заморозка лимитов и автоматический возврат](provider-cli-presence.md)
 - [Оставшаяся копия после удаления npm: версии и обычные действия](provider-native-after-uninstall.md)
 - [Копия официального установщика: своя группа при 0775, причины отказов, удаление и восстановление](provider-native-lifecycle.md)
 - [Окно обслуживания CLI и Harness](provider-lifecycle-preparation.md) — срок и отмена подготовки,
@@ -70,7 +70,7 @@
 - [Проверка installer-хуков: точная версия или прежние байты](provider-install-hooks-review-gate.md)
 - [Архив установки Qwen 0.27.2/0.27.3: профили audio-capture и аудит prebuild](qwen-install-hooks.md)
 - [Установка CLI: краткое подтверждение, подробности, token и восстановление](provider-cli-installation.md)
-- [Установка и обновление CLI из Qt, проверка программ Windows и подключение Tripo](provider-desktop-setup.md)
+- [Установка CLI в Qt, проверка запуска npm, программы Windows и Tripo](provider-desktop-setup.md)
 - [Внешний Node/npm, проверка графа из кэша, пользовательский prefix и postinstall Harness](provider-install-npm.md)
 - [Проверка и подключение npm-копии, перенос прежней bin-ссылки](provider-install-npm-binding.md)
 - [Проверка нативного Linux ELF и JavaScript в npm-пакетах исполнителей](provider-install-native-bin.md)

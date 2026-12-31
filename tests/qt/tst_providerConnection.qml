@@ -77,6 +77,19 @@ TestCase {
         id: installFlow
         property bool busy: false
         property bool available: true
+        function inspect() {}
+        function operations(card) {
+            return card.installation?.canReinstall ? [{
+                id: "reinstall",
+                text: "Переустановить"
+            }] : []
+        }
+        function warnings() {
+            return ""
+        }
+        function statusText() {
+            return ""
+        }
         function canUpdate(card) {
             return false
         }
@@ -152,6 +165,37 @@ TestCase {
         verify(findChild(page, "settingsAgentAction-minimax").visible)
         page.section = 2
         compare(page.models.length, 0)
+    }
+
+    // После ошибки запуска пакет остаётся виден в обзоре. Сохранённый вход
+    // и старые модели не дают разрешения на создание чата.
+    function test_packageProbeFailed() {
+        const card = {
+            id: "sample",
+            name: "Sample",
+            color: "",
+            version: "1.2.3",
+            latest: "2.0.0",
+            installed: false,
+            available: false,
+            probeFailed: true,
+            authLabel: "Уже вошли",
+            models: [{id: "cached"}],
+            installation: {canReinstall: true}
+        }
+        const page = createTemporaryObject(agentPage, suite, {providerCard: card})
+        const row = findChild(page, "settingsAgent-sample")
+
+        compare(row.status, "prefAgentProbeFailed")
+        compare(row.detail, row.status)
+        compare(page.models.length, 0)
+        compare(findChild(page, "settingsAgentVersion-sample").text, "1.2.3")
+        verify(!findChild(page, "settingsAgentAction-sample").visible)
+        page.section = 4
+        const note = findChild(page, "agentProbeHint")
+
+        verify(note && note.visible)
+        compare(note.text, "prefAgentProbeHint")
     }
 
     // Только явно объявленный ключ перевода меняет подпись поля.
@@ -281,6 +325,8 @@ TestCase {
 
         verify(state && state.visible)
         compare(state.text, "prefNotInstalled")
+        page.providerCard = Object.assign({}, card, {probeFailed: true})
+        compare(findChild(page, "profileStatus-a").text, "prefAgentProbeFailed")
         page.providerCard = Object.assign({}, card, {installed: true})
         compare(findChild(page, "profileStatus-a").text, "prefNeedsLogin")
         page.loadingProviders = true

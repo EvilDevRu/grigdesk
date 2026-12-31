@@ -142,6 +142,10 @@ After installation or removal, wait for the list to refresh. GrigDesk checks the
 versions and models before showing the available actions.
 **Update** appears when a newer version is available and the server allows the update.
 
+**Check failed** means GrigDesk found the package but could not verify that
+the program starts. Select the circular arrow on the Overview tab. If the check
+fails again, open Installation to review the version and available actions.
+
 For Tripo, **Install** opens a form for the key and region. After saving, use
 **Access** to edit the connection. Leave the key field blank to keep the current
 key when changing regions. To disconnect, select **Remove key** and confirm.
