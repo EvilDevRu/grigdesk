@@ -59,10 +59,12 @@ const adapter: ExecutorAdapter = {
       managed: true,
       kind: 'binary',
       label: 'DeepSeek Harness',
-      canInstall: true,
+      // Проверка обновлений общая с DeepSeek. Версия оттуда не означает,
+      // что этот сервер может установить или запустить Qwen.
+      canInstall: !probe?.requirement,
       external: !managed,
       ...(probe?.binaryVersion ? { installedVersion: probe.binaryVersion } : {}),
-      ...(probe ? availableDeepSeekRelease(settings, probe.binaryVersion) : {}),
+      ...(probe && !probe.requirement ? availableDeepSeekRelease(settings, probe.binaryVersion) : {}),
       ...(probe?.ok ? { runtimeVersion: probe.runtimeVersion || probe.version || undefined } : {}),
       ...(probe && !probe.ok ? { problem: {
         message: probe.error || 'Не удалось проверить DeepSeek Harness для Qwen.',

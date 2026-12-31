@@ -481,6 +481,8 @@ test('на Windows карточка с требованием Linux не пре�
   const card = providers.find((item) => item.id === 'qwen');
 
   assert.equal(card.requirement, 'linux-bwrap');
+  assert.equal(card.distribution.canInstall, false);
+  assert.equal(card.latest, null);
   assert.equal(card.available, false);
   assert.equal(card.installation, undefined);
   assert.equal(card.updateAvailable, false);
