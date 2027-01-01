@@ -11,6 +11,7 @@ Item {
     required property Pages pages
     required property var desk
     readonly property alias field: composer
+    readonly property alias textMenu: textMenu
     readonly property alias requestPanel: requestPanel
     readonly property alias media: player
     readonly property alias imageViewer: viewer
@@ -377,6 +378,17 @@ Item {
         pages.fetch(true)
     }
 
+    ChatTextMenu {
+        id: textMenu
+        desk: conversation.desk
+        composer: composer
+    }
+    onVisibleChanged: {
+        if (!visible) {
+            textMenu.close()
+        }
+    }
+
     Shortcut {
         sequences: Commands.find
         enabled: conversation.visible && !viewer.visible && !!conversation.desk.chatId
@@ -466,6 +478,7 @@ Item {
      * Повторное открытие того же чата тоже начинает показ с последней реплики.
      */
     function resetScroll() {
+        textMenu.close()
         ++generation
         anchor = null
         lastRequest = null

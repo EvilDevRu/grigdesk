@@ -337,27 +337,14 @@ Sheet {
                 ScrollBar.vertical: ScrollBar {}
                 ScrollBar.horizontal: ScrollBar {}
 
-                TextEdit {
+                MarkdownDocument {
                     id: body
                     objectName: "guideArticle"
                     width: Math.max(0, scroll.width - Skin.space.lg)
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.Wrap
-                    textFormat: TextEdit.RichText
-                    font.pixelSize: Skin.text.label
-                    font.family: Skin.text.family
-                    color: Skin.colors.ink
-                    selectionColor: Skin.colors.accent
-                    selectedTextColor: Skin.colors.accentInk
-                    text: view.article
-                        ? view.reader.markdown(view.article.markdown, Skin.text.label, Skin.colors.accent)
-                        : view.labels.guideArticleMissing
+                    formatter: view.desk.markdown
+                    formatted: !!view.article
+                    source: view.article ? view.article.markdown : view.labels.guideArticleMissing
                     onLinkActivated: link => view.follow(link)
-
-                    HoverHandler {
-                        cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
-                    }
                 }
             }
         }

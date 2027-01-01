@@ -21,10 +21,6 @@ Item {
             copied = text
         }
 
-        function highlightCode(document, language, light) {
-            return language
-        }
-
         function reset() {
             sent = []
         }
@@ -41,6 +37,11 @@ Item {
     Chats.ChatRequests {
         id: requests
         reader: channel
+        markdown: QtObject {
+            function highlightCode(document, language, light) {
+                return language
+            }
+        }
         port: 9000
         active: true
     }

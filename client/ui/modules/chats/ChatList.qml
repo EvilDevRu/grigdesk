@@ -102,15 +102,6 @@ Rectangle {
         radius: Skin.radius.mark
     }
 
-    component SearchCaption: Caption {
-        required property string source
-        readonly property string query: search.text.trim()
-        readonly property string marked: query
-            ? sidebar.desk.readers.history.markedCaption(source, query, Skin.colors.pending) : ""
-        textFormat: marked ? Text.StyledText : Text.PlainText
-        text: marked || source
-    }
-
     Component.onCompleted: reload()
 
     onWaitingForSyncChanged: {
@@ -418,10 +409,11 @@ Rectangle {
                     readonly property bool marked: sidebar.selection.ids.has(key)
                     readonly property string projectName: project ? sidebar.desk.projectTitle(project) : ""
                     readonly property var modelInfo: sidebar.desk.catalog.chatModel(provider, modelName)
-                    readonly property string snippet: (writing ? draft.text : preview)
-                        .replace(/[*#`\n]+/g, " ").trim()
-                    readonly property string draftLabel: writing ? sidebar.labels.draft : ""
-                    readonly property string detail: [draftLabel, snippet].filter(Boolean).join(" · ")
+                    readonly property string previewSource: writing ? draft.text : preview
+                    readonly property string snippet: prefs.preview
+                        ? sidebar.desk.markdown.preview(previewSource) : ""
+                    readonly property string detail: writing
+                        ? sidebar.desk.words.draftPreview(snippet, draft.files) : snippet
                     readonly property string agentId: provider || modelInfo?.provider || ""
                     readonly property string agentName: modelInfo?.providerName || agentId
                     readonly property string modelLabel: Format.modelLabel(modelInfo, modelName)
@@ -467,7 +459,12 @@ Rectangle {
                             modifiers = Qt.NoModifier
                         }
                         onPressAndHold: actions.show(button, Qt.point(pressX, pressY), card.key)
-                        Keys.onMenuPressed: actions.show(button, Qt.point(width / 2, height / 2), card.key)
+                        Keys.onPressed: event => {
+                            if (Commands.contextMenu(event)) {
+                                event.accepted = true
+                                actions.show(button, Qt.point(width / 2, height / 2), card.key, true)
+                            }
+                        }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
                             onTapped: point => actions.show(button, point.position, card.key)
@@ -526,6 +523,8 @@ Rectangle {
                                     SearchCaption {
                                         objectName: "chatTitle-" + card.index
                                         Layout.fillWidth: true
+                                        formatter: sidebar.desk.markdown
+                                        query: search.text.trim()
                                         source: card.label
                                         font.weight: card.unread ? Skin.text.bold : Skin.text.medium
                                     }
@@ -579,7 +578,9 @@ Rectangle {
                                         color: card.writing
                                             ? Skin.colors.accent
                                             : card.unread ? Skin.colors.soft : Skin.colors.muted
-                                        source: card.interrupted && !card.running && !card.draftLabel
+                                        formatter: sidebar.desk.markdown
+                                        query: search.text.trim()
+                                        source: card.interrupted && !card.running && !card.writing
                                             ? "" : card.detail
                                     }
                                     Caption {

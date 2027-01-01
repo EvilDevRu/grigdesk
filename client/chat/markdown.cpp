@@ -1,3 +1,4 @@
+#include "textFormatter.h"
 #include "../bridge.h"
 #include "libgrigdesk_core.h"
 
@@ -18,12 +19,6 @@ namespace {
 constexpr int maxColumns = 32;
 constexpr int maxParts = 128;
 constexpr int autoImages = 4;
-
-class OfflineDocument final : public QTextDocument {
-    QVariant loadResource(int, const QUrl &) override {
-        return {};
-    }
-};
 
 struct Style {
     int size;
@@ -191,6 +186,44 @@ QString prepare(QString source, Markers &markers) {
     return lines.join('\n');
 }
 
+// Все представления используют один диалект без HTML и загрузки ресурсов.
+// Сообщения и их превью дополнительно сохраняют границы кода и метки макетов.
+class OfflineDocument final : public QTextDocument {
+public:
+    Markers markers;
+
+    void parse(const QString &source) {
+        const MarkdownFeatures github(MarkdownDialectGitHub);
+        setMarkdown(source, github | MarkdownNoHTML);
+    }
+
+    // Ограничиваем число блоков и до разбора, и по структуре готового документа.
+    // При отказе каждый режим сам выбирает вид исходного текста.
+    bool parseMessage(const QString &source) {
+        if (source.size() > 256 * 1024) {
+            return false;
+        }
+
+        const auto prepared = prepare(source, markers);
+        if (prepared.isEmpty()) {
+            return false;
+        }
+
+        parse(prepared);
+        return blockCount() <= 4096;
+    }
+
+private:
+    QVariant loadResource(int, const QUrl &) override {
+        return {};
+    }
+};
+
+QString imageCaption(const QTextCharFormat &format) {
+    const auto alt = format.stringProperty(QTextFormat::ImageAltText);
+    return alt.isEmpty() ? QStringLiteral("[…]") : alt;
+}
+
 /**
  * Строим только текстовые фрагменты разрешённых видов. Цвет стандартной ссылки
  * QTextDocument не учитывает тёмную тему. Пользовательские стили и HTML не копируем.
@@ -221,8 +254,7 @@ QString inlineText(const QTextBlock &block, const Style &style, bool header = fa
         auto source = format.isAnchor() ? format.anchorHref() : QString();
         auto plain = fragment.text();
         if (format.isImageFormat()) {
-            const auto alt = format.stringProperty(QTextFormat::ImageAltText);
-            plain = alt.isEmpty() ? "[…]" : alt;
+            plain = imageCaption(format);
             const auto image = format.toImageFormat().name();
             if (source.isEmpty() && !mediaPath(image).isEmpty()) {
                 source = image;
@@ -481,8 +513,9 @@ QVariantList blocks(QTextFrame *root, const Style &style, const Markers &markers
  * Разбираем весь ответ за один проход, сохраняя ссылки по сноскам. Для слишком
  * большого документа оставляем доступным исходник без построения тысяч делегатов.
  */
-QVariantList PageReader::markdown(const QString &source, const QVariantMap &options) {
-    if (source.size() > 256 * 1024) {
+QVariantList TextFormatter::messageBlocks(const QString &source, const QVariantMap &options) const {
+    OfflineDocument document;
+    if (!document.parseMessage(source)) {
         return {};
     }
 
@@ -493,31 +526,62 @@ QVariantList PageReader::markdown(const QString &source, const QVariantMap &opti
         options.value("link").value<QColor>().name(),
         options.value("code").value<QColor>().name()
     };
-    Markers markers;
-    OfflineDocument document;
-    const QTextDocument::MarkdownFeatures github(QTextDocument::MarkdownDialectGitHub);
-    const auto prepared = prepare(source, markers);
-    if (prepared.isEmpty()) {
-        return {};
-    }
-    document.setMarkdown(prepared, github | QTextDocument::MarkdownNoHTML);
-    if (document.blockCount() > 4096) {
-        return {};
-    }
-    return blocks(document.rootFrame(), style, markers);
+    return blocks(document.rootFrame(), style, document.markers);
 }
 
 /**
- * Документы конвейера используют HTML в одном выделяемом поле. Сохраняем
+ * В списке нужен только видимый текст. Ограничиваем и местный черновик,
+ * а для обычной строки при наборе не создаём документ на каждый символ.
+ */
+QString TextFormatter::preview(const QString &source, int limit) const {
+    auto text = source.left(qBound(0, limit, maxPreviewUnits));
+    if (!text.isEmpty() && text.back().isHighSurrogate()) {
+        text.chop(1);
+    }
+
+    static const QRegularExpression markup(R"([#*_`~\[<>&\\\n\r]|^\s*(?:[-+]|\d+[.)])\s)");
+    if (!text.contains(markup) && !text.contains(QChar(0xE200))) {
+        return text.simplified();
+    }
+
+    // Сервер может закончить фрагмент поиска посреди адреса ссылки.
+    // Сохраняем полную подпись, не додумывая отсутствующую часть адреса.
+    static const QRegularExpression clipped(R"(!?\[([^\[\]\n]+)\]\((?:<[^>\n]*>?|[^\s()`]*)\z)");
+    text.replace(clipped, QStringLiteral("\\1"));
+
+    OfflineDocument document;
+    if (!document.parseMessage(text)) {
+        return text.simplified();
+    }
+
+    QString result;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        result += ' ';
+        const auto path = document.markers.visualizations.value(block.text());
+        if (!path.isEmpty()) {
+            result += path.section('/', -1);
+            continue;
+        }
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto part = it.fragment();
+            const auto format = part.charFormat();
+            result += format.isImageFormat() ? imageCaption(format) : part.text();
+        }
+    }
+    return result.simplified();
+}
+
+/**
+ * Справка и конвейер используют HTML в одном выделяемом поле. Сохраняем
  * их форматирование и заменяем изображения подписями перед выводом.
  */
-QString PageReader::markdown(const QString &source, int size, const QColor &link, qreal leading) {
+QString TextFormatter::documentHtml(const QString &source, int size,
+                                    const QColor &link, qreal leading) const {
     OfflineDocument document;
     auto font = QGuiApplication::font();
     font.setPixelSize(size);
     document.setDefaultFont(font);
-    const QTextDocument::MarkdownFeatures github(QTextDocument::MarkdownDialectGitHub);
-    document.setMarkdown(source, github | QTextDocument::MarkdownNoHTML);
+    document.parse(source);
 
     struct Span {
         int start;
@@ -581,11 +645,10 @@ QString PageReader::markdown(const QString &source, int size, const QColor &link
     }
 
     for (const auto &image : images) {
-        const auto alt = image.charFormat().stringProperty(QTextFormat::ImageAltText);
         QTextCursor cursor(&document);
         cursor.setPosition(image.position());
         cursor.setPosition(image.position() + image.length(), QTextCursor::KeepAnchor);
-        cursor.insertText(alt.isEmpty() ? QStringLiteral("[…]") : alt, QTextCharFormat());
+        cursor.insertText(imageCaption(image.charFormat()), QTextCharFormat());
     }
 
     return document.toHtml();

@@ -1,6 +1,7 @@
 #include "windowTest.h"
 #include "connection_fixture.h"
 #include "chat/images.h"
+#include "chat/textFormatter.h"
 #include "testPlayer.h"
 #include "testVideo.h"
 
@@ -200,21 +201,32 @@ class HistoryTest final : public WindowTest {
     }
 
     /**
+     * Координаты берём из свёрстанного текста. Так мышь попадает в нужный
+     * символ и после переноса строки, изменения масштаба или смены шрифта.
+     */
+    QPoint textPoint(QQuickItem *edit, int position) {
+        QRectF area;
+        if (!QMetaObject::invokeMethod(edit, "positionToRectangle", Q_RETURN_ARG(QRectF, area),
+                                       Q_ARG(int, position))) {
+            return {};
+        }
+
+        return edit->mapToScene(area.center()).toPoint();
+    }
+
+    /**
      * Нажатие на текст проходит через TextEdit и обработчик самого чата.
      * Прямой вызов метода плеера пропустил бы потерю адреса при разборе Markdown.
      */
-    void clickLink(const QString &label) {
+    void clickLink(const QString &label, Qt::MouseButton button = Qt::LeftButton) {
         QTRY_VERIFY(item("message-0"));
         QTest::qWait(60);
         int position = 0;
         auto *edit = findText(item("message-0"), label, position);
         QVERIFY2(edit, qPrintable(label));
-        QRectF area;
-        QVERIFY(QMetaObject::invokeMethod(edit, "positionToRectangle", Q_RETURN_ARG(QRectF, area),
-                                          Q_ARG(int, position)));
-        const auto point = edit->mapToScene(area.center());
+        const auto point = textPoint(edit, position);
         QVERIFY(itemBounds("thread").contains(point));
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point.toPoint());
+        QTest::mouseClick(window, button, Qt::NoModifier, point);
     }
 
     /**
@@ -572,6 +584,11 @@ class HistoryTest final : public WindowTest {
     QString cardId(int index) {
         auto *card = item("card-" + QString::number(index));
         return card ? card->parentItem()->property("key").toString() : QString();
+    }
+
+    QString preview(int index = 0) {
+        auto *caption = item("chatPreview-" + QString::number(index));
+        return caption ? caption->property("source").toString() : QString();
     }
 
     /**
@@ -2633,10 +2650,6 @@ private slots:
 
         // В веб-версии остался другой черновик. Список Qt следует за полем ввода
         // до квитанции, затем за отправленной репликой и ответом агента.
-        const auto preview = [this] {
-            auto *caption = item("chatPreview-0");
-            return caption ? caption->property("source").toString() : QString();
-        };
         item("input")->setProperty("text", "Сразу после прочтения");
         QTRY_COMPARE(preview(), "Черновик · Сразу после прочтения");
         QTRY_VERIFY(item("send")->isEnabled());
@@ -2856,7 +2869,7 @@ private slots:
      * и тег изображения не могут добавить к HTML новый ресурс или обработчик.
      */
     void markup() {
-        PageReader reader(0, this);
+        TextFormatter formatter;
         const QVariantMap style{
             {"size", 15},
             {"space", 10},
@@ -2864,7 +2877,7 @@ private slots:
             {"link", QColor("#83bbff")},
             {"code", QColor("#252a34")}
         };
-        const auto parts = reader.markdown(
+        const auto parts = formatter.messageBlocks(
             "**Вывод**\n"
             "[Ссылка](https://example.test/x?a=b&c=d) [локальная](file:///a)\n\n"
             "<img src='http://invalid'> `x < y`\n\n"
@@ -2882,12 +2895,12 @@ private slots:
         QCOMPARE(parts[1].toMap().value("tone").toString(), "Warning");
         QCOMPARE(parts[2].toMap().value("source").toString(), "  a < b\n\n  c");
         QCOMPARE(parts[3].toMap().value("source").toString(), "other");
-        QVERIFY(reader.markdown(QString(300000, 'x'), style).isEmpty());
-        QVERIFY(reader.markdown(QString("a\r").repeated(4097), style).isEmpty());
-        QVERIFY(reader.markdown(QString("> цитата\n\nтекст\n\n").repeated(70), style).isEmpty());
+        QVERIFY(formatter.messageBlocks(QString(300000, 'x'), style).isEmpty());
+        QVERIFY(formatter.messageBlocks(QString("a\r").repeated(4097), style).isEmpty());
+        QVERIFY(formatter.messageBlocks(QString("> цитата\n\nтекст\n\n").repeated(70), style).isEmpty());
         const auto header = QString("|h").repeated(33) + "|\n" + QString("|---").repeated(33) + "|\n";
-        QVERIFY(reader.markdown(header + "|1|2|\n", style).isEmpty());
-        const auto wideCode = reader.markdown("```txt\n" + header + "```", style);
+        QVERIFY(formatter.messageBlocks(header + "|1|2|\n", style).isEmpty());
+        const auto wideCode = formatter.messageBlocks("```txt\n" + header + "```", style);
         QCOMPARE(wideCode.size(), 1);
         QCOMPARE(wideCode.first().toMap().value("kind").toString(), "code");
     }
@@ -2897,9 +2910,9 @@ private slots:
      * сохраняет свой адрес, буквальный пример в коде не создаёт команду.
      */
     void audioMarkup() {
-        PageReader reader(0, this);
+        TextFormatter formatter;
         const QVariantMap style{{"size", 15}};
-        const auto parts = reader.markdown(
+        const auto parts = formatter.messageBlocks(
             "[Прослушать](sandbox:/mnt/data/a.mp3)\n"
             "[**Скачать** WAV](</data/Моя запись.WAV>) · [Скачать MP3](sandbox:/mnt/data/a.mp3)\n"
             "[Download](./art/50%25.flac) [Save](file:///a.aiff) ![Трек](b.ogg)\n"
@@ -2920,7 +2933,7 @@ private slots:
         QVERIFY(!html.contains("file:"));
         QVERIFY(!html.contains("secret.wav"));
 
-        const auto alt = reader.markdown("![Послушать](track.m4a)", style);
+        const auto alt = formatter.messageBlocks("![Послушать](track.m4a)", style);
         QCOMPARE(alt.size(), 1);
         QVERIFY(alt.first().toMap().value("html").toString().contains("grigdesk-media:play:track.m4a"));
     }
@@ -2930,12 +2943,13 @@ private slots:
      * Чужие протоколы и обходы каталогов не должны создавать кнопок.
      */
     void videoMarkup() {
-        PageReader reader(0, this);
+        TextFormatter formatter;
         const QVariantMap style{{"size", 15}};
         for (const auto *ext : {"mp4", "MOV", "M4V", "mkv", "avi", "webm", "mpg", "mpeg", "ts",
                                 "m2ts", "3gp", "flv", "wmv", "ogv"}) {
             const auto body = QString("[Смотреть](clip.%1) · [**Скачать**](clip.%1)").arg(ext);
-            const auto html = reader.markdown(body, style).value(0).toMap().value("html").toString();
+            const auto parts = formatter.messageBlocks(body, style);
+            const auto html = parts.value(0).toMap().value("html").toString();
             QVERIFY(html.contains(QString("grigdesk-media:play:clip.%1").arg(ext)));
             QVERIFY(html.contains(QString("grigdesk-media:save:clip.%1").arg(ext)));
         }
@@ -2943,7 +2957,7 @@ private slots:
                            "[video.ts](src/video.ts) [player.ts](src/player.ts) "
                            "[x](grigdesk-media:play:bad.mp4) [x](file://host/a.mov) "
                            "[x](data:video/mp4,abc.mp4) \x60[фильм](bad.mp4)\x60";
-        const auto html = reader.markdown(input, style).value(0).toMap().value("html").toString();
+        const auto html = formatter.messageBlocks(input, style).value(0).toMap().value("html").toString();
         QCOMPARE(html.count("href="), 1);
         QVERIFY(html.contains("href=\"https://example.test/clip.mp4\""));
     }
@@ -3269,19 +3283,20 @@ private slots:
      * В блоке кода и при попытке подставить URL она остаётся исходным текстом.
      */
     void visualizationMarkup() {
-        PageReader reader(0, this);
+        TextFormatter formatter;
         const QVariantMap style{{"size", 15}};
         const QString marker = QStringLiteral("\uE200visualize\uE202{\"path\":\"%1\"}\uE201");
         const auto path = QStringLiteral("/run/Мой [план] (2)_new.HTML");
         const auto line = marker.arg(path);
-        const auto parts = reader.markdown("**До**\r\n" + line + "\nПосле", style);
+        const auto parts = formatter.messageBlocks("**До**\r\n" + line + "\nПосле", style);
         QCOMPARE(parts.size(), 3);
         QCOMPARE(parts[0].toMap().value("kind").toString(), "text");
         QCOMPARE(parts[1].toMap().value("kind").toString(), "visualization");
         QCOMPARE(parts[1].toMap().value("path").toString(), path);
         QCOMPARE(parts[1].toMap().value("name").toString(), "Мой [план] (2)_new.HTML");
+        QCOMPARE(formatter.preview(line), "Мой [план] (2)_new.HTML");
         QCOMPARE(parts[2].toMap().value("kind").toString(), "text");
-        const auto code = reader.markdown("~~~\n" + line + "\n~~~", style);
+        const auto code = formatter.messageBlocks("~~~\n" + line + "\n~~~", style);
         QCOMPARE(code.size(), 1);
         QCOMPARE(code.first().toMap().value("source").toString(), line);
         const QStringList invalid{
@@ -3290,7 +3305,7 @@ private slots:
             marker.arg("/data.txt"), line.chopped(1), "    " + line, "`" + line + "`"
         };
         for (const auto &source : invalid) {
-            for (const auto &part : reader.markdown(source, style)) {
+            for (const auto &part : formatter.messageBlocks(source, style)) {
                 QVERIFY(part.toMap().value("kind").toString() != "visualization");
             }
         }
@@ -3504,6 +3519,191 @@ private slots:
         window->resize(390, 1080);
         QTRY_VERIFY(item("messageTable")->property("compact").toBool());
         snapshot("narrow", "thread");
+    }
+
+    /**
+     * Выделяем мышью часть старого ответа вместе с жирным текстом и ссылкой.
+     * Меню получает видимое выделение, а команда для всей реплики сохраняет Markdown.
+     */
+    void textMenuSelection() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        window->resize(1220, 510);
+        const QString url = "https://example.org/guide?theme=dark&lang=ru#start";
+        const QString source = "См. **подробный** [пример](" + url + ") в руководстве.";
+        replace({row("assistant", source), row("user", "Спасибо!")});
+        auto *input = item("input");
+        QVERIFY(input);
+        input->setProperty("text", "Продолжим");
+        const QString selected = "подробный пример";
+        int position = 0;
+        auto *edit = findText(item("message-0"), selected, position);
+        QVERIFY(edit);
+        const auto start = textPoint(edit, position - 2);
+        const auto end = textPoint(edit, position - 2 + selected.size());
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, (start + end) / 2);
+        QTest::mouseMove(window, end);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+        QCOMPARE(edit->property("selectedText").toString(), selected);
+
+        clickLink("пример", Qt::RightButton);
+        QTRY_VERIFY(!itemBounds("text-menu-copy").isEmpty());
+        QVERIFY(window->property("dialogOpen").toBool());
+        QVERIFY(item("text-menu-link")->isVisible());
+        QCOMPARE(item("text-menu-link")->property("detail").toString(), url);
+        QCOMPARE(edit->property("selectedText").toString(), selected);
+        QVERIFY(itemBounds("chatTextMenu").top() > end.y());
+        snapshot("text-menu-selection", "conversation");
+        click("text-menu-copy");
+        QCOMPARE(QGuiApplication::clipboard()->text(), selected);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+        QTRY_VERIFY(!itemBounds("text-menu-copy").isEmpty());
+        QVERIFY(item("text-menu-copy")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Up);
+        QTRY_VERIFY(item("text-menu-quote")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(input->property("text").toString(), "Продолжим\n\n> " + selected + "\n");
+        QVERIFY(input->hasActiveFocus());
+        QCOMPARE(item("thread")->property("count").toInt(), 2);
+
+        clickLink("пример", Qt::RightButton);
+        QTRY_VERIFY(!itemBounds("text-menu-link").isEmpty());
+        QVERIFY(!item("text-menu-copy")->isVisible());
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), url);
+        clickLink("руководстве", Qt::RightButton);
+        QTRY_VERIFY(!itemBounds("text-menu-message").isEmpty());
+        QVERIFY(!item("text-menu-link")->isVisible());
+        click("text-menu-message");
+        QCOMPARE(QGuiApplication::clipboard()->text(), source);
+
+        clickLink("пример", Qt::RightButton);
+        QTRY_VERIFY(!itemBounds("text-menu-link").isEmpty());
+        replace({row("assistant", "Обновлённый ответ")});
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    /**
+     * Удержание ссылки на справку не должно запускать переход. У остальных
+     * ссылок сравниваем содержимое буфера с адресом либо путём без схемы Qt.
+     */
+    void textMenuLinks() {
+        QQmlApplicationEngine engine;
+        open(engine, "en");
+        window->resize(390, 740);
+        replace({row("assistant", "[Read more](#/help/chats) · [Play](</data/First track.mp3>)\n\n"
+            "> [Report](</data/Report 2026.pdf>)\n\n"
+            "See `https://example.org/inline`.\n\n"
+            "| Status | Next |\n|---|---|\n| **Completed** | [Open](https://example.org/next) |")});
+        int position = 0;
+        auto *edit = findText(item("message-0"), "Read more", position);
+        QVERIFY(edit);
+        const auto point = textPoint(edit, position);
+        static auto *device = QTest::createTouchDevice();
+        auto touch = QTest::touchEvent(window, device, false);
+        touch.press(0, point, window).commit();
+        QTRY_VERIFY_WITH_TIMEOUT(!itemBounds("text-menu-link").isEmpty(), 2500);
+        touch.release(0, point, window).commit();
+        QVERIFY(!window->property("guideOpen").toBool());
+        QCOMPARE(item("text-menu-link")->property("text").toString(), "Copy link");
+        QVERIFY(window->contentItem()->boundingRect().contains(itemBounds("chatTextMenu")));
+        snapshot("text-menu-phone", "chatTextMenu");
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "#/help/chats");
+
+        clickLink("Play", Qt::RightButton);
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "/data/First track.mp3");
+        clickLink("Report", Qt::RightButton);
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "/data/Report 2026.pdf");
+        clickLink("inline", Qt::RightButton);
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "https://example.org/inline");
+        clickLink("Open", Qt::RightButton);
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "https://example.org/next");
+        clickLink("Completed", Qt::RightButton);
+        click("text-menu-block");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "Completed");
+    }
+
+    /**
+     * Код, адрес в вопросе и черновик используют разные источники текста.
+     * Проверяем переносы строк, вставку в выделение и закрытие без действия.
+     */
+    void textMenuDraft() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        const QString snippet = "if ready:\n    print('done')";
+        replace({row("assistant", "```py\n" + snippet + "\n```")});
+        clickLink("print", Qt::RightButton);
+        click("text-menu-block");
+        QCOMPARE(QGuiApplication::clipboard()->text(), snippet);
+        replace({row("user", "Сверь https://example.org/one и https://example.org/two.")});
+        clickLink("two", Qt::RightButton);
+        QTRY_VERIFY(!itemBounds("text-menu-link").isEmpty());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(QGuiApplication::clipboard()->text(), snippet);
+        clickLink("two", Qt::RightButton);
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "https://example.org/two");
+
+        auto *input = item("input");
+        QVERIFY(input);
+        input->setProperty("text", "Заменить");
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Menu);
+        click("text-menu-select");
+        QCOMPARE(input->property("selectedText").toString(), "Заменить");
+        const auto cursor = textPoint(input, 3);
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, cursor);
+        QTRY_VERIFY(!itemBounds("text-menu-paste").isEmpty());
+        QVERIFY(itemBounds("chatTextMenu").bottom() < cursor.y());
+        QVERIFY(!item("text-menu-message")->isVisible());
+        QVERIFY(!item("text-menu-quote")->isVisible());
+        click("text-menu-paste");
+        QTRY_COMPARE(input->property("text").toString(), "https://example.org/two");
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Menu);
+        click("text-menu-cut");
+        QTRY_COMPARE(input->property("text").toString(), "");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "https://example.org/two");
+
+        const QString lines = "Сначала\n    вторая строка";
+        input->setProperty("text", lines);
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Menu);
+        QTRY_VERIFY(!itemBounds("text-menu-copy").isEmpty());
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(QGuiApplication::clipboard()->text(), lines);
+        QCOMPARE(input->property("text").toString(), lines);
+
+        const QString url = "https://example.org/doc_(v2)";
+        input->setProperty("text", "См. " + url);
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, textPoint(input, 10));
+        QTRY_VERIFY(!itemBounds("text-menu-link").isEmpty());
+        click("text-menu-link");
+        QCOMPARE(QGuiApplication::clipboard()->text(), url);
+
+        const auto blank = textPoint(input, input->property("length").toInt()) + QPoint(40, 0);
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, blank);
+        QTRY_VERIFY(!itemBounds("text-menu-paste").isEmpty());
+        QVERIFY(!item("text-menu-link")->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemBounds("thread").center().toPoint());
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        input->setProperty("text", "До  после");
+        input->setProperty("cursorPosition", 0);
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, textPoint(input, 3));
+        click("text-menu-paste");
+        QTRY_COMPARE(input->property("text").toString(), "До " + url + " после");
+        QVERIFY(input->hasActiveFocus());
     }
 
     /**
@@ -4020,6 +4220,67 @@ private slots:
     }
 
     /**
+     * Разметка внутри кода остаётся буквальным текстом. Короткая граница
+     * обрезает только исходник превью и не оставляет половину символа.
+     */
+    void markdownPreview() {
+        TextFormatter formatter;
+        QCOMPARE(formatter.preview("## **Тема**\n\n> Подробности\t сообщения"), "Тема Подробности сообщения");
+        QCOMPARE(formatter.preview("Пример `[файл](a.md)` и [ссылка](b.md)"), "Пример [файл](a.md) и ссылка");
+        QCOMPARE(formatter.preview("См. [отчёт](https://example.org/a)", 19), "См. отчёт");
+        QCOMPARE(formatter.preview("A😀B", 2), "A");
+        QCOMPARE(formatter.preview("C#  #42  2 * 3 и snake_case"), "C# #42 2 * 3 и snake_case");
+    }
+
+    /**
+     * В строке списка видны подписи ссылок, включая ссылку с обрезанным адресом.
+     * Разбор для превью сохраняет исходник в поле и даёт поиску видимый текст.
+     */
+    void chatListPreview() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        auto *cards = qobject_cast<QAbstractItemModel *>(
+            item("sidebar")->property("pages").value<QObject *>());
+        QVERIFY(cards && cards->rowCount() >= 4);
+        const auto role = cards->roleNames().key("preview");
+        const QString reply = "Да, открою [карточку задачи](#/help/tasks).";
+        const QString report = "**Готов**\n[отчёт](https://example.org/a_(b)) по `C#`";
+        const QString cut = "См. [документ](/data/report";
+        QVERIFY(cards->setData(cards->index(0, 0), reply, role));
+        QVERIFY(cards->setData(cards->index(1, 0), report, role));
+        QVERIFY(cards->setData(cards->index(2, 0), cut, role));
+        QTRY_COMPARE(preview(), "Да, открою карточку задачи.");
+        QCOMPARE(preview(1), "Готов отчёт по C#");
+        QCOMPARE(preview(2), "См. документ");
+        // В фоновом чате у картинки другое расширение и регистр.
+        // Чтение файла или открытие разговора для этой пометки не требуется.
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        auto *drafts = desk->property("drafts").value<QObject *>();
+        const QVariantList files{"file:///data/example.WEBP"};
+        QVERIFY(drafts && QMetaObject::invokeMethod(drafts, "attach",
+            Q_ARG(QVariant, cardId(3)), Q_ARG(QVariant, files)));
+        QTRY_COMPARE(preview(3), "Черновик (изображение)");
+        window->resize(1370, 540);
+        snapshot("chat-list-preview", "sidebar");
+
+        const QString draft = "Сверь ![снимок](<путь к файлу.png>) с #42";
+        item("input")->setProperty("text", draft);
+        QTRY_COMPARE(preview(), "Черновик · Сверь снимок с #42");
+        QCOMPARE(item("input")->property("text").toString(), draft);
+        item("input")->setProperty("text", "");
+        QTRY_COMPARE(preview(), "Да, открою карточку задачи.");
+
+        item("searchChats")->setProperty("text", "релиз");
+        QTRY_VERIFY(!preview().isEmpty() && !item("searchChats")->property("busy").toBool());
+        const QString found = "[Релиз](#/help/updates) <b>";
+        QVERIFY(cards->setData(cards->index(0, 0), found, role));
+        QTRY_COMPARE(preview(), "Релиз <b>");
+        const auto marked = item("chatPreview-0")->property("text").toString();
+        QVERIFY(marked.contains("<b>Релиз</b>") && marked.endsWith("&lt;b&gt;"));
+    }
+
+    /**
      * Неотправленное изображение открывает просмотр, а крестик удаляет отдельно.
      * Вставка из буфера добавляет PNG в черновик, текст по-прежнему вставляется.
      */
@@ -4061,6 +4322,7 @@ private slots:
             Q_ARG(QVariant, chatId), Q_ARG(QVariant, trio)));
         QTRY_VERIFY(item("attachmentPreview") && item("attachmentPreview")->isVisible());
         QTRY_VERIFY(item("attachmentFile"));
+        QCOMPARE(preview(), "Черновик (файлы)");
 
         // Чип картинки несёт миниатюру кадра, а не только значок.
         QTRY_COMPARE(item("deskButtonThumb")->property("status").toInt(), 1);
@@ -4105,6 +4367,7 @@ private slots:
         QCOMPARE(draftFiles(drafts, chatId).size(), 2);
         click("attachmentRemove");
         QCOMPARE(draftFiles(drafts, chatId).size(), 1);
+        QCOMPARE(preview(), "Черновик (файл)");
         click("attachmentFile");
         QTRY_VERIFY(!item("attachmentFile"));
         QCOMPARE(draftFiles(drafts, chatId).size(), 0);
@@ -4112,6 +4375,7 @@ private slots:
         QVERIFY(QFileInfo::exists(wide));
         QVERIFY(QFileInfo::exists(document));
 
+        const auto original = preview();
         const auto clipboardImage = QImage(":/icon.png").scaled(64, 48);
         QGuiApplication::clipboard()->setImage(clipboardImage);
         item("input")->forceActiveFocus();
@@ -4120,15 +4384,23 @@ private slots:
         const auto pasted = draftFiles(drafts, chatId);
 
         QCOMPARE(pasted.size(), 1);
+        QCOMPARE(preview(), "Черновик (изображение)");
+        snapshot("draft-image-preview", "sidebar");
 
         const auto path = QUrl(pasted.first().toString()).toLocalFile();
 
         QVERIFY(path.endsWith(".png"));
         QVERIFY(!QImage(path).isNull());
 
+        QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+        QTRY_COMPARE(preview(), "Черновик (изображения)");
+        QVERIFY(QMetaObject::invokeMethod(drafts, "detach", Q_ARG(QVariant, chatId), Q_ARG(QVariant, 1)));
+        QCOMPARE(preview(), "Черновик (изображение)");
+
         QGuiApplication::clipboard()->setText("вставка текстом");
         QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
         QTRY_VERIFY(item("input")->property("text").toString().contains("вставка текстом"));
+        QCOMPARE(preview(), "Черновик · вставка текстом");
         QCOMPARE(draftFiles(drafts, chatId).size(), 1);
         click("attachmentRemove");
         QTRY_VERIFY(!QFileInfo::exists(path));
@@ -4146,6 +4418,7 @@ private slots:
         QVERIFY(QFileInfo::exists(sentPath));
         QVERIFY(QMetaObject::invokeMethod(drafts, "acknowledge", Q_ARG(QVariant, job)));
         QCOMPARE(draftFiles(drafts, chatId).size(), 0);
+        QTRY_COMPARE(preview(), original);
         QVERIFY(!QFileInfo::exists(sentPath));
 
         // Размер кадра допустим, а несжимаемые пиксели дают PNG больше 10 МБ.

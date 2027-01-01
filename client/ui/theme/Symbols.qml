@@ -95,6 +95,7 @@ QtObject {
         telegram: "m2 12 19-9-4 18-7-5-3 3v-5l10-7-8 8",
         topic: "M10 3L6 21M18 3L14 21M3 9H22M2 15H21",
         external: "M13 4h7v7M20 4L9 15M10 6H4v14h14v-6",
+        link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
         trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
         github: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M9 21v-4l-3-2V9l3 1h6l3-1v6l-3 2v4",
         menu: "M4 6h16M4 12h16M4 18h16",

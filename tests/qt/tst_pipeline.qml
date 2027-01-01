@@ -172,6 +172,7 @@ Item {
                     readonly property bool localMode: true
                     property bool connected: true
                     readonly property var pipelineWriter: writer
+                    readonly property var markdown: ({documentHtml: text => text})
                     readonly property var readers: ({
                         pipeCard: card,
                         pipeDoc: document,

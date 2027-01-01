@@ -54,6 +54,7 @@ ApplicationWindow {
     readonly property alias pipelineWriter: runWriter
     readonly property alias routes: routesSession
     readonly property Profile profile: DeviceProfile
+    readonly property Markdown markdown: Markdown {}
     readonly property alias catalog: directory
     readonly property alias modelHistory: chatArea.modelHistory
     readonly property alias usageFeed: limits
@@ -1003,6 +1004,7 @@ ApplicationWindow {
                             ? app.editor.session.treeDetails : app.editor?.session.trees || []
                         newTree: worktreeDialog
                         readers: app.readers
+                        markdown: app.markdown
                         browserSession: browserState
                         port: app.port
                         drafts.remoteKey: app.machines?.computer(app.port)?.storageKey || ""

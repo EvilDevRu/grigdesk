@@ -172,6 +172,28 @@ TestCase {
     }
 
     /**
+     * У занятого чата удаление и архив недоступны. При обходе вверх
+     * с первой команды фокус попадает на выбор чата, минуя эти пункты.
+     */
+    function test_menuKeyboard() {
+        desk.runningIds = new Set(["a"])
+        menu.show(trigger, Qt.point(10, 10), "a", true)
+        tryCompare(menu, "opened", true)
+        const unpin = findChild(menu.contentItem, "chat-menu-unpin")
+        const select = findChild(menu.contentItem, "chat-menu-select")
+        tryCompare(unpin, "activeFocus", true)
+        keyClick(Qt.Key_Up)
+        tryCompare(select, "activeFocus", true)
+        keyClick(Qt.Key_Down)
+        tryCompare(unpin, "activeFocus", true)
+        keyClick(Qt.Key_Up)
+        keyClick(Qt.Key_Return)
+        tryCompare(menu, "visible", false)
+        compare([...selection.ids], ["a"])
+        compare(channel.calls, [])
+    }
+
+    /**
      * Перестановка меняет индексы, догрузка не расширяет прежний выбор.
      * Исчезнувшая строка и смена области снимают соответствующие отметки.
      */

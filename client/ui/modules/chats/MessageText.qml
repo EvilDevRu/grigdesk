@@ -1,10 +1,13 @@
 import QtQuick
+import "../../services"
 import "../../theme"
 
 TextEdit {
     id: body
     required property var desk
     property string searchTerm: ""
+    property alias messageSource: trigger.messageSource
+    property alias blockLabel: trigger.blockLabel
 
     font.family: Skin.text.family
     font.weight: Skin.text.regular
@@ -25,7 +28,7 @@ TextEdit {
      * на другой результат пустая строка снимает только поисковые метки.
      */
     function updateMatches() {
-        desk.readers.history.highlightMatches(textDocument, searchTerm, markColor, Skin.colors.accentInk)
+        desk.markdown.highlightMatches(textDocument, searchTerm, markColor, Skin.colors.accentInk)
     }
 
     onSearchTermChanged: Qt.callLater(updateMatches)
@@ -41,6 +44,9 @@ TextEdit {
     }
 
     onLinkActivated: link => {
+        if (trigger.menu?.visible) {
+            return
+        }
         const article = /^#\/help\/([a-z][a-z0-9-]*)(?:#([^\s#]*))?$/.exec(link)
         if (article) {
             desk.events.openGuide(article[1], article[2] || "")
@@ -52,12 +58,7 @@ TextEdit {
         if (link.startsWith("grigdesk-media:")) {
             desk.media.open(link)
         } else if (link.startsWith("grigdesk-result:")) {
-            let path = ""
-            try {
-                path = decodeURIComponent(link.slice("grigdesk-result:".length))
-            } catch (error) {
-                path = ""
-            }
+            const path = Format.chatFilePath(link)
             if (path) {
                 resultRequested(path)
             } else {
@@ -67,6 +68,12 @@ TextEdit {
             desk.events.problem("invalid", false)
         }
     }
+
+    TextMenuTrigger {
+        id: trigger
+        menu: body.desk.textMenu
+    }
+    Keys.onPressed: event => event.accepted = trigger.handle(event)
 
     HoverHandler {
         enabled: body.selectByMouse

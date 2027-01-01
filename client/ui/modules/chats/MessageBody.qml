@@ -14,14 +14,7 @@ Column {
     property string commandKey: ""
     readonly property var commands: commandKey && desk.sshAvailable
         ? Format.excerpts("terminal", source) : []
-    readonly property int size: desk.appearance.size
-    readonly property var parts: rich && source ? desk.readers.history.markdown(source, {
-        size: size,
-        space: Skin.space.message,
-        leading: Math.round(Skin.text.reading * 100),
-        link: Skin.colors.accent,
-        code: Skin.colors.hover
-    }) : []
+    readonly property var parts: rich && source ? desk.markdown.message(source, desk.appearance.size) : []
 
     signal interacted()
     signal resultRequested(string path)
@@ -75,6 +68,7 @@ Column {
                 id: prose
                 MessageText {
                     desk: body.desk
+                    messageSource: body.source
                     searchTerm: body.searchTerm
                     textFormat: block.modelData.kind === "plain" ? TextEdit.PlainText : TextEdit.RichText
                     text: block.modelData.kind === "plain" ? body.source : block.modelData.html
@@ -89,6 +83,7 @@ Column {
                 id: quote
                 MessageQuote {
                     desk: body.desk
+                    messageSource: body.source
                     searchTerm: body.searchTerm
                     part: block.modelData
                     onResultRequested: path => body.resultRequested(path)
@@ -98,6 +93,7 @@ Column {
                 id: code
                 MessageCode {
                     desk: body.desk
+                    messageSource: body.source
                     searchTerm: body.searchTerm
                     part: block.modelData
                     onInteracted: body.interacted()
@@ -128,6 +124,7 @@ Column {
                 id: grid
                 MessageTable {
                     desk: body.desk
+                    messageSource: body.source
                     searchTerm: body.searchTerm
                     part: block.modelData
                     onInteracted: body.interacted()

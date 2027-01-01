@@ -2,12 +2,58 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    function isChatImage(path) {
+        return /\.(png|jpe?g|gif|webp)$/i.test(path)
+    }
+
+    /**
+     * В адресах встречаются скобки в именах страниц и квадратные скобки
+     * в адресах IPv6. Закрывающую скобку самой разметки оставляем снаружи.
+     */
+    function webPattern() {
+        return /https?:\/\/(?:[^\s<>()"`\[\]«»“”]|\([^\s<>()]*\)|\[[^\s<>\[\]]*\])+/gi
+    }
+
+    /**
+     * Только внутренние ссылки Qt содержат закодированный путь файла.
+     * Для адресов сайтов сохраняем исходное экранирование и параметры.
+     */
+    function chatFilePath(link) {
+        const match = /^grigdesk-(?:result|media:(?:play|save)):(.+)$/.exec(link)
+        if (!match) {
+            return ""
+        }
+
+        try {
+            return decodeURIComponent(match[1])
+        } catch (error) {
+            return ""
+        }
+    }
+
+    /**
+     * В простом тексте, например в вопросе, нет якорей Markdown. Берём
+     * только адрес под указателем, пропуская пунктуацию в конце фразы.
+     */
+    function webLinkAt(text, position) {
+        const pattern = webPattern()
+        let match
+        while ((match = pattern.exec(text)) !== null && match.index <= position) {
+            const address = match[0].replace(/[.,;:!?…]+$/, "")
+            if (position < match.index + address.length) {
+                return address
+            }
+        }
+
+        return ""
+    }
+
     /**
      * Список фрагментов и действие под сообщением узнают одинаковые блоки.
      * Разбор только выделяет текст, не исполняя команды и не открывая ссылки.
      */
     function excerpts(page, text) {
-        const pattern = page === "browser" ? /https?:\/\/[^\s<>()"`\]]+/gi
+        const pattern = page === "browser" ? webPattern()
             : /^```(?:bash|sh|shell|zsh|powershell|console|cmd)\s*\r?\n([\s\S]*?)^```/gim
         const values = []
         let match

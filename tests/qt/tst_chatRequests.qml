@@ -23,6 +23,7 @@ TestCase {
     Chats.ChatRequests {
         id: requests
         reader: channel
+        markdown: null
         port: 0
         active: true
     }

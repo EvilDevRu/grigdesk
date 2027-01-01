@@ -552,6 +552,7 @@ Column {
                                             desk: activity.message.desk
                                             font.family: Skin.text.mono
                                             font.pixelSize: Skin.text.body
+                                            blockLabel: activity.labels.requestCopyCommand
                                             text: step.command
                                         }
                                         MessageCopy {

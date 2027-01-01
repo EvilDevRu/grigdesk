@@ -6,6 +6,7 @@ import "../../theme"
 Rectangle {
     id: quote
     required property var desk
+    required property string messageSource
     property string searchTerm: ""
     required property var part
     signal resultRequested(string path)
@@ -42,6 +43,7 @@ Rectangle {
         MessageText {
             width: parent.width
             desk: quote.desk
+            messageSource: quote.messageSource
             searchTerm: quote.searchTerm
             textFormat: TextEdit.RichText
             text: quote.part.html

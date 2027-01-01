@@ -19,6 +19,7 @@ ColumnLayout {
     readonly property bool compact: width - 2 * inset < Skin.limits.form
     readonly property var desk: ({
         labels,
+        markdown: requests.markdown,
         readers: {history: requests.reader}
     })
 

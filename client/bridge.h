@@ -1,9 +1,7 @@
 #pragma once
 
-#include <QColor>
 #include <QFutureWatcher>
 #include <QQmlApplicationEngine>
-#include <QQuickTextDocument>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -50,13 +48,6 @@ public:
     Q_INVOKABLE qint64 monotonicMs() const;
     Q_INVOKABLE QString projectIconFilter() const;
     Q_INVOKABLE QString projectIcon(const QUrl &file);
-    Q_INVOKABLE QString markdown(const QString &source, int size,
-                                 const QColor &link = QColor(), qreal leading = 0);
-    Q_INVOKABLE QVariantList markdown(const QString &source, const QVariantMap &style);
-    Q_INVOKABLE QString markedCaption(const QString &source, const QString &needle, const QColor &ink);
-    Q_INVOKABLE void highlightMatches(QQuickTextDocument *item, const QString &needle,
-                                      const QColor &background, const QColor &foreground);
-    Q_INVOKABLE QString highlightCode(QQuickTextDocument *item, const QString &language, bool light);
     Q_INVOKABLE QUrl chatImage(QObject *owner, const QString &chat, const QString &source) const;
 
 signals:

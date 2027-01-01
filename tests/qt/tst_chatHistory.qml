@@ -27,9 +27,15 @@ TestCase {
         Chats.MessageTable {
             width: 210
             height: implicitHeight
+            messageSource: "Широкая ячейка"
             desk: ({
                 appearance: {size: 16},
-                labels: {chatTableLess: "Свернуть", chatTableMore: "Показать ещё"}
+                textMenu: {show: () => test.fail("Прокрутка таблицы открыла контекстное меню")},
+                labels: {
+                    chatTableLess: "Свернуть",
+                    chatTableMore: "Показать ещё",
+                    chatCopyCell: "Скопировать ячейку"
+                }
             })
             part: ({
                 widths: Array(8).fill(160),

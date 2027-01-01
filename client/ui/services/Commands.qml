@@ -5,6 +5,7 @@ QtObject {
     readonly property var back: ["Alt+Left", "Back"]
     readonly property string help: "F1"
     readonly property string cancelKey: "Esc"
+    readonly property string copyText: Qt.platform.os === "osx" ? "⌘C" : "Ctrl+C"
     property var bindings: ({})
     readonly property var alternatives: ({
         keyNew: ["Ctrl+N", "Ctrl+Shift+N"],
@@ -54,6 +55,11 @@ QtObject {
 
     function shortcut(key) {
         return alternatives[key][bindings[key]] || alternatives[key][0]
+    }
+
+    function contextMenu(event) {
+        return event.key === Qt.Key_Menu
+            || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)
     }
 
     function tool(id) {

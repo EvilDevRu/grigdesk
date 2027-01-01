@@ -203,9 +203,15 @@ ring yellow. Once all requests in the chat are closed, the ring returns to the a
 color if the agent is still working, or disappears if the agent has finished.
 The ring also appears in background chats and stays still when animations are off.
 
-The message preview or draft starts directly below the chat title. In **GrigDesk Qt**,
-**Draft** refers to text and attachments on this device. Once the server confirms receipt,
-the message preview returns unless you have already started another draft.
+The message preview or draft starts directly below the chat title. The preview shows
+the labels of Markdown links. Open the conversation to follow a link.
+
+In **GrigDesk Qt**, **Draft** refers to text and attachments on this device.
+Paste an image without text and the list shows **Draft (image)**. For multiple
+images it shows **Draft (images)**. Other attachments appear as **Draft (file)**
+or **Draft (files)**. Once you add text, its first few words appear next to **Draft**.
+When the server confirms receipt, the message preview returns unless you have
+already started another draft.
 Hover over the row to see the project name, provider, and model.
 To keep the model visible, turn on **Settings → Chats → Chat list → Models in chat list**.
 A narrow row shortens the name. Hover over the row to see the full name.
@@ -338,9 +344,24 @@ in a project chat. The button counts distinct paths. The [editor](qt-editor.md) 
 files by working tree and shows the first available file’s changes. If there are
 no changes, it opens the file itself.
 
-**Copy** preserves the original formatting syntax of the reply. Each code block has
-its own copy button. You can expand long blocks. **Reply** adds a quote to your draft
-and keeps your existing text and attachments. Send the message when you are ready.
+In **GrigDesk Qt**, right-click or press and hold the text of a message. With the
+keyboard, press the Menu key or Shift+F10. Use the arrow keys to choose an action
+and press Enter. Press Esc to close the menu.
+
+- Select a passage and choose **Copy selection** or **Quote selection**. A quote
+  goes into your draft and keeps your existing text and attachments.
+- On a link, choose **Copy link**. The address appears below the command.
+  You can also copy a web address from plain text, including your draft.
+  For a prepared file, audio or video link, choose **Copy path**.
+- **Copy message** keeps the original markup, just like the **Copy** button.
+  You can also copy just the code block or table cell. **Quote message** adds
+  the entire message to your draft, like the **Reply** button.
+
+In the message field, use the same menu to select all, copy or cut a selection,
+or paste text or an image. Pasted text replaces your selection. With no selection,
+it appears where you clicked, or at the cursor if you opened the menu with the keyboard.
+
+You can expand long blocks of code.
 In narrow windows, table values can appear next to their column labels. Wide tables
 scroll horizontally. The first four images in a reply load automatically.
 Select **Load image** for the others. GrigDesk Qt reserves

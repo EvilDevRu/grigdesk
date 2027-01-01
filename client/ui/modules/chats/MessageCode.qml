@@ -8,6 +8,7 @@ import "../../theme"
 Rectangle {
     id: code
     required property var desk
+    required property string messageSource
     property string searchTerm: ""
     required property var part
     readonly property string source: part.source
@@ -75,7 +76,7 @@ Rectangle {
     }
 
     function highlight() {
-        language = desk.readers.history.highlightCode(snippet.textDocument, tag, light)
+        language = desk.markdown.highlightCode(snippet.textDocument, tag, light)
         if (matching) {
             snippet.updateMatches()
         }
@@ -236,6 +237,8 @@ Rectangle {
                     x: code.diff ? code.pad : numbers.x + numbers.implicitWidth + Skin.space.xl
                     desk: code.desk
                     searchTerm: code.searchTerm
+                    messageSource: code.messageSource
+                    blockLabel: code.desk.labels.chatCodeCopy
                     font.family: Skin.text.mono
                     font.pixelSize: code.size
                     wrapMode: TextEdit.NoWrap

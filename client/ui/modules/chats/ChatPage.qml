@@ -10,6 +10,7 @@ import "../../theme"
 FocusScope {
     id: area
     required property var readers
+    required property Markdown markdown
     required property var browserSession
     required property var profile
     required property var appearance
@@ -48,12 +49,14 @@ FocusScope {
     readonly property alias ready: chatSession.ready
     readonly property alias chatId: chatSession.chatId
     readonly property alias media: room.media
+    readonly property alias textMenu: room.textMenu
     readonly property alias imageViewer: room.imageViewer
     readonly property ChatStepImages stepImages: ChatStepImages {
         desk: area
         pages: transcript
     }
     readonly property var editorDialog: media.dialog.visible ? media.dialog
+        : textMenu.visible ? textMenu
         : browser.menu.prompt.visible ? browser.menu.prompt
         : browser.menu.visible ? browser.menu
         : workspacePicker.visible ? workspacePicker
@@ -183,6 +186,7 @@ FocusScope {
     ChatRequests {
         id: chatRequests
         reader: area.readers.chatRequests
+        markdown: area.markdown
         port: area.port
         active: updates.active && !updates.starting
         onFailed: reason => area.events.problem(reason, false)

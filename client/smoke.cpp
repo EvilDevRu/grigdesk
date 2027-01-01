@@ -1,5 +1,6 @@
 #include "windowTest.h"
 #include "audio/speechPcm.h"
+#include "chat/textFormatter.h"
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
 #include "settingsFixture.h"
@@ -1804,12 +1805,16 @@ private slots:
      */
     void markdown() {
         PageReader reader(0, this);
+        TextFormatter formatter;
         const auto input = "**ok** ![hint](file:///missing) <img src='http://invalid'>";
-        const auto blocks = reader.markdown(input, QVariantMap{});
+        const auto blocks = formatter.messageBlocks(input, QVariantMap{});
         QCOMPARE(blocks.size(), 1);
         const auto html = blocks.first().toMap().value("html").toString();
         QVERIFY(!html.contains("<img", Qt::CaseInsensitive));
         QVERIFY(html.contains("hint"));
+        QCOMPARE(formatter.preview(input), "ok hint <img src='http://invalid'>");
+        const auto document = formatter.documentHtml(input, 15, Qt::blue, 0);
+        QVERIFY(document.contains("hint") && !document.contains("<img", Qt::CaseInsensitive));
         QVERIFY(!reader.openWebLink("https://example.test/"));
 
         PageReader local(1, this);

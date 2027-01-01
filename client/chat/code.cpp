@@ -1,4 +1,4 @@
-#include "../bridge.h"
+#include "textFormatter.h"
 #include "../editor/highlight.h"
 
 #include <QRegularExpression>
@@ -11,7 +11,7 @@
  * Подключаем тот же подсветчик, что и в редакторе. Из языка выводим только
  * расширение фиктивного имени, сам блок остаётся обычным выделяемым текстом.
  */
-QString PageReader::highlightCode(QQuickTextDocument *item, const QString &language, bool light) {
+QString TextFormatter::highlightCode(QQuickTextDocument *item, const QString &language, bool light) const {
     if (!item || !item->textDocument()) {
         return language;
     }
@@ -53,8 +53,8 @@ QString PageReader::highlightCode(QQuickTextDocument *item, const QString &langu
  * Ищем в видимом тексте, чтобы разметка ссылок и форматирование Markdown
  * не попадали в диапазон. Сохраняем раскраску кода и выделение пользователя.
  */
-void PageReader::highlightMatches(QQuickTextDocument *item, const QString &needle,
-                                  const QColor &background, const QColor &foreground) {
+void TextFormatter::highlightMatches(QQuickTextDocument *item, const QString &needle,
+                                     const QColor &background, const QColor &foreground) const {
     auto *document = item ? item->textDocument() : nullptr;
     if (!document) {
         return;
@@ -94,7 +94,7 @@ void PageReader::highlightMatches(QQuickTextDocument *item, const QString &needl
  * Однострочная подпись списка поддерживает сокращение с многоточием.
  * Экранируем и обычный текст, и совпадения перед передачей в StyledText.
  */
-QString PageReader::markedCaption(const QString &source, const QString &needle, const QColor &ink) {
+QString TextFormatter::markedCaption(const QString &source, const QString &needle, const QColor &ink) const {
     if (needle.isEmpty()) {
         return {};
     }

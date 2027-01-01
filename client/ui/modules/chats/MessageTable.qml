@@ -8,6 +8,7 @@ import "../../theme"
 Rectangle {
     id: grid
     required property var desk
+    required property string messageSource
     property string searchTerm: ""
     required property var part
     readonly property int size: desk.appearance.size
@@ -122,6 +123,8 @@ Rectangle {
                                 MessageText {
                                     id: label
                                     desk: grid.desk
+                                    messageSource: grid.messageSource
+                                    blockLabel: grid.desk.labels.chatCopyCell
                                     selectByMouse: false
                                     searchTerm: grid.searchTerm
                                     width: Math.max(0, cell.labelWidth - grid.pad)
@@ -136,6 +139,8 @@ Rectangle {
                                 MessageText {
                                     id: valueText
                                     objectName: "messageTableCell"
+                                    messageSource: grid.messageSource
+                                    blockLabel: grid.desk.labels.chatCopyCell
                                     x: grid.pad + cell.labelWidth
                                     width: Math.max(0, parent.width - x - grid.pad)
                                     anchors.verticalCenter: parent.verticalCenter

@@ -133,7 +133,7 @@ list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.j
 add_library(client_bridge STATIC
     audio/microphone.h
     bridge.cpp bridge.h film.cpp vault.cpp notifications.cpp feedReader.cpp feedReader.h
-    chat/markdown.cpp chat/code.cpp chat/images.cpp chat/images.h
+    chat/textFormatter.h chat/markdown.cpp chat/code.cpp chat/images.cpp chat/images.h
     video/recordings.cpp video/recordings.h
     ${terminal_sources}
     editor/doubleShift.h

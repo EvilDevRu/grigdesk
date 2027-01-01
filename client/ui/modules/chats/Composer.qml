@@ -30,7 +30,7 @@ Rectangle {
         : desk.session.checkingNote ? labels.chatNoteChecking : commands.blocked
     readonly property string chatId: desk.chatId
     readonly property var draft: desk.drafts.get(chatId)
-    readonly property var draftImages: draft.files.filter(path => /\.(png|jpe?g|gif|webp)$/i.test(path))
+    readonly property var draftImages: draft.files.filter(Format.isChatImage)
     property int previewIndex: -1
     property var pasteTarget: null
     readonly property bool posting: desk.session.posting
@@ -237,7 +237,7 @@ Rectangle {
                 id: chip
                 required property string modelData
                 required property int index
-                readonly property bool picture: /\.(png|jpe?g|gif|webp)$/i.test(modelData)
+                readonly property bool picture: Format.isChatImage(modelData)
                 width: Math.min(implicitWidth, ListView.view.width)
                 spacing: Skin.space.xs
                 DeskButton {
@@ -320,10 +320,15 @@ Rectangle {
                 }
                 Keys.onReturnPressed: event => composer.submitKey(event)
                 Keys.onEnterPressed: event => composer.submitKey(event)
+                TextMenuTrigger {
+                    id: textActions
+                    menu: composer.desk.textMenu
+                    draft: true
+                }
                 // Поле само принимает ShortcutOverride стандартных клавиш, поэтому
                 // вставка разбирается здесь: изображение уходит в черновик, текст — в поле.
                 Keys.onPressed: event => {
-                    if (commands.handle(event)) {
+                    if (textActions.handle(event) || commands.handle(event)) {
                         event.accepted = true
                     } else if (event.matches(StandardKey.Paste) && !composer.posting) {
                         event.accepted = true

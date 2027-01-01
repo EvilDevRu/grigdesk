@@ -1,6 +1,7 @@
 #include "bridge.h"
 #include "audio/microphone.h"
 #include "chat/images.h"
+#include "chat/textFormatter.h"
 #include "feedReader.h"
 #include "video/recordings.h"
 #ifdef QT_MULTIMEDIA_LIB
@@ -507,6 +508,8 @@ const QVariantMap &clientCatalogs() {
  * Проверка QML не должна создавать читателей или открывать профиль.
  */
 void registerClientTypes() {
+    static const int formatter = qmlRegisterType<TextFormatter>("GrigDesk.Text", 1, 0, "TextFormatter");
+    Q_UNUSED(formatter)
     static const int terminal = qmlRegisterType<TerminalView>("GrigDesk.Terminal", 1, 0, "TerminalView");
     Q_UNUSED(terminal)
     static const auto sourceType = qmlRegisterType<SourceDocument>("GrigDesk.Editor", 1, 0,

@@ -765,20 +765,16 @@ Column {
                             flickableDirection: Flickable.VerticalFlick
                             boundsBehavior: Flickable.StopAtBounds
                             ScrollBar.vertical: ScrollBar {}
-                            TextEdit {
+                            MessageText {
                                 id: preview
                                 objectName: "chatResultPreview-" + results.rowIndex + "-" + card.index
+                                desk: results.desk
+                                blockLabel: results.labels.chatResultCopyContent
                                 width: flick.width - Skin.space.md
                                 text: card.content
-                                readOnly: true
-                                selectByMouse: true
-                                wrapMode: TextEdit.Wrap
-                                textFormat: TextEdit.PlainText
                                 color: Skin.colors.soft
                                 font.family: Skin.text.mono
                                 font.pixelSize: Skin.text.caption
-                                selectionColor: Skin.colors.accent
-                                selectedTextColor: Skin.colors.accentInk
                             }
                         }
                     }

@@ -7,6 +7,7 @@ QtObject {
     id: requests
 
     required property var reader
+    required property var markdown
     required property int port
     required property bool active
     readonly property NotificationQueue queue: NotificationQueue {

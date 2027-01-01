@@ -176,6 +176,7 @@ Item {
                     Layout.minimumWidth: 0
                     desk: row.desk
                     searchTerm: row.bodySearch
+                    messageSource: row.text
                     text: row.text || (row.fileCount ? "" : row.labels.empty)
                     visible: !!text
                 }

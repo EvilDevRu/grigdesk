@@ -215,4 +215,21 @@ TestCase {
         compare(Format.date(stamp), "31.12.2025")
         compare(Format.tooltip("<b>A&B"), "&lt;b>A&amp;B")
     }
+
+    /**
+     * В черновике адрес сохраняет экранирование и парные скобки. Схемы
+     * внутренних файлов, напротив, снимаются вместе с одним уровнем кодировки.
+     */
+    function test_chatLinks() {
+        const url = "https://example.org/doc_(v2)?query=%2F&tag[]=a#more"
+        const other = "http://[::1]:8080/"
+        const text = "См. [документ](" + url + ") и «" + other + "»."
+        compare(Format.webLinkAt(text, text.indexOf("doc")), url)
+        compare(Format.webLinkAt(text, text.indexOf(") и")), "")
+        compare(Format.webLinkAt(text, text.indexOf("8080")), other)
+        compare(Format.webLinkAt(text, text.length - 1), "")
+        compare(Format.chatFilePath("grigdesk-media:save:%2Fa%20b%2520.mp3"), "/a b%20.mp3")
+        compare(Format.chatFilePath("grigdesk-result:bad%"), "")
+        compare(Format.chatFilePath(url), "")
+    }
 }

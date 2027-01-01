@@ -61,7 +61,7 @@ FieldSurface {
     }
 
     function highlight() {
-        desk.readers.history.highlightCode(code.textDocument, "sh", light)
+        desk.markdown.highlightCode(code.textDocument, "sh", light)
     }
 
     Component.onCompleted: highlight()
