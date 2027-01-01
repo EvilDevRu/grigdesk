@@ -283,6 +283,7 @@ Item {
             compare(list.contentHeight, height)
             compare(strip.panel.height, panelHeight)
             compare(button.opacity, 1)
+            compare(button.contentItem.rotation, 0)
             verify(list.visible && summary.expanded)
             channel.received({error: "offline"})
             forecast.received({rows: report})
@@ -314,6 +315,75 @@ Item {
             liveChannel.received({sync: true})
             compare(forecast.calls, 1)
             verify(!feed.forecast.report)
+        }
+
+        /**
+         * Общая блокировка кнопок не должна крутить соседнюю стрелку.
+         * При повторе сразу после успеха галочка уступает место стрелке.
+         */
+        function test_refreshAnimation() {
+            channel.received({rows: {}})
+            open()
+            const content = strip.panel.contentItem
+            const button = findChild(content, "usageRefresh-alpha")
+            const other = findChild(content, "usageRefresh-beta")
+
+            waitForRendering(button)
+            mouseClick(button)
+            compare(strip.desk.usageFeed.checking, "alpha")
+            tryVerify(() => button.contentItem.rotation > 0, Skin.motion.spin)
+            compare(button.rotation, 0)
+            compare(other.contentItem.rotation, 0)
+            verify(!button.enabled && !other.enabled)
+
+            strip.panel.close()
+            tryCompare(strip.panel, "visible", false)
+            compare(button.contentItem.rotation, 0)
+            open()
+            tryVerify(() => button.contentItem.rotation > 0, Skin.motion.spin)
+            compare(channel.sent.length, 2)
+
+            const reading = {
+                state: "ok",
+                measuredAt: Date.now(),
+                lines: [{remaining: 65}]
+            }
+            channel.received({rows: {alpha: reading}})
+            compare(button.contentItem.rotation, 0)
+            compare(button.symbol, "check")
+
+            mouseClick(button)
+            compare(button.symbol, "refresh")
+            tryVerify(() => button.contentItem.rotation > 0, Skin.motion.spin)
+            channel.received({error: "offline"})
+            compare(button.contentItem.rotation, 0)
+            compare(button.symbol, "refresh")
+        }
+
+        /**
+         * При отключённом движении активную проверку по-прежнему выделяет цвет.
+         * Стрелка остаётся в исходном положении до получения ответа.
+         */
+        function test_refreshWithoutMotion() {
+            Skin.appearance = Object.assign({}, Skin.options.defaults, {motion: 0})
+            const reading = {
+                state: "ok",
+                lines: [{remaining: 65}]
+            }
+            channel.received({rows: {alpha: reading}})
+            open()
+            const button = findChild(strip.panel.contentItem, "usageRefresh-alpha")
+
+            waitForRendering(button)
+            compare(button.ink, Skin.colors.muted)
+            mouseClick(button)
+            compare(strip.desk.usageFeed.checking, "alpha")
+            compare(button.ink, Skin.colors.accent)
+            wait(100)
+            compare(button.contentItem.rotation, 0)
+            channel.received({rows: {alpha: reading}})
+            compare(button.ink, Skin.colors.muted)
+            verify(button.enabled)
         }
 
         /**
@@ -399,6 +469,7 @@ Item {
             strip.panel.close()
             tryCompare(strip.panel, "visible", false)
             Skin.zoom = 1
+            Skin.appearance = Skin.options.defaults
         }
 
         /**

@@ -98,8 +98,12 @@ The main app offers usage forecasts based on your rate of consumption.
 With auto refresh enabled, the server checks quotas when the client starts
 and when you switch machines. The panel and settings share the latest snapshot
 for the selected machine. Reopening the panel makes no requests. Existing values
-stay on screen during a check. If a row
-says “Not checked” or you need new data, select ↻ next to that provider.
+stay on screen during a check.
+
+If a row says “Not checked” or you need new data, select ↻ next to that provider.
+Only the arrow in the selected row spins during the check. With animations off,
+the arrow stays still and highlighted. A check mark briefly replaces the arrow
+when a new reading arrives.
 If checks are temporarily paused, the button becomes available at the time
 shown. If the panel fails to load, select Retry to read the saved measurements
 again.

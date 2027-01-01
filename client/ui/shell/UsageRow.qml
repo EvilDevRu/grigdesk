@@ -16,7 +16,7 @@ Item {
     readonly property var record: feed.readings.get(provider.id)
     readonly property var entries: record?.lines || []
     readonly property bool missing: entries.length === 0
-    readonly property bool confirmed: confirmation.running && !stale
+    readonly property bool confirmed: confirmation.running && !stale && !refreshAction.refreshing
     readonly property bool paused: record?.retryAt > feed.now
     readonly property bool stale: feed.expired(record)
     readonly property string status: statusText()
@@ -253,13 +253,26 @@ Item {
         y: ((row.panel.small ? row.head : row.baseHeight) - height) / 2
         visible: row.feed.ready && row.record?.state !== "unsupported"
         enabled: !row.feed.busy && !row.paused
+        refreshing: !!row.feed.checking && row.feed.checking === row.provider.id
         opacity: row.paused ? Skin.sizes.disabled : 1
         description: row.labels.usageRefresh.replace("{provider}", row.provider.name)
         symbol: row.confirmed ? "check" : "refresh"
         iconSize: Skin.sizes.iconSmall
         ink: row.confirmed ? Skin.colors.ok
-            : row.missing || row.stale ? Skin.colors.accent : Skin.colors.muted
+            : refreshing || row.missing || row.stale ? Skin.colors.accent : Skin.colors.muted
         flatStyle: true
+
+        RotationAnimation {
+            target: refreshAction.contentItem
+            property: "rotation"
+            running: refreshAction.visible && refreshAction.refreshing && Skin.motion.spin > 0
+            from: 0
+            to: 360
+            duration: Skin.motion.spin
+            loops: Animation.Infinite
+            onStopped: refreshAction.contentItem.rotation = 0
+        }
+
         onClicked: row.feed.refresh(row.provider.id)
         onVisualFocusChanged: {
             if (visualFocus) {
