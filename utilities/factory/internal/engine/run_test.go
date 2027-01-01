@@ -198,7 +198,7 @@ const route = {
 if (standEnv) route.stand_env = JSON.parse(standEnv);
 const prompts = {};
 if (['read-agent', 'read-agent-terminal', 'read-agent-after-command', 'write-agent',
-  'plan-audit'].includes(transaction)) {
+  'plan-audit', 'plan-audit-check', 'custom-check', 'custom-only', 'diagnosis-check'].includes(transaction)) {
   const plan = structuredClone(base.ROUTE_DEFINITIONS.feature.route.nodes.find((node) => node.id === 'plan'));
   if (transaction === 'write-agent') {
     plan.policy.filesystem = 'workspace-write';
@@ -210,7 +210,36 @@ if (['read-agent', 'read-agent-terminal', 'read-agent-after-command', 'write-age
   route.entry = 'plan';
   route.nodes = [plan, gate];
   route.sequence.main = ['plan', 'gate_accept'];
-  if (transaction === 'plan-audit') {
+  if (transaction === 'diagnosis-check') {
+    plan.id = 'diagnose';
+    plan.runKey = 'DIAGNOSE';
+    plan.policy.timeoutClass = 'diagnostic';
+    plan.policy.profileTests = 'stand-data';
+    route.entry = 'diagnose';
+    route.sequence.main[0] = 'diagnose';
+  }
+  if (transaction === 'custom-check' || transaction === 'custom-only') {
+    const design = structuredClone(plan);
+    design.id = 'design';
+    design.runKey = 'DESIGN';
+    design.policy.timeoutClass = 'diagnostic';
+    design.on.done = {next: 'my_check'};
+    const check = structuredClone(plan);
+    check.id = 'my_check';
+    check.runKey = 'MY_CHECK';
+    check.policy = {
+      filesystem:'state-only', timeoutClass:'standard', browser:'forbid', profileTests:'form-cases',
+    };
+    plan.on.done = {next: 'design'};
+    route.nodes.splice(1, 0, design, check);
+    route.sequence.main.splice(1, 0, 'design', 'my_check');
+    if (transaction === 'custom-only') {
+      route.entry = 'design';
+      route.sequence.main.shift();
+      route.nodes.shift();
+    }
+  }
+  if (transaction === 'plan-audit' || transaction === 'plan-audit-check') {
     const skeptic = structuredClone(plan);
     skeptic.id = 'skeptic';
     skeptic.runKey = 'SKEPTIC';
@@ -219,6 +248,7 @@ if (['read-agent', 'read-agent-terminal', 'read-agent-after-command', 'write-age
     audit.id = 'audit';
     audit.runKey = 'AUDIT';
     audit.policy.browser = 'forbid';
+    if (transaction === 'plan-audit-check') audit.policy.profileTests = 'form-cases';
     plan.on.done = {next: 'skeptic'};
     route.nodes.splice(1, 0, skeptic, audit);
     route.sequence.main.splice(1, 0, 'skeptic', 'audit');

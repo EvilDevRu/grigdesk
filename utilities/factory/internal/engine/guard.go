@@ -24,7 +24,7 @@ func (e execution) workspaceGuard(
 		var err error
 		baseline, err = e.snapshotWorkspace(ctx)
 		if err == nil && e.checks.tree != nil && !bytes.Equal(baseline, e.checks.tree) {
-			return "", fmt.Errorf("workspace guard: после проверки аудита изменилось рабочее дерево")
+			return "", fmt.Errorf("workspace guard: после проверки профиля изменилось рабочее дерево")
 		}
 		return prompt, err
 	}

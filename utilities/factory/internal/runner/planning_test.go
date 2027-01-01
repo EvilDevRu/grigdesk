@@ -30,9 +30,11 @@ func TestPlannedAccess(t *testing.T) {
 		!access.Browser || len(access.BrowserModes) != 0 {
 		t.Fatalf("права резерва: %+v", access)
 	}
-	input.Environment = append(input.Environment, "GRIGDESK_BROWSER_MODES=offline visibility extra")
+	input.Environment = append(input.Environment,
+		"GRIGDESK_BROWSER_MODES=offline visibility grid hover enter upload-csv request-log extra")
 	modes := input.PlannedAccess("allow").BrowserModes
-	if !slices.Equal(modes, []string{"offline", "visibility"}) {
+	want := []string{"offline", "visibility", "grid", "hover", "enter", "upload-csv", "request-log"}
+	if !slices.Equal(modes, want) {
 		t.Fatalf("режимы: %v", modes)
 	}
 	if input.PlannedAccess("forbid").Browser {
@@ -53,12 +55,18 @@ func TestPlannedAccess(t *testing.T) {
 // Наличие транспорта или неизвестной возможности не меняет команды старой сборки.
 func TestBrowserHintModes(t *testing.T) {
 	scope := browserScope{}
-	if strings.Contains(scope.promptHint(), "offline") {
-		t.Fatal("старый помощник не умеет выключать сеть")
+	legacy := scope.promptHint()
+	if strings.Contains(legacy, "offline") || strings.Contains(legacy, "action=requests") {
+		t.Fatal("старый помощник не умеет выключать сеть и вести журнал запросов")
 	}
-	scope.run.Environment = []string{"GRIGDESK_BROWSER_MODES=offline visibility extra"}
+	scope.run.Environment = []string{
+		"GRIGDESK_BROWSER_MODES=offline visibility grid hover enter upload-csv request-log extra",
+	}
 	hint := scope.promptHint()
-	for _, word := range []string{"action=network", "action=visibility", "tabId", "pageEpoch"} {
+	for _, word := range []string{
+		"action=network", "action=visibility", "tabId", "pageEpoch", "action=hover", "action=enter",
+		"action=upload", "columnheader", "action=requests", "start=true", "truncated=true",
+	} {
 		if !strings.Contains(hint, word) || strings.Contains(hint, "extra") {
 			t.Fatalf("подсказка: %s", hint)
 		}

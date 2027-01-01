@@ -19,6 +19,7 @@ export interface RoutePolicy {
   filesystem: string;
   timeoutClass?: string;
   budgetClass?: string;
+  profileTests?: string;
   browser?: string;
 }
 

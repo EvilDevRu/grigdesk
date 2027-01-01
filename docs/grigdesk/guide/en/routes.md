@@ -21,6 +21,18 @@ When assigning checks, consider each stage's permissions. See
 [how the pipeline checks the plan](pipelines.md#check-that-the-plan-can-run)
 and when the profile can rerun tests during an audit.
 
+### Assign tests to a custom stage
+
+Ask in the route chat, for example, “Run the changed-tests suite before MY_CHECK and give
+the agent the results.” You can choose any stage name. Use an isolated workspace and an
+agent with read-only access to the code (`state-only`). Enable [browser](browser.md) access
+separately if the agent needs to interact with a page.
+
+The new sample profile runs matching changed tests with `changed-tests`. Use it when
+test changes are required. An empty selection stops the check. For a custom profile, set
+`policy.profileTests` to a suite name it supports. The [pipeline](pipelines.md) checks
+the assignment at launch. Routes without this setting keep their existing behavior.
+
 ### Create or edit a route
 
 1. Select **New route** or describe a change below the diagram. For example, “Reproduce
@@ -58,6 +70,10 @@ In `editor` mode the agent edits the authoring document with `routes`. In `profi
 mode it edits and checks the profile files, then loads the tested catalog into a draft.
 For example, “Add a project check after TESTS” calls for checking the allowed commands
 and preserving the previous successful transition.
+
+The host check also covers fallback providers. If the report shows `glm:access_mode`,
+check that the environment used for the check specifies your GLM access mode
+(`api` or `coding-plan`). You do not need to share a key with the agent.
 
 To restore an earlier route, ask the agent to restore the previous publication. It reads
 that revision and prepares a draft. Select **Review changes**, check the summary and

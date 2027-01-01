@@ -7,6 +7,71 @@ import (
 	"testing"
 )
 
+// TestDiagnosisPreflight проходит штатный запуск агента с проверкой данных на хосте.
+// Исполнитель получает и доступные возможности, и результат проверки текущего стенда.
+func TestDiagnosisPreflight(t *testing.T) {
+	for _, forged := range []bool{false, true} {
+		f := scoutFixture(t, "result=done")
+		f.catalog = f.publishRoute(t, f.catalog, "Проверка данных", "skip", "diagnosis-check")
+		profile := filepath.Join(f.profile, "profile.sh")
+		raw, err := os.ReadFile(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(t, profile, string(raw)+`
+profile_route_stage_tests() {
+  [[ "$2:$3:$4:$6" == 'command:diagnose:DIAGNOSE:stand-data' ]] || return 92
+  if [[ "$5" == describe ]]; then
+    printf 'stand-data\tПроверка данных\n'
+    return
+  fi
+  [[ "$5" == run && -f "$7" ]] || return 93
+  echo '{"schema":1,"outcome":"done","comment":"fixture-ready","failureOwner":null,"findings":[]}'
+}
+`)
+		if forged {
+			f.write(t, filepath.Join(f.dir, "forge"), "yes")
+		}
+		f.write(t, filepath.Join(f.dir, "codex"), `#!/usr/bin/env bash
+set -euo pipefail
+if [[ ${1:-} == --version ]]; then
+  echo 'codex-cli 0.106.0'
+  exit 0
+fi
+dir=$(dirname -- "$0")
+cat > "$dir/diag.prompt"
+grep -q 'DIAGNOSE/profile-tests' "$dir/diag.prompt"
+grep -q 'artifacts.diagnosis' "$dir/diag.prompt"
+grep -q 'fixture-ready' "$dir/diag.prompt"
+args=(--task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE"
+  --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH")
+doc="$STATE_DIR/t7101.diag.md"
+echo '<!-- grigdesk-check: DIAGNOSE request-log -->' > "$doc"
+if "$FACTORY_STATUS_BIN" stage-result "${args[@]}" done 2>"$dir/error"; then exit 91; fi
+grep -q 'диагноз.*DIAGNOSE.*request-log' "$dir/error"
+if [[ -f "$dir/forge" ]]; then
+  unset FACTORY_PLAN_CHECKS
+else
+  echo '<!-- grigdesk-check: DIAGNOSE profile-tests -->' > "$doc"
+fi
+"$FACTORY_STATUS_BIN" stage-result "${args[@]}" done "Диагноз"
+`)
+		f.expectStart(t, false)
+		if !forged {
+			cursor, err := f.store.ReadStage(testTask, f.attempt(t))
+			if err != nil || cursor.CurrentNode != "gate_accept" || cursor.State != "paused" {
+				t.Fatalf("диагностика не дошла до приёмки: %+v %v", cursor, err)
+			}
+			continue
+		}
+		projection := f.projection(t)
+		comment := projection["DIAGNOSE_COMMENT"]
+		if projection["DIAGNOSE"] != "failed" || !strings.Contains(comment, "request-log") {
+			t.Fatalf("хост не проверил диагноз: %+v", projection)
+		}
+	}
+}
+
 // TestPlanToAudit проходит штатный CLI, план, независимую критику и аудит с подставным провайдером.
 // Повтор разрешён только после успешной сдачи плана и имеет приоритет над ложным done.
 func TestPlanToAudit(t *testing.T) {

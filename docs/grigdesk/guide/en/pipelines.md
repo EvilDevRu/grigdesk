@@ -92,15 +92,25 @@ attempt and retry closing it.
 
 ## Check that the plan can run
 
-During planning and plan review, the agent receives a list of checks available
+During diagnosis, planning and plan review, the agent receives a list of checks available
 at each [route](routes.md) stage. Access to source files alone does not grant network,
 Docker or [browser](browser.md) access. To test a lost connection, assign that check
 to a browser stage that supports offline mode.
 
-The agent marks the required capabilities in the plan. If a stage lacks a marked
-capability, GrigDesk points to the line and asks the agent to choose a suitable
-stage before plan approval. For older plans without markers, check the assignments
-manually.
+The agent marks the required capabilities in the plan or diagnosis. For example,
+observing requests during sign-out requires the [request log](browser.md) at the
+acceptance stage. If a stage lacks a marked capability, GrigDesk points to the line
+before implementation. Review unmarked requirements too. If the profile checks
+test data, look in the stage log for examples that cover each scenario.
+
+For a required suite on a [custom stage](routes.md), the pipeline confirms the suite
+with the project profile before any agent starts. On resume, it checks reachable stages,
+including possible returns. If the check fails, compare the stage and suite in the
+message with the project profile.
+
+Each visit runs the suite again. Check the log for results. If a required suite fails
+or is skipped, a positive agent response cannot close the stage. Scenarios outside the
+suite still require separate evidence.
 
 If the project profile allows server tests during an audit, GrigDesk runs the
 preselected suite each time an isolated task enters the audit stage. The auditor

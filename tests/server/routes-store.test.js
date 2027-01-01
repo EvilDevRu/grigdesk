@@ -871,3 +871,29 @@ test('ROUTES-V2-18: escalation любой route должна ссылаться 
   );
   assert.equal(await store.readCurrent(PROFILE), null);
 });
+
+test('Профильный набор допустим только у агента state-only, с обычным идентификатором', () => {
+  const promptFiles = validatePromptFiles(routePrompts(), { prefix: 'prompts/' });
+  const validate = (doc) => validateRoute(doc, {
+    profile: PROFILE,
+    routeId: 'debug',
+    promptFiles,
+  });
+  const doc = routeDocument();
+  const agent = doc.nodes.find((node) => node.id === 'retro');
+
+  agent.policy.profileTests = 'form-cases';
+  assert.doesNotThrow(() => validate(doc));
+
+  for (const invalid of ['', '../test', 'run arg', 'A', {}, null]) {
+    agent.policy.profileTests = invalid;
+    assert.throws(() => validate(doc), /profileTests/u);
+  }
+
+  for (const id of ['instrument', 'check']) {
+    const other = routeDocument();
+
+    other.nodes.find((node) => node.id === id).policy.profileTests = 'form-cases';
+    assert.throws(() => validate(other), /profileTests/u);
+  }
+});

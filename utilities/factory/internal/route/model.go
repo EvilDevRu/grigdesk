@@ -407,6 +407,10 @@ func validateRunPolicy(node object, label string) error {
 	if err := validatePolicy(policy, label+".policy"); err != nil {
 		return err
 	}
+	if _, exists := policy["profileTests"]; exists &&
+		(node["executor"] != "agent" || node["phase"] == "bootstrap" || policy["filesystem"] != "state-only") {
+		return fmt.Errorf("%s.policy.profileTests: требуется агент state-only основного маршрута", label)
+	}
 	fanout := objectValue(node["fanout"])
 	if err := validateFanout(fanout, label+".fanout"); err != nil {
 		return err
@@ -439,7 +443,7 @@ func validateRunPolicy(node object, label string) error {
 // Классы timeout ограничены списком движка, budget остаётся идентификатором.
 func validatePolicy(policy object, label string) error {
 	required := []string{"filesystem"}
-	optional := []string{"timeoutClass", "budgetClass", "browser"}
+	optional := []string{"timeoutClass", "budgetClass", "browser", "profileTests"}
 	if err := optionalKeys(policy, label, required, optional); err != nil {
 		return err
 	}
@@ -454,9 +458,11 @@ func validatePolicy(policy object, label string) error {
 			return fmt.Errorf("%s.timeoutClass: неизвестный класс", label)
 		}
 	}
-	if budget, exists := policy["budgetClass"]; exists {
-		if _, err := identifier(budget, entityPattern, label+".budgetClass"); err != nil {
-			return err
+	for _, key := range []string{"budgetClass", "profileTests"} {
+		if value, exists := policy[key]; exists {
+			if _, err := identifier(value, entityPattern, label+"."+key); err != nil {
+				return err
+			}
 		}
 	}
 	if browser, exists := policy["browser"]; exists && browser != "forbid" && browser != "allow" {

@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import uuid
 
 sys.dont_write_bytecode = True
 from attempt import bases, digest, named_file, read_context, read_snapshot, save_snapshot
@@ -170,7 +171,7 @@ def build_comparison(command, current, root, base):
         return "inherited" if before == after and previous.returncode == current.returncode else "environment"
 
 
-def verify(project, context, roots, route, node):
+def verify(project, context, roots, route, node, *, tests_only=False):
     """Запускает только объявленные адаптеры и сохраняет проверенный охват.
 
     Все замечания сохраняются, корневой владелец выбирается по раннему ремонтному этапу.
@@ -178,14 +179,19 @@ def verify(project, context, roots, route, node):
     base = bases(context, roots)
     hashes = tree_hashes(roots)
     snapshot, findings = check_tests_snapshot(context, roots, route)
-    previous = read_snapshot(context, "sample-verify.json")
-    if node == "recheck" and previous and previous["hashes"] == hashes and not findings:
-        return previous["verdict"]
+    if not tests_only and node == "recheck":
+        previous = read_snapshot(context, "sample-verify.json")
+        if previous and previous["hashes"] == hashes and not findings:
+            return previous["verdict"]
 
     changed = {repo: changes(root, base[repo]) for repo, root in roots.items()}
     logs = []
     inherited = 0
-    for kind in ["tests", "style", "build"]:
+    kinds = ["tests", "style", "build"]
+    if tests_only:
+        # Не исполняем повторно тесты, расходящиеся с доверенным снимком.
+        kinds = [] if findings else ["tests"]
+    for kind in kinds:
         for index, command in enumerate(project["checks"][kind]):
             repo = command["repo"]
             root = roots[repo]
@@ -196,7 +202,8 @@ def verify(project, context, roots, route, node):
 
             key = f"{kind}:{repo}:{index}"
             try:
-                completed = adapter(command, root, files)
+                selected = [str(inside(root, name)) for name in files] if tests_only else files
+                completed = adapter(command, root, selected)
                 logs.append({
                     "check": key,
                     "files": files,
@@ -229,24 +236,49 @@ def verify(project, context, roots, route, node):
         "failureOwner": owner,
         "findings": [item for source, item in findings[:32]],
     }
+    if tests_only:
+        # Каждый визит оставляет отдельный результат. RECHECK использует только полный VERIFY.
+        report = f"sample-stage-{node}-{uuid.uuid4().hex}.json"
+        if not findings and not logs:
+            verdict["outcome"] = "skipped"
+            verdict["comment"] = "Нет изменённых тестов, подходящих под checks.tests"
+        elif not logs:
+            verdict["comment"] = "Набор не запущен. Причина указана в замечаниях"
+        else:
+            passed = sum(row["returncode"] == 0 for row in logs)
+            covered = sorted({file for row in logs for file in row["files"]})
+            verdict["comment"] = f"Успешных запусков адаптеров {passed} из {len(logs)}. "
+            verdict["comment"] += ", ".join(covered)[:800]
+        verdict["comment"] += f". Отчёт в artifacts/{report}"
+        save_snapshot(context, report, stage=context["stage"], routeHash=context["attempt"]["routeHash"],
+                      hashes=hashes, verdict=verdict, logs=logs)
+        return verdict
+
     save_snapshot(context, "sample-verify.json", hashes=hashes, verdict=verdict, logs=logs,
                   changed={repo: {file: sorted(lines) for file, lines in files.items()}
                            for repo, files in changed.items()})
     return verdict
 
 
-def main(task, route, node, run_key, command, file):
+def main(task, route, node, run_key, command, file, *, tests_only=False):
     """Неизвестный commandId отвергается до исполнения проектных команд.
 
     Штатный stdout содержит ровно один JSON-вердикт, исключения тоже типизированы.
     """
-    if command not in {"verify", "recheck"} or node != command or run_key != command.upper():
+    if not tests_only and (command not in {"verify", "recheck"}
+                           or node != command or run_key != command.upper()):
         return main_error("неизвестный commandId")
 
     try:
         project = load()
         context, roots = read_context(file, task, project)
-        result = verify(project, context, roots, route, node)
+        if tests_only:
+            require(project["workspace"]["mode"] == "isolated", "повтор требует изолированной копии")
+            require(re.fullmatch(r"[a-z][a-z0-9_]{0,40}", node) and node == run_key.lower(),
+                    "неверный узел повтора")
+            require(context["stage"] == {"id": node, "runKey": run_key}
+                    and context["attempt"]["routeId"] == route, "контекст другого узла или маршрута")
+        result = verify(project, context, roots, route, node, tests_only=tests_only)
     except (ValueError, OSError, RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         result = {
             "schema": 1,
@@ -260,4 +292,7 @@ def main(task, route, node, run_key, command, file):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "stage-tests":
+        _, _, task, route, node, key, file = sys.argv
+        sys.exit(main(task, route, node, key, "changed-tests", file, tests_only=True))
     sys.exit(main(*sys.argv[1:]))

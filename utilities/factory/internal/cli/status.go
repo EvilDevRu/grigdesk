@@ -168,9 +168,9 @@ func statusResultArgs(args []string) (state.StatusSubmission, error) {
 // Непригодный скрипт оставляет обязательную доверенную проверку принимающей стороне.
 func verifyStatusPreflight(id state.RunIdentity, result string, diagnostic io.Writer) int {
 	allowed := os.Getenv("FACTORY_PLAN_CHECKS")
-	if (id.Stage == "PLAN" || id.Stage == "SKEPTIC") && allowed != "" && result != "failed" {
+	if allowed != "" && result != "failed" {
 		dir := firstNonempty(os.Getenv("FACTORY_STATE"), os.Getenv("STATE_DIR"))
-		if err := route.ValidatePlanChecks(dir, id.Task, allowed); err != nil {
+		if err := route.ValidatePlanChecks(dir, id.Task, id.Stage, allowed); err != nil {
 			return statusError(diagnostic, "stage-result", 65, err)
 		}
 	}

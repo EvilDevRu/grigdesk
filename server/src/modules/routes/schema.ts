@@ -349,8 +349,12 @@ function validatePrompt(
   });
 }
 
+/**
+ * У политики закрытый набор прав и идентификаторов. Профиль выбирает команду сам,
+ * поэтому здесь допустимо только имя набора. Применимость проверяется вместе с узлом.
+ */
 function validatePolicy(value: unknown, path: string): void {
-  assertExactKeys(value, ['filesystem'], ['timeoutClass', 'budgetClass', 'browser'], path);
+  assertExactKeys(value, ['filesystem'], ['timeoutClass', 'budgetClass', 'browser', 'profileTests'], path);
   assertEnum(value.filesystem, FILESYSTEM_POLICIES, `${path}.filesystem`);
   if (Object.hasOwn(value, 'timeoutClass')) {
     assertIdentifier(value.timeoutClass, CLASS_ID_RE, `${path}.timeoutClass`);
@@ -358,6 +362,9 @@ function validatePolicy(value: unknown, path: string): void {
   }
   if (Object.hasOwn(value, 'budgetClass')) {
     assertIdentifier(value.budgetClass, CLASS_ID_RE, `${path}.budgetClass`);
+  }
+  if (Object.hasOwn(value, 'profileTests')) {
+    assertIdentifier(value.profileTests, ENTITY_ID_RE, `${path}.profileTests`);
   }
   // Браузер — отдельное разрешение узла, а не следствие файловой политики:
   // state-only узел может законно водить браузер (приёмка), но разведке и
@@ -509,6 +516,16 @@ function validateNode(
 
   if (doc.executor === 'gate') return;
   validatePolicy(doc.policy, `${path}.policy`);
+
+  if (doc.policy?.profileTests !== undefined
+    && (doc.executor !== 'agent' || doc.phase === 'bootstrap' || doc.policy.filesystem !== 'state-only')) {
+    fail(
+      'ROUTES_V2_INVALID_SCHEMA',
+      `${path}.policy.profileTests: требуется агент state-only основного маршрута`,
+      `${path}.policy.profileTests`,
+    );
+  }
+
   validateFanout(doc.fanout, `${path}.fanout`);
   validateRetry(doc.retry, `${path}.retry`);
   if (doc.fanout?.mode === 'parallel' && doc.policy?.filesystem !== 'state-only') {

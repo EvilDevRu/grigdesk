@@ -84,6 +84,21 @@ profile_route_command() {
   python3 -B "$_SAMPLE_PROFILE_DIR/verify.py" "$@"
 }
 
+# Маршрут может запросить только заранее объявленный набор изменённых тестов.
+# Имена программ, файлов и аргументы команд из маршрута не принимаются.
+profile_route_stage_tests() {
+  [[ "${6:-}" == changed-tests ]] || return 78
+  case "${5:-}:$#" in
+    describe:6)
+      printf 'changed-tests\tИзменённые тесты из checks.tests по правилам match\n'
+      ;;
+    run:7)
+      python3 -B "$_SAMPLE_PROFILE_DIR/verify.py" stage-tests "$1" "$2" "$3" "$4" "$7"
+      ;;
+    *) return 78 ;;
+  esac
+}
+
 profile_route_node_evidence_check() {
   python3 -B "$_SAMPLE_PROFILE_DIR/evidence.py" "$@"
 }

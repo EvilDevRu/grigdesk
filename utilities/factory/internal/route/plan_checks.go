@@ -7,18 +7,26 @@ import (
 	"strings"
 )
 
-// ValidatePlanChecks читает только явные пометки в документе задачи.
-// Одинаковая проверка до stage-result и на хосте позволяет исправить план в текущем запуске.
-func ValidatePlanChecks(stateDir, task, allowed string) error {
+// ValidatePlanChecks проверяет только явные пометки в документе своего этапа.
+// CLI и хост выбирают его по ключу запуска, без пути из аргументов исполнителя.
+func ValidatePlanChecks(stateDir, task, stage, allowed string) error {
+	artifact, label := "plan", "план"
+	switch stage {
+	case "PLAN", "SKEPTIC":
+	case "DIAGNOSE":
+		artifact, label = "diagnosis", "диагноз"
+	default:
+		return nil
+	}
 	if !contextTaskID.MatchString(task) || stateDir == "" {
-		return fmt.Errorf("проверка плана: не задана задача или папка состояния")
+		return fmt.Errorf("%s: не задана задача или папка состояния", label)
 	}
 	root, err := os.OpenRoot(stateDir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	name := textValue(contextArtifacts("", task)["plan"])
+	name := textValue(contextArtifacts("", task)[artifact])
 	raw, err := readRegularLimit(root, name, 2<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -43,11 +51,11 @@ func ValidatePlanChecks(stateDir, task, allowed string) error {
 		fields := strings.Fields(value)
 		if !closed || len(fields) != 2 || !runKeyPattern.MatchString(fields[0]) ||
 			!entityPattern.MatchString(fields[1]) {
-			return fmt.Errorf("план, строка %d: формат <!-- grigdesk-check: ЭТАП возможность -->", number)
+			return fmt.Errorf("%s, строка %d: формат <!-- grigdesk-check: ЭТАП возможность -->", label, number)
 		}
 		if !available[fields[0]+"/"+fields[1]] {
-			return fmt.Errorf("план, строка %d: %s не может выполнить %s. Выберите доступный этап проверки",
-				number, fields[0], fields[1])
+			return fmt.Errorf("%s, строка %d: %s не может выполнить %s. Выберите доступный этап проверки",
+				label, number, fields[0], fields[1])
 		}
 	}
 	return nil

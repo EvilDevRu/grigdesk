@@ -209,3 +209,68 @@ test('SAMPLE-VERIFY-05: command stdout passes engine parser and invalid diagnost
     assert.equal(unknown.status, 64);
 
   });
+
+test('Профиль запускает changed-tests на своём этапе без подмены полного VERIFY', async (t) => {
+  const { f, value, workspace, check } = await verification(t);
+  const name = 'profile_route_stage_tests';
+  const base = [TASK, 'small', 'my_check', 'MY_CHECK'];
+  const ctx = { ...value, stage: { id: 'my_check', runKey: 'MY_CHECK' } };
+  const file = await put(f.root, 'my-check.json', JSON.stringify(ctx));
+  const replay = () => JSON.parse(ok(hook(f, name, [...base, 'run', 'changed-tests', file])));
+  const artifacts = path.join(f.env.ROUTE_V2_ATTEMPT_DIR, 'artifacts');
+
+  assert.match(ok(hook(f, name, [...base, 'describe', 'changed-tests'])), /^changed-tests\t/u);
+  assert.notEqual(hook(f, name, [...base, 'describe', 'verify']).status, 0);
+  assert.notEqual(hook(f, name, [...base, 'run', 'other', file]).status, 0);
+  assert.equal(replay().outcome, 'skipped');
+
+  await put(workspace, 'tests/form.test.mjs', 'export const added = true;\n');
+  await put(workspace, 'app.mjs', 'export const answer = 42; // NEW_STYLE\n');
+
+  const full = await check();
+  const result = replay();
+
+  assert.equal(full.outcome, 'failed');
+  assert.equal(result.outcome, 'done');
+  assert.match(result.comment, /tests\/form\.test\.mjs/u);
+
+  const log = result.comment.split('artifacts/')[1];
+  const report = JSON.parse(await readFile(path.join(artifacts, log), 'utf8'));
+
+  assert.deepEqual(report.stage, ctx.stage);
+  assert.equal(report.identity.attemptId, ATTEMPT);
+  assert.deepEqual(report.logs.map((row) => row.files), [['tests/form.test.mjs']]);
+
+  const saved = await readFile(path.join(artifacts, 'sample-verify.json'), 'utf8');
+
+  assert.deepEqual(JSON.parse(saved).verdict, full);
+  await put(f.root, 'adapter.mjs', 'process.exit(1);\n');
+
+  const red = replay();
+
+  assert.equal(red.outcome, 'failed');
+  assert.equal(red.failureOwner, 'build');
+  assert.notEqual(red.comment, result.comment);
+  await put(f.root, 'my-check.json', JSON.stringify(value));
+  assert.equal(replay().failureOwner, 'environment');
+});
+
+test('Профиль отказывает до запуска адаптера при изменении закреплённого теста', async (t) => {
+  const { f, value, workspace } = await verification(t, 'feature');
+  const relative = 'tests/fixed.test.mjs';
+  const ctx = { ...value, stage: { id: 'my_check', runKey: 'MY_CHECK' } };
+  const file = await put(f.root, 'my-check.json', JSON.stringify(ctx));
+
+  await put(workspace, relative, 'export const added = true;\n');
+  ok(await snapshot(f, value, workspace, [relative]));
+  await put(workspace, relative, 'export const added = false;\n');
+  await put(f.root, 'calls.jsonl', '');
+
+  const result = hook(f, 'profile_route_stage_tests',
+    [TASK, 'feature', 'my_check', 'MY_CHECK', 'run', 'changed-tests', file]);
+  const verdict = JSON.parse(ok(result));
+
+  assert.equal(verdict.outcome, 'failed');
+  assert.equal(verdict.failureOwner, 'build');
+  assert.equal(await readFile(path.join(f.root, 'calls.jsonl'), 'utf8'), '');
+});

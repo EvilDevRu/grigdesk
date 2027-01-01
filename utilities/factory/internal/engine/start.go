@@ -41,6 +41,7 @@ type execution struct {
 	runnerReady      map[string]bool
 	runnerSelections map[string]state.StageRunnerSelection
 	checks           agentChecks
+	stageSuites      map[string]hooks.TestSuite
 	scoutEarly       bool
 	scoutWaiting     bool
 	instrumentation  transactionView

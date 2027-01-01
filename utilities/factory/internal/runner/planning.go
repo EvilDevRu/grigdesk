@@ -40,7 +40,8 @@ func (input DispatchRequest) PlannedAccess(browserPolicy string) PlannedAccess {
 	access.Browser = available && len(access.Providers) > 0
 	if access.Browser {
 		for _, mode := range strings.Fields(env["GRIGDESK_BROWSER_MODES"]) {
-			if mode == "offline" || mode == "visibility" {
+			switch mode {
+			case "offline", "visibility", "grid", "hover", "enter", "upload-csv", "request-log":
 				access.BrowserModes = append(access.BrowserModes, mode)
 			}
 		}

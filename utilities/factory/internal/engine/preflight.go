@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"grigdesk.local/tools/utilities/factory/internal/hooks"
 	"grigdesk.local/tools/utilities/factory/internal/route"
 	"grigdesk.local/tools/utilities/factory/internal/runner"
 	"grigdesk.local/tools/utilities/factory/internal/state"
@@ -24,6 +25,13 @@ func (e *execution) admitRunners(ctx context.Context) (int, error) {
 	}
 	if len(stages) == 0 {
 		return 0, nil
+	}
+	if err := e.admitStageTests(ctx, stages); err != nil {
+		if ctx.Err() != nil {
+			return 130, ctx.Err()
+		}
+		writeRouteLog(e.request, err.Error())
+		return 78, err
 	}
 	input, err := e.runnerAdmission(primary)
 	if err != nil {
@@ -46,6 +54,38 @@ func (e *execution) admitRunners(ctx context.Context) (int, error) {
 	}
 	e.runnerConfig, e.runnerReady = input.Config, ready
 	return 0, nil
+}
+
+// admitStageTests проверяет все достижимые назначения до создания попытки и запуска исполнителей.
+// Профиль подтверждает только описание. Контекст стенда выдаётся при зарегистрированном визите.
+func (e *execution) admitStageTests(ctx context.Context, stages []route.AgentStage) error {
+	routeID := e.attempt.RouteID
+	if e.request.Mode == "start" {
+		routeID = e.request.Route
+	}
+
+	e.stageSuites = make(map[string]hooks.TestSuite)
+	for _, stage := range stages {
+		node := e.findNode(stage.Node)
+		policy, _ := node["policy"].(map[string]any)
+		id, _ := policy["profileTests"].(string)
+		if id == "" {
+			continue
+		}
+		if e.workspace.Mode != "isolated" || node["executor"] != "agent" ||
+			policy["filesystem"] != "state-only" || node["runKey"] != stage.Key {
+			return fmt.Errorf("%s: набор %s требует изолированной задачи и агента state-only", stage.Key, id)
+		}
+
+		suite, err := hooks.DescribeStageTests(ctx, e.invoke, hooks.CommandInput{
+			Task: e.request.Task, Route: routeID, Node: stage.Node, RunKey: stage.Key, CommandID: id,
+		})
+		if err != nil {
+			return fmt.Errorf("%s: набор profileTests %s недоступен: %w", stage.Key, id, err)
+		}
+		e.stageSuites[stage.Node] = suite
+	}
+	return nil
 }
 
 // runnerStageSelections принимает сохранённые параметры до проверки доступности.

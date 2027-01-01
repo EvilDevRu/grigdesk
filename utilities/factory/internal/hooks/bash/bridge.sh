@@ -81,6 +81,16 @@ case "$operation" in
     require_hook profile_route_command
     profile_route_command "$@"
     ;;
+  stage-tests-describe)
+    [[ $# -eq 5 ]] || exit 78
+    require_hook profile_route_stage_tests
+    profile_route_stage_tests "$1" "$2" "$3" "$4" describe "$5"
+    ;;
+  stage-tests-run)
+    [[ $# -eq 6 ]] || exit 78
+    require_hook profile_route_stage_tests
+    profile_route_stage_tests "$1" "$2" "$3" "$4" run "$5" "$6"
+    ;;
   audit-describe)
     [[ $# -eq 2 ]] || exit 78
     if declare -F profile_route_audit_tests >/dev/null; then

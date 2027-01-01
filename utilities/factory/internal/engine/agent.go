@@ -50,7 +50,7 @@ func (e execution) runAgent(
 	if e.checks.suite.ID != "" {
 		// Только зарегистрированный визит вправе запустить проверку на стенде.
 		// В частности, прежний незакрытый визит не должен породить новый вызов профиля.
-		if rc, err := e.runAuditTests(ctx, cursor, e.checks.suite); err != nil {
+		if rc, err := e.runStageTests(ctx, cursor, key); err != nil {
 			if rc == 75 {
 				return cursor, rc, errors.Join(err, e.markHumanHold(visit))
 			}
@@ -128,7 +128,7 @@ func (e execution) runAgent(
 func (e execution) checkAgentEvidence(
 	ctx context.Context, cursor state.StageSnapshot, key string, result *runner.DispatchResult,
 ) (string, int, error) {
-	if err := e.checks.applyAudit(result); err != nil {
+	if err := e.checks.applyTests(result); err != nil {
 		return "", 78, err
 	}
 	outcome := result.Terminal.Result
@@ -136,7 +136,8 @@ func (e execution) checkAgentEvidence(
 		return "", 0, nil
 	}
 	if e.checks.allowed != "" {
-		if err := route.ValidatePlanChecks(e.request.Store.StateDir, e.attempt.Task, e.checks.allowed); err != nil {
+		dir := e.request.Store.StateDir
+		if err := route.ValidatePlanChecks(dir, e.attempt.Task, key, e.checks.allowed); err != nil {
 			return rejectAgentEvidence(result, err.Error())
 		}
 	}

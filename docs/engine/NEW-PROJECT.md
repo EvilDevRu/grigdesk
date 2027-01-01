@@ -175,6 +175,24 @@ profile.sh их дубликатов нет. Каждый исполняемый
 - допустимые outcomes и переходы;
 - required context и project-specific prompt-файл.
 
+Чтобы агент на своём этапе получил свежий независимый результат, в режиме `isolated`
+назначь набор через `policy.profileTests`. У этапа `my_check` с ключом `MY_CHECK`
+может быть такая политика.
+
+```json
+{
+  "filesystem": "state-only",
+  "timeoutClass": "standard",
+  "profileTests": "changed-tests"
+}
+```
+
+В [образце](../grigdesk/pipeline/profile-sample-checks.md) этот набор использует
+`checks.tests`. У своего профиля сначала опиши набор в
+[`profile_route_stage_tests`](PROFILE-CONTRACT.md#тесты-профиля-на-агентском-этапе).
+Назначай обязательный набор только тогда, когда для задачи ожидаются подходящие тесты.
+Для управления браузером отдельно укажи `policy.browser` со значением `allow`.
+
 Для debug заранее объявляется instrumentation scope. Чисто машинные проверки syntax/hash/lint
 лучше оформлять `executor=command` через allowlisted profile hook, а не тратить на них LLM-узел.
 Узлы metrics и browser должны останавливать маршрут у человека, если обязательное доказательство

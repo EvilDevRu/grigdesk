@@ -472,11 +472,15 @@ function promptAt(value: unknown, path: string): void {
   });
 }
 
+/**
+ * Редактор передаёт только объявленные поля политики этапа.
+ * Допустимость имени набора и его совместимость с агентом отдельно проверяет издатель.
+ */
 function policyAt(value: unknown, path: string): void {
   const policy = recordAt(
     value,
     ['filesystem'],
-    ['timeoutClass', 'budgetClass', 'browser'],
+    ['timeoutClass', 'budgetClass', 'browser', 'profileTests'],
     path,
   );
   enumAt(
@@ -484,7 +488,8 @@ function policyAt(value: unknown, path: string): void {
     ['state-only', 'workspace-write', 'transactional-write'],
     `${path}.filesystem`,
   );
-  for (const key of ['timeoutClass', 'budgetClass']) {
+
+  for (const key of ['timeoutClass', 'budgetClass', 'profileTests']) {
     if (Object.hasOwn(policy, key)) {
       stringAt(policy[key], `${path}.${key}`);
     }
