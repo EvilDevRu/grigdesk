@@ -823,6 +823,19 @@ export function runFixture({ onThread, onTurn, onBeforeTurn, effectiveSettings }
         return;
       }
       resumed = message.method === 'thread/resume';
+
+      if (resumed && scenario === 'oversize-resume') {
+        // Перевода строки и EOF нет. Сработать должен именно предел накопления.
+        const chunk = Buffer.alloc(64 * 1024, 0x61);
+        let written = 0;
+
+        while (written <= 32 * 1024 * 1024) {
+          written += writeSync(1, chunk);
+        }
+
+        return;
+      }
+
       // Настоящий app-server на resume по неизвестному id отвечает JSON-RPC ошибкой и
       // ПРОДОЛЖАЕТ жить: процесс не завершается, handshake остаётся незакрытым.
       if (scenario === 'resume-missing') {

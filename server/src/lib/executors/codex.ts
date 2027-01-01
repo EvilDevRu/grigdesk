@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { readCodexLines } from './_codexLines.ts';
 import { npmLatest } from './_npmLatest.ts';
 import type { ProviderInstallationContext } from './index.ts';
 import { npmInstallCommand } from '../providerInstall/commands.ts';
@@ -284,6 +284,7 @@ interface CodexLog {
 interface CodexTurn {
   message: unknown;
   stepSink: StepSink;
+  previewNotice?: boolean;
   normalizeStep: (value: unknown) => ChatStep[];
   toolImages: ReturnType<typeof createCodexToolImages>;
   onProgress?: (tokens: number, info?: Record<string, unknown>) => void;
@@ -1016,7 +1017,6 @@ export function codexAppServerRequest(bin: string, { method, params }: {
     let settled = false;
     let stderr = '';
     let requestSent = false;
-    const lines = createInterface({ input: child.stdout as NodeJS.ReadableStream });
     const timer = setTimeout(() => {
       finish({ error: { message: 'Codex app-server не ответил за отведённое время' } });
     }, timeoutMs);
@@ -1052,7 +1052,8 @@ export function codexAppServerRequest(bin: string, { method, params }: {
         });
       }
     });
-    lines.on('line', (line: string) => {
+
+    const lines = readCodexLines(child.stdout!, (line) => {
       let message: CodexRpcMessage;
       try { message = JSON.parse(line); } catch { return; }
       if (message.id === 1 && !requestSent) {
@@ -1066,6 +1067,8 @@ export function codexAppServerRequest(bin: string, { method, params }: {
       } else if (message.id === 2) {
         finish(message.error ? { error: message.error } : { result: message.result });
       }
+    }, (error) => {
+      finish({ error: { message: error.message } });
     });
 
     send({
@@ -1547,7 +1550,6 @@ export function openCodexSession({
     env,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const lines = createInterface({ input: child.stdout as NodeJS.ReadableStream });
 
   function send(payload: unknown) {
     if (exited || child.stdin?.destroyed) throw new Error('Codex app-server stdin уже закрыт');
@@ -2211,7 +2213,11 @@ export function openCodexSession({
     return true;
   }
 
-  function consumeAppNotification(event: CodexRpcMessage) {
+  /**
+   * Обычное и сокращённое уведомления проходят одну проверку владельца.
+   * Большой результат субагента не должен оставлять заметку в родительской ленте.
+   */
+  function consumeAppNotification(event: CodexRpcMessage, previewBytes = 0) {
     const method = String(event.method || '');
     const params = (event.params && typeof event.params === 'object'
       ? event.params
@@ -2267,6 +2273,17 @@ export function openCodexSession({
       // Событие вне хода: у Codex это служебные уведомления открытой сессии.
       // Ходов «сам заговорил» он не выдаёт (session.unsolicited = false).
       return;
+    }
+
+    // У одной правки могут быть started, completed и копия в снимке.
+    // Сообщаем о пропуске один раз и только владельцу события.
+    if (previewBytes && method !== 'turn/diff/updated' && !current.previewNotice) {
+      current.previewNotice = true;
+      log?.warn?.({ method, bytes: previewBytes }, 'чат: сокращено крупное уведомление Codex');
+      current.stepSink.emit({
+        k: 'note',
+        text: translate('core.chatCodexPreviewOmitted'),
+      });
     }
 
     const normalized = current.normalizeStep(event);
@@ -2646,13 +2663,18 @@ export function openCodexSession({
     }
   }
 
-  lines.on('line', (line: string) => {
+  const lines = readCodexLines(child.stdout!, (line) => {
     const text = String(line || '').trim();
     if (!text.startsWith('{')) return;
     let event: CodexRpcMessage;
     try { event = JSON.parse(text); } catch { return; }
     consumeMessage(event);
-  });
+  }, (error) => {
+    exitReason = error.message;
+    rejectPending(error);
+    finishTurnError(turn, error);
+    void closeSession(true);
+  }, consumeAppNotification);
 
   child.stderr?.on('data', (chunk: Buffer) => { stderrTail = rememberTail(stderrTail, chunk); });
   child.stdin?.on('error', (error: Error) => { finishTurnError(turn, error); });
@@ -2710,6 +2732,8 @@ export function openCodexSession({
         experimentalApi: true,
         requestAttestation: false,
         mcpServerOpenaiFormElicitation: true,
+        // Лента получает правки из fileChange. Повторный diff всего хода ей не нужен.
+        optOutNotificationMethods: ['turn/diff/updated'],
       },
     });
     send({ method: 'initialized' });
@@ -2768,7 +2792,11 @@ export function openCodexSession({
       },
     };
     const opened = (threadId
-      ? await request('thread/resume', { threadId, ...common })
+      ? await request('thread/resume', {
+        threadId,
+        ...common,
+        excludeTurns: true,
+      })
       : await request('thread/start', {
         ...common,
         serviceName: 'grigdesk',
@@ -2937,6 +2965,7 @@ export function openCodexSession({
         if (newMode && turnsStarted > 0) {
           assertEffectiveProfile(await request('thread/resume', {
             threadId,
+            excludeTurns: true,
             cwd,
             approvalPolicy,
             approvalsReviewer,

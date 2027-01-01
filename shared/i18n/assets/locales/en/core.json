@@ -2241,6 +2241,8 @@
   "chatUsilieRassuzhdeniyaModel": "Reasoning effort: {model}",
   "chatUsilieRassuzhdeniyaPoUmolchaniyu": "Reasoning effort: executor default",
   "chatCodexPersistentEffortHint": "Extended work on one request. The agent tests hypotheses and refines the result over several iterations.",
+  "chatCodexPreviewOmitted": "GrigDesk omitted oversized previews from the Codex activity log.",
+  "chatCodexLineTooLarge": "A Codex line exceeds {limit} MiB. GrigDesk could not safely shorten the message.",
   "chatOpisanieEtogoUrovnyaPoka": "A description of this level is not available yet.",
   "chatNetSvyaziSServerom": "No connection to the server — retrying send…",
   "chatNeDostavlenoServerNe": "Not delivered: the server did not acknowledge",

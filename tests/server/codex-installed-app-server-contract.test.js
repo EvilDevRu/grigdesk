@@ -192,6 +192,8 @@ test('установленный Codex сохраняет необходимый
     'InitializeCapabilities');
   assertField(initializeCapabilities, 'requestAttestation', 'boolean', version,
     'InitializeCapabilities');
+  assertSchemaPattern(initializeCapabilities, /\boptOutNotificationMethods\??\s*:\s*Array<string>/u,
+    'optOutNotificationMethods', version, 'InitializeCapabilities');
 
   for (const [source, name] of [
     [threadStartParams, 'ThreadStartParams'],
@@ -347,6 +349,21 @@ test('установленный Codex сохраняет необходимый
   assertField(threadItem, 'changes', 'Array<FileUpdateChange>', version, 'ThreadItem.fileChange');
 });
 
+/**
+ * После первого ответа CLI ещё может создавать снимок оболочки в тестовом home.
+ * Уборка каталога начинается только после закрытия процесса и его потоков.
+ */
+function probeResult(child, lines, resolve) {
+  const closed = new Promise((done) => child.once('close', done));
+
+  return async (value) => {
+    lines.close();
+    child.kill();
+    await closed;
+    resolve(value);
+  };
+}
+
 // `runtimeWorkspaceRoots` — experimental-поле: generate-ts его не печатает, поэтому
 // схемный сторож выше его не увидит. Проверяем живым handshake, без model call:
 // тред эфемерный, turn не запускается, аккаунт не нужен.
@@ -360,14 +377,13 @@ function startThread({ capabilities, params, codexHome }) {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const lines = createInterface({ input: child.stdout });
+    const stop = probeResult(child, lines, resolve);
     let stderr = '';
     const timer = setTimeout(() => finish({ timeout: true }), 25_000);
 
     function finish(value) {
       clearTimeout(timer);
-      try { lines.close(); } catch { /* уже закрыт */ }
-      try { child.kill(); } catch { /* уже завершён */ }
-      resolve(value);
+      void stop(value);
     }
 
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -412,14 +428,13 @@ function installedHooksList({ codexHome }) {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const lines = createInterface({ input: child.stdout });
+    const stop = probeResult(child, lines, resolve);
     let stderr = '';
     const timer = setTimeout(() => finish({ timeout: true, stderr }), 25_000);
 
     function finish(value) {
       clearTimeout(timer);
-      try { lines.close(); } catch { /* уже закрыт */ }
-      try { child.kill(); } catch { /* уже завершён */ }
-      resolve(value);
+      void stop(value);
     }
 
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -494,7 +509,11 @@ test('установленный Codex принимает on-request/auto_review
   t.after(() => fs.rm(codexHome, { recursive: true, force: true }));
 
   const response = await startThread({
-    capabilities: { experimentalApi: true, requestAttestation: false },
+    capabilities: {
+      experimentalApi: true,
+      requestAttestation: false,
+      optOutNotificationMethods: ['turn/diff/updated'],
+    },
     codexHome,
     params: {
       cwd: codexHome,

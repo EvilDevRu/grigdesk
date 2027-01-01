@@ -22,6 +22,15 @@ a new message, check which actions the agent has already completed. Context depe
 access to the original executor session. Test it in a separate conversation by asking the
 agent to recall a detail shared before the update without repeating the detail.
 
+When working with large files, GrigDesk may omit previews of changes or tool output.
+The activity log shows a notice and the turn continues. Check the action's result in
+the log. You do not need to repeat an action just because its preview was omitted.
+
+If a turn stops with a 32 MiB Codex line error, GrigDesk could not safely shorten
+one message. Other chats keep running. Check which actions already completed, then
+ask the agent to resume from that point. If you need a large result, ask the agent
+to save it to a file. You can keep your chat history.
+
 If a turn stops because the server could not save the history, check the free disk
 space on the server. Reopen the conversation and compare the saved actions with
 the results in the working folder. The server tries to save the most recent steps

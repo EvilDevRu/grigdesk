@@ -206,6 +206,7 @@ test('Codex run использует app-server и не теряет rich events
       experimentalApi: true,
       requestAttestation: false,
       mcpServerOpenaiFormElicitation: true,
+      optOutNotificationMethods: ['turn/diff/updated'],
     });
   }
 
@@ -220,6 +221,8 @@ test('Codex run использует app-server и не теряет rich events
 
   const resume = client.find((message) => message.method === 'thread/resume');
   assert.equal(resume.params.threadId, first.sessionId);
+  assert.equal(resume.params.excludeTurns, true);
+  assert.equal(Object.hasOwn(start.params, 'excludeTurns'), false);
   assert.equal(resume.params.cwd, f.dir);
   assert.equal(resume.params.sandbox, 'workspace-write');
   assert.equal(resume.params.approvalPolicy, 'on-request');
@@ -774,6 +777,145 @@ test('Codex сообщает id thread до первого шага хода', a
   // Перезапуск сервера посреди хода не должен оставить чат без id для thread/resume:
   // id уходит вызывающему сразу после handshake, до первого шага ленты.
   assert.deepEqual(seen, [{ id: result.sessionId, stepsBefore: 0 }]);
+});
+
+test('Codex сохраняет ход, статус правки и ответ после больших событий', {
+  timeout: 15_000,
+}, async (t) => {
+  const f = await fixture(t);
+  const source = await readFile(f.bin, 'utf8');
+  const warnings = [];
+
+  // CLI передаёт всё содержимое удаляемого файла перед threadId и turnId.
+  // Большие строки пишем по частям прямо в pipe, без копии в trace.jsonl.
+  await writeFile(f.bin, source.replace('if (isMain) runFixture();', `
+let count = 0;
+const block = Buffer.alloc(64 * 1024, 0x61);
+
+// Поток не хранит вторую копию большого события.
+// Цикл учитывает неполную запись блока в pipe.
+function large(event) {
+  const [before, after] = JSON.stringify(event).split('LARGE');
+
+  writeSync(1, before);
+
+  for (let index = 0; index < 512; index += 1) {
+    let offset = 0;
+
+    while (offset < block.length) {
+      offset += writeSync(1, block, offset);
+    }
+  }
+
+  writeSync(1, after + '\\n');
+}
+
+if (isMain) runFixture({
+  onTurn({ send, activeTurn, threadId }) {
+    count += 1;
+
+    const turnId = activeTurn.id;
+    const changes = [{
+      path: 'example.txt',
+      kind: { type: 'delete' },
+      diff: 'LARGE',
+    }];
+    const item = {
+      type: 'fileChange',
+      id: 'edit',
+      changes,
+      status: 'inProgress',
+    };
+    const reply = {
+      type: 'agentMessage',
+      id: 'reply-' + count,
+      text: 'Итог ' + count,
+      phase: 'final_answer',
+    };
+    const turn = {
+      ...activeTurn,
+      status: 'completed',
+      items: [reply],
+    };
+
+    if (count === 1) {
+      large({ method: 'item/started', params: { item, threadId, turnId } });
+      item.status = 'failed';
+      large({ method: 'item/completed', params: { item, threadId, turnId } });
+      turn.items.unshift(item);
+      large({ method: 'turn/completed', params: { threadId, turn } });
+    } else if (count === 2) {
+      large({ method: 'item/completed', params: { item, threadId: 'other', turnId } });
+      large({ method: 'turn/diff/updated', params: { diff: 'LARGE', threadId, turnId } });
+      send({ method: 'turn/completed', params: { threadId, turn } });
+    } else {
+      turn.items.unshift(item);
+      turn.status = 'failed';
+      turn.error = { message: 'Ход завершился ошибкой после правки' };
+      large({ method: 'turn/completed', params: { threadId, turn } });
+    }
+  },
+});`));
+
+  const session = codex.session.open(runOptions(f, {
+    log: { warn: (fields) => warnings.push(fields) },
+  }));
+
+  t.after(() => session.close());
+
+  const first = await session.send({ message: 'Первый ход' });
+  const edit = first.steps.find((step) => step.k === 'tool' && step.id === 'edit');
+  const result = first.steps.find((step) => step.k === 'res' && step.id === 'edit');
+
+  assert.equal(first.reply, 'Итог 1');
+  assert.deepEqual(edit?.files, ['example.txt']);
+  assert.equal(edit?.changes[0].kind, 'delete');
+  assert.equal(result?.ok, false);
+  assert.equal(first.steps.filter((step) => step.k === 'note' && /превью/iu.test(step.text)).length, 1);
+  assert.ok(JSON.stringify(first.steps).length < 10_000);
+  assert.equal(warnings.length, 1);
+  assert.deepEqual(Object.keys(warnings[0]).sort(), ['bytes', 'method']);
+  assert.ok(warnings[0].bytes > 32 * 1024 * 1024);
+  assert.equal(warnings[0].method, 'item/started');
+  assert.equal(session.alive, true);
+  assert.equal(session.busy, false);
+
+  const second = await session.send({ message: 'Второй ход' });
+
+  assert.equal(second.reply, 'Итог 2');
+  assert.equal(second.sessionId, first.sessionId);
+  assert.equal(second.steps.some((step) => step.id === 'edit'), false);
+  assert.equal(second.steps.some((step) => step.k === 'note' && /превью/iu.test(step.text)), false);
+  assert.equal(warnings.length, 1);
+
+  const third = await session.send({ message: 'Третий ход' });
+
+  assert.equal(third.deliveryFailure, true);
+  assert.equal(third.turnFailure.message, 'Ход завершился ошибкой после правки');
+  assert.equal(warnings.length, 2);
+  assert.equal(session.alive, true);
+});
+
+test('длинный ответ resume закрывает только свою сессию Codex', { timeout: 5000 }, async (t) => {
+  const normal = await fixture(t);
+  const broken = await fixture(t, 'oversize-resume');
+  const neighbor = codex.session.open(runOptions(normal));
+  const session = codex.session.open(runOptions(broken, { sessionId: 'test-thread' }));
+
+  t.after(() => neighbor.close());
+  t.after(() => session.close());
+
+  await assert.rejects(session.send({ message: 'Продолжай' }), {
+    code: 'CODEX_LINE_TOO_LARGE',
+    message: /строка Codex превышает 32 МиБ/i,
+  });
+  assert.equal(session.alive, false);
+  assert.equal(session.busy, false);
+
+  const result = await neighbor.send({ message: 'Продолжай' });
+
+  assert.equal(result.reply, 'Готово: изменения сохранены.');
+  assert.equal(neighbor.alive, true);
 });
 
 test('неудачный thread/resume гасит живую сессию, а не оставляет её повторять отказ', async (t) => {

@@ -155,8 +155,10 @@ for (const mode of ['dontAsk']) {
 
     const messages = await f.messages();
     const turns = messages.filter((entry) => entry.method === 'turn/start');
+    const resumes = messages.filter((entry) => entry.method === 'thread/resume');
 
     assert.equal(turns.length, 2);
+    assert.deepEqual(resumes.map((entry) => entry.params.excludeTurns), [true]);
 
     for (const entry of turns) {
       assert.equal(entry.params.approvalPolicy, 'never');

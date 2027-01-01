@@ -44,6 +44,7 @@
 - [Веб-инструменты DeepSeek: поиск и чтение страниц без вопросов во всех режимах](deepseek-web-tools.md)
 - [Допуск GLM: проверка фактического режима потребителя перед установкой](glm-admission-preflight.md)
 - [Длинный resume GLM: собственный предел RPC 32 МиБ и отмена чтения страницы истории](glm-resume-page-limit.md)
+- [Codex возобновляет разговор без выгрузки ходов и пропускает крупные превью при превышении 32 МиБ](codex-resume-size.md)
 - [Согласование ревизии политики GLM в producer и host](glm-producer-policy-sync.md)
 - [Режимы Codex: admission, явный выбор чата, native-вопросы и предел проверки](codex-permission-modes.md)
 - [Асинхронные вопросы Codex: карточка, ответ через steer и отмена вместе с ходом](codex-async-questions.md)
