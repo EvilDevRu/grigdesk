@@ -17,7 +17,8 @@
 [RU](ru/installation.md) и [EN](en/installation.md). Привязка по QR и строке —
 в «Машинах» [RU](ru/connections.md) и [EN](en/connections.md). Поведение виджета
 на главном экране — [RU](ru/pipeline-widget.md) и [EN](en/pipeline-widget.md).
-Запрос доступа к микрофону и отмена диктовки — [RU](ru/speech.md) и [EN](en/speech.md).
+Расположение микрофона в чате, запрос доступа, отмена и расшифровка длинной диктовки
+описаны в [RU](ru/speech.md) и [EN](en/speech.md).
 Точный поиск по номеру задачи на доске и переход из песочниц описаны
 в [задачах](ru/tasks.md), [песочницах](ru/sandboxes.md) и английских редакциях
 [Tasks](en/tasks.md) и [Sandboxes](en/sandboxes.md).

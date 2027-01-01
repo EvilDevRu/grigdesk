@@ -131,7 +131,7 @@ file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEP
 list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg)
 
 add_library(client_bridge STATIC
-    audio/microphone.h
+    audio/microphone.h audio/microphone.cpp audio/speechPcm.h audio/speechRecording.h
     bridge.cpp bridge.h film.cpp vault.cpp notifications.cpp feedReader.cpp feedReader.h
     chat/textFormatter.h chat/markdown.cpp chat/code.cpp chat/images.cpp chat/images.h
     video/recordings.cpp video/recordings.h
@@ -163,7 +163,7 @@ if(WIN32 OR APPLE)
     endif()
 endif()
 if(ANDROID OR WIN32 OR APPLE)
-    target_sources(client_bridge PRIVATE audio/microphone_android.cpp audio/speechPcm.h)
+    target_sources(client_bridge PRIVATE audio/microphone_android.cpp)
 else()
     target_sources(client_bridge PRIVATE audio/microphone_linux.cpp)
     target_link_libraries(client_bridge PRIVATE Qt6::DBus)

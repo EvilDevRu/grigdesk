@@ -76,8 +76,8 @@ func upload(ctx context.Context, port int, value string) (chat.Attachment, strin
 	return saved, ""
 }
 
-// Формат PCM задаётся рекордером окна. Собираем WAV в памяти и передаём его
-// локальному распознавателю. Расшифровка попадает только в черновик.
+// Ограничение относится к одной части записи. Пустая строка означает паузу,
+// её отличаем от отсутствия ответа и даём окну запросить следующую часть.
 func transcribe(ctx context.Context, port int, pcm []byte) Page {
 	if port == 0 || len(pcm) < 3200 || len(pcm) > 2<<20 || len(pcm)%2 != 0 {
 		return Page{Error: "noAudio"}
@@ -132,9 +132,9 @@ func transcribe(ctx context.Context, port int, pcm []byte) Page {
 		return Page{Error: failure}
 	}
 
-	var result struct{ Text string }
-	if failure != "" || json.Unmarshal(raw, &result) != nil || strings.TrimSpace(result.Text) == "" {
+	var result struct{ Text *string }
+	if failure != "" || json.Unmarshal(raw, &result) != nil || result.Text == nil {
 		return Page{Error: "speechUnavailable"}
 	}
-	return Page{Details: result.Text}
+	return Page{Details: strings.TrimSpace(*result.Text)}
 }

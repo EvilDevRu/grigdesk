@@ -13,6 +13,8 @@ QtObject {
     property bool recording: false
     property bool transcribing: false
     property string destination: ""
+    property bool more: false
+    property string transcript: ""
     signal failed(string reason)
 
     /**
@@ -35,7 +37,32 @@ QtObject {
         }
     }
 
-    onChatIdChanged: cancel()
+    /**
+     * Вставляем результат один раз в последнюю редакцию исходного черновика.
+     * При обрыве показываем ошибку и сохраняем уже распознанную часть текста.
+     */
+    function finish(error) {
+        if (more) {
+            microphone.discardParts()
+            more = false
+        }
+        if (transcript) {
+            drafts.append(destination, transcript)
+        }
+        if (error || !transcript) {
+            failed(error || "speechUnavailable")
+        }
+        transcript = ""
+        transcribing = false
+    }
+
+    // Подтверждение создания меняет ключ того же черновика.
+    // Если адрес записи уже перенесён, продолжаем диктовку.
+    onChatIdChanged: {
+        if (chatId !== destination) {
+            cancel()
+        }
+    }
     onActiveChanged: {
         if (!active) {
             cancel()
@@ -44,16 +71,17 @@ QtObject {
 
     property Connections capture: Connections {
         target: voice.microphone
-        function onCaptured(pcm, cancelled) {
+        function onCaptured(pcm, cancelled, hasMore) {
+            voice.transcribing = !cancelled && !!pcm
             voice.recording = false
             if (cancelled) {
                 return
             }
             if (!pcm) {
-                voice.failed("noAudio")
+                voice.finish("noAudio")
                 return
             }
-            voice.transcribing = true
+            voice.more = hasMore
             voice.reader.fetch({
                 module: "chats",
                 kind: "transcribe",
@@ -64,13 +92,32 @@ QtObject {
 
     property Connections recognition: Connections {
         target: voice.reader
+        function onInvalidated() {
+            if (voice.transcribing) {
+                voice.finish("speechUnavailable")
+            }
+        }
+
+        /**
+         * Не ставим весь звук в очередь сразу. Тихую часть без текста пропускаем,
+         * а занятость и адресата сохраняем до ответа на последний запрос.
+         */
         function onReceived(page) {
-            voice.transcribing = false
-            if (page.error) {
-                voice.failed(page.error)
+            if (!voice.transcribing) {
                 return
             }
-            voice.drafts.append(voice.destination, page.details)
+            if (page.error) {
+                voice.finish(page.error)
+                return
+            }
+            if (page.details) {
+                voice.transcript += (voice.transcript ? " " : "") + page.details
+            }
+            if (voice.more) {
+                voice.microphone.nextPart()
+            } else {
+                voice.finish("")
+            }
         }
     }
 }

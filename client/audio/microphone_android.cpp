@@ -27,14 +27,10 @@ static QAudioFormat inputFormat(const QAudioDevice &device) {
 }
 
 /**
- * Ограничиваем и длительность захвата, и размер буфера. При сворачивании
- * окна данные уничтожаются до обращения к серверному распознавателю.
+ * Запись идёт до явной остановки. При сворачивании окна уничтожаем
+ * все накопленные данные до обращения к серверному распознавателю.
  */
 Microphone::Microphone(QObject *parent) : QObject(parent) {
-    limit.setSingleShot(true);
-    connect(&limit, &QTimer::timeout, this, [this]() {
-        stop(false);
-    });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (source && state != Qt::ApplicationActive) {
             stop(true);
@@ -54,6 +50,7 @@ void Microphone::start() {
     if (active) {
         return;
     }
+    discardParts();
     active = true;
 #ifdef Q_OS_WIN
     openInput();
@@ -95,7 +92,7 @@ void Microphone::openInput() {
         return;
     }
 
-    recording = SpeechPcm(format.sampleRate(), format.channelCount());
+    converter = SpeechPcm(format.sampleRate(), format.channelCount());
     source = new QAudioSource(device, format, this);
     stream = source->start();
     if (!stream || source->state() == QtAudio::StoppedState) {
@@ -109,24 +106,22 @@ void Microphone::openInput() {
         }
     });
     connect(stream, &QIODevice::readyRead, this, &Microphone::readInput);
-    limit.start(60000);
 }
 
 /**
- * Даже при задержке интерфейса читаем небольшими блоками и останавливаем
- * микрофон сразу после заполнения минутного буфера.
+ * Даже при задержке интерфейса читаем небольшими блоками. При сбое хранения
+ * не продолжаем писать и не выдаём неполную запись за успешную.
  */
 void Microphone::readInput() {
-    while (stream && stream->bytesAvailable() > 0 && !recording.full()) {
+    while (stream && stream->bytesAvailable() > 0) {
         const auto chunk = stream->read(16384);
         if (chunk.isEmpty()) {
             break;
         }
-        recording.append(chunk);
-    }
-
-    if (recording.full()) {
-        stop(false);
+        if (!audio.append(converter.convert(chunk))) {
+            failed();
+            return;
+        }
     }
 }
 
@@ -136,7 +131,6 @@ void Microphone::readInput() {
  */
 void Microphone::closeInput() {
     active = false;
-    limit.stop();
     if (stream) {
         stream->disconnect(this);
         stream.clear();
@@ -147,12 +141,13 @@ void Microphone::closeInput() {
         source->deleteLater();
         source = nullptr;
     }
-    recording = SpeechPcm();
+    converter = SpeechPcm();
 }
 
 void Microphone::failed() {
     closeInput();
-    emit captured({}, false);
+    discardParts();
+    emit captured({}, false, false);
 }
 
 /**
@@ -165,7 +160,12 @@ void Microphone::stop(bool discard) {
     }
 
     const bool cancelled = discard || !source;
-    const auto pcm = cancelled ? QString() : QString::fromLatin1(recording.data().toBase64());
+    if (!cancelled) {
+        readInput();
+        if (!active) {
+            return;
+        }
+    }
     closeInput();
-    emit captured(pcm, cancelled);
+    finish(cancelled);
 }

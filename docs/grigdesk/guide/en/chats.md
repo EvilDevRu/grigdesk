@@ -107,6 +107,10 @@ message remains the norm.
 Below the message field, select the model name, the effort and speed indicator, or the
 shield. On narrow screens you may see just the icons. Your draft stays in place.
 
+In a connected chat, the [dictation](speech.md) microphone is at the bottom right,
+just left of the send arrow. On a phone, the context ring and the button to stop
+the agent appear above these buttons, to the right of your text.
+
 By default, the message field in GrigDesk Qt grows with the text. An empty field and a single line take
 one line; typing, pasting and wrapping by width expand it up to three lines, and longer text
 scrolls inside the field. The cursor stays visible, deleting lines shrinks the field at once,

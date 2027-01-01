@@ -1,6 +1,6 @@
 #include "windowTest.h"
-#include "audio/speechPcm.h"
 #include "chat/textFormatter.h"
+#include "audio/speechRecording.h"
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
 #include "settingsFixture.h"
@@ -633,34 +633,61 @@ private slots:
 
     /**
      * Дробная частота и разорванные границы чтения не меняют длину диктовки.
-     * Минута даёт ровно 1 920 000 байт, лишние отсчёты не попадут в запрос.
+     * Длинную запись собираем из частей обратно с точностью до отсчёта.
      */
     void speechBuffer() {
         SpeechPcm mono;
         const auto extremes = QByteArray::fromHex("0080ff7f");
-        mono.append(extremes.left(1));
-        QVERIFY(mono.data().isEmpty());
-        mono.append(extremes.mid(1));
-        QCOMPARE(mono.data(), extremes);
+        QVERIFY(mono.convert(extremes.left(1)).isEmpty());
+        QCOMPARE(mono.convert(extremes.mid(1)), extremes);
 
         SpeechPcm stereo(48000, 2);
         const auto frames = QByteArray::fromHex("040002000400020004000200");
-        stereo.append(frames.left(7));
-        stereo.append(frames.mid(7));
-        QCOMPARE(stereo.data(), QByteArray::fromHex("0300"));
+        QVERIFY(stereo.convert(frames.left(7)).isEmpty());
+        QCOMPARE(stereo.convert(frames.mid(7)), QByteArray::fromHex("0300"));
 
         SpeechPcm fractional(44100, 1);
         const auto second = QByteArray::fromHex("0080").repeated(44100);
+        QByteArray converted;
         for (int i = 0; i < second.size(); i += 251) {
-            fractional.append(second.mid(i, 251));
+            converted.append(fractional.convert(second.mid(i, 251)));
         }
-        QCOMPARE(fractional.data(), QByteArray::fromHex("0080").repeated(16000));
+        QCOMPARE(converted, QByteArray::fromHex("0080").repeated(16000));
 
-        for (int i = 0; i <= 60; ++i) {
-            mono.append(QByteArray(32000, 0));
+        SpeechRecording shortClip;
+        QVERIFY(shortClip.append(extremes));
+        QVERIFY(shortClip.rewind());
+        QCOMPARE(shortClip.take(), extremes);
+        QVERIFY(!shortClip.more());
+
+        SpeechRecording recording;
+        QByteArray original;
+        for (int i = 0; i < 145; ++i) {
+            const auto chunk = mono.convert(QByteArray(32000, i == 62 ? 0 : i + 1));
+            original.append(chunk);
+            QVERIFY(recording.append(chunk));
         }
-        QVERIFY(mono.full());
-        QCOMPARE(mono.data().size(), 1920000);
+        QCOMPARE(original.size(), 145 * 32000);
+        QVERIFY(recording.rewind());
+        auto restored = recording.take();
+        QVERIFY(restored.size() > 62 * 32000 && restored.size() < 63 * 32000);
+        while (recording.more()) {
+            const auto part = recording.take();
+            QVERIFY(part.size() >= 3200 && part.size() <= SpeechRecording::partBytes);
+            QCOMPARE(part.size() % 2, 0);
+            restored.append(part);
+        }
+        QCOMPARE(restored, original);
+
+        SpeechRecording tail;
+        const auto boundary = original.first(SpeechRecording::partBytes + 2);
+        QVERIFY(tail.append(boundary));
+        QVERIFY(tail.rewind());
+        const auto first = tail.take();
+        const auto last = tail.take();
+        QVERIFY(last.size() >= 3200);
+        QCOMPARE(first + last, boundary);
+        QVERIFY(!tail.more());
     }
 
     /**

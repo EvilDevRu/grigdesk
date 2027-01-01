@@ -48,7 +48,7 @@ QtObject {
     readonly property int agentStack: 555
     readonly property int panel: 600
     readonly property int form: 385
-    readonly property int voiceTools: 410
+    readonly property int voiceTools: 342
     readonly property int textTools: 328
     readonly property int conversation: 525
     readonly property int responseLabels: 688

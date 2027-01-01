@@ -1,11 +1,10 @@
 #pragma once
 
+#include "speechRecording.h"
+
 #include <QObject>
-#include <QTimer>
 
 #if defined(Q_OS_ANDROID) || defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-#include "speechPcm.h"
-
 #include <QPointer>
 
 class QAudioSource;
@@ -22,12 +21,15 @@ public:
     ~Microphone() override;
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop(bool discard);
+    Q_INVOKABLE void nextPart();
+    Q_INVOKABLE void discardParts();
 
 signals:
-    void captured(const QString &pcm, bool cancelled);
+    void captured(const QString &pcm, bool cancelled, bool more);
 
 private:
-    QTimer limit;
+    void finish(bool discard);
+    SpeechRecording audio;
 
 #if defined(Q_OS_ANDROID) || defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     void openInput();
@@ -37,11 +39,13 @@ private:
 
     QAudioSource *source = nullptr;
     QPointer<QIODevice> stream;
-    SpeechPcm recording;
+    SpeechPcm converter;
     quint64 generation = 0;
     bool active = false;
 #else
+    enum class Stop { None, Submit, Cancel };
     QProcess recorder;
-    bool cancelled = false;
+    Stop requested = Stop::None;
+    bool writeFailed = false;
 #endif
 };

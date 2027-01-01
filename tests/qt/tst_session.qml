@@ -55,11 +55,22 @@ TestCase {
 
     QtObject {
         id: microphoneStub
-        signal captured(string pcm, bool cancelled)
+        property var pending: []
+        signal captured(string pcm, bool cancelled, bool more)
         function start() {
         }
         function stop(cancelled) {
-            captured("pcm", cancelled)
+            if (cancelled) {
+                discardParts()
+            }
+            captured("pcm", cancelled, pending.length > 0)
+        }
+        function nextPart() {
+            const part = pending.shift()
+            captured(part, false, pending.length > 0)
+        }
+        function discardParts() {
+            pending = []
         }
     }
 
@@ -102,6 +113,12 @@ TestCase {
         active: true
         localMode: true
         chatId: session.chatId
+    }
+
+    SignalSpy {
+        id: speechFailures
+        target: voice
+        signalName: "failed"
     }
 
     Chats.ChatForm {
@@ -983,6 +1000,75 @@ TestCase {
         compare(draftStore.get("b").files, ["file"])
         compare(draftStore.get("a").text, "")
         verify(!voice.busy)
+    }
+
+    /**
+     * Длинная запись не меняет черновик до последней части. Тишина в середине
+     * не прерывает обработку, а смена чата не перенаправляет текст.
+     */
+    function test_dictationParts() {
+        speechFailures.clear()
+        microphoneStub.pending = ["pause", "last"]
+        voice.toggle()
+        voice.toggle()
+        compare(recognition.last.pcm, "pcm")
+        recognition.received({details: "Первая фраза."})
+        compare(recognition.last.pcm, "pause")
+        compare(draftStore.get("a").text, "")
+        recognition.received({})
+        compare(recognition.last.pcm, "last")
+        verify(voice.transcribing)
+        session.open({id: "b"}, false)
+        draftStore.put("a", "Текст", ["file"])
+        recognition.received({details: "Вторая фраза."})
+        compare(draftStore.get("a").text, "Текст Первая фраза. Вторая фраза.")
+        compare(draftStore.get("a").files, ["file"])
+        compare(draftStore.get("b").text, "")
+        compare(speechFailures.count, 0)
+        verify(!voice.busy)
+    }
+
+    /**
+     * При обрыве не теряем готовый текст, а остаток звука больше не запрашиваем.
+     * Полностью пустая диктовка по-прежнему сообщает о неудаче.
+     */
+    function test_dictationPartError() {
+        speechFailures.clear()
+        microphoneStub.pending = ["second", "third"]
+        voice.toggle()
+        voice.toggle()
+        recognition.received({details: "Готово"})
+        recognition.received({error: "speechUnavailable"})
+        compare(microphoneStub.pending.length, 0)
+        compare(draftStore.get("a").text, "Готово")
+        compare(speechFailures.count, 1)
+        verify(!voice.busy)
+        voice.toggle()
+        voice.toggle()
+        recognition.received({})
+        compare(draftStore.get("a").text, "Готово")
+        compare(speechFailures.count, 2)
+        verify(!voice.busy)
+    }
+
+    /**
+     * При смене подключения очередь отзывается до переключения черновиков.
+     * Готовая часть остаётся у прежней машины, запоздалый ответ уже не нужен.
+     */
+    function test_dictationInvalidated() {
+        speechFailures.clear()
+        microphoneStub.pending = ["second", "third"]
+        voice.toggle()
+        voice.toggle()
+        recognition.received({details: "Начало"})
+        recognition.invalidated()
+        compare(microphoneStub.pending.length, 0)
+        compare(draftStore.get("a").text, "Начало")
+        verify(!voice.busy)
+        draftStore.port = 8141
+        recognition.received({details: "Конец"})
+        compare(draftStore.get("a").text, "")
+        compare(speechFailures.count, 1)
     }
 
     /**

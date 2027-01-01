@@ -1,24 +1,30 @@
 #include "microphone.h"
 
 /**
- * Захватываем моно PCM только по нажатию. Запись ограничена минутой, целиком
- * остаётся в памяти и уничтожается при отмене или закрытии окна.
+ * Читаем моно PCM по мере поступления, чтобы QProcess не накапливал запись
+ * целиком. После остановки забираем остаток из канала перед расшифровкой.
  */
 Microphone::Microphone(QObject *parent) : QObject(parent) {
-    limit.setSingleShot(true);
-    connect(&limit, &QTimer::timeout, this, [this]() {
-        stop(false);
+    connect(&recorder, &QProcess::readyReadStandardOutput, this, [this]() {
+        if (requested != Stop::Cancel && !writeFailed && !audio.append(recorder.readAllStandardOutput())) {
+            writeFailed = true;
+            recorder.kill();
+        }
     });
     connect(&recorder, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
-            limit.stop();
-            emit captured({}, false);
+            emit captured({}, requested == Stop::Cancel, false);
         }
     });
     connect(&recorder, &QProcess::finished, this, [this]() {
-        limit.stop();
-        auto data = recorder.readAllStandardOutput();
-        emit captured(cancelled ? QString() : QString::fromLatin1(data.toBase64()), cancelled);
+        const auto tail = recorder.readAllStandardOutput();
+        // Самостоятельный выход parec не означает согласие отправить запись.
+        if (requested != Stop::Submit || writeFailed || !audio.append(tail)) {
+            discardParts();
+            emit captured({}, requested == Stop::Cancel, false);
+            return;
+        }
+        finish(false);
     });
 }
 
@@ -38,12 +44,13 @@ void Microphone::start() {
     if (recorder.state() != QProcess::NotRunning) {
         return;
     }
-    cancelled = false;
+    discardParts();
+    writeFailed = false;
+    requested = Stop::None;
     recorder.start(QStringLiteral("parec"), {"--raw", "--format=s16le", "--rate=16000", "--channels=1"});
-    limit.start(60000);
 }
 
 void Microphone::stop(bool discard) {
-    cancelled = discard;
+    requested = discard ? Stop::Cancel : Stop::Submit;
     recorder.kill();
 }

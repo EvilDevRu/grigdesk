@@ -727,6 +727,31 @@ func TestNewBoardDiscussion(t *testing.T) {
 	}
 }
 
+// Тишина в одной части записи не мешает разобрать следующие. Некорректный
+// ответ сервера должен остановить последовательность, чтобы текст не потерялся.
+func TestDictationPart(t *testing.T) {
+	for _, sample := range []struct {
+		body string
+		want string
+		fail string
+	}{
+		{body: `{"text":"  готово "}`, want: "готово"},
+		{body: `{"text":""}`},
+		{body: `{}`, fail: "speechUnavailable"},
+		{body: `{"text":null}`, fail: "speechUnavailable"},
+	} {
+		t.Run(sample.body, func(t *testing.T) {
+			port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, sample.body)
+			})
+			page := transcribe(t.Context(), port, make([]byte, 3200))
+			if page.Details != sample.want || page.Error != sample.fail {
+				t.Errorf("Текст %q, ошибка %q", page.Details, page.Error)
+			}
+		})
+	}
+}
+
 // После удаления модели диктовка ведёт к настройкам речи. Для других ошибок
 // пользователь получает общее сообщение без технических подробностей ответа.
 func TestDictationModelMissing(t *testing.T) {

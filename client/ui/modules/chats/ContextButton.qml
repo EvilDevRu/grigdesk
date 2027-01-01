@@ -14,7 +14,8 @@ AbstractButton {
     readonly property string title: desk.labels.context + " " + session.contextPercent
     objectName: "context"
     implicitHeight: Skin.sizes.button
-    horizontalPadding: brief ? Skin.space.xs : Skin.space.md
+    horizontalPadding: iconOnly ? (implicitHeight - Skin.sizes.icon) / 2
+        : brief ? Skin.space.xs : Skin.space.md
     Accessible.name: session.compacting ? desk.labels.chatTurnCompact : title
     Accessible.description: (dialog.canChange ? desk.labels.compact + "\n" : "") + desk.labels.contextDetails
     ToolTip.text: Accessible.name + (session.compacting ? "" : "\n" + Accessible.description)

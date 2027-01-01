@@ -17,8 +17,8 @@ Rectangle {
     readonly property bool commandDraft: starting && !!commands.token
     readonly property bool small: width < Skin.limits.conversation
     readonly property bool expanded: !small && desk.profile.composerExpanded
-    readonly property bool voiceShown: voice.visible
-    readonly property bool slim: width < (voice.visible ? Skin.limits.voiceTools : Skin.limits.textTools)
+    readonly property bool slim: width < (desk.voice.available
+        ? Skin.limits.voiceTools : Skin.limits.textTools)
     readonly property bool editable: desk.session.canEditOptions
     readonly property alias modelButton: modelButton
     readonly property bool immediate: desk.session.canClarify(draft.files)
@@ -70,7 +70,7 @@ Rectangle {
     implicitHeight: expanded
         ? Skin.sizes.expandedComposer + (draft.files.length ? Skin.sizes.attachments : 0)
             + (notice ? Skin.sizes.noticeLine : 0)
-        : column.implicitHeight + inset * 2
+        : grid.implicitHeight + inset * 2
 
     /**
      * Черновик привязан к идентификатору, а не к позиции строки. Смена беседы
@@ -247,14 +247,21 @@ Rectangle {
         }
     }
 
-    ColumnLayout {
-        id: column
+    // В узком окне контекст и остановка хода занимают правый край строки текста.
+    // Под ними у диктовки и отправки остаются свои места даже во время ответа.
+    GridLayout {
+        id: grid
         anchors.fill: parent
         anchors.margins: composer.inset
-        spacing: Skin.space.tool
+        columns: composer.small ? 4 : 3
+        rowSpacing: Skin.space.tool
+        columnSpacing: composer.small ? Skin.space.micro : Skin.space.xs
         ListView {
+            Layout.row: 0
+            Layout.column: 0
+            Layout.columnSpan: grid.columns
             Layout.fillWidth: true
-            Layout.preferredHeight: 36
+            Layout.preferredHeight: Math.max(Skin.sizes.sendButton, Skin.sizes.button)
             visible: count > 0
             clip: true
             orientation: ListView.Horizontal
@@ -306,8 +313,13 @@ Rectangle {
             // только для развёрнутого поля, где лишнее место отдаётся тексту.
             // Прокрутку за курсором ведёт сам ScrollView по изменению курсора и
             // размера текста, поэтому поле не прокручивается принудительно в конец.
+            Layout.row: 1
+            Layout.column: 0
+            Layout.columnSpan: 3
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.fillHeight: composer.expanded
+            Layout.alignment: Qt.AlignVCenter
+            Layout.minimumWidth: 0
             Layout.preferredHeight: composer.textHeight
             Layout.minimumHeight: Math.ceil(composer.lineHeight)
                 + input.topPadding + input.bottomPadding
@@ -322,7 +334,8 @@ Rectangle {
             TextArea {
                 id: input
                 objectName: "input"
-                placeholderText: composer.labels.write
+                placeholderText: composer.slim ? composer.labels.writeShort : composer.labels.write
+                Accessible.name: composer.labels.write
                 rightPadding: composer.expandShown ? Skin.space.gutter + Skin.space.xs
                     : composer.small ? Skin.space.sm : Skin.space.gutter
                 leftPadding: Skin.space.sm
@@ -366,6 +379,9 @@ Rectangle {
         }
         Caption {
             visible: !!composer.notice
+            Layout.row: 2
+            Layout.column: 0
+            Layout.columnSpan: grid.columns
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.sm
             color: Skin.colors.muted
@@ -373,8 +389,11 @@ Rectangle {
             text: composer.notice
         }
         RowLayout {
+            Layout.row: 3
+            Layout.column: 0
+            Layout.columnSpan: composer.small ? 2 : 1
             Layout.fillWidth: true
-            spacing: composer.small ? Skin.space.hairline : Skin.space.xs
+            spacing: composer.small ? Skin.space.micro : Skin.space.xs
             DeskButton {
                 objectName: "attach"
                 symbol: "clip"
@@ -420,29 +439,25 @@ Rectangle {
                 host: composer
             }
             Item { Layout.fillWidth: true }
+        }
+        RowLayout {
+            Layout.row: composer.small ? 1 : 3
+            Layout.column: composer.small ? 3 : 1
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            spacing: Skin.space.xs
             ContextButton {
-                visible: !composer.desk.voice.recording || !composer.small
+                visible: !composer.starting && (!composer.desk.voice.recording || !composer.small)
                 desk: composer.desk
                 brief: composer.width < Skin.limits.context
-                iconOnly: composer.slim
+                iconOnly: composer.small && composer.desk.session.canStop
             }
             DeskButton {
+                objectName: "cancelDictation"
                 visible: composer.desk.voice.recording
                 flatStyle: true
                 symbol: "close"
-                description: composer.labels.cancel
+                description: composer.labels.cancelDictation
                 onClicked: composer.desk.voice.cancel()
-            }
-            DeskButton {
-                id: voice
-                objectName: "voice"
-                visible: composer.desk.voice.available
-                flatStyle: true
-                ink: composer.desk.voice.recording ? Skin.colors.warn : Skin.colors.soft
-                enabled: composer.desk.connected && !composer.desk.voice.transcribing && !composer.posting
-                symbol: composer.desk.voice.recording ? "stop" : "mic"
-                description: composer.desk.voice.recording ? composer.labels.stop : composer.labels.mic
-                onClicked: composer.desk.voice.toggle()
             }
             DeskButton {
                 objectName: "stopTurn"
@@ -451,6 +466,26 @@ Rectangle {
                 description: composer.labels.stop
                 enabled: composer.desk.connected && !composer.posting
                 onClicked: composer.desk.session.follow("stop")
+            }
+        }
+        RowLayout {
+            Layout.row: 3
+            Layout.column: 2
+            Layout.columnSpan: composer.small ? 2 : 1
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            spacing: Skin.space.sm
+            DeskButton {
+                objectName: "voice"
+                visible: composer.desk.voice.available
+                selected: true
+                iconSize: Skin.sizes.iconAction
+                implicitHeight: Skin.sizes.sendButton
+                ink: composer.desk.voice.recording ? Skin.colors.warn : Skin.colors.accent
+                enabled: composer.desk.connected && !composer.desk.voice.transcribing && !composer.posting
+                symbol: composer.desk.voice.recording ? "stop" : "mic"
+                description: composer.desk.voice.recording
+                    ? composer.labels.stopDictation : composer.labels.mic
+                onClicked: composer.desk.voice.toggle()
             }
             DeskButton {
                 objectName: "send"

@@ -1,4 +1,5 @@
 #include "windowTest.h"
+#include "audio/speechRecording.h"
 #include "connection_fixture.h"
 #include "chat/images.h"
 #include "chat/textFormatter.h"
@@ -139,6 +140,43 @@ public:
 
 signals:
     void received(const QVariantMap &page);
+};
+
+// Вместо устройства записываем 75 секунд тишины. Настоящий клиент готовит WAV
+// и отправляет его только на изолированный сервер после нажатия «Стоп».
+class TestMicrophone final : public QObject {
+    Q_OBJECT
+
+public:
+    int starts = 0;
+    SpeechRecording recording;
+
+    Q_INVOKABLE void start() {
+        ++starts;
+        QVERIFY(recording.append(QByteArray(75 * 32000, '\0')));
+    }
+
+    Q_INVOKABLE void stop(bool discard) {
+        if (discard) {
+            discardParts();
+            emit captured({}, true, false);
+            return;
+        }
+        QVERIFY(recording.rewind());
+        nextPart();
+    }
+
+    Q_INVOKABLE void discardParts() {
+        recording = SpeechRecording();
+    }
+
+    Q_INVOKABLE void nextPart() {
+        const auto pcm = recording.take();
+        emit captured(QString::fromLatin1(pcm.toBase64()), false, recording.more());
+    }
+
+signals:
+    void captured(const QString &pcm, bool cancelled, bool more);
 };
 
 class HistoryTest final : public WindowTest {
@@ -2317,6 +2355,141 @@ private slots:
         const auto scaledBefore = contentY();
         wheel(overThread(0.5, 0.5), -1);
         QTRY_VERIFY(contentY() > scaledBefore);
+    }
+
+    /**
+     * У подключённого телефона есть микрофон и полный набор настроек ответа.
+     * Проверяем доступность кнопок на узком экране и вставку текста без отправки.
+     */
+    void composerDictation() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.respond("/api/browser/server", R"({"target":"server","tabs":[]})");
+        fixture.respond("/api/providers", R"({"providers":[{
+            "id":"Codex","available":true,"modes":[{"id":"read","label":"Чтение"}],
+            "chatSpeed":{"modes":["standard","fast"]},
+            "models":[{"id":"GPT-5.3","efforts":["medium","high"],"defaultEffort":"medium",
+                       "chatSpeedModes":["standard","fast"]}]
+        }]})");
+        fixture.respond(ConnectionFixture::history, R"({"serverHistoryProtocol":1,
+            "chat":{"id":"release","title":"Подготовка релиза","revision":5,
+                "modelRef":{"provider":"Codex","model":"GPT-5.3"},"mode":"read","effort":"high",
+                "contextWindow":100000,"contextTokens":24000,"messages":[]},
+            "window":{"offset":0,"end":0,"total":0}})");
+        int parts = 0;
+        fixture.extra = [&parts](const QByteArray &path, const QByteArray &) -> QByteArray {
+            if (path != "/api/chat/transcribe") {
+                return {};
+            }
+            return ++parts == 1 ? R"({"text":"запуск"})" : R"({"text":"на телефоне"})";
+        };
+
+        TestMicrophone microphone;
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 392);
+        QVERIFY(window);
+        QVERIFY(window->setProperty("microphone", QVariant::fromValue(&microphone)));
+        auto *landing = engine.rootObjects().first()->property("landing").value<QQuickWindow *>();
+        QVERIFY(landing);
+        QQmlExpression touch(qmlContext(landing), landing,
+            "minimumWidth = minimumWidth; minimumHeight = minimumHeight; "
+            "Skin.touch = true; DeviceProfile.prefs = Object.assign({}, "
+            "DeviceProfile.prefs, {systemFrame: true})");
+        touch.evaluate();
+        QVERIFY2(!touch.hasError(), qPrintable(touch.error().toString()));
+        activate(window);
+        QTRY_VERIFY(item("permissions")->isVisible() && item("tuning")->isVisible());
+        QCOMPARE(item("tuning")->property("shownEffort").toString(), "high");
+        QTRY_VERIFY(item("voice")->isVisible() && item("voice")->isEnabled());
+        auto *input = item("input");
+        QVERIFY(input);
+        auto *session = item("context")->property("session").value<QObject *>();
+        QVERIFY(session);
+        const QVariantMap turn{
+            {"chatId", "release"},
+            {"turnId", "turn"}
+        };
+        for (int width : {392, 360, 320, 432, 560, 640, 1024, 1440}) {
+            window->resize(width, 640);
+            QTRY_COMPARE(window->contentItem()->width(), width);
+            QTRY_COMPARE(item("composer")->width(), item("conversation")->property("measure").toInt());
+            // После resize вложенные панели получают новую геометрию в следующем кадре.
+            QTRY_COMPARE(itemBounds("send").right(),
+                itemBounds("composer").right() - item("composer")->property("inset").toInt());
+            QTRY_VERIFY(itemBounds("voice").right() < itemBounds("send").left());
+            snapshot(QString("mobile-input-%1").arg(width), "composer");
+            const auto voice = itemBounds("voice");
+            const auto send = itemBounds("send");
+            QCOMPARE(voice.size(), QSizeF(44, 44));
+            QCOMPARE(send.size(), voice.size());
+            QCOMPARE(voice.center().y(), send.center().y());
+            QVERIFY(itemBounds("composer").contains(send));
+            auto previous = itemBounds("attach");
+            for (const auto &name : {"options", "tuning", "permissions", "voice"}) {
+                const auto button = itemBounds(name);
+                QVERIFY(button.left() >= previous.right());
+                QCOMPARE(button.center().y(), previous.center().y());
+                QVERIFY(button.width() >= 44);
+                previous = button;
+            }
+            QVERIFY(session->setProperty("turns", QVariantList{turn}));
+            QTRY_VERIFY(item("stopTurn")->isVisible());
+            QTRY_VERIFY(!itemBounds("stopTurn").isEmpty());
+            if (item("composer")->property("small").toBool()) {
+                QTRY_VERIFY(itemBounds("stopTurn").bottom() <= itemBounds("voice").top());
+            }
+            snapshot(QString("mobile-busy-%1").arg(width), "composer");
+            QTRY_COMPARE(itemBounds("voice"), voice);
+            QCOMPARE(itemBounds("send"), send);
+            QTRY_VERIFY(itemBounds("composer").contains(itemBounds("stopTurn")));
+            QVERIFY(!itemBounds("stopTurn").intersects(voice));
+            QVERIFY(session->setProperty("turns", QVariantList{}));
+        }
+
+        // При открытой клавиатуре обе остановки и отмена должны оставаться доступны.
+        window->resize(320, 340);
+        QTRY_COMPARE(window->contentItem()->height(), 340);
+        input->setProperty("text", "Проверь");
+        QTRY_VERIFY(item("send")->isEnabled());
+        fixture.holdPath = "/api/chat/transcribe";
+        click("voice");
+        QCOMPARE(microphone.starts, 1);
+        QVERIFY(!item("send")->isEnabled());
+        QCOMPARE(item("voice")->property("symbol").toString(), "stop");
+        snapshot("mobile-recording", "composer");
+        QVERIFY(session->setProperty("turns", QVariantList{turn}));
+        QTRY_VERIFY(!itemBounds("stopTurn").isEmpty());
+        QTRY_VERIFY(itemBounds("cancelDictation").right() <= itemBounds("stopTurn").left());
+        QTRY_VERIFY(itemBounds("stopTurn").bottom() <= itemBounds("voice").top());
+        QTRY_VERIFY(itemBounds("composer").contains(itemBounds("send")));
+        QVERIFY(window->contentItem()->boundingRect().contains(itemBounds("voice")));
+        snapshot("mobile-recording-busy", "composer");
+        click("cancelDictation");
+        QTRY_VERIFY(!window->property("dictating").toBool());
+        QVERIFY(session->setProperty("turns", QVariantList{}));
+        QCOMPARE(input->property("text").toString(), "Проверь");
+        QCOMPARE(fixture.held.size(), 0);
+        click("voice");
+        QCOMPARE(microphone.starts, 2);
+        click("voice");
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(fixture.held.first().second.contains("dictation.wav"));
+        QVERIFY(!item("voice")->isEnabled());
+        snapshot("mobile-transcribing", "composer");
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QCOMPARE(input->property("text").toString(), "Проверь");
+        QVERIFY(!item("send")->isEnabled());
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(input->property("text").toString(), "Проверь запуск на телефоне");
+        QCOMPARE(parts, 2);
+        QVERIFY(item("send")->isEnabled());
+        snapshot("mobile-draft", "composer");
     }
 
     /**

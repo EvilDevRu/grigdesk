@@ -33,12 +33,18 @@ manages external environments. Removing speech recognition preserves your models
 
 ## What to do
 
-1. Open a chat and tap the microphone next to the message box. If recording did
+1. Open a chat. At the bottom of the message box, tap the **microphone just left
+   of the send arrow**. The microphone is hidden in demo mode. If recording did
    not start after you granted permission, tap the microphone again.
-2. Dictate your text and tap Stop. Recording is limited to one minute.
-   Leave the chat or minimize the app to cancel a recording.
+2. You can dictate for longer than a minute. When you finish, tap the red square
+   that replaced the microphone to transcribe your speech. To cancel recording,
+   tap the ×, leave the chat or minimize the app.
 3. Review the draft. The transcript is appended in the conversation where you
    started recording. You decide when to send the message.
+
+Long recordings need free space on your device. Once you stop recording, GrigDesk
+sends the audio to the server in parts. If transcription is interrupted, your draft
+keeps the text the server has already returned.
 
 ### Working with a meeting in the Qt client
 

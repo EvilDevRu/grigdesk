@@ -5,6 +5,9 @@ or QwenCloud Token Plan, or local Piper and Silero engines. Ask an agent to run 
 or use `bin/utilities/voice` or `grigdesk-ctl voice`
 in a source checkout. The compiled command is included in the server distribution.
 
+For a graphical interface, open [Tools → Sound](sound.md).
+The server supplies the command options for the service you select in Qt.
+
 ## Before you begin
 
 In a checkout, build the command with `bash tools/build-go-utilities.sh "$PWD/bin/utilities"`. The “All” target
