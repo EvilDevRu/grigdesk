@@ -50,12 +50,13 @@ const QWEN3_REASONING: QwenReasoning = {
   format: 'qwen',
   defaultEffort: 'xhigh',
 };
+const qwen4 = ['qwen4-max', 'qwen4-35b-a3b'];
 const QWEN_REASONING_MODELS = new Map<string, QwenReasoning>([
-  ['qwen4-max', {
+  ...qwen4.map((id) => [id, {
     efforts: QWEN4_MAX_REASONING_EFFORTS,
     format: 'openai',
     defaultEffort: 'high',
-  }],
+  }] as const),
   ...['qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-omni-flash', 'qwen3.8-2.4t-a95b',
     'qwen3.8-27b', 'qwen3.6-flash'].map((id) => [id, QWEN3_REASONING] as const),
 ]);
@@ -185,8 +186,8 @@ export function declaredQwenImageInput(entry: Record<string, unknown>): boolean 
 /**
  * Единое разрешение зрения Qwen для каталога, чата и одноразового вызова.
  * Явная запись generationConfig приоритетнее справочника; при молчании
- * автоматического листинга вход изображений подтверждает models.dev, а ручной
- * каталог без объявления остаётся текстовым.
+ * автоматического листинга используем models.dev или паспорт Qwen4 на прямом
+ * API. Ручной каталог без объявления остаётся текстовым.
  */
 export function resolveQwenImageInput(entry: Record<string, unknown>, {
   automatic, published,
@@ -200,7 +201,9 @@ export function resolveQwenImageInput(entry: Record<string, unknown>, {
     return declared;
   }
 
-  return automatic && published?.image === true;
+  const official = isOfficialQwenApi('openai', String(entry.baseUrl || ''));
+
+  return automatic && (published?.image ?? (official && qwen4.includes(String(entry.id))));
 }
 
 /**

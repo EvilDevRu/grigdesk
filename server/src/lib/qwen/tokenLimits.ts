@@ -14,11 +14,11 @@ interface QwenTokenLimits extends ModelTokenLimits {
 // Совместимость с прежними маршрутами без метаданных, включая ручные рабочие
 // области Model Studio. Данные API или справочника всегда имеют приоритет.
 const OFFLINE_LIMITS = new Map<string, QwenTokenLimits>([
-  ['qwen4-max', {
+  ...['qwen4-max', 'qwen4-35b-a3b'].map((id) => [id, {
     context: 1_000_000,
     maxOutput: 262_144,
     withoutThinking: 131_072,
-  }],
+  }] as const),
   ['qwen3.8-flash', {
     context: 1_000_000,
     maxOutput: 131_072,

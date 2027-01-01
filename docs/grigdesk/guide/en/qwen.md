@@ -79,7 +79,7 @@ Reasoning effort is available in chat and in the [stage dialog](pipelines.md#sta
 on QwenCloud, QwenCloud Token Plan, and Alibaba Model Studio connections, including
 official Model Studio workspace addresses configured in `modelProviders`.
 `qwen3.8-max`, its dated snapshots, and `qwen3.8-flash` offer `low`, `medium`, and `xhigh`;
-`qwen4-max` offers `low`, `high`, and `xhigh`. The Reasoning toggle turns them off.
+`qwen4-max` and `qwen4-35b-a3b` offer `low`, `high`, and `xhigh`. The Reasoning toggle turns them off.
 A third-party model on the same connection, such as `deepseek-v4.1-flash-1017`, offers
 `low`, `high`, `max`, and the same toggle when the catalog confirms the provider, ID, and
 Chat Completions URL. `none`/`off` remain service levels for older chats. Leave effort
@@ -123,7 +123,8 @@ If a turn fails with `executor.modes(...).catch is not a function`, update and
 restart the GrigDesk server, then resend the message.
 Models with image support accept PNG, JPEG, GIF, and WebP in messages and follow-ups.
 When the live model list does not declare modalities, GrigDesk confirms image input
-from the public `models.dev` catalog; an explicit service declaration or manual
+from the public `models.dev` catalog. Direct API connections also have built-in vision
+profiles for Qwen4 Max and 35B-A3B. An explicit service declaration or manual
 `generationConfig` still takes precedence.
 In the Qwen executor settings, **Allow writing to additional working folders** is on by
 default. Turn it off to keep additional folders outside the launch folder read-only.

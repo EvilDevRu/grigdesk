@@ -989,8 +989,8 @@ testWithDeepSeekBinary('Qwen исполнит ход через общий DeepS
   requests.length = 0;
 
   const state = path.join(fixture.root, 'state');
+  // Как в чате, даём IPC выбрать короткий путь Unix-сокета даже при длинном TMPDIR.
   const ipc = await createWorkIpc({
-    root: fixture.root,
     workTools: {
       descriptors: [{
         name: 'stage_result',

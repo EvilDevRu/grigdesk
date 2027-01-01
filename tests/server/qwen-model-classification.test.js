@@ -7,6 +7,11 @@ import { classifyQwenModel } from '../../server/src/lib/qwen/modelClassification
 
 test('известные нечат-семейства Qwen классифицируются с причиной', () => {
   const ids = [
+    'happywan',
+    'happywan-prime-us',
+    'happyoyster',
+    'qwen-audio-4-live',
+    'qwen-image-3.5',
     'wan3.0-video',
     'wan3.0-video-prime',
     'wan2.7-t2v',
@@ -41,6 +46,7 @@ test('чатовые и неизвестные модели пригодност
     'qwen3.8-max',
     'qwen3.7-plus',
     'qwen3.6-flash',
+    'qwen4-35b-a3b',
     'qwen4-max-preview',
     'qwen3-coder-plus',
     'qwen3-coder-next',

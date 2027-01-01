@@ -14,6 +14,9 @@ export interface QwenNonChatRule {
 // Глоб сверяется с голым id без учёта регистра; `*` — любая подстрока.
 // Причина — данные для интерфейса и отказа запуска, не ключ перевода.
 export const QWEN_NON_CHAT_RULES: readonly QwenNonChatRule[] = Object.freeze([
+  { pattern: 'happywan*', reason: 'Генерация видео, не текстовый чат' },
+  { pattern: 'happyoyster*', reason: 'Генерация видео, не текстовый чат' },
+  { pattern: 'qwen-audio-*', reason: 'Отдельный интерфейс аудио, не текстовый чат' },
   { pattern: 'wan*-t2v*', reason: 'Генерация видео по тексту, не текстовый чат' },
   { pattern: 'wan*-i2v*', reason: 'Генерация видео по изображению, не текстовый чат' },
   { pattern: 'wan*-r2v*', reason: 'Генерация видео по референсу, не текстовый чат' },

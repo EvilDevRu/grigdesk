@@ -48,6 +48,25 @@ test('Окно и предел ответа из /models проверяются 
   }), { context: 4_096, maxOutput: 700 });
 });
 
+test('Qwen4 35B-A3B дополняет прямой маршрут, сохраняя приоритет ответа сервиса', async (t) => {
+  const { config } = await qwenFixture(t, { settings: {} });
+  const id = 'qwen4-35b-a3b';
+
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
+
+  const { models } = await loadQwenCatalog(config, {
+    fetch: async () => Response.json({ data: [{ id }, { id: id + '-unknown' }] }),
+    marketplaceFetch: async () => Response.json(marketDocument({})),
+  });
+
+  assert.equal(models[0]?.imageInput, true);
+  assert.deepEqual(models[0]?.card.efforts, ['none', 'low', 'high', 'xhigh']);
+  assert.deepEqual(qwenRequestBudget(models[0]!.limits), { context: 1_000_000, maxTokens: 262_144 });
+  assert.equal(qwenRequestBudget(models[0]!.limits, { effort: 'none' }).maxTokens, 131_072);
+  assert.equal(models[1]?.imageInput, false);
+  assert.deepEqual(models[1]?.card.efforts, []);
+});
+
 test('Каталог и маршрут Qwen получают лимиты от подключения, затем от точного справочника', async (t) => {
   const { config } = await qwenFixture(t, { settings: {} });
 
