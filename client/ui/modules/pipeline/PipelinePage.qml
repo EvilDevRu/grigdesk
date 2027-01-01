@@ -64,6 +64,12 @@ Rectangle {
         }
         onWritten: (query, result) => {
             const code = writer.reason(result.error || result.notice)
+            // Панель показывает ход остановки до обновления попытки.
+            // Дубликат над карточкой оставался бы и после её завершения.
+            if (code === "pipeStopping" && owns(query)) {
+                return
+            }
+
             const message = root.labels[code] || root.labels.invalid
             const title = ["#" + query.task, query.stageLabel, message].filter(Boolean).join(" · ")
             root.notify(title, !!result.error || code === "pipeSavedPaused")
@@ -125,8 +131,13 @@ Rectangle {
         hide.restart()
     }
 
+    // У остановок разные адресаты. До открытия подтверждения ещё раз
+    // проверяем, что нужный этап или разбор по-прежнему доступен.
     function ask(action, fields = {}) {
-        if (matched && (action === "stopArbiter" ? feed.canStopArbiter : feed.writable)) {
+        const allowed = action === "stopArbiter" ? feed.canStopArbiter
+            : action === "stop" ? feed.canStop : feed.writable
+
+        if (matched && allowed) {
             confirm.show(action, fields)
         }
     }
@@ -204,6 +215,7 @@ Rectangle {
                 root.feed.stop()
                 root.notice = ""
                 queue.savedPosition = null
+                queue.collapsed = []
                 root.view.choice = ""
                 root.view.opened = false
                 root.view.reset()

@@ -20,8 +20,9 @@ AbstractButton {
         && !special && !card.readOnly && !panel.feed.discussion?.readOnly
         && panel.feed.discussion?.state === "awaiting_user"
     readonly property string project: panel.view.projectName(row.profile)
-    readonly property color tone: reviewing ? Skin.colors.accent : decision ? Skin.colors.pending
-        : fmt.tone(row.group)
+    readonly property bool unconfirmed: row.state === "unconfirmed"
+    readonly property color tone: unconfirmed ? Skin.colors.warn : reviewing ? Skin.colors.accent
+        : decision ? Skin.colors.pending : fmt.tone(row.group)
     readonly property bool special: !!(row.readOnly || row.silent || row.terminal
         || row.held || row.preparing || row.manual)
     readonly property string hint: reviewing ? panel.labels.pipeReviewing
@@ -31,7 +32,7 @@ AbstractButton {
     implicitHeight: Math.max(Skin.sizes.pipelineRow, contentItem.implicitHeight + topPadding + bottomPadding)
     leftPadding: Skin.space.panel
     rightPadding: Skin.space.lg
-    topPadding: selected ? Skin.space.lg : Skin.space.md
+    topPadding: Skin.space.lg
     bottomPadding: topPadding
     Accessible.checked: selected
     Accessible.name: project + " #" + row.id + " " + row.title + " · " + hint
@@ -43,6 +44,16 @@ AbstractButton {
         control: task
         selected: task.selected
         radius: Skin.radius.card
+        outline: task.selected ? Qt.alpha(Skin.colors.accent, 0.42) : "transparent"
+
+        Rectangle {
+            visible: task.selected
+            anchors.verticalCenter: parent.verticalCenter
+            width: Skin.space.xs
+            height: parent.height - 2 * Skin.space.lg
+            color: Skin.colors.accent
+            radius: Skin.radius.mark
+        }
     }
     contentItem: ColumnLayout {
         spacing: Skin.space.sm
@@ -61,7 +72,7 @@ AbstractButton {
                 Layout.fillWidth: true
                 Layout.maximumWidth: Math.min(Math.ceil(implicitWidth) + 1, task.availableWidth * 0.46)
                 text: task.project
-                font.pixelSize: Skin.text.caption
+                font.pixelSize: Skin.text.body
                 color: Skin.colors.soft
             }
             Caption {
@@ -70,12 +81,13 @@ AbstractButton {
                 Layout.minimumWidth: 0
                 text: "#" + task.row.id
                 elide: Text.ElideMiddle
-                font.pixelSize: Skin.text.caption
+                font.pixelSize: Skin.text.body
+                font.weight: Skin.text.medium
                 color: task.selected ? Skin.colors.accent : Skin.colors.muted
             }
             Caption {
                 text: task.fmt.since(task.row)
-                font.pixelSize: Skin.text.caption
+                font.pixelSize: Skin.text.body
                 color: Skin.colors.muted
             }
         }
@@ -85,15 +97,18 @@ AbstractButton {
             Layout.minimumWidth: 0
             text: task.row.title || "#" + task.row.id
             wrapMode: Text.Wrap
-            maximumLineCount: task.selected ? 3 : 2
+            maximumLineCount: task.selected ? 4 : 3
             lineHeight: Skin.text.reading
-            font.pixelSize: Skin.text.label
+            font.pixelSize: Skin.text.brand
+            font.weight: task.selected ? Skin.text.strong : Skin.text.medium
+            color: task.selected ? Skin.colors.ink : Skin.colors.soft
         }
         RowLayout {
             Layout.fillWidth: true
             spacing: Skin.space.sm
             Glyph {
-                name: task.row.readOnly ? "lock" : task.reviewing ? "scales"
+                name: task.row.readOnly ? "lock" : task.unconfirmed ? "alert"
+                    : task.reviewing ? "scales"
                     : task.decision ? "person" : task.fmt.icon(task.row.group)
                 size: Skin.sizes.iconDetail
                 ink: task.tone
@@ -104,7 +119,8 @@ AbstractButton {
                 Layout.minimumWidth: 0
                 text: task.hint
                 color: task.tone
-                font.pixelSize: Skin.text.caption
+                font.pixelSize: Skin.text.body
+                font.weight: Skin.text.medium
             }
         }
     }

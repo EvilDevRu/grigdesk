@@ -57,11 +57,12 @@ QtObject {
             : Skin.colors.accent
     }
 
-    // Архив и долгое отсутствие событий имеют собственные подписи.
-    // В этих случаях одного сохранённого состояния движка недостаточно.
+    // В группу остановленных попадает и неподтверждённая остановка.
+    // Пока её исход неизвестен, не обещаем паузу в карточке и очереди.
     function stateText(row) {
-        return row?.readOnly ? labels.pipeReadOnly : row?.silent ? labels.pipeSilent
-            : states[row?.state] || ""
+        return row?.readOnly ? labels.pipeReadOnly
+            : row?.state === "unconfirmed" ? labels.pipeStopUnconfirmed
+            : row?.silent ? labels.pipeSilent : states[row?.state] || ""
     }
 
     function stageText(row) {

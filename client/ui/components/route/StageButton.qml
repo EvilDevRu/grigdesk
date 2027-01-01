@@ -18,7 +18,7 @@ AbstractButton {
     readonly property bool selected: graph.focusID === stage.id
     readonly property bool working: graph.live && stage.status === "run"
     readonly property bool done: stage.status === "done"
-    readonly property bool failed: fmt.failed(stage.status)
+    readonly property string outcome: fmt.outcomeIcon(stage.status)
     readonly property bool diamond: stage.kind === "code"
     readonly property bool gate: stage.kind === "human"
     readonly property color tone: graph.plan ? fmt.roleTone(stage) : fmt.stepTone(stage.status)
@@ -93,12 +93,12 @@ AbstractButton {
     Glyph {
         anchors.horizontalCenter: parent.horizontalCenter
         y: button.center - size / 2
-        name: button.compact && button.done ? "check" : button.fmt.symbol(button.stage)
+        name: button.compact && button.outcome ? button.outcome : button.fmt.symbol(button.stage)
         size: button.compact ? Skin.sizes.iconDetail : Skin.sizes.iconAction
         ink: button.tone
     }
     Rectangle {
-        visible: !button.compact && (button.done || button.failed)
+        visible: !button.compact && !!button.outcome
         x: parent.width / 2 + button.graph.diameter * 0.14
         y: button.center + button.graph.diameter * 0.15
         width: Skin.sizes.icon
@@ -109,7 +109,7 @@ AbstractButton {
         border.color: Skin.colors.base
         Glyph {
             anchors.centerIn: parent
-            name: button.done ? "check" : "close"
+            name: button.outcome
             size: Skin.sizes.iconArrow
             ink: Skin.colors.base
         }

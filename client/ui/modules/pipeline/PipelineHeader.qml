@@ -62,7 +62,7 @@ ColumnLayout {
         Layout.minimumWidth: 0
         Layout.leftMargin: Skin.space.pageInset
         Layout.rightMargin: Skin.space.pageInset
-        Layout.topMargin: Skin.space.headerGap
+        font.pixelSize: Skin.text.label
         placeholderText: bar.labels.pipeSearch
         clearLabel: bar.labels.clear
         text: bar.view.search
@@ -75,11 +75,11 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Layout.leftMargin: Skin.space.pageInset - Skin.space.sm
-        Layout.rightMargin: Skin.space.md
-        Layout.topMargin: Skin.space.xs
-        Layout.bottomMargin: Skin.space.md
-        spacing: Skin.space.xs
+        Layout.leftMargin: Skin.space.pageInset
+        Layout.rightMargin: Skin.space.pageInset
+        Layout.topMargin: Skin.space.row
+        Layout.bottomMargin: Skin.space.xl
+        spacing: Skin.space.md
 
         Choice {
             id: projects
@@ -87,7 +87,9 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.maximumWidth: Skin.sizes.pipelineCell
-            flatStyle: true
+            leftPadding: Skin.space.md
+            rightPadding: Skin.space.section
+            popup.width: Skin.sizes.choiceWidth
             label: bar.labels.project
             value: bar.view.project
             items: bar.view.projects
@@ -99,7 +101,9 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.maximumWidth: Skin.sizes.pipelineCell
-            flatStyle: true
+            leftPadding: Skin.space.md
+            rightPadding: Skin.space.section
+            popup.width: Skin.sizes.choiceWidth
             label: bar.labels.pipeStatuses
             value: bar.view.group
             items: bar.statuses
@@ -107,6 +111,7 @@ ColumnLayout {
             onPicked: id => bar.view.group = id
         }
         Item {
+            visible: bar.width > 2 * Skin.sizes.pipelineCell + Skin.sizes.field + 2 * Skin.space.pageInset
             Layout.fillWidth: true
             Layout.preferredWidth: 0
         }
@@ -114,9 +119,12 @@ ColumnLayout {
             objectName: "pipeline-sort"
             symbol: "sort"
             selected: !bar.view.recent
-            flatStyle: true
+            implicitWidth: Skin.sizes.field
+            implicitHeight: Skin.sizes.field
+            outline: selected ? Skin.colors.accent : Skin.colors.line
             description: bar.view.recent ? bar.labels.pipeOlder : bar.labels.pipeNewer
             onClicked: bar.view.recent = !bar.view.recent
         }
     }
+    Separator { Layout.fillWidth: true }
 }

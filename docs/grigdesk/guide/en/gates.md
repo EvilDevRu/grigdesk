@@ -78,15 +78,15 @@ Open the current attempt and affected node. Read its document and decisions alre
    If a decision saved but launch failed, retry only launch.
 6. On the **Arbiter** tab, select **Stop arbiter** next to the analysis status and
    confirm. This is available during analysis. Existing messages remain and you can retry separately.
-   Resume run first stops an active arbiter and then starts the pipeline.
+   **Resume** first stops an active arbiter and then starts the pipeline.
 
 For a stopped check, apply the arbiter's proposal to rerun the command node with the same
 parameters. If the engine rejects the return, read the reason in the conversation.
 If a profile check rejects an agent's submission, its reason appears in the stop card
 and stage log. The engine passes the attempt’s pinned route version to the check.
 If the fix required an engine update, [rebind the attempt](pipelines.md) first,
-then retry the rejected stage through the arbiter or Go here. If you press
-Stop while the check itself is running, Resume run starts that node again.
+then retry the rejected stage through the arbiter or Go here. If you stop the pipeline
+while the check itself is running, **Resume** starts that node again.
 
 If the executor reports an environment failure, open Result. The card shows the failure
 time and blocking findings from this run even when the stage log has no separate stop
@@ -101,8 +101,8 @@ retry time. After a setup failure, the arbiter tries again in 30 seconds. If the
 same issue persists, the delay gradually increases to five minutes.
 
 Open **Arbiter** for a failure or **Result** at a scheduled gate. At a gate, the reason
-for the delay and the next retry time appear beside the document. **Accept** and **Reject**
-remain available at the bottom.
+for the delay and the next retry time appear beside the document. You can still accept or
+reject the result at the bottom of the card.
 
 - To skip the delay, select **Auto-review now** and confirm.
   Your automatic decision settings still apply. If the arbiter is busy, it finishes its current review first.
@@ -151,8 +151,9 @@ A diagnostic message does not mean completed work will automatically repeat.
 
 ## Confirming a decision in the Qt client
 
-In **Pipeline**, open a task under **Awaiting you**. Read the current stage document,
-choose **Accept** or **Reject**, then check the task number and stage in the confirmation
+In **Pipeline**, open a task under **Awaiting you**. Read the current stage document.
+Choose **Accept** or **Reject** at the bottom of the card. At the acceptance gate on a wide
+screen, the button reads **Accept result**. Check the task number and stage in the confirmation
 dialog. You can describe what to revise when rejecting. If the scouting stage asks
 questions, select **Answer**. The form keeps the numbering of individual answers.
 
@@ -199,7 +200,7 @@ Decision history stays with the attempt.
 
 ## Limits and recovery
 
-On macOS, if you see a message about unfinished cleanup, use Stop for that attempt.
+On macOS, if you see a message about unfinished cleanup, request another stop for that attempt.
 Once cleanup is confirmed, return to the question and submit your answer.
 
 Resume may restore an already verified result after write failure without rerunning the agent.

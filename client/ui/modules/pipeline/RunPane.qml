@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 ColumnLayout {
@@ -37,6 +38,10 @@ ColumnLayout {
     readonly property string title: row?.title || "#" + (row?.id || "")
     readonly property string status: card?.readOnly ? labels.pipeReadOnly : fmt.stateText(row)
     readonly property color tone: card?.readOnly ? Skin.colors.muted : fmt.tone(row?.group)
+    readonly property double started: card?.timing?.runningSinceMs || 0
+    readonly property int seconds: clock.running ? Math.max(0, Math.floor((clock.now - started) / 1000)) : -1
+    readonly property string elapsed: seconds < 0 ? ""
+        : (card?.timing?.approximate ? "≈ " : "") + Format.mediaTime(seconds)
     readonly property var discussion: feed.discussion
     readonly property var proposals: discussion?.result?.proposals || []
     readonly property var proposal: proposals.find(option => option.id === feed.proposalId)
@@ -69,6 +74,19 @@ ColumnLayout {
         && !card.live && !busy && !feed.history && feed.writable
     property bool returns: true
     spacing: 0
+
+    // Секунды считаем только для работающего узла с известным началом.
+    // Общие часы очереди при этом не заставляют перерисовывать все строки.
+    Timer {
+        id: clock
+        property double now: Date.now()
+        interval: 1000
+        repeat: true
+        triggeredOnStart: true
+        running: runView.visible && runView.started > 0 && diagram.live
+            && runView.feed.current?.status === "run" && !runView.feed.removing
+        onTriggered: now = Date.now()
+    }
 
     // Сначала возвращаемся из файла к списку, затем к текущему этапу.
     // Если граф отозван, кнопкой «Назад» распоряжается сама страница.

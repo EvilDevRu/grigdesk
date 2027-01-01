@@ -10,7 +10,7 @@ Flickable {
     required property var panel
     required property var pane
     property bool compact: false
-    property Item keyboardStep: null
+    property RunCheckpoint keyboardStep: null
     readonly property var feed: panel.feed
     readonly property var labels: panel.style.labels
     readonly property var card: orderedCard(feed.card)
@@ -48,7 +48,7 @@ Flickable {
     FontMetrics {
         id: measure
         font.family: Skin.text.family
-        font.pixelSize: Skin.text.body
+        font.pixelSize: view.compact ? Skin.text.body : Skin.text.label
         font.weight: Skin.text.strong
     }
 

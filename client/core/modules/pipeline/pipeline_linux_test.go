@@ -108,13 +108,15 @@ func TestQueue(t *testing.T) {
             {"task":"15","bootstrapStop":{"state":"answered"}},
             {"task":"16","stages":["GATE_PLAN"],"stageMap":{"GATE_PLAN":{"status":"wait"}}},
             {"task":"17","stages":["TESTS"],"stageMap":{"TESTS":{"status":"failed"}}},
-            {"task":"18","result":"abandoned"}
+            {"task":"18","result":"abandoned"},
+            {"task":"19","manualStop":"unconfirmed","daemonAlive":true},
+            {"task":"20","manualStop":"unconfirmed","daemonAlive":false}
         ],"silenceWindow":60}`)
 	})
 	page := Handle(t.Context(), port, query("list"))
 	want := []string{
 		"waiting", "running", "completed", "stopped", "held", "preparing", "stopped", "question",
-		"stopping", "archived", "answered", "waiting", "paused", "abandoned",
+		"stopping", "archived", "answered", "waiting", "paused", "abandoned", "unconfirmed", "unconfirmed",
 	}
 	if page.Error != "" || len(page.Rows) != len(want) || page.Rows[0].ID != sampleTask ||
 		page.Rows[0].Stage != "GATE_PLAN" || !page.Rows[1].Silent {
@@ -130,12 +132,15 @@ func TestQueue(t *testing.T) {
 	if page.Rows[9].Group != "finished" || page.Rows[12].Stage != "TESTS" {
 		t.Fatal("Архив или последний сбой потеряны")
 	}
+	if page.Rows[14].Group != "running" || page.Rows[15].Group != "stopped" {
+		t.Fatal("При неподтверждённой остановке группу определяет признак работы")
+	}
 
 	counts := Handle(t.Context(), port, Query{Kind: "counts"})
 	wantCounts := map[string]int{
-		"running":  3,
+		"running":  4,
 		"waiting":  5,
-		"stopped":  3,
+		"stopped":  4,
 		"finished": 3,
 	}
 	if !maps.Equal(page.Counts, wantCounts) || !maps.Equal(counts.Counts, wantCounts) ||
@@ -202,19 +207,23 @@ func TestTaskActivity(t *testing.T) {
 			{"task":"12","source":"OWNER","readOnly":true},
 			{"task":"13","source":"OWNER","result":"completed","daemonAlive":true},
 			{"task":"14","source":"OWNER","stages":["GATE_PLAN"],"stageMap":{"GATE_PLAN":{"status":"wait"}}},
-			{"task":"15","source":"OWNER","result":"human-rewind","manualStop":"stopped"}
+			{"task":"15","source":"OWNER","result":"human-rewind","manualStop":"stopped"},
+			{"task":"16","source":"OWNER","daemonAlive":true,"manualStop":"unconfirmed"}
 		]}`, "OWNER", source))
 	})
 
 	page := Handle(t.Context(), port, Query{Kind: "activity"})
 	active := page.Activity[source+":"+sampleTask]
 
-	if page.Error != "" || len(page.Activity) != 3 || len(page.Rows) != 0 ||
+	if page.Error != "" || len(page.Activity) != 4 || len(page.Rows) != 0 ||
 		active.State != "running" || active.Stage != "TESTS" || !active.Silent ||
 		page.Activity[source+":14"].Group != "waiting" || page.Activity[source+":15"].Group != "stopped" {
 		t.Fatal(page)
 	}
-	if page.Counts["running"] != 2 || page.Counts["waiting"] != 1 ||
+	if stop := page.Activity[source+":16"]; stop.Group != "running" || stop.State != "unconfirmed" {
+		t.Fatal("На доске потерян исход остановки работающей попытки", stop)
+	}
+	if page.Counts["running"] != 3 || page.Counts["waiting"] != 1 ||
 		page.Counts["stopped"] != 1 || page.Counts["finished"] != 2 {
 		t.Fatal("Сводка доски должна учитывать и задачи без источника", page.Counts)
 	}

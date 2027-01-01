@@ -9,8 +9,11 @@ AbstractButton {
     required property string title
     required property bool chosen
     property int number: -1
+    property int numberWidth: 0
     property string symbol: ""
     property bool compact: false
+    property bool filled: false
+    property color hoverColor: Skin.colors.hover
     property int inset: Skin.space.md
     implicitHeight: Skin.sizes.listTabs
     implicitWidth: row.implicitWidth + inset * 2
@@ -20,15 +23,18 @@ AbstractButton {
     background: Item {
         ActionSurface {
             control: tab
+            selected: tab.filled && tab.chosen
+            hoverColor: tab.hoverColor
             anchors.fill: parent
-            anchors.topMargin: Skin.space.xs
-            anchors.bottomMargin: Skin.space.xs
+            anchors.topMargin: tab.filled ? 0 : Skin.space.xs
+            anchors.bottomMargin: anchors.topMargin
+            radius: tab.filled ? 0 : Skin.radius.button
         }
         Rectangle {
             visible: tab.chosen
             anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.max(0, parent.width - 2 * tab.inset)
-            height: Skin.sizes.emphasis
+            width: tab.filled ? parent.width : Math.max(0, parent.width - 2 * tab.inset)
+            height: tab.filled ? Skin.space.tiny : Skin.sizes.emphasis
             anchors.bottom: parent.bottom
             color: Skin.colors.accent
             radius: Skin.radius.underline
@@ -47,18 +53,26 @@ AbstractButton {
                 ink: tab.chosen ? Skin.colors.accent : Skin.colors.muted
             }
             Caption {
+                visible: !!tab.title
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 text: tab.title
-                color: tab.chosen ? Skin.colors.accent : Skin.colors.muted
-                font.pixelSize: tab.compact ? Skin.text.body : Skin.text.label
+                color: tab.chosen ? Skin.colors.accent
+                    : tab.filled && tab.hovered ? Skin.colors.ink : Skin.colors.muted
+                font.pixelSize: tab.compact ? Skin.text.body : tab.filled ? Skin.text.brand : Skin.text.label
                 font.weight: Skin.text.tab
             }
-            Badge {
-                visible: tab.number >= 0
-                labelText: String(tab.number)
-                tone: tab.chosen ? Skin.colors.accent : Skin.colors.muted
-                subtle: !tab.chosen
+            Item {
+                visible: tab.number >= 0 || tab.numberWidth > 0
+                implicitWidth: Math.max(tab.numberWidth, badge.implicitWidth)
+                implicitHeight: badge.implicitHeight
+                Badge {
+                    id: badge
+                    visible: tab.number >= 0
+                    labelText: String(tab.number)
+                    tone: tab.chosen ? Skin.colors.accent : Skin.colors.muted
+                    subtle: !tab.chosen
+                }
             }
         }
     }

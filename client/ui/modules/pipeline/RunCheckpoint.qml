@@ -21,15 +21,17 @@ AbstractButton {
     readonly property bool working: graph.live && stage.status === "run" && !group
     readonly property bool done: stage.status === "done"
     readonly property bool failed: fmt.failed(stage.status)
+    readonly property string outcome: fmt.outcomeIcon(stage.status)
     readonly property bool skipped: ["skip", "skipped"].includes(stage.status)
     readonly property bool waiting: ["wait", "waiting", "premature"].includes(stage.status)
-    readonly property bool future: !working && !failed && !done && !waiting && !active
+    readonly property bool future: !working && !outcome && !waiting && !active
     readonly property color tone: fmt.stepTone(stage.status)
     readonly property bool target: !folded && graph.preview?.to === stage.id
     readonly property string title: group ? graph.labels.pipeMoreStages.replace("{count}", folded)
-        : folded ? failed ? graph.labels.pipeFailed : graph.labels.pipeCurrentShort : stage.label
-    readonly property string symbol: group ? "more" : done ? "check" : failed ? "close" : waiting ? "person"
-        : skipped ? "minus" : working ? "play" : ""
+        : !folded ? stage.label : failed ? graph.labels.pipeFailed
+        : stage.status === "paused" ? graph.labels.pipePaused : graph.labels.pipeCurrentShort
+    readonly property string symbol: group ? "more" : outcome || (waiting ? "person"
+        : skipped ? "minus" : working ? "play" : "")
     readonly property int paddingY: graph.compact ? Skin.space.sm : Skin.space.lg
 
     objectName: folded ? "pipeline-fold-" + position : "pipeline-step-" + stage.id
@@ -90,7 +92,8 @@ AbstractButton {
             width: step.future && !step.skipped ? Skin.sizes.iconArrow : parent.width
             height: width
             radius: width / 2
-            color: step.failed ? step.tone : "transparent"
+            color: step.failed ? step.tone
+                : step.done || step.active ? Qt.alpha(step.tone, 0.1) : "transparent"
             border.width: step.working ? Skin.sizes.emphasis : Skin.sizes.border
             border.color: Qt.alpha(step.tone, step.working ? 0.32 : step.future ? 0.58 : 0.82)
 
@@ -124,6 +127,7 @@ AbstractButton {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: step.title
+            font.pixelSize: step.graph.compact ? Skin.text.body : Skin.text.label
             horizontalAlignment: Text.AlignHCenter
             color: step.group ? Skin.colors.muted
                 : step.target || step.selected && !step.active ? Skin.colors.accent

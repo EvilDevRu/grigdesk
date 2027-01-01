@@ -9,6 +9,8 @@ QtObject {
     readonly property var writer: desk.pipelineWriter
     readonly property string writing: owns(writer.pending) ? writer.pending.kind : ""
     readonly property bool removing: writing === "down"
+    readonly property bool stopping: writing === "stop" || !writer.running && online
+        && !queue.error && !graph.error && (stopSent || owner?.manual === "stopping")
     readonly property bool online: desk.connected
     readonly property var rows: queue.reply?.rows || []
     readonly property var card: graph.reply?.card || null
@@ -40,7 +42,8 @@ QtObject {
     readonly property bool canClose: ready && !!closure && !!revision && !history && !card.live
         && (owner.terminal ? owner.state === card.terminal : !card.terminal)
         && !["analyzing", "applying"].includes(discussion?.state)
-    readonly property bool canStopFirst: writable && !!closure && !history && card.command === "stop"
+    readonly property bool canStop: writable && !history && !!current && card.live && card.command === "stop"
+    readonly property bool canStopFirst: canStop && !!closure
     readonly property bool reviewActive: ["analyzing", "applying"].includes(discussion?.state)
     // Завершение разбора не обязано менять курсор. На вкладке результата
     // дочитываем начатую операцию, даже если в очереди она уже завершена.
@@ -69,6 +72,7 @@ QtObject {
     property bool active: false
     property bool deferred: false
     property bool rechecking: false
+    property bool stopSent: false
     property string savedRunner: ""
     property bool manual: false
     property var owner: null
@@ -84,6 +88,7 @@ QtObject {
     // Результат решения обрабатывает один долгоживущий PipelineWriter.
     function select(row) {
         savedRunner = ""
+        stopSent = false
         rechecking = false
         editor.reset()
         owner = row
@@ -168,6 +173,7 @@ QtObject {
     // Самостоятельно выбранный прошлый этап оставляем на экране.
     function received(previous) {
         rechecking = false
+        stopSent = false
         savedRunner = ""
         if (!card || !owner) {
             clearExtras()
@@ -285,6 +291,9 @@ QtObject {
             written(query, result)
         }
         if (owns(query)) {
+            // Между ответом на остановку и свежим графом панель сохраняет
+            // состояние отправленной команды, даже если сеть медленная.
+            stopSent = query.kind === "stop" && !result.error && result.notice === "pipeStopping"
             savedRunner = accepted && query.change.mode === "next" && query.revision === revision
                 && !result.error && result.notice === "pipeRunnerSaved" && result.settings?.models?.length
                 ? result.settings.nextId || "" : ""

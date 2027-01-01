@@ -314,6 +314,27 @@ int headingSize(int base, int level) {
 }
 
 /**
+ * Фон задаём всей таблице. Qt Quick закрашивает отдельные ячейки только
+ * под текстом. Документ остаётся доступен для выделения вместе со ссылками.
+ */
+void formatTable(QTextTable *table, const QVariantMap &style) {
+    auto format = table->format();
+
+    // У таблицы Markdown первая строка служит шапкой. Импорт Qt даёт
+    // ей полужирное начертание, но оставляет headerRowCount равным нулю.
+    format.setHeaderRowCount(1);
+    format.setWidth(QTextLength(QTextLength::PercentageLength, 100));
+    format.setBorderCollapse(true);
+    format.setBackground(style.value("surface").value<QColor>());
+    format.setBorder(style.value("border").toInt());
+    format.setBorderBrush(style.value("line").value<QColor>());
+    format.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
+    format.setCellSpacing(0);
+    format.setCellPadding(style.value("padding").toInt());
+    table->setFormat(format);
+}
+
+/**
  * Соседние абзацы остаются одним выделяемым документом. Заголовки подчиняются
  * выбранному размеру шрифта, интервалы зависят от плотности интерфейса.
  */
@@ -577,13 +598,22 @@ QString TextFormatter::preview(const QString &source, int limit) const {
  * Справка и конвейер используют HTML в одном выделяемом поле. Сохраняем
  * их форматирование и заменяем изображения подписями перед выводом.
  */
-QString TextFormatter::documentHtml(const QString &source, int size,
-                                    const QColor &link, qreal leading) const {
+QString TextFormatter::documentHtml(const QString &source, int size, const QColor &link,
+                                    qreal leading, const QVariantMap &style) const {
     OfflineDocument document;
     auto font = QGuiApplication::font();
     font.setPixelSize(size);
     document.setDefaultFont(font);
     document.parse(source);
+
+    const auto code = style.value("code").value<QColor>();
+    if (!style.isEmpty()) {
+        for (auto *frame : document.rootFrame()->childFrames()) {
+            if (auto *table = qobject_cast<QTextTable *>(frame)) {
+                formatTable(table, style);
+            }
+        }
+    }
 
     struct Span {
         int start;
@@ -612,15 +642,22 @@ QString TextFormatter::documentHtml(const QString &source, int size,
         QTextCursor(block).mergeBlockFormat(spacing);
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto part = it.fragment();
-            const auto style = part.charFormat();
-            if (style.isImageFormat()) {
+            auto paint = part.charFormat();
+            if (paint.isImageFormat()) {
                 images.prepend(part);
-            } else if ((leading > 0 && level) || (link.isValid() && style.isAnchor())) {
+                continue;
+            }
+            const auto mono = code.isValid() && (paint.fontFixedPitch()
+                || paint.property(QTextFormat::FontFamilies).toStringList().contains("monospace"));
+            if (mono) {
+                paint.setBackground(code);
+            }
+            if (mono || (leading > 0 && level) || (link.isValid() && paint.isAnchor())) {
                 styled.append({
                     part.position(),
                     part.position() + part.length(),
                     leading > 0 ? level : 0,
-                    style
+                    paint
                 });
             }
         }

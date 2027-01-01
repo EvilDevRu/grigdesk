@@ -62,6 +62,27 @@ RouteStyle {
         return labels.pipeAttempt.replace("{id}", id)
     }
 
+    // Как и у серверного прогресса, в счёт идут только этапы маршрута.
+    // Для цикла важнее номер прохода, чем позиция повторяющегося узла.
+    function position(card) {
+        if (!card || card.current === "sandbox") {
+            return ""
+        }
+
+        const progress = card.progress
+
+        if (progress?.round && progress.maxRounds) {
+            return labels.pipeCycle.replace("{current}", progress.round)
+                .replace("{total}", progress.maxRounds)
+        }
+
+        const stages = card.nodes.filter(node => node.id !== "sandbox")
+        const index = stages.findIndex(node => node.id === card.current)
+
+        return index < 0 ? "" : labels.pipeStagePosition.replace("{current}", index + 1)
+            .replace("{total}", stages.length)
+    }
+
     // Короткое время отражает фактическую измеренную длительность.
     // Отсутствие телеметрии не заменяем нулём или временем ожидания.
     function duration(seconds) {
@@ -135,15 +156,22 @@ RouteStyle {
         }
     }
 
+    function eventTime(value) {
+        const stamp = Date.parse(value || "")
+
+        return value?.includes("T") && Number.isFinite(stamp)
+            ? Qt.formatDateTime(new Date(stamp), "dd.MM.yyyy hh:mm:ss") : ""
+    }
+
     // Время результата приходит из события в UTC. Для старого журнала
     // не выдаём время последней строки за момент отказа.
     function stopTime(stall, shortForm = false) {
-        const stamp = Date.parse(stall?.since || "")
-        if (!stall?.outcome || !stall.since?.includes("T") || !Number.isFinite(stamp)) {
+        const time = eventTime(stall?.since)
+
+        if (!stall?.outcome || !time) {
             return ""
         }
 
-        const time = Qt.formatDateTime(new Date(stamp), "dd.MM.yyyy hh:mm:ss")
         return shortForm ? time : labels.pipeStopMoment.replace("{time}", time)
     }
 

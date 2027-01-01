@@ -3281,6 +3281,10 @@ private slots:
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 7);
         QTRY_VERIFY(item("pipeline-preview-0"));
         QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        QCOMPARE(item("pipeline-action-approve")->property("text").toString(), "Принять результат");
+        QTRY_COMPARE(itemBounds("pipeline-tab-result").left(), itemBounds("pipeline-title").left());
+        QCOMPARE(item("pipeline-tab-result")->property("symbol").toString(), "file");
+        QCOMPARE(item("pipeline-tab-journal")->property("symbol").toString(), "history");
         QTRY_VERIFY(!itemBounds("pipeline-step-review-boost").isEmpty());
         QCOMPARE(item("pipeline-step-review-provider")->property("provider").toString(), "claude");
         QCOMPARE(item("pipeline-step-review-caption")->property("text").toString(), "Sonnet 4.6");
@@ -3332,7 +3336,8 @@ private slots:
         QTest::mouseMove(window, itemBounds("pipeline-tab-result").center().toPoint());
         QTRY_VERIFY(resultTab->property("hovered").toBool());
         QCOMPARE(resultTab->property("hoverColor").value<QColor>().alpha(), 0);
-        QVERIFY(item("pipeline-tab-changes")->property("selected").toBool());
+        QVERIFY(item("pipeline-tab-changes")->property("chosen").toBool());
+        QVERIFY(item("pipeline-tab-changes")->property("filled").toBool());
         snapshot("pipeline-changes");
         click("pipeline-tab-journal");
         QTRY_VERIFY(item("pipeline-journal"));
@@ -3474,6 +3479,220 @@ private slots:
         QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Remove sandbox");
         snapshot("pipeline-light-down", "pipeline-decision");
         click("pipeline-cancel");
+        click("pipeline-count-running");
+        QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled());
+        QCOMPARE(item("pipeline-action-stop")->property("text").toString(), "Stop pipeline");
+        snapshot("pipeline-light-running");
+    }
+
+    /**
+     * Из прошлого этапа останавливаем текущую попытку. Смена ревизии
+     * отзывает подтверждение, а задержка ответа исключает повторную команду.
+     */
+    void pipelineLiveControls() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"tint":1})"));
+        prefs.sync();
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.keepEvents = true;
+
+        const QByteArray base = "/api/tasks/2102/";
+        const auto now = QDateTime::currentMSecsSinceEpoch();
+        const auto tasks = QByteArrayLiteral("/api/tasks");
+        const auto state = base + "mobile-state";
+        const auto graph = base + "graph";
+        QHash<QByteArray, QByteArray> reads;
+
+        reads[tasks] = R"({"tasks":[
+            {"task":2102,"profile":"atlas","attempt":"a_11111111111111111111111111111111",
+             "title":"Исправить ошибку при сбросе проекта на странице «Проверка позиций»",
+             "stages":["BROWSER"],"stageMap":{"BROWSER":{"status":"run"}},
+             "updatedAt":START,"daemonAlive":true},
+            {"task":2087,"profile":"atlas","title":"Устранить дубли строк на шаге «Ключевые слова»",
+             "daemonAlive":true,"stages":["REVIEW"],"stageMap":{"REVIEW":{"status":"run"}}},
+            {"task":2074,"profile":"atlas","title":"Проверить отправку уведомлений о сетевых ошибках",
+             "result":"completed"}
+        ]})";
+        reads[tasks].replace("START", QByteArray::number(now - 222000));
+        reads[state] = R"({"running":true,"identity":{
+            "profile":"atlas","attempt":"a_11111111111111111111111111111111","sequence":15,
+            "headEventHash":"1111111111111111111111111111111111111111111111111111111111111111",
+            "node":"browser","state":"running","orchPid":123,"terminal":null,"stop":null
+        }})";
+        reads[graph] = R"({
+            "task":2102,"profile":"atlas","route":"fix","readOnly":false,"daemonAlive":true,
+            "workspaceMode":"isolated","fePort":"4303","progress":{"current":"browser"},
+            "timing":{"workSec":630,"runningSinceMs":START},
+            "nodes":{"scout":["agent","Разведка"],"plan":["agent","Причина и план"],
+                "implement":["agent","Исправление"],"tests":["code","Проверки"],"review":["agent","Ревью"],
+                "audit":["code","Перепроверка"],"browser":["agent","Приёмка на стенде"],
+                "gate_accept":["human","Приёмка"],"ship":["agent","Публикация"],
+                "sandbox":["code","Песочница"]},
+            "pos":{"scout":[0,0],"plan":[1,0],"implement":[2,0],"tests":[3,0],"review":[4,0],
+                "audit":[5,0],"browser":[6,0],"gate_accept":[7,0],"ship":[8,0],"sandbox":[2,1]},
+            "edges":[["sandbox","implement","","plain"]],"keys":{"gate_accept":"GATE_ACCEPT"},
+            "statuses":{"scout":"done","plan":"done","sandbox":"done","implement":"done",
+                "tests":"done","review":"done","audit":"done","browser":"run"},
+            "nodeMeta":{"scout":{"runner":{"actual":"codex","model":"GPT-5.3"}},
+                "plan":{"runner":{"actual":"claude","model":"Sonnet 4.6"}},
+                "implement":{"runner":{"actual":"codex","model":"GPT-5.3","speed":"fast"}},
+                "tests":{"dur":48},"review":{"dur":136,"runner":{"actual":"claude","model":"Sonnet 4.6"}},
+                "audit":{"dur":36},"browser":{"runner":{"actual":"codex","model":"GPT-5.3","speed":"fast"}},
+                "ship":{"runner":{"primary":"codex","model":"GPT-5.3"}}}
+        })";
+        reads[graph].replace("START", QByteArray::number(now - 222000));
+        reads[base + "activity"] = R"({"tail":[],"live":{"actions":[
+            {"ts":"14:19:54","desc":"Проверил сброс проекта в обычной таблице. Ошибок Vue нет."},
+            {"ts":"14:20:41","desc":"Проверил очистку данных и остановку фоновых запросов."},
+            {"ts":"14:21:18","desc":"Сравниваю позиции по регионам после повторного выбора проекта."}
+        ]}})";
+        const auto report = QStringLiteral(
+            "# Приёмка на стенде\n\n"
+            "Проверка сброса проекта в трёх режимах таблицы. "
+            "В консоли нет ошибок Vue и запросов без ID проекта.\n\n"
+            "| Требование | Статус | Наблюдения и доказательства |\n"
+            "| --- | --- | --- |\n"
+            "| Очистка данных Pinia | Выполнено | Сразу после `$reset()` проект равен `null`. "
+            "Таблица ещё на странице. [Девять наблюдений](https://example.org/report) |\n"
+            "| Выход с открытой таблицей | Выполнено | "
+            "Во всех трёх режимах открылась форма выбора проекта. |\n"
+            "| Остановка запросов | Выполнено | После очистки нет новых запросов и отложенных ответов. |");
+        reads[base + "doc/report"] = QJsonDocument(QJsonObject{{"text", report}}).toJson();
+        reads[base + "diff"] = R"({"repos":[{"name":"web","files":[
+            {"path":"src/positions/Table.vue","add":7,"del":3},
+            {"path":"tests/positions/reset.spec.ts","add":22,"del":0}
+        ]}]})";
+        int stops = 0;
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (request.startsWith("POST ") && path == base + "stop") {
+                ++stops;
+                reads[tasks].replace("\"daemonAlive\":true}",
+                                     "\"daemonAlive\":true,\"manualStop\":\"stopping\"}");
+
+                return R"({"ok":true,"outcome":"stop_sent"})";
+            }
+
+            return reads.value(path);
+        };
+        fixture.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1917, 1079);
+        QTRY_VERIFY(fixture.events);
+        click("rail-pipeline");
+        const auto canStop = [&] {
+            return item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled();
+        };
+        QTRY_VERIFY(canStop());
+        QTRY_VERIFY(item("pipeline-activity-2") && !itemBounds("pipeline-action-time").isEmpty());
+        QTRY_VERIFY(item("pipeline-report"));
+        QTRY_COMPARE(item("pipeline-report")->property("source").toString(), report);
+        auto *stop = item("pipeline-action-stop");
+        QCOMPARE(stop->property("text").toString(), "Остановить конвейер");
+        QVERIFY(stop->property("primary").toBool() && stop->property("filledSymbol").toBool());
+        const auto fill = stop->property("primaryColor").value<QColor>();
+        QVERIFY(fill.red() > fill.green() && fill.red() > fill.blue());
+        QCOMPARE(item("pipeline-footer")->property("title").toString(), "Конвейер работает");
+        QCOMPARE(item("pipeline-footer")->property("detail").toString(),
+                 "Этап 7 из 9 · Приёмка на стенде");
+        const auto html = item("pipeline-report")->property("text").toString();
+        QVERIFY(html.contains("<thead>") && html.contains("bgcolor="));
+        QVERIFY(html.contains("border-color:") && html.contains("https://example.org/report"));
+        snapshot("pipeline-active", "pipeline-footer");
+
+        click("section-row-0");
+        window->resize(360, 760);
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-action-stop")));
+        snapshot("pipeline-phone-running");
+        window->resize(320, 460);
+        QTRY_VERIFY(QRectF(0, 0, 320, 460).contains(itemBounds("pipeline-action-stop")));
+        snapshot("pipeline-narrow-running");
+        window->resize(1917, 1079);
+        click("pipeline-step-tests");
+        QTRY_VERIFY(canStop() && item("pipeline-action-current"));
+        QTRY_COMPARE(item("pipeline-stage-outcome")->property("text").toString(), "Пройден · 48 с");
+        snapshot("pipeline-browsing");
+        window->resize(320, 460);
+        QTRY_VERIFY(QRectF(0, 0, 320, 460).contains(itemBounds("pipeline-action-stop")));
+        QTRY_VERIFY(QRectF(0, 0, 320, 460).contains(itemBounds("pipeline-action-current")));
+        QVERIFY(!itemBounds("pipeline-action-stop").intersects(itemBounds("pipeline-action-current")));
+        snapshot("pipeline-phone-browsing");
+        window->resize(1917, 1079);
+        click("pipeline-action-stop");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QVERIFY(item("pipeline-decision-subject")->property("text").toString().contains("Приёмка на стенде"));
+        snapshot("pipeline-confirm-stop", "pipeline-decision");
+        reads[state].replace("\"sequence\":15", "\"sequence\":16");
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(!item("pipeline-confirm")->isEnabled());
+        click("pipeline-cancel");
+        QCOMPARE(stops, 0);
+
+        fixture.holdPath = base + "stop";
+        click("pipeline-action-stop");
+        click("pipeline-confirm");
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(!canStop());
+        QTRY_VERIFY(item("pipeline-write-progress")->isVisible());
+        QCOMPARE(item("pipeline-footer")->property("title").toString(), "Останавливаем конвейер…");
+        snapshot("pipeline-stopping", "pipeline-footer");
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(stops, 1);
+        QTRY_VERIFY(item("pipeline-footer") && item("pipeline-footer")->property("stopping").toBool()
+            && !item("pipeline-footer")->property("busy").toBool());
+        QVERIFY(!canStop());
+        reads[tasks].replace("\"manualStop\":\"stopping\"", "\"manualStop\":\"unconfirmed\"");
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(canStop() && item("pipeline-footer")->property("unconfirmed").toBool());
+        QCOMPARE(item("pipeline-footer")->property("title").toString(), "Остановка не подтверждена");
+        QCOMPARE(stops, 1);
+        snapshot("pipeline-unconfirmed", "pipeline-footer");
+
+        reads[tasks].replace("\"daemonAlive\":true,\"manualStop\":\"unconfirmed\"",
+                             "\"manualStop\":\"unconfirmed\"");
+        reads[graph].replace("\"daemonAlive\":true", "\"daemonAlive\":false");
+        reads[state].replace("\"running\":true", "\"running\":false");
+        reads[state].replace("\"state\":\"running\"", "\"state\":\"paused\"");
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(item("pipeline-action-current") && !canStop()
+            && item("pipeline-footer")->property("unconfirmed").toBool());
+        QVERIFY(!item("pipeline-footer")->property("paused").toBool());
+        reads[tasks].replace("\"manualStop\":\"unconfirmed\"", "\"manualStop\":\"stopped\"");
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(item("pipeline-footer") && item("pipeline-footer")->property("paused").toBool());
+        QVERIFY(item("pipelinePage")->property("notice").toString().isEmpty());
+        click("pipeline-action-current");
+        QTRY_VERIFY(item("pipeline-action-resume") && item("pipeline-action-resume")->isEnabled());
+        QCOMPARE(item("pipeline-footer")->property("title").toString(), "Конвейер остановлен вручную");
+        QCOMPARE(item("pipeline-step-browser")->property("symbol").toString(), "pause");
+        snapshot("pipeline-paused", "pipeline-footer");
+
+        reads[tasks].replace("\"manualStop\":\"stopped\"", "\"stalledHuman\":true");
+        reads[graph].replace("\"current\":\"browser\"", "\"current\":\"gate_accept\"");
+        reads[graph].replace("\"browser\":\"run\"", "\"browser\":\"done\",\"gate_accept\":\"wait\"");
+        reads[state].replace("\"node\":\"browser\"", "\"node\":\"gate_accept\"");
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        QTRY_COMPARE(item("pipeline-tab-changes")->property("number").toInt(), 2);
+        QVERIFY(!canStop());
+        snapshot("pipeline-review", "pipeline-footer");
+        window->resize(360, 760);
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-action-approve")));
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-action-reject")));
+        snapshot("pipeline-phone-review");
+        QCOMPARE(stops, 1);
     }
 
     /**
@@ -4691,7 +4910,7 @@ private slots:
         QVERIFY(!item("pipeline-step-plan-boost")->isVisible());
         const auto html = item("pipeline-report")->property("text").toString();
         QVERIFY(html.contains("line-height:124%"));
-        QVERIFY(html.contains("font-size:19px"));
+        QVERIFY(html.contains("font-size:20px"));
         QVERIFY(!html.contains("xx-large"));
         QVERIFY(html.contains("https://example.org/review"));
         QVERIFY(!html.contains("#0000ff"));

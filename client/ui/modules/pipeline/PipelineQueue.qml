@@ -14,7 +14,25 @@ Rectangle {
     readonly property var labels: panel.labels
     readonly property alias dialog: header.dialog
     property alias savedPosition: list.savedPosition
+    property var collapsed: []
+    readonly property bool folding: !view.filtered
     color: Skin.colors.side
+
+    // У свёрнутой группы оставляем одну строку нулевой высоты для заголовка.
+    // Выбор попытки и счётчики принадлежат полной выдаче, поиск раскрывает её.
+    function listedRows() {
+        if (!folding || !collapsed.length) {
+            return view.visible
+        }
+
+        return view.visible.filter((row, i, rows) =>
+            !collapsed.includes(row.group) || !i || row.group !== rows[i - 1].group)
+    }
+
+    function toggle(group) {
+        collapsed = collapsed.includes(group)
+            ? collapsed.filter(name => name !== group) : collapsed.concat(group)
+    }
 
     function focusSearch() {
         header.focusSearch()
@@ -56,34 +74,50 @@ Rectangle {
             Layout.fillHeight: true
             Layout.fillWidth: true
             Layout.minimumHeight: 0
-            rows: queue.view.visible
+            rows: queue.listedRows()
             keyFor: row => queue.view.key(row)
             filterKey: JSON.stringify([queue.view.search, queue.view.project,
                 queue.view.group, queue.view.recent])
+            // Поиск и сворачивание могут убрать ещё не созданную строку.
+            // За краем окна не запускаем асинхронную сборку новых делегатов.
+            cacheBuffer: 0
             reuseItems: true
             ScrollBar.vertical: ScrollBar {}
             section.property: "group"
-            section.delegate: Caption {
+            section.delegate: ConnectionGroup {
                 required property string section
-                x: Skin.space.xxl
-                height: Skin.sizes.group
-                text: queue.panel.style.names[section] + "  " + queue.view.count(section)
-                font.pixelSize: Skin.text.body
-                color: Skin.colors.muted
+                objectName: "pipeline-group-" + section
+                x: Skin.space.lg
+                width: list.width - 2 * x
+                title: queue.panel.style.names[section]
+                count: queue.view.count(section)
+                statusTone: queue.panel.style.tone(section)
+                enabled: queue.folding
+                collapsed: enabled && queue.collapsed.includes(section)
+                onClicked: queue.toggle(section)
             }
             delegate: Item {
                 id: entry
                 required property var rowData
                 required property int index
                 readonly property Item anchorLayout: task.contentItem
+                readonly property bool collapsed: queue.folding && queue.collapsed.includes(rowData.group)
+                readonly property var previous: index > 0 ? list.rows[index - 1] : null
                 width: list.width
-                height: task.height
+                height: collapsed ? 0 : task.height
+                Separator {
+                    visible: !task.selected && entry.previous?.group === entry.rowData.group
+                        && queue.view.key(entry.previous) !== queue.panel.wanted
+                    x: task.x + task.leftPadding
+                    width: task.availableWidth
+                }
                 PipelineRow {
                     id: task
                     objectName: "section-row-" + entry.index
                     panel: queue.panel
                     row: entry.rowData
-                    x: Skin.space.row
+                    visible: !entry.collapsed
+                    x: Skin.space.lg
                     width: entry.width - x * 2
                     onClicked: queue.panel.select(row)
                 }

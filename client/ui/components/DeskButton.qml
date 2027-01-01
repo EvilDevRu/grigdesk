@@ -9,6 +9,8 @@ Button {
     property real cornerRadius: Skin.radius.button
     property bool selected: false
     property bool primary: false
+    property color primaryColor: Skin.colors.accent
+    property color outline: "transparent"
     // При фоновой перепроверке видимой команды сохраняем её яркость.
     // Обработку мыши и клавиатуры по-прежнему определяет enabled.
     property bool refreshing: false
@@ -19,6 +21,8 @@ Button {
     property bool tabStyle: false
     property bool alignLeft: false
     property string symbol: ""
+    property bool filledSymbol: false
+    property color symbolInk: ink
     // Необязательная миниатюра вместо значка: чипы вложений показывают кадр.
     property url thumbnail: ""
     property int iconSize: Skin.sizes.iconButton
@@ -42,6 +46,8 @@ Button {
         control: button
         refreshing: button.refreshing
         primary: button.primary
+        primaryColor: button.primaryColor
+        outline: button.outline
         selected: button.selected && !button.tabStyle
         hoverColor: button.hoverColor
         idle: button.flatStyle ? "transparent" : Skin.colors.panel
@@ -85,7 +91,8 @@ Button {
                 visible: !!button.symbol && !thumb.visible
                 name: button.symbol
                 size: button.iconSize
-                ink: button.ink
+                ink: button.symbolInk
+                filled: button.filledSymbol
             }
             Caption {
                 id: caption

@@ -8,18 +8,20 @@ import "../theme"
 AbstractButton {
     id: group
 
-    required property string projectId
+    property string projectId: ""
     required property string title
-    required property string projectIcon
-    required property string currentLabel
+    property string projectIcon: ""
+    property string currentLabel: ""
     required property int count
     required property bool collapsed
     property int titleWidth: -1
+    property color statusTone: "transparent"
 
     readonly property bool live: !projectId
+    readonly property bool marked: statusTone.a > 0
     readonly property bool current: !!currentLabel
 
-    implicitHeight: live ? Skin.sizes.panelGroup : Math.max(Skin.sizes.shortRow, Skin.sizes.button)
+    implicitHeight: live && !marked ? Skin.sizes.panelGroup : Math.max(Skin.sizes.shortRow, Skin.sizes.button)
     leftPadding: Skin.space.md
     rightPadding: Skin.space.lg
     Accessible.role: enabled ? Accessible.Button : Accessible.Heading
@@ -35,6 +37,13 @@ AbstractButton {
     contentItem: RowLayout {
         spacing: Skin.space.inlineGap
 
+        Rectangle {
+            visible: group.marked
+            implicitWidth: Skin.sizes.dot
+            implicitHeight: implicitWidth
+            radius: width / 2
+            color: group.statusTone
+        }
         Avatar {
             visible: !group.live
             project: group.projectId
@@ -52,7 +61,7 @@ AbstractButton {
             text: group.title
             font.weight: Skin.text.strong
             font.pixelSize: group.live ? Skin.text.label : Skin.text.brand
-            color: group.live ? Skin.colors.ok : Skin.colors.ink
+            color: group.marked ? Skin.colors.soft : group.live ? Skin.colors.ok : Skin.colors.ink
             ToolTip.visible: hover.hovered && truncated
             ToolTip.text: Format.tooltip(text)
             ToolTip.delay: Skin.motion.hint
@@ -63,7 +72,7 @@ AbstractButton {
         Badge {
             objectName: "connection-count"
             labelText: String(group.count)
-            tone: group.live ? Skin.colors.ok : Skin.colors.muted
+            tone: group.marked ? Skin.colors.soft : group.live ? Skin.colors.ok : Skin.colors.muted
             subtle: !group.live
         }
         Item {

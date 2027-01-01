@@ -43,8 +43,12 @@ Item {
             pipeStages: "Все этапы",
             pipeCurrent: "К текущему этапу",
             pipeCurrentShort: "Текущий",
+            pipeStagePosition: "Этап {current} из {total}",
+            pipeCycle: "Цикл {current} из {total}",
             pipeFailed: "Ошибка",
             pipeStopped: "Остановлен",
+            pipeStopUnconfirmed: "Остановка не подтверждена",
+            pipePaused: "Приостановлен",
             clear: "Очистить",
             pipeWaiting: "Ждут вас",
             pipeStops: "Остановлены",
@@ -140,6 +144,7 @@ Item {
         property var row
         property real headingInset: 0
         property real inset: 0
+        property string elapsed: ""
         property bool retryAuto: false
         property bool reviewDelayed: false
         property bool rebind: false
@@ -457,6 +462,54 @@ Item {
             })
         }
 
+        // Если проверка не оставила отдельного документа, в центре виден
+        // её итог. Ручная пауза следующего этапа отличается от ошибки.
+        function test_stageOutcome() {
+            failOnWarning(/.*/)
+            feed.loadCard(feed.owner)
+            card.received({card: {
+                current: "build",
+                command: "resume",
+                live: false,
+                edges: [],
+                nodes: [
+                    {
+                        id: "check",
+                        kind: "code",
+                        label: "Проверки",
+                        status: "done",
+                        dur: 48
+                    },
+                    {
+                        id: "build",
+                        kind: "code",
+                        label: "Сборка",
+                        status: "paused"
+                    }
+                ]
+            }})
+            const pane = openResult(true)
+            const outcome = findChild(pane.page, "pipeline-stage-outcome")
+            const duration = findChild(pane.page, "pipeline-check-duration-check")
+            const graph = createTemporaryObject(runDiagram, screen, {
+                panel: {
+                    feed,
+                    view,
+                    style: fmt
+                }
+            })
+            const step = findChild(graph, "pipeline-step-build")
+
+            compare(step.symbol, "pause")
+            verify(!step.failed)
+            compare(fmt.outcomeIcon("fail"), "close")
+            compare(outcome.text, "Приостановлен")
+            feed.choose("check")
+            tryVerify(() => outcome.visible)
+            compare(outcome.text, "Пройден · 48 с")
+            compare(duration.text, "48 с")
+        }
+
         // Читаем сведения под текущими действиями. От первого ожидания до
         // восстановления сети и смены числа строк ни одна кнопка не уезжает.
         function test_liveResult() {
@@ -660,6 +713,58 @@ Item {
             return list
         }
 
+        // Сворачивание касается только списка. Фильтр раскрывает совпадения,
+        // а выбранная попытка и размер группы сохраняются при обновлении.
+        function test_queueCollapse() {
+            const rows = queueRows(3)
+            const list = openQueue(rows)
+            waitForRendering(list)
+            const group = findChild(list, "pipeline-group-waiting")
+            const key = view.key(view.selected)
+
+            verify(group && group.enabled)
+            compare(group.count, 3)
+            group.clicked()
+            tryVerify(() => group.collapsed && list.itemAtIndex(0).height === 0)
+            waitForRendering(list)
+            compare(view.key(view.selected), key)
+            compare(view.count("waiting"), 3)
+
+            feed.refresh()
+            queue.received({rows: queueRows(4)})
+            card.received(gate())
+            tryCompare(group, "count", 4)
+            waitForRendering(list)
+            verify(group.collapsed)
+            compare(view.key(view.selected), key)
+
+            view.search = "Задача 0"
+            tryCompare(list, "count", 1)
+            tryVerify(() => list.itemAtIndex(0).height > 0)
+            waitForRendering(list)
+            view.search = ""
+            tryVerify(() => list.itemAtIndex(0).height === 0)
+            waitForRendering(list)
+            findChild(list, "pipeline-group-waiting").clicked()
+            tryCompare(list, "count", rows.length)
+            tryVerify(() => list.itemAtIndex(0).height > 0)
+            waitForRendering(list)
+        }
+
+        // Пока Qt только начал раскладывать длинную выдачу, поиск и
+        // сворачивание могут оставить от целой секции одну строку.
+        function test_queueQuickFilter() {
+            const list = openQueue(queueRows(18))
+
+            for (const search of ["Задача 29", "", "Задача 9", "", "Задача 0"]) {
+                view.search = search
+                list.forceLayout()
+                compare(list.count, search ? 1 : 40)
+            }
+            waitForRendering(list)
+            tryVerify(() => list.itemAtIndex(0)?.rowData.title === "Задача 0")
+        }
+
         // Строка должна остаться в том же месте уже при обновлении очереди,
         // пока граф ещё в пути. Следим и за промежуточными сбросами contentY.
         function test_queueRefresh() {
@@ -811,7 +916,41 @@ Item {
             waitForRendering(tabs)
             compare(findChild(tabs, "pipeline-tab-journal"), log)
             compare(log.x, x)
-            verify(findChild(tabs, "pipeline-tab-changes").text.endsWith("1024"))
+            compare(findChild(tabs, "pipeline-tab-changes").number, 1024)
+        }
+
+        // При сужении окна и переходе с клавиатуры подпись видна целиком.
+        // Кнопка исполнителей остаётся справа независимо от прокрутки.
+        function test_narrowTabs() {
+            failOnWarning(/.*/)
+            const run = gate()
+            run.card.nodes[0].kind = "agent"
+            feed.loadCard(feed.owner)
+            card.received(run)
+            const tabs = createTemporaryObject(runTabs, screen, {pane: readingPane()})
+            const result = findChild(tabs, "pipeline-tab-result")
+            const changes = findChild(tabs, "pipeline-tab-changes")
+            const log = findChild(tabs, "pipeline-tab-journal")
+            const runners = findChild(tabs, "pipeline-tab-runners")
+            const left = item => item.mapToItem(tabs, 0, 0).x
+            const shown = item => left(item) >= tabs.inset && left(item) + item.width <= left(runners)
+
+            feed.show("changes")
+            tryVerify(() => runners.visible && changes.chosen && shown(changes))
+            waitForRendering(tabs)
+            tabs.width = 225
+            waitForRendering(tabs)
+            tryVerify(() => left(runners) + runners.width <= tabs.width - tabs.inset)
+            tryVerify(() => shown(changes))
+            const pinned = left(runners)
+            feed.show("journal")
+            tryVerify(() => log.chosen && shown(log))
+            result.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => result.visualFocus && shown(result))
+            compare(left(runners), pinned)
+            compare(feed.tab, "journal")
+            keyClick(Qt.Key_Space)
+            tryCompare(feed, "tab", "result")
         }
 
         // У хвоста событий постоянный размер. Появление нового события
@@ -1229,6 +1368,125 @@ Item {
             compare(graph.nodes[0].label, "Песочница")
             compare(graph.card.edges[0].label, "готов")
             verify(!findChild(graph, "pipeline-step-sandbox").working)
+        }
+
+        // Внизу показываем позицию работающего этапа независимо от
+        // выбранного результата. У циклов своя нумерация проходов.
+        function test_stagePosition() {
+            const run = {
+                current: "tests",
+                nodes: [stage("plan"), stage("sandbox"), stage("tests"), stage("ship")]
+            }
+
+            compare(fmt.position(run), "Этап 2 из 3")
+            run.current = "sandbox"
+            compare(fmt.position(run), "")
+            run.current = "missing"
+            compare(fmt.position(run), "")
+            run.current = "plan"
+            run.progress = {
+                round: 3,
+                maxRounds: 5
+            }
+            compare(fmt.position(run), "Цикл 3 из 5")
+        }
+
+        // Остановка работает с другого этапа без команды закрытия.
+        // В истории, офлайн и до нового графа подтверждать её нельзя.
+        function test_stopWhileReading() {
+            const row = Object.assign({}, feed.owner, {live: true})
+            const live = gate("running")
+            live.card.live = true
+            live.card.command = "stop"
+            live.card.current = "scout"
+            feed.loadCard(row)
+            card.received(live)
+            feed.choose("gate_accept")
+            verify(!feed.following && feed.canStop && !feed.canStopFirst)
+
+            feed.show("journal")
+            verify(feed.canStop)
+            feed.openHistory("previous")
+            verify(!feed.canStop)
+            feed.show("result")
+            verify(feed.canStop)
+
+            feed.desk.connected = false
+            verify(!feed.canStop)
+            feed.desk.connected = true
+            queue.received({rows: [row]})
+            verify(!feed.canStop)
+            card.received(live)
+            verify(feed.canStop)
+
+            for (const change of [{manual: "stopping"}, {readOnly: true}, {live: false}, {terminal: true}]) {
+                feed.loadCard(Object.assign({}, row, change))
+                card.received(live)
+                verify(!feed.canStop)
+            }
+        }
+
+        // Ответ о принятии команды приходит до нового списка и графа.
+        // До подтверждения от сервера повторно останавливать нельзя.
+        function test_stopInFlight() {
+            const row = Object.assign({}, feed.owner, {live: true})
+            const live = gate("running")
+            live.card.live = true
+            live.card.command = "stop"
+            feed.loadCard(row)
+            card.received(live)
+
+            verify(feed.canStop && !feed.stopping)
+            verify(writer.submit(feed.address("stop")))
+            verify(feed.stopping && !feed.canStop)
+            write.received({notice: "pipeStopping"})
+            verify(feed.stopping && !feed.canStop && feed.rechecking)
+            queue.received({rows: [Object.assign({}, row, {manual: "stopping"})]})
+            card.received(live)
+            verify(feed.stopping && !feed.canStop && !feed.rechecking)
+
+            const stopped = Object.assign({}, row, {
+                manual: "stopped",
+                live: false
+            })
+            const paused = gate("paused")
+
+            paused.card.command = "resume"
+            feed.refresh()
+            queue.received({rows: [stopped]})
+            card.received(paused)
+            verify(!feed.stopping && !feed.canStop && feed.writable)
+        }
+
+        // Группа остановленных объединяет несколько исходов. Надпись в ней
+        // остаётся предупреждением до явного подтверждения в новой сводке.
+        function test_stopUnconfirmed() {
+            const row = Object.assign(queueRows()[0], {
+                state: "unconfirmed",
+                group: "stopped",
+                manual: "unconfirmed"
+            })
+            const list = openQueue([row])
+            const hint = () => findChild(list, "section-row-0")?.hint
+
+            tryCompare(list, "count", 1)
+            tryVerify(() => hint() === fmt.labels.pipeStopUnconfirmed)
+            compare(fmt.summary({
+                state: "unconfirmed",
+                group: "running",
+                stage: "TESTS",
+                silent: true
+            }).shortText, fmt.labels.pipeStopUnconfirmed)
+
+            const stopped = Object.assign({}, row, {
+                state: "stopped",
+                manual: "stopped"
+            })
+
+            feed.refresh()
+            queue.received({rows: [stopped]})
+            card.received(gate())
+            tryVerify(() => hint() === fmt.labels.pipeStopped)
         }
 
         // Пока исполнитель работает, разрешена только остановка.

@@ -56,7 +56,8 @@ An older server that only provides Russian articles displays a language notice i
 - [Tasks and agent discussions, pipeline launch, boards and recovery](tasks.md)
 - [Inbox, Telegram, GitHub and conflicting rule edits](incoming.md)
 - [Starting and running pipelines](pipelines.md), including counts beside the board timer,
-  the Qt queue, per-stage models, the full route diagram, and list and tree views of changed files
+  queue groups, stopping a run from another stage, checking the outcome of a stop, per-stage models,
+  the route diagram and changed files
 - [Pipeline widget on your phone](pipeline-widget.md)
 - [Human decisions and stops](gates.md), including automatic recovery, scheduled gates,
   stopping the arbiter and confirming a decision in Qt

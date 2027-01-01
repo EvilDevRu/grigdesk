@@ -21,7 +21,13 @@ RunStatus {
     })
 
     function failed(status) {
-        return ["fail", "skipbad", "stall", "failed", "paused"].includes(status)
+        return ["fail", "skipbad", "stall", "failed"].includes(status)
+    }
+
+    // У паузы и отказа разные последствия. В ленте этапов и на полной
+    // схеме показываем один и тот же знак, даже если подпись скрыта.
+    function outcomeIcon(status) {
+        return status === "done" ? "check" : status === "paused" ? "pause" : failed(status) ? "close" : ""
     }
 
     // Одинаковая палитра применяется к меткам очереди и вершинам

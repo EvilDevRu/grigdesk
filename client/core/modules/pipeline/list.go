@@ -235,6 +235,14 @@ func (s summary) state(row Row, gate string) (string, string) {
 		return "waiting", "held"
 	case row.Manual == "stopping":
 		return "running", "stopping"
+	case row.Manual == "unconfirmed":
+		// Исход команды ещё неизвестен. Пока процесс жив,
+		// попытка должна оставаться доступна в группе работающих.
+		if row.Live {
+			return "running", "unconfirmed"
+		}
+
+		return "stopped", "unconfirmed"
 	case row.Manual != "":
 		return "stopped", "stopped"
 	case row.Arbitrating:

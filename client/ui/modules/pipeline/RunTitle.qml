@@ -186,7 +186,8 @@ Column {
             Layout.minimumWidth: 0
             text: heading.pane.title
             font.pixelSize: heading.pane.tiny ? Skin.text.label
-                : heading.compact ? Skin.text.title : Skin.text.dialogTitle
+                : heading.compact ? Skin.text.title
+                : heading.wide ? Skin.text.resourceValue : Skin.text.dialogTitle
             font.weight: Skin.text.strong
             maximumLineCount: heading.pane.shortView ? 1 : 2
             wrapMode: Text.Wrap

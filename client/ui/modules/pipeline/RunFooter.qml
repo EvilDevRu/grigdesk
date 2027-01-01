@@ -17,34 +17,46 @@ Rectangle {
     readonly property var proposal: pane.proposal
     readonly property bool compact: pane.small
     readonly property bool busy: feed.writer.running
+    readonly property bool stopping: feed.stopping
+    readonly property bool running: main === "stop" && feed.canStop
+    readonly property bool resumeControls: card?.command === "resume" && !stopping
+        && (main === "resume" || main === "current")
+    readonly property bool paused: resumeControls && feed.owner?.manual === "stopped"
+    readonly property bool unconfirmed: (running || resumeControls) && feed.owner?.manual === "unconfirmed"
     readonly property bool gate: action === "gate"
     readonly property bool arbitrate: action === "arbiter"
     readonly property bool standalone: feed.following && !feed.history
     readonly property bool hasBasis: !feed.current?.document || feed.docName === feed.current.document
         && !feed.document.error && !!feed.doc?.basis
     readonly property bool custom: pane.apply && pane.targets.some(item => item.acceptsInstruction)
-    readonly property string action: feed.history ? "history" : !feed.following ? "return"
-        : card?.command || ""
+    readonly property string action: feed.history ? "history"
+        : !feed.following && card?.command !== "stop" ? "return" : card?.command || ""
     readonly property string main: primaryAction()
     readonly property string secondary: main === "approve" ? "reject"
+        : main === "stop" && !feed.following ? "current"
         : main === "retryAuto" && (pane.retryRead || !doc?.id) ? "start"
         : pane.canJump && (main === "current" || main === "arbiter" && feed.tab === "result") ? "goto"
         : arbitrate && custom && (["apply", "diagnose"].includes(main)
             || main === "start" && pane.retryRead) ? "custom" : ""
     readonly property string title: heading()
     readonly property string detail: description()
+    readonly property color tone: unconfirmed ? Skin.colors.warn : stopping || paused ? Skin.colors.muted
+        : running ? pane.fmt.live : gate ? Skin.colors.pending : pane.tone
+    readonly property bool emphasis: stopping || paused || unconfirmed || running || gate
+    readonly property bool shortButtons: width < Skin.limits.pipelineResult && !!secondary
     // Для разбора показываем действие рядом с тем предложением, к которому
     // оно относится. Срок авторазбора, ошибки и возврат остаются внизу.
     readonly property bool inlineReview: standalone && arbitrate && feed.tab === "arbiter"
         && !busy && !feed.rechecking && !feed.conversation.error && main !== "reload"
         && !pane.reviewDelayed && !pane.reviewPending
         && (pane.busy || !compact && ["apply", "diagnose", "custom", "discuss"].includes(main))
-    readonly property bool stacked: compact && !pane.tiny
+    readonly property bool stacked: compact && (!pane.tiny || unconfirmed)
     readonly property var verbs: ({
-        approve: labels.pipeApprove,
+        approve: !shortButtons && feed.current?.id === "gate_accept"
+            ? labels.pipeApproveResult : labels.pipeApprove,
         reject: labels.pipeReject,
         resume: card?.held ? labels.pipeStart : labels.pipeResume,
-        stop: labels.stop,
+        stop: shortButtons ? labels.stop : labels.pipeStopRun,
         answer: labels.pipeAnswer,
         start: pane.reviewDelayed ? labels.pipeManualReview
             : pane.retryRead ? labels.pipeRepeatAnalysis : labels.pipeAnalyze,
@@ -54,19 +66,19 @@ Rectangle {
         apply: compact ? labels.pipeApplyShort : labels.pipeApply,
         diagnose: labels.pipeDiagnose,
         goto: labels.pipeJump,
-        current: labels.pipeCurrent,
+        current: shortButtons ? labels.pipeCurrentShort : labels.pipeCurrent,
         result: labels.pipeEndHistory,
         arbiter: labels.pipeArbiter,
         reload: labels.reload
     })
 
     visible: !inlineReview && (!!main || !!secondary || !!title)
-    color: Skin.colors.side
-    implicitHeight: pane.tiny || busy ? Skin.sizes.button + Skin.space.md * 2
-        : Math.max(Skin.sizes.pipelineDecision, layout.implicitHeight + Skin.space.xl * 2)
+    color: emphasis ? Qt.tint(Skin.colors.side, Qt.alpha(tone, 0.12)) : Skin.colors.side
+    implicitHeight: Math.max(compact || pane.shortView ? 0 : Skin.sizes.pipelineDecision,
+        layout.implicitHeight + (compact || pane.shortView ? Skin.space.md : Skin.space.xl) * 2)
 
-    // Действие всегда относится к показанной остановке. Если человек
-    // ушёл на другой узел, сначала возвращаем его к текущему результату.
+    // Остановка относится к работающей попытке с любого этапа.
+    // Для решения по документу сначала возвращаемся к текущему результату.
     function primaryAction() {
         if (busy) {
             return ""
@@ -74,13 +86,13 @@ Rectangle {
         if (feed.history) {
             return "result"
         }
-        if (!feed.following) {
+        if (!feed.following && action !== "stop") {
             return "current"
         }
         if (card?.blocked || feed.queue.error || feed.graph.error) {
             return "reload"
         }
-        if (feed.rechecking || feed.owner?.manual === "stopping") {
+        if (feed.rechecking || stopping) {
             return ""
         }
         if (feed.gate) {
@@ -127,6 +139,9 @@ Rectangle {
     // Короткое пояснение не заменяет проверку возможности команды.
     // Для неподдерживаемой попытки выводим только причину ограничения.
     function heading() {
+        if (stopping) {
+            return labels.pipeStoppingRun
+        }
         if (busy) {
             const pending = feed.writer.pending
             if (pending?.kind === "runnerSave") {
@@ -140,6 +155,15 @@ Rectangle {
             }
 
             return labels.pipeBusy
+        }
+        if (unconfirmed) {
+            return labels.pipeStopUnconfirmed
+        }
+        if (running) {
+            return pane.row?.silent ? pane.status : labels.pipeRunning
+        }
+        if (paused) {
+            return labels.pipeStoppedManually
         }
         if (!standalone) {
             return feed.history ? labels.pipePrevious : feed.current?.label || ""
@@ -180,6 +204,12 @@ Rectangle {
     // Пояснение относится к текущему действию. Кнопки истории и
     // возврата к активному узлу не должны обещать продолжение маршрута.
     function description() {
+        if (stopping) {
+            return feed.current?.label || ""
+        }
+        if (running || paused || unconfirmed) {
+            return [pane.fmt.position(card), feed.current?.label].filter(Boolean).join(" · ")
+        }
         if (busy || feed.rechecking || !standalone || card?.blocked) {
             return ""
         }
@@ -203,7 +233,12 @@ Rectangle {
             ? card?.held ? labels.pipeStartHint : labels.pipeResumeHint : ""
     }
 
+    // Возврат и повтор чтения доступны без права записи. Для остановки
+    // проверяем всю попытку, для решения человека ещё и основу документа.
     function enabledFor(kind) {
+        if (kind === "stop") {
+            return feed.canStop
+        }
         if (["reload", "current", "result", "arbiter"].includes(kind)) {
             return true
         }
@@ -224,13 +259,15 @@ Rectangle {
         }
     }
 
-    Separator {
+    Rectangle {
         width: parent.width
+        height: bar.emphasis ? Skin.sizes.emphasis : Skin.sizes.border
+        color: bar.emphasis ? Qt.alpha(bar.tone, 0.65) : Skin.colors.line
     }
     ProgressTrack {
         objectName: "pipeline-write-progress"
         width: parent.width
-        visible: bar.busy
+        visible: bar.busy || bar.stopping
         value: 0
         indeterminate: visible
         description: bar.title
@@ -238,28 +275,39 @@ Rectangle {
     GridLayout {
         id: layout
         anchors.centerIn: parent
-        width: parent.width - 2 * bar.pane.inset
+        width: Math.max(0, parent.width - 2 * bar.pane.headingInset)
         columns: bar.stacked ? 1 : 2
         rowSpacing: Skin.space.md
         columnSpacing: Skin.space.lg
 
         RowLayout {
-            visible: !bar.compact || bar.stacked && (!!bar.title || !!bar.detail)
-                || !bar.main && !bar.secondary
+            visible: !bar.compact || bar.stacked || !bar.main && !bar.secondary
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: Skin.space.lg
+            spacing: Skin.space.xl
             Rectangle {
-                visible: !bar.compact && !bar.busy
-                implicitWidth: Skin.sizes.panelGroup
+                visible: !bar.compact && (!bar.busy || bar.stopping)
+                implicitWidth: bar.pane.shortView ? Skin.sizes.button : Skin.sizes.shortRow
                 implicitHeight: width
                 radius: width / 2
-                color: Qt.alpha(bar.pane.tone, 0.11)
+                color: Qt.alpha(bar.tone, 0.15)
                 Glyph {
+                    id: emblem
                     anchors.centerIn: parent
-                    name: bar.gate ? "person" : bar.arbitrate ? "scales"
+                    name: bar.stopping ? "loader" : bar.unconfirmed ? "alert"
+                        : bar.paused ? "pause" : bar.running ? "pipeline"
+                        : bar.gate ? "person" : bar.arbitrate ? "scales"
                         : bar.pane.fmt.icon(bar.pane.row?.group)
-                    ink: bar.pane.tone
+                    ink: bar.tone
+                    size: Skin.sizes.pipelineDot
+                    RotationAnimation on rotation {
+                        running: bar.visible && bar.stopping && Skin.motion.spin > 0
+                        loops: Animation.Infinite
+                        from: 0
+                        to: 360
+                        duration: Skin.motion.spin
+                        onStopped: emblem.rotation = 0
+                    }
                 }
             }
             ColumnLayout {
@@ -267,23 +315,50 @@ Rectangle {
                 Layout.minimumWidth: 0
                 spacing: Skin.space.xs
                 Caption {
-                    visible: !bar.stacked || !bar.detail
+                    objectName: "pipeline-action-heading"
+                    visible: !!text
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: bar.title
-                    color: bar.busy ? Skin.colors.accent : Skin.colors.ink
+                    color: bar.busy && !bar.stopping ? Skin.colors.accent : Skin.colors.ink
                     font.weight: Skin.text.strong
-                    font.pixelSize: Skin.text.label
+                    font.pixelSize: bar.compact ? Skin.text.label : Skin.text.panelTitle
                 }
-                Caption {
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    visible: !!text
-                    text: bar.detail
-                    color: Skin.colors.muted
-                    font.pixelSize: bar.compact ? Skin.text.caption : Skin.text.body
-                    maximumLineCount: 2
-                    wrapMode: Text.Wrap
+                    spacing: Skin.space.sm
+                    visible: !!bar.detail && (!bar.pane.shortView || !bar.compact)
+                    Caption {
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: elapsed.visible ? Math.ceil(implicitWidth) + 1 : Infinity
+                        Layout.minimumWidth: 0
+                        text: bar.detail
+                        color: Skin.colors.soft
+                        font.pixelSize: bar.compact ? Skin.text.body : Skin.text.label
+                        maximumLineCount: bar.compact ? 1 : 2
+                        wrapMode: Text.Wrap
+                    }
+                    Glyph {
+                        visible: elapsed.visible
+                        name: "clock"
+                        size: Skin.sizes.iconDetail
+                        ink: Skin.colors.soft
+                        Layout.leftMargin: Skin.space.xs
+                    }
+                    Caption {
+                        id: elapsed
+                        objectName: "pipeline-action-time"
+                        visible: bar.running && !!text
+                        text: bar.pane.elapsed
+                        font.pixelSize: bar.compact ? Skin.text.body : Skin.text.label
+                        color: Skin.colors.soft
+                    }
+                    Item {
+                        visible: elapsed.visible
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                    }
                 }
             }
         }
@@ -291,7 +366,7 @@ Rectangle {
             visible: !!bar.main || !!bar.secondary
             Layout.fillWidth: bar.compact
             Layout.minimumWidth: 0
-            Layout.maximumWidth: bar.compact ? layout.width : layout.width * 0.61
+            Layout.maximumWidth: bar.compact ? layout.width : layout.width * 0.66
             spacing: Skin.space.lg
             Repeater {
                 model: bar.inlineReview ? [] : [bar.secondary, bar.main]
@@ -304,14 +379,23 @@ Rectangle {
                     Layout.minimumWidth: 0
                     Layout.fillWidth: bar.compact
                     Layout.preferredWidth: Math.max(Skin.sizes.taskDue, implicitWidth)
-                    Layout.preferredHeight: bar.compact ? Skin.sizes.menuItem : Skin.sizes.taskFooter
+                    Layout.preferredHeight: bar.pane.tiny ? Skin.sizes.button : Skin.sizes.shortRow
+                    leftPadding: bar.compact ? Skin.space.md : Skin.space.xxl
                     text: bar.verbs[modelData] || ""
-                    primary: index === 1 && modelData !== "stop"
-                    symbol: bar.compact ? "" : modelData === "approve" ? "check"
+                    description: modelData === "stop" ? bar.labels.pipeStopRun : text
+                    primary: index === 1
+                    primaryColor: modelData === "stop" ? Skin.colors.warn : Skin.colors.accent
+                    outline: primary ? "transparent" : Qt.alpha(bar.tone, 0.48)
+                    flatStyle: !primary
+                    ink: primary ? Skin.colors.accentInk : Skin.colors.ink
+                    symbol: modelData === "stop" ? "stop" : bar.shortButtons ? ""
+                        : modelData === "approve" ? "check"
                         : modelData === "reject" ? "close" : modelData === "custom" ? "edit"
-                        : modelData === "stop" ? "stop" : modelData === "resume" ? "play"
-                        : modelData === "apply" ? "history" : ""
-                    font.pixelSize: Skin.text.label
+                        : modelData === "resume" ? "play" : modelData === "apply" ? "history" : ""
+                    filledSymbol: modelData === "stop"
+                    iconSize: Skin.sizes.icon
+                    font.pixelSize: bar.compact ? Skin.text.label : Skin.text.brand
+                    labelWeight: primary ? Skin.text.strong : Skin.text.medium
                     onClicked: bar.invoke(modelData)
                 }
             }

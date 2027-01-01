@@ -6,6 +6,8 @@ Rectangle {
     required property T.AbstractButton control
     property bool selected: false
     property bool primary: false
+    property color primaryColor: Skin.colors.accent
+    property color outline: "transparent"
     property bool highlighted: control.hovered || control.down
     property bool refreshing: false
     property bool focused: control.visualFocus || (keyboardFocus && (refreshing || control.activeFocus))
@@ -23,10 +25,10 @@ Rectangle {
     }
 
     radius: Skin.radius.button
-    color: primary ? Skin.colors.accent : selected ? Skin.colors.active
+    color: primary ? primaryColor : selected ? Skin.colors.active
         : highlighted ? hoverColor : idle
-    border.width: focused ? Skin.sizes.border : 0
-    border.color: primary ? Skin.colors.accentInk : Skin.colors.accent
+    border.width: focused || outline.a > 0 ? Skin.sizes.border : 0
+    border.color: !focused ? outline : primary ? Skin.colors.accentInk : Skin.colors.accent
 
     Behavior on color {
         enabled: Skin.motion.feedback > 0

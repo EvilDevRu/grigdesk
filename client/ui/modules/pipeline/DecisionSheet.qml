@@ -82,7 +82,7 @@ Sheet {
         const run = panel.feed
         const msg = run.address(action)
         const owner = run.owner
-        const stage = fields.closure ? run.current : run.node
+        const stage = fields.closure || action === "stop" ? run.current : run.node
         const view = panel.detail
         const choices = view.targets
 
@@ -152,6 +152,9 @@ Sheet {
                 && closure.kind === feed.closure?.kind && closure.port === feed.closure.port
                 && closure.shared === feed.closure.shared
                 && (closing ? feed.canClose && kind === closure.kind : kind === "stop" && feed.canStopFirst)
+        }
+        if (kind === "stop") {
+            return feed.canStop && subject.node === feed.current.id
         }
         if (kind === "stopArbiter") {
             return feed.canStopArbiter && subject.node === feed.node?.id
@@ -300,6 +303,7 @@ Sheet {
                 width: scroll.width
                 spacing: Skin.space.lg
                 RunText {
+                    objectName: "pipeline-decision-subject"
                     text: ["#" + (prompt.request?.task || ""),
                         prompt.closure ? prompt.subject.project : prompt.subject?.stage,
                         prompt.panel.style.attempt(prompt.request?.attempt)].filter(Boolean).join(" · ")
@@ -426,6 +430,7 @@ Sheet {
                 Layout.minimumWidth: 0
                 Layout.maximumWidth: prompt.availableWidth * 0.63
                 primary: !!prompt.kind && !prompt.closing
+                primaryColor: prompt.kind === "stop" ? Skin.colors.warn : Skin.colors.accent
                 ink: prompt.closing ? Skin.colors.warn : Skin.colors.accentInk
                 hoverColor: prompt.closing ? Qt.alpha(Skin.colors.warn, 0.12) : Skin.colors.hover
                 labelWeight: prompt.closing ? Skin.text.strong : Skin.text.regular

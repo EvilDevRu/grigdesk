@@ -16,7 +16,7 @@ an empty new run does not replace an existing attempt.
 
 Preparing a large [sandbox](sandboxes.md) can take more than ten minutes.
 The pipeline waits for the setup script to finish without a time limit.
-Check the log for progress. To interrupt setup, select Stop and confirm.
+Check the log for progress. To interrupt setup, select **Stop pipeline** and confirm.
 
 To resume a stopped attempt pinned to a retired factory, ask the agent to run
 `pipeline runtime-rebind` with the current `identity` from `pipeline state` as `expectedMobile`.
@@ -52,8 +52,10 @@ missing comments means the agent received the ticket without them.
    If the engine did not confirm support for automatic decisions, open [Arbiter](gates.md) for a failure
    or **Result** at a scheduled gate. Confirm **Rebind engine**. The arbiter checks whether it can continue
    on the current build. In other cases, you can ask the agent to rebind the attempt.
-6. Select Stop to pause the attempt. The card shows “Stopping”, then “Stopped manually”
-   or “Could not confirm the stop”. After confirmation, use Resume on the same attempt.
+6. Select **Stop pipeline** at the bottom of the card and confirm. While the card shows
+   **Stopping pipeline…**, wait for the response. Once you see **Pipeline stopped manually**,
+   you can select **Resume**. If you see **Stop not confirmed**, refresh the card and check
+   the stage. You can request another stop if the stage is still running.
 
 “Run may be stalled” appears when the current run has produced no events for a while.
 A manual stop clears the warning. When you resume, the timer starts with the new run.
@@ -150,6 +152,9 @@ Hover over a count to see the group name. Select it to see the tasks.
 - **Stopped** includes manual pauses and failures that need attention.
 - **Finished** includes runs with a final result and read-only entries still in the queue.
 
+If a stop is unconfirmed, a live attempt stays under **Running**. Once the process exits,
+look under **Stopped**. In either case, check the warning in the queue and the stage in the card.
+
 Select the pipeline icon to see all groups. Opening the queue from the top bar clears its
 search and project filter. The counts update automatically and ignore those filters.
 Zero means the group is empty. A dash means data is unavailable.
@@ -165,12 +170,20 @@ Open **Pipeline** in the sections menu to see existing attempts.
 1. Choose a project or search by task title or number. Tasks awaiting you come first,
    followed by stopped, running and finished tasks. Open **All statuses** below the search
    field to pick a group. The counts reflect your search and project selection.
+   With no filters applied, select a group heading to collapse or expand it. The open task
+   stays on screen. Search results include matches in collapsed groups.
 2. Open a task. On a wide screen, select **Collapse queue** next to Refresh to hide the list.
    Use the panel icon to the left of the project to bring it back. On a phone, the arrow
    above the title returns to the list. **Task chat** opens a form with the task number and project.
 3. Select a stage below the task title to read its result. A blue segment moves around
    the running stage, including sandbox setup. With animations off, the segment stays still.
-   Choose **Go to current stage** to follow progress again.
+   Choose **Go to current stage** or **Current** on a narrow screen to follow progress again.
+
+   **To stop the pipeline**, select the red button with a square at the bottom of the card.
+   In a narrow window, the button beside **Current** reads **Stop**.
+   It stays visible as you scroll the report or read a different stage. Check the task
+   number and the running stage, then confirm. Wait for **Pipeline stopped manually**.
+   To continue, return to the current stage, select **Resume** and confirm.
 
    Each agent stage shows the runner icon and model. You see the planned model before
    the stage starts and the model used for that run afterwards. A lightning bolt means
@@ -186,12 +199,14 @@ Open **Pipeline** in the sections menu to see existing attempts.
    Select **List** to see full paths again. The app remembers your choice on this device.
 
    Select a file to compare lines. On a phone, use the back arrow above the comparison to return
-   to the files. On the **Result** tab, **In progress** shows up to three recent
+   to the files. On the **Result** tab, **In progress** above the report shows up to three recent
    actions. Hover over a shortened line to read it, or select **Log** next to the
    heading to see recent events and full action descriptions. When timing data
    is available, **Stage time** includes the current run. Waiting time is shown separately.
+   Check durations and stage outcomes use the same format, for example “48s”.
    In **Result**, select and copy report text or open a link in your browser.
-   An underline marks the selected tab.
+   A tinted background and underline mark the selected tab. The number beside **Changes**
+   shows how many files changed.
 5. To change the runner, select **Runners** on the right below the diagram. On a narrow
    screen, look for the sliders icon. If a check or a gate is selected, pick an agent stage
    from the list. You can also configure a stage that has never run.
