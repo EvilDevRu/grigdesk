@@ -125,7 +125,9 @@ test('R03: из исходников и поставки план получае
     path.join(root, 'server/build/binary-resources.json'), 'utf8',
   ));
 
-  assert.equal(factoryBrowserRuntimeEnv(source, socket).GRIGDESK_BROWSER_MODES, 'offline visibility');
+  const modes = 'offline visibility grid hover enter upload-csv request-log';
+
+  assert.equal(factoryBrowserRuntimeEnv(source, socket).GRIGDESK_BROWSER_MODES, modes);
   await copyResources(root, directory, {
     ...resources,
     entries: resources.entries.filter((row) => row.source === manifest),
@@ -145,5 +147,5 @@ test('R03: из исходников и поставки план получае
   }, socket);
 
   assert.equal(packaged.GRIGDESK_BROWSER_HELPER, helper.file);
-  assert.equal(packaged.GRIGDESK_BROWSER_MODES, 'offline visibility');
+  assert.equal(packaged.GRIGDESK_BROWSER_MODES, modes);
 });

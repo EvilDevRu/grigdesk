@@ -27,6 +27,30 @@ function environment(root = '/fixture/state'): NodeJS.ProcessEnv {
   };
 }
 
+test('MCP подтверждает смену страницы при клике без адреса и старых ссылок', async () => {
+  const server = createFactoryBrowserMcp(environment(), {
+    request: async () => ({
+      ok: true,
+      navigated: true,
+      url: 'https://private.test/',
+      elements: [{ ref: 'e1' }],
+    }),
+  });
+  const result = await server.invoke({
+    action: 'click',
+    tabId: 'tab',
+    pageEpoch: 1,
+    ref: 'e1',
+  });
+
+  assert.deepEqual(result.structuredContent, {
+    ok: true,
+    navigated: true,
+    untrusted: true,
+  });
+  assert.doesNotMatch(JSON.stringify(result), /private|e1/u);
+});
+
 test('BR-M01: ready+allow обязательны, filesystem state-only не запрещает browser', () => {
   const on = createFactoryBrowserMcp({ ...environment(), FACTORY_ROUTE_FILESYSTEM_POLICY: 'state-only' });
 
@@ -41,6 +65,55 @@ test('BR-M01: ready+allow обязательны, filesystem state-only не з�
   ]) {
     assert.equal(createFactoryBrowserMcp({ ...environment(), ...patch }).descriptors.length, 0);
   }
+});
+
+test('MCP сохраняет метку старта и передаёт только публичные поля журнала', async () => {
+  const row = {
+    method: 'GET',
+    resource: 'xhr',
+    path: '/api/projects/:id',
+    scope: 'host',
+    ms: 1,
+    status: 200,
+    outcome: 'finished',
+    headers: 'private-header',
+  };
+  const server = createFactoryBrowserMcp(environment(), {
+    request: async ({ input }) => {
+      assert.deepEqual(input, {
+        action: 'requests',
+        tabId: 'tab',
+        pageEpoch: 5,
+        start: true,
+      });
+
+      return {
+        ok: true,
+        elapsedMs: 2,
+        dropped: 0,
+        truncated: false,
+        requests: [row],
+        errors: [],
+        text: 'private-body',
+      };
+    },
+  });
+  const input = {
+    action: 'requests',
+    tabId: 'tab',
+    pageEpoch: 5,
+    start: true,
+  };
+  const { structuredContent } = await server.invoke(input);
+
+  assert.equal(structuredContent.untrusted, true);
+  assert.match(JSON.stringify(structuredContent), /projects/u);
+  assert.doesNotMatch(JSON.stringify(structuredContent), /private/u);
+  row.path = '/api?secret';
+  assert.equal((await server.invoke(input)).structuredContent.error, 'browser_result_invalid');
+  row.path = '/api/';
+  row.method = 'secret';
+  assert.equal((await server.invoke(input)).structuredContent.error, 'browser_result_invalid');
 });
 
 test('BR-M02: safe explicit env содержит flags, но не nonce/credentials', () => {

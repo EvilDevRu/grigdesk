@@ -20,7 +20,10 @@
 | `write` | Этапу разрешено менять рабочую копию по `workspace-write` |
 | `command` | Команда профиля, определённая маршрутом |
 | `browser` | [Браузер разрешён](browser-transport.md) и канал предусмотрен для всех допущенных исполнителей этапа |
+| `request-log` | Браузер и заявленная помощником поддержка [журнала запросов и ошибок](browser-transport.md) |
 | `offline`, `visibility` | Браузер и заявленная помощником поддержка [режимов вкладки](../chat/browser-access.md#действия-и-недоверенные-данные) |
+| `grid`, `hover`, `enter`, `upload-csv` | Ссылки на ячейки и заголовки таблиц, наведение, события Enter и [загрузка тестового CSV](browser-transport.md) |
+| `profile-tests` | На этом этапе движок запускает обязательный набор профиля |
 | `audit-tests` | Профиль объявил повтор тестов на `AUDIT` для изолированной задачи |
 
 Прямой доступ к сети отделён от браузера сервера. Для Codex в Linux подсказка
@@ -35,6 +38,7 @@
 
 ```markdown
 <!-- grigdesk-check: BROWSER browser -->
+<!-- grigdesk-check: BROWSER request-log -->
 <!-- grigdesk-check: BROWSER offline -->
 <!-- grigdesk-check: AUDIT audit-tests -->
 ```

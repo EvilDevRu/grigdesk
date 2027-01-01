@@ -48,7 +48,7 @@ The error code in the conversation or pipeline stage can help you choose the nex
 |---|---|
 | `invalid_browser_url` | Check that the address starts with `http://` or `https://` and contains no username, password or spaces. |
 | `browser_port_unsupported` | Ask the administrator to run the GrigDesk server on a port other than 80 or 443. Keep the website address as it is. |
-| `browser_executable_missing` | Check that Chrome or Chromium is installed on the server. An administrator can set the absolute path in `GRIGDESK_AGENT_BROWSER`. |
+| `browser_executable_missing` | Check the browser installation on the server. On Windows, GrigDesk looks for Chrome, Edge and Chromium in both Program Files folders. For a different location, an administrator can set the full path to the executable in `GRIGDESK_AGENT_BROWSER`. |
 | `browser_launch_failed` | Ask the administrator to check that the server account can start the browser with the sandbox enabled. |
 | `browser_emulation_failed` | The test conditions could not be changed. Ask the agent to check the page state and reopen it if needed. |
 | `stale_page` or `stale_element` | The page or element changed. Ask the agent to read the page again and select the element. |
@@ -56,8 +56,24 @@ The error code in the conversation or pipeline stage can help you choose the nex
 
 ## Testing the interface
 
+In a saved conversation, the agent receives the actions available in the current
+mode. After a server update, it can learn about the request log even if the command
+was unavailable when the conversation started.
+
+If a click returns `navigated: true`, the agent should read the new page and check
+the result. There is no need to click again. If the page changed during the click
+and the outcome is uncertain, check what happened on the site before retrying.
+
 When the agent has permission to interact with the page, you can ask it to do the following.
 
+- Open a menu that responds to a mouse button press and select an option.
+- Click a column header and check the new sort order using a fresh snapshot and screenshot.
+  Some tables keep the page text in its original order. If the site provides the sort
+  direction and row numbers, the agent can see them in the snapshot.
+- Hover over a cell, select the edit button that appears and send Enter key events
+  to a text field.
+- Test a CSV import with sample data. The agent supplies up to 10,000 characters
+  of text. The tab creates `test.csv` in memory without reading local files.
 - Resize the page to check a mobile layout. The Qt window keeps its size.
 - Take one tab offline, try a request, reconnect and check how the application recovers.
   Other tabs stay connected.
@@ -68,6 +84,20 @@ When the agent has permission to interact with the page, you can ask it to do th
 Ask the agent to verify the result on the page and restore the original conditions.
 Navigation and manual takeover reset emulation. Plan and read-only modes cannot change
 these settings. Treat page text and console output as untrusted data.
+
+## How to check requests across navigation
+
+Ask the agent to start recording in the selected tab before an action such as signing
+out, then read the log after navigation. It shows HTTP methods, masked paths, response
+status codes, cancelled and failed requests, and categories of page and console errors.
+It omits headers, query strings, bodies and error text. Paths to external sites are
+hidden. Recording requires control of the tab.
+
+The log survives navigation with the same scheme, host and port. Changing sites,
+handing control to a person or closing the tab clears it. If you see
+`browser_recording_missing`, start a new recording and repeat the action if safe.
+If you see `truncated`, ask the agent to check a shorter interval. An incomplete
+log cannot establish that a request never occurred.
 
 ## Related articles
 

@@ -137,6 +137,44 @@ export async function serverBrowserSite(t: TestContext, redirect = '', visits?: 
       return;
     }
 
+    if (request.url === '/pointer') {
+      reply.end(`<!doctype html><body>
+        <button role="combobox"><span>Режим</span></button><button hidden role="option">Выбрать</button>
+        <p>Пока закрыто</p><script>
+          const trigger = document.querySelector('[role=combobox]')
+          const option = document.querySelector('[role=option]')
+          const result = document.querySelector('p')
+          let opened = 0
+          let picked = 0
+          trigger.addEventListener('pointerdown', event => {
+            if (event.isTrusted && event.pointerType === 'mouse' && event.button === 0) {
+              opened++
+              option.hidden = false
+            }
+          })
+          option.addEventListener('click', event => {
+            if (!event.isTrusted) return
+            picked++
+            result.textContent = 'Открытий ' + opened + ', выборов ' + picked
+            history.pushState({}, '', '/picked')
+          })
+        </script>`);
+
+      return;
+    }
+
+    if (request.url === '/record') {
+      reply.end(`<!doctype html><body><button>Выход</button><script>
+        document.querySelector('button').onclick = async () => {
+          await fetch('/api/logout?marker=private', { method: 'POST' })
+          console.error("TypeError: Cannot read properties of null (reading 'private')")
+          location.assign('/login')
+        }
+      </script></body>`);
+
+      return;
+    }
+
     if (request.url?.startsWith('/conditions')) {
       reply.end(`<!doctype html><body><button>Запрос</button><main></main><p></p><script>
         const status = document.querySelector('main')

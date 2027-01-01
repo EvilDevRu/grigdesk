@@ -25,7 +25,7 @@
     {
       "id": "factory-browser",
       "entry": "server/src/lib/browser/factoryBrowserCli.ts",
-      "browserModes": ["offline", "visibility"],
+      "browserModes": ["offline", "visibility", "grid", "hover", "enter", "upload-csv", "request-log"],
       "entryKind": "main",
       "exports": ["main"],
       "description": "Run-scoped браузерный helper Factory."

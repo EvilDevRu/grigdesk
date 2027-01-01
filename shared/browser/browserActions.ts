@@ -4,7 +4,8 @@ import { BROWSER_RESIZE_MAX, BROWSER_RESIZE_MIN } from './browserLimits.ts';
 
 const READ = Object.freeze(['list', 'snapshot', 'screenshot', 'console']);
 const ALL = Object.freeze([
-  ...READ, 'open', 'click', 'fill', 'scroll', 'resize', 'network', 'visibility', 'close',
+  ...READ, 'open', 'click', 'fill', 'hover', 'enter', 'upload', 'scroll', 'resize',
+  'network', 'visibility', 'requests', 'close',
 ]);
 
 export type BrowserAction = {
@@ -19,6 +20,7 @@ export type BrowserAction = {
   height?: number;
   offline?: boolean;
   hidden?: boolean;
+  start?: true;
 };
 
 /**
@@ -47,10 +49,14 @@ export function parseBrowserAction(value: unknown): BrowserAction {
     close: ['action', 'tabId'],
     click: ['action', 'tabId', 'pageEpoch', 'ref'],
     fill: ['action', 'tabId', 'pageEpoch', 'ref', 'text'],
+    hover: ['action', 'tabId', 'pageEpoch', 'ref'],
+    enter: ['action', 'tabId', 'pageEpoch', 'ref'],
+    upload: ['action', 'tabId', 'pageEpoch', 'ref', 'text'],
     scroll: ['action', 'tabId', 'pageEpoch', 'deltaY'],
     resize: ['action', 'tabId', 'width', 'height'],
     network: ['action', 'tabId', 'pageEpoch', 'offline'],
     visibility: ['action', 'tabId', 'pageEpoch', 'hidden'],
+    requests: ['action', 'tabId', 'pageEpoch', 'start'],
   };
 
   if (Object.keys(value).some((key) => !keys[value.action as string]!.includes(key))) {
@@ -84,7 +90,11 @@ export function parseBrowserAction(value: unknown): BrowserAction {
     };
   }
 
-  if (!['click', 'fill', 'scroll', 'network', 'visibility'].includes(value.action)) {
+  if (READ.includes(value.action) || value.action === 'close') {
+    return action;
+  }
+
+  if (value.action === 'requests' && !Object.hasOwn(value, 'start') && !Object.hasOwn(value, 'pageEpoch')) {
     return action;
   }
 
@@ -93,6 +103,14 @@ export function parseBrowserAction(value: unknown): BrowserAction {
   }
 
   action.pageEpoch = Number(value.pageEpoch);
+
+  if (value.action === 'requests') {
+    if (value.start !== true) {
+      throw new Error('browser_action_invalid');
+    }
+
+    return { ...action, start: true };
+  }
 
   if (value.action === 'network' || value.action === 'visibility') {
     const key = value.action === 'network' ? 'offline' : 'hidden';
@@ -118,7 +136,7 @@ export function parseBrowserAction(value: unknown): BrowserAction {
 
   action.ref = value.ref;
 
-  if (value.action === 'fill') {
+  if (value.action === 'fill' || value.action === 'upload') {
     if (typeof value.text !== 'string' || value.text.length > 10000) {
       throw new Error('browser_action_invalid');
     }

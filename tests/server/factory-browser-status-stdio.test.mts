@@ -217,6 +217,7 @@ test('Собранная команда request передаёт только п
 
     for (const [error, expected] of [
       ['stale_page', 'stale_page'],
+      ['browser_recording_missing', 'browser_recording_missing'],
       ['browser_private_data', 'browser_unavailable'],
     ]) {
       await writeBrowserReady(context);
@@ -243,6 +244,51 @@ test('Собранная команда request передаёт только п
       assert.equal(stderr, '');
       assert.deepEqual(JSON.parse(stdout), { ok: false, error: expected });
     }
+  });
+
+test('Собранная команда requests передаёт начало измерения и очищает ответ',
+  { timeout: 20000 }, async (t) => {
+    const { root, context, directory, env } = await mailboxFixture(t, 'allow');
+    const built = await buildBrowserHelper(root, 'factory-browser');
+    const start = {
+      action: 'requests',
+      tabId: 'tab',
+      pageEpoch: 5,
+      start: true,
+    };
+    const result = {
+      ok: true,
+      requests: [],
+      errors: [],
+      truncated: false,
+      dropped: 0,
+      elapsedMs: 1,
+    };
+
+    await writeBrowserReady(context);
+
+    const args = [built.file, 'request', '--input-json', JSON.stringify(start)];
+    const response = promisify(execFile)(process.execPath, args, {
+      cwd: root,
+      env,
+      timeout: 6000,
+    });
+
+    void response.catch(() => undefined);
+    await waitRequest(directory);
+    await browserMailboxOnce({
+      context,
+      invoke: async (input) => {
+        assert.deepEqual(input, start);
+
+        return { ...result, headers: 'private' };
+      },
+    });
+
+    const { stdout, stderr } = await response;
+
+    assert.equal(stderr, '');
+    assert.deepEqual(JSON.parse(stdout), { ...result, untrusted: true });
   });
 
 test('BR-S01: compiled descriptor + encrypted mailbox + MCP screenshot image',

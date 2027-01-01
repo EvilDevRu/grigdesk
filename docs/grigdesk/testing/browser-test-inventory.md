@@ -6,6 +6,11 @@
   `browser-api.test.mts` проверяет список без вкладок и удаление старого предпочтения.
   `browser-chromium-pool.test.mts` проверяет открытие без установленного Chromium
   и очистку после сбоя.
+- `browser-requests.test.mts` проверяет изоляцию и границы записи, маскирование,
+  исходы запросов и смену документа. `factory-browser-status-stdio.test.mts`
+  и `factory-browser-mcp.test.mts` проверяют выдачу журнала через CLI и MCP.
+  В `browser-server.test.mts` при включённом Chromium кнопка выхода выполняет POST
+  и меняет документ. После перехода журнал должен содержать запрос и тип ошибки.
 - `browser-emulation.test.mts` проверяет отключение и восстановление сети вкладки,
   события видимости, изоляцию вкладок и сброс режимов после перехвата управления.
   `factory-browser-runtime.test.mts` сравнивает [режимы помощников](../pipeline/browser-transport.md)

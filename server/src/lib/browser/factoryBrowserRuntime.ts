@@ -86,6 +86,7 @@ export function factoryBrowserRuntimeEnv(runtime: FactoryRuntimeSelection, socke
     GRIGDESK_BROWSER_NODE: helper.command,
     GRIGDESK_BROWSER_HELPER: file,
     GRIGDESK_BROWSER_RELAY_SOCKET: socket,
-    GRIGDESK_BROWSER_MODES: ['offline', 'visibility'].filter((mode) => modes.includes(mode)).join(' '),
+    GRIGDESK_BROWSER_MODES: ['offline', 'visibility', 'grid', 'hover', 'enter', 'upload-csv', 'request-log']
+      .filter((mode) => modes.includes(mode)).join(' '),
   };
 }

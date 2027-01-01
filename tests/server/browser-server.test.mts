@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 import { createBrowserBroker } from '../../server/src/lib/browser/browserBroker.ts';
+import type { publicRequestLog } from '../../server/src/lib/browser/browserRequests.ts';
 import { parseServerTabCommand } from '../../shared/browser/serverBrowserContracts.ts';
 import { createServerWorkspace } from '../../server/src/lib/browser/serverWorkspace.ts';
 import {
@@ -146,6 +147,81 @@ function jpegSize(data: string) {
 
   return [bytes.readUInt16BE(header + 7), bytes.readUInt16BE(header + 5)];
 }
+
+test('Chromium открывает меню на доверенный pointerdown и один раз выбирает пункт с переходом',
+  { skip: !real, timeout: 45000 }, async (t) => {
+    const { invoke } = await fixture(t);
+    const url = await site(t);
+    const { tabId } = await invoke({ action: 'open', url: url + 'pointer' });
+    const read = () => invoke({ action: 'snapshot', tabId });
+
+    /**
+     * Ссылки меняются между открытием списка и выбором пункта.
+     * Переход может прийти как перед подтверждением ввода, так и сразу после него.
+     */
+    async function choose(role: string) {
+      const { elements, pageEpoch } = await read();
+      const item = elements.find((entry: { role: string }) => entry.role === role);
+
+      assert.ok(item);
+
+      const result = await invoke({
+        action: 'click',
+        tabId,
+        ref: item.ref,
+        pageEpoch,
+      });
+
+      assert.equal(result.ok, true);
+    }
+
+    await choose('combobox');
+    await choose('option');
+    assert.match((await read()).text, /Открытий 1, выборов 1/u);
+  });
+
+test('Запросы и ошибка до перехода на вход видны после смены документа',
+  { skip: !real, timeout: 45000 }, async (t) => {
+    const { invoke } = await fixture(t);
+    const url = await site(t);
+    const { tabId } = await invoke({ action: 'open', url: url + 'record' });
+    const { pageEpoch } = await invoke({ action: 'snapshot', tabId });
+
+    await invoke({
+      action: 'requests',
+      tabId,
+      pageEpoch,
+      start: true,
+    });
+    await invoke({
+      action: 'click',
+      tabId,
+      ref: 'e1',
+      pageEpoch,
+    });
+
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const log: ReturnType<typeof publicRequestLog> = await invoke({ action: 'requests', tabId });
+
+      assert.ok(log.ok);
+
+      const completed = log.requests.filter((row) => row.outcome === 'finished');
+
+      if (completed.some((row) => row.path === '/login')) {
+        assert.equal(log.truncated, false);
+        assert.doesNotMatch(JSON.stringify(log), /private|marker/u);
+        assert.ok(completed.some((row) =>
+          row.path === '/api/logout' && row.method === 'POST' && row.status === 200));
+        assert.ok(log.errors.some((row) => row.reason === 'null-read'));
+
+        return;
+      }
+
+      await delay(50);
+    }
+
+    assert.fail('В журнале нет завершённой навигации на страницу входа');
+  });
 
 test('Сайт видит смену доступности и видимости. Остальные вкладки работают как обычно',
   { skip: !real, timeout: 45000 }, async (t) => {

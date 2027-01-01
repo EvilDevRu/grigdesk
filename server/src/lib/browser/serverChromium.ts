@@ -1,13 +1,15 @@
 import { access, constants, stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, win32 } from 'node:path';
 
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core';
 
 import type { BrowserAction } from '../../../../shared/browser/browserActions.ts';
 import { browserUrl } from '../../../../shared/browser/browserContract.ts';
 import { BROWSER_TAB_IDLE_TIMEOUT_MS } from '../../../../shared/browser/browserLimits.ts';
+import { windowsDataPath } from '../../../../shared/runtime/dataHome.ts';
 import { createBrowserEmulation } from './browserEmulation.ts';
 import { createBrowserProtocol } from './browserProtocol.ts';
+import { createBrowserRequests } from './browserRequests.ts';
 import type { HumanInput } from '../../../../shared/browser/serverBrowserContracts.ts';
 
 const viewport = { width: 1280, height: 800 };
@@ -53,6 +55,27 @@ async function chromiumExecutable(): Promise<string> {
 }
 
 /**
+ * На Windows разрядность браузера может отличаться от разрядности сервера.
+ * Учитываем расположение обеих системных папок, не обращаясь к PATH и сетевым дискам.
+ */
+export function windowsSystemBrowsers(env: NodeJS.ProcessEnv): string[] {
+  const system = windowsDataPath(env.SystemRoot || '') ?? 'C:\\Windows';
+  const drive = win32.parse(system).root;
+  const roots = new Set([
+    windowsDataPath(env.ProgramW6432 || ''),
+    windowsDataPath(env.ProgramFiles || '') ?? win32.join(drive, 'Program Files'),
+    windowsDataPath(env['ProgramFiles(x86)'] || '') ?? win32.join(drive, 'Program Files (x86)'),
+  ]);
+  const programs = [
+    'Google/Chrome/Application/chrome.exe',
+    'Microsoft/Edge/Application/msedge.exe',
+    'Chromium/Application/chrome.exe',
+  ];
+
+  return [...roots].flatMap((root) => root ? programs.map((file) => win32.join(root, file)) : []);
+}
+
+/**
  * Системная установка подходит и при отсутствии загрузок Playwright.
  * Поиск через PATH позволил бы подменить программу из рабочей папки.
  */
@@ -66,10 +89,7 @@ function systemBrowsers(): string[] {
         '/Applications/Chromium.app/Contents/MacOS/Chromium',
       ];
     case 'win32':
-      return [
-        'C:/Program Files/Google/Chrome/Application/chrome.exe',
-        'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-      ];
+      return windowsSystemBrowsers(process.env);
     default:
       return [];
   }
@@ -323,6 +343,7 @@ export async function createChromiumPage(
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const emulation = createBrowserEmulation(context, page, hooks, viewport);
+  const requests = createBrowserRequests(page, hooks.allowed);
   const logs: { level: string; text: string }[] = [];
   let check: Check | null = null;
 
@@ -356,7 +377,7 @@ export async function createChromiumPage(
    * Сброс продолжает работать и после отзыва доступа. Все последующие
    * снимки и ввод ждут возврата обычных условий работы страницы.
    */
-  function reset(): void {
+  function resetDocument(): void {
     protocol.reset();
     logs.length = 0;
     emulation.reset();
@@ -383,15 +404,19 @@ export async function createChromiumPage(
   });
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) {
-      reset();
+      resetDocument();
       hooks.navigated(frame.url());
+      requests.navigated(frame.url());
     }
   });
 
   await restrictNetwork(context, page, cdp, serverPort);
 
   return {
-    reset,
+    reset() {
+      requests.clear();
+      resetDocument();
+    },
     /**
      * DOMContentLoaded достаточно для первого наблюдения. Долгие соединения
      * и фоновые запросы приложения не удерживают команду открытия.
@@ -450,12 +475,21 @@ export async function createChromiumPage(
               console: logs.slice(),
               untrusted: true,
             };
+          case 'requests':
+            if (input.start && input.pageEpoch !== hooks.epoch()) {
+              throw new Error('stale_page');
+            }
+
+            return requests.read(input.start);
           case 'resize':
           case 'network':
           case 'visibility':
             return await emulation.apply(input, guard);
           case 'click':
           case 'fill':
+          case 'hover':
+          case 'enter':
+          case 'upload':
           case 'scroll':
             if (input.pageEpoch !== hooks.epoch()) {
               throw new Error('stale_page');

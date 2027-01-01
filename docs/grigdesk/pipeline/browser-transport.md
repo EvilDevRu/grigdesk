@@ -26,6 +26,18 @@
 [каталога помощников](../server/sea-helpers.md) закреплённой поставки. Если список
 отсутствует, [план](stage-checks.md) и подсказка CLI не обещают этих возможностей.
 
+Возможности `grid`, `hover`, `enter`, `upload-csv` подтверждают поддержку
+[действий с таблицей и CSV](../chat/browser-access.md#действия-и-недоверенные-данные).
+В CLI и MCP передавайте `tabId`, свежий `pageEpoch` и `ref`. Для загрузки укажите
+`action=upload` и текст CSV в `text`. Доступ к файлам машины не требуется.
+
+Возможность `request-log` открывает [журнал запросов и ошибок](../server/agent-browser.md#журнал-запросов-и-ошибок).
+В CLI и MCP перед действием отправьте `action=requests` с `tabId`, `pageEpoch` и
+`start=true`. После действия для чтения отправьте `action=requests` только с `tabId`.
+Отличайте потерю записи (`browser_recording_missing`) от пустого наблюдения.
+При переполнении, незавершённых запросах или недостаточной точности маски
+соберите недостающие доказательства отдельно.
+
 В CLI `request --input-json` и MCP для `action=network` передавайте `offline`,
 для `action=visibility` — `hidden`. Оба действия требуют логического значения,
 `tabId` и `pageEpoch` последнего снимка. Обратное действие с `false` снимает режим.
@@ -82,6 +94,9 @@ Qwen и [MiniMax Code](../../engine/minimax.md) на Linux используют 
 
 - `browser_port_unsupported`, `browser_executable_missing` и `browser_launch_failed`
   указывают на [условия запуска Chromium](../server/agent-browser.md#запуск-и-время-жизни).
+- Подтверждённый `click` с `navigated: true` означает, что во время команды сервер заметил
+  переход. Обновите `snapshot` и проверьте результат на странице. Более поздний переход
+  тоже возможен. Подробнее о [доставке клика](../server/agent-browser.md#действия-по-ссылкам-снимка).
 - При `stale_page` или `stale_element` агенту нужен новый `snapshot`.
 - `browser_capture_failed` означает сбой получения снимка.
 - При `browser_emulation_failed` проверьте доступность вкладки и её режимы новым снимком.

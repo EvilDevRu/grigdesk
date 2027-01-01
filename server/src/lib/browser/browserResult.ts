@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 
 import { isPlainRecord } from '../../../../shared/lib/objects.ts';
+import { publicRequestLog } from './browserRequests.ts';
 
 const COMMAND_ERRORS = new Set([
   'browser_unavailable', 'browser_action_invalid', 'browser_result_invalid',
@@ -8,7 +9,7 @@ const COMMAND_ERRORS = new Set([
   'browser_tab_missing', 'browser_tab_busy', 'browser_origin_forbidden',
   'browser_navigation_pending', 'browser_port_unsupported', 'browser_executable_missing',
   'browser_launch_failed', 'browser_load_failed', 'browser_capture_failed',
-  'browser_emulation_failed',
+  'browser_emulation_failed', 'browser_recording_missing',
   'browser_frame_missing', 'browser_execution_failed', 'browser_queue_full', 'browser_timeout',
   'browser_run_stale', 'browser_run_limit', 'browser_transport_dead',
   'browser_request_invalid', 'browser_request_too_large', 'browser_result_too_large',
@@ -70,6 +71,10 @@ export function browserToolResult(value: unknown, action: unknown): BrowserResul
     return { ok: false, error: browserErrorCode(value.error) };
   }
 
+  if (action === 'requests') {
+    return publicRequestLog(value);
+  }
+
   if (action === 'screenshot' || value.format === 'grigdesk-work-content-v1') {
     const { content } = value;
     const image = Array.isArray(content) && content.length === 1 ? content[0] : null;
@@ -89,6 +94,10 @@ export function browserToolResult(value: unknown, action: unknown): BrowserResul
         data: image.data,
       }],
     };
+  }
+
+  if (action === 'click' && value.ok === true && value.navigated === true) {
+    return { ok: true, navigated: true };
   }
 
   const result: Record<string, unknown> = {};

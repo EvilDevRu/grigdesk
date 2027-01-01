@@ -2,11 +2,40 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 
-import { createChromiumPool } from '../../server/src/lib/browser/serverChromium.ts';
+import { createChromiumPool, windowsSystemBrowsers } from '../../server/src/lib/browser/serverChromium.ts';
 import { BROWSER_TAB_IDLE_TIMEOUT_MS } from '../../shared/browser/browserLimits.ts';
 import { serverBrowserFixture } from './helpers/browserServer.mts';
 
 type Start = NonNullable<Parameters<typeof createChromiumPool>[0]>;
+
+test('Windows проверяет обе системные папки браузеров, не ищет команду в PATH', () => {
+  const paths = windowsSystemBrowsers({
+    SystemRoot: 'D:\\Windows',
+    ProgramFiles: 'D:\\Программы',
+    ProgramW6432: 'D:\\Программы',
+    'ProgramFiles(x86)': 'E:\\32',
+    PATH: 'C:\\work',
+  });
+
+  for (const root of ['D:\\Программы', 'E:\\32']) {
+    assert.ok(paths.includes(root + '\\Microsoft\\Edge\\Application\\msedge.exe'));
+    assert.ok(paths.includes(root + '\\Google\\Chrome\\Application\\chrome.exe'));
+    assert.ok(paths.includes(root + '\\Chromium\\Application\\chrome.exe'));
+  }
+
+  assert.equal(new Set(paths).size, paths.length);
+  assert.ok(paths.every((file) => !file.includes('work')));
+
+  const fallback = windowsSystemBrowsers({
+    SystemRoot: 'D:\\Windows',
+    ProgramFiles: '..\\invalid',
+    'ProgramFiles(x86)': '\\\\host\\share',
+  });
+
+  assert.ok(fallback.includes('D:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'));
+  assert.ok(fallback.includes('D:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'));
+  assert.ok(fallback.every((file) => file.startsWith('D:\\Program Files')));
+});
 
 /**
  * Модель процесса с раздельными событиями закрытия контекста и всего

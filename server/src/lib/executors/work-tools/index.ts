@@ -2,6 +2,7 @@ import browser from './browser.ts';
 import help from './help.ts';
 import vision from './vision.ts';
 import { browserActions } from '../../../../../shared/browser/browserActions.ts';
+import { browserToolDescription } from '../../../../../shared/browser/browserTool.ts';
 
 import supervisedDb from './supervisedDb.ts';
 import supervisedSsh from './supervisedSsh.ts';
@@ -90,6 +91,10 @@ export function createWorkToolRegistry(options: Record<string, unknown> & {
       const schema = descriptor.inputSchema as { properties: { action: { enum: readonly string[] } } };
 
       schema.properties.action.enum = [...policy.allowedActions[descriptor.name] || []];
+
+      if (descriptor.name === browser.descriptor.name) {
+        descriptor.description = browserToolDescription(schema.properties.action.enum);
+      }
     }
   }
 

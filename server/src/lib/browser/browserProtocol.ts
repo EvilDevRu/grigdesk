@@ -1,6 +1,6 @@
 import { SNAPSHOT_SOURCE, DOM_ACT_SOURCE } from './pageSnapshot.ts';
 
-type ProtocolMethod = 'Page.getFrameTree' | 'Page.createIsolatedWorld'
+type ProtocolMethod = 'Page.getFrameTree' | 'Page.createIsolatedWorld' | 'Input.dispatchMouseEvent'
   | 'Runtime.evaluate' | 'Runtime.callFunctionOn' | 'Runtime.releaseObject';
 
 interface ProtocolResult {
@@ -8,6 +8,36 @@ interface ProtocolResult {
   exceptionDetails?: unknown;
   frameTree?: { frame?: { id?: string } };
   executionContextId?: number;
+}
+
+type PageAction = {
+  action: 'click' | 'fill' | 'scroll' | 'hover' | 'enter' | 'upload';
+  ref: string;
+  text?: string;
+  deltaY?: number;
+};
+
+type DomReply = {
+  ok?: boolean;
+  container?: boolean;
+  code?: string;
+  x?: number;
+  y?: number;
+};
+
+/**
+ * Точку определяет изолированный мир страницы. В аргументах инструмента
+ * координат нет, неверный ответ не должен превращаться в клик по началу страницы.
+ */
+function pointOf(value: DomReply) {
+  const { x, y } = value;
+
+  if (typeof x !== 'number' || typeof y !== 'number'
+    || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {
+    throw new Error('stale_element');
+  }
+
+  return { x, y };
 }
 
 /**
@@ -44,6 +74,133 @@ export function createBrowserProtocol(port: {
       void port.send('Runtime.releaseObject', { objectId: previous }).catch(() => undefined);
     }
   };
+
+  /**
+   * Пока нажатие не начиналось, смена документа требует нового снимка.
+   * При отзыве доступа прежний владелец не получает сведений о новой странице.
+   */
+  function checkTarget(epoch: number) {
+    check();
+
+    if (!worldGlobal || snapshotEpoch !== epoch || epoch !== port.epoch()) {
+      throw new Error('stale_page');
+    }
+  }
+
+  /**
+   * Отказ в выдаче команды остаётся отказом. После начала ввода потеря
+   * подтверждения означает неопределённый результат, слепой повтор опасен.
+   */
+  function inputFailed(error: unknown, pressed = false): never {
+    check();
+
+    const code = error instanceof Error ? error.message : '';
+
+    if (code === 'access_revoked' || code === 'browser_access_denied' || code === 'browser_run_stale'
+      || (!pressed && code === 'stale_page')) {
+      throw error;
+    }
+
+    throw new Error('outcome_unknown');
+  }
+
+  /**
+   * При каждом обращении используем ссылку из последнего снимка. Повторный
+   * поиск цели после движения мыши только читает геометрию, без прокрутки и клика.
+   */
+  async function inPage(payload: PageAction, phase?: 'verify' | 'container') {
+    const epoch = snapshotEpoch;
+
+    checkTarget(epoch);
+
+    const locating = payload.action === 'hover' || (payload.action === 'click' && phase !== 'container');
+    let result: ProtocolResult;
+
+    try {
+      result = await port.send('Runtime.callFunctionOn', {
+        objectId: worldGlobal,
+        functionDeclaration: DOM_ACT_SOURCE,
+        arguments: [{ value: phase ? { ...payload, phase } : payload }],
+        returnByValue: true,
+      });
+    } catch (error) {
+      if (locating) {
+        checkTarget(epoch);
+
+        throw error;
+      }
+
+      inputFailed(error);
+    }
+
+    if (locating) {
+      checkTarget(epoch);
+    } else {
+      check();
+    }
+
+    const value = result.result?.value as DomReply | undefined;
+
+    if (result.exceptionDetails || typeof value?.ok !== 'boolean') {
+      throw new Error(locating ? 'stale_element' : 'outcome_unknown');
+    }
+
+    if (!value.ok) {
+      throw new Error(value.code && /^[a-z_]+$/u.test(value.code) ? value.code : 'stale_element');
+    }
+
+    return value;
+  }
+
+  /**
+   * Команда подтверждает доставку клика. Смена страницы на том же сайте требует
+   * нового снимка, а отзыв прав лишает прежнего владельца и этого подтверждения.
+   */
+  function clickResult(epoch: number) {
+    check();
+
+    return epoch === port.epoch() ? { ok: true } : { ok: true, navigated: true };
+  }
+
+  /**
+   * Переход на mousePressed может уже запустить действие. Отпускать кнопку в новом
+   * документе нельзя. После подтверждённого mouseReleased сообщаем о смене страницы.
+   */
+  async function press(point: { x: number; y: number }, epoch: number) {
+    const button = {
+      ...point,
+      button: 'left',
+      clickCount: 1,
+    };
+
+    try {
+      await port.send('Input.dispatchMouseEvent', {
+        ...button,
+        type: 'mousePressed',
+        buttons: 1,
+      });
+    } catch (error) {
+      inputFailed(error);
+    }
+
+    check();
+
+    if (epoch !== port.epoch()) {
+      throw new Error('outcome_unknown');
+    }
+
+    try {
+      await port.send('Input.dispatchMouseEvent', {
+        ...button,
+        type: 'mouseReleased',
+        buttons: 0,
+      });
+    } catch (error) {
+      inputFailed(error, true);
+    }
+
+    return clickResult(epoch);
+  }
 
   return {
     reset() {
@@ -106,42 +263,52 @@ export function createBrowserProtocol(port: {
       };
     },
     /**
-     * DOM-исполнение команды в изолированном мире снимка: путь для вкладок,
-     * которых нет на экране. Ref и параметры идут значениями протокола и
-     * не собираются в исполняемую строку.
+     * Движение мыши может открыть меню поверх кнопки. Перед нажатием снова
+     * находим тот же узел в той же точке. Новая цель требует нового снимка.
      */
-    async act(payload: {
-      action: 'click' | 'fill' | 'scroll';
-      ref: string;
-      text?: string;
-      deltaY?: number;
-    }) {
-      check();
+    async act(payload: PageAction) {
+      const epoch = snapshotEpoch;
+      const value = await inPage(payload);
 
-      if (!worldGlobal || snapshotEpoch !== port.epoch()) {
-        throw new Error('stale_page');
+      if (payload.action !== 'hover' && payload.action !== 'click') {
+        check();
+
+        if (epoch !== port.epoch()) {
+          throw new Error('outcome_unknown');
+        }
+
+        return { ok: true };
       }
 
-      const result = await port.send('Runtime.callFunctionOn', {
-        objectId: worldGlobal,
-        functionDeclaration: DOM_ACT_SOURCE,
-        arguments: [{ value: payload }],
-        returnByValue: true,
-      });
+      checkTarget(epoch);
 
-      check();
+      if (payload.action === 'click' && value.container) {
+        await inPage(payload, 'container');
 
-      if (result.exceptionDetails || snapshotEpoch !== port.epoch()) {
-        throw new Error('stale_page');
+        return clickResult(epoch);
       }
 
-      const value = result.result?.value as { ok?: boolean; code?: string } | null;
+      const point = pointOf(value);
 
-      if (!value?.ok) {
-        throw new Error(value?.code && /^[a-z_]+$/u.test(value.code) ? value.code : 'stale_element');
+      try {
+        await port.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      } finally {
+        checkTarget(epoch);
       }
 
-      return { ok: true };
+      if (payload.action === 'hover') {
+        return { ok: true };
+      }
+
+      const current = pointOf(await inPage(payload, 'verify'));
+
+      checkTarget(epoch);
+
+      if (current.x !== point.x || current.y !== point.y) {
+        throw new Error('stale_element');
+      }
+
+      return press(point, epoch);
     },
   };
 }

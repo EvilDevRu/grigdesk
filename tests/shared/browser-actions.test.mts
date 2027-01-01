@@ -148,3 +148,39 @@ test('A02: snapshot untrusted; image остаётся image без private outpu
   }, 'screenshot'),
     { ok: false, error: 'browser_result_invalid' });
 });
+
+test('Наведение, Enter и CSV привязаны к снимку и не получают доступ к файлам хоста', () => {
+  const snapshot = {
+    tabId: 'tab',
+    pageEpoch: 5,
+    ref: 'e7',
+  };
+
+  for (const action of ['hover', 'enter', 'upload']) {
+    const value = {
+      action,
+      ...snapshot,
+      ...(action === 'upload' ? { text: 'a,b\n1,2' } : {}),
+    };
+
+    assert.ok(browserActions('default').includes(action));
+    assert.equal(browserActions('read-only').includes(action), false);
+    assert.deepEqual(parseBrowserAction(value), value);
+
+    for (const patch of [{ pageEpoch: undefined }, { ref: 'invalid' }, { path: 'input.csv' }, { x: 1 }]) {
+      assert.throws(() => parseBrowserAction({ ...value, ...patch }), /browser_action_invalid/u);
+    }
+  }
+
+  assert.throws(() => parseBrowserAction({ ...snapshot, action: 'upload' }));
+  assert.throws(() => parseBrowserAction({
+    ...snapshot,
+    action: 'upload',
+    text: 'a'.repeat(10001),
+  }));
+  assert.throws(() => parseBrowserAction({
+    ...snapshot,
+    action: 'enter',
+    key: 'Esc',
+  }));
+});
