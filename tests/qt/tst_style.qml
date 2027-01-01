@@ -52,16 +52,19 @@ TestCase {
      */
     function test_providerIcons() {
         const paths = new Set()
-        for (const id of ["Codex", "claude", "Qwen", "deepseek", "kimi", "glm"]) {
+        const providers = ["Codex", "claude", "Qwen", "deepseek", "kimi", "MiniMax", "tripo", "glm"]
+        for (const id of providers) {
             agent.provider = id
             tryCompare(agent, "ready", true)
-            compare(agent.mark.id, id.toLowerCase())
+            compare(agent.mark?.id, id.toLowerCase())
             verify(agent.pathData !== Symbols.paths.chat)
             paths.add(agent.pathData)
         }
-        compare(paths.size, 6)
+        compare(paths.size, providers.length)
         preview({theme: 1})
         verify(String(agent.ink) !== "#ffffff")
+        agent.provider = "minimax"
+        compare(String(agent.tone), "#e73562")
         agent.provider = "codex"
         agent.providerColor = "#123456"
         compare(String(agent.ink), "#123456")
