@@ -85,6 +85,7 @@ ApplicationWindow {
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
     readonly property alias guideOpen: guide.visible
+    readonly property alias settingsOpen: preferences.visible
     readonly property bool dialogOpen: guideOpen || !!exitDialog.phase
         || projectPrompt.visible || preferences.visible
         || worktreeDialog.visible || installDialog.visible
@@ -631,10 +632,13 @@ ApplicationWindow {
         const contexts = {
             board: "tasks", pipeline: "pipelines", editor: "qt-editor", shelf: "tasks",
             db: "plugins", ssh: "plugins", terminal: "plugins", telegram: "incoming",
-            inbox: "incoming", video: "speech", tools: "plugins"
+            inbox: "incoming", github: "incoming", video: "speech", tools: "plugins"
         }
         if (!id && preferences.visible && preferences.editing && preferences.section === "storage") {
             fragment = labels.prefStorage.toLowerCase()
+        }
+        if (!id && !fragment && topic === "github") {
+            fragment = "github-issues"
         }
         guide.show(id || contexts[topic] || topic, fragment)
     }

@@ -85,6 +85,7 @@ ColumnLayout {
             visible: !!text
             text: view.info?.cleanup ? view.labels.prefGithubCleanup
                 : view.info?.conflict ? view.labels.prefTelegramConflict
+                : view.info?.problem ? view.labels[view.info.problem]
                 : view.changing ? view.labels.prefChannelWaiting : ""
             ink: Skin.colors.pending
         }
@@ -98,7 +99,7 @@ ColumnLayout {
                 objectName: "channelConnect"
                 visible: !view.configured
                 primary: true
-                enabled: view.ready
+                enabled: view.ready && view.info?.problem !== "githubCallback"
                 text: view.labels.prefChannelConnect + " " + view.name
                 onClicked: login.open()
             }

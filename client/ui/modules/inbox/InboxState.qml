@@ -373,8 +373,15 @@ QtObject {
         memory.target = null
         history = !direct && !!memory.history
         search = direct ? "" : memory.search || ""
-        chatFilter = direct ? "" : memory.chatFilter || ""
-        target = direct || memory.selected || null
+        // У перехода из GitHub может быть конкретный Issue. Только кнопка
+        // всей очереди снимает выбор и разрешает открыть первое совпадение.
+        if (direct?.channel === "github") {
+            chatFilter = "github"
+            target = direct.ref ? {ref: direct.ref} : null
+        } else {
+            chatFilter = direct ? "" : memory.chatFilter || ""
+            target = direct || memory.selected || null
+        }
         mounted = true
         // Loader назначает ширину после создания страницы. Первое чтение
         // должно знать, будет ли рядом со списком видна карточка.

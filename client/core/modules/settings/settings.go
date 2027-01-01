@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"grigdesk.local/tools/client/core/incoming"
 	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -104,8 +105,6 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 			"checkout_mismatch":       "settingsConflict",
 			"telegram_bad_token":      "prefTokenInvalid",
 			"telegram_invalid_token":  "prefTokenInvalid",
-			"github_token_invalid":    "prefTokenInvalid",
-			"github_forbidden":        "prefTokenInvalid",
 			"source_url_invalid":      "prefSourceInvalid",
 			"source_no_versions":      "prefNoVersions",
 			"version_installed":       "prefAlreadyInstalled",
@@ -125,6 +124,9 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 			"bad_network":             "settingsAddressRequired",
 			"client_bind_failed":      "prefBindFailed",
 		},
+	}
+	if strings.HasPrefix(path, "/api/github/") {
+		maps.Copy(options.ErrorCodes, incoming.GitHubErrors())
 	}
 	if strings.HasPrefix(path, speechInstallPath+"/") {
 		options.ErrorCodes["speech_install_unavailable"] = "prefSpeechBusy"

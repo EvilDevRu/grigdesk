@@ -7,6 +7,7 @@
 #include "storageFixture.h"
 #include "agentInstallFixture.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QBuffer>
 #include <QClipboard>
 #include <QCryptographicHash>
@@ -19,6 +20,7 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTextBlock>
 #include <QtMath>
 #include <QtTest/qtestwheel.h>
 
@@ -39,6 +41,27 @@ static QQuickItem *findItemByProperty(QQuickItem *root, const QString &prefix,
 
 class ChatTest final : public WindowTest {
     Q_OBJECT
+
+    /**
+     * Ненулевая прокрутка возможна и в конце совсем другого раздела.
+     * Ищем самостоятельный заголовок в тексте и проверяем его положение в окне.
+     */
+    bool guideHeadingVisible(const QString &title) {
+        auto *article = item("guideArticle");
+        auto *quick = article ? article->property("textDocument").value<QQuickTextDocument *>() : nullptr;
+        if (!quick || !quick->textDocument()) {
+            return false;
+        }
+
+        auto *document = quick->textDocument();
+        for (auto block = document->begin(); block.isValid(); block = block.next()) {
+            if (block.text() == title) {
+                const auto rect = document->documentLayout()->blockBoundingRect(block);
+                return itemBounds("guideViewport").contains(article->mapToScene(rect.center()));
+            }
+        }
+        return false;
+    }
 
     /**
      * Ключ и пароль существуют только у одноразовой локальной базы фикстуры.
@@ -746,7 +769,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_F1);
         QTRY_VERIFY(item("guideArticle") && item("guideArticle")->isVisible());
         QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Измерить объём"));
-        QTRY_VERIFY(item("guideViewport")->property("contentY").toDouble() > 0);
+        QTRY_VERIFY(guideHeadingVisible("Хранилище"));
         click("guideClose");
         QTRY_VERIFY(!window->property("guideOpen").toBool());
     }
@@ -1718,6 +1741,272 @@ private slots:
         QTRY_VERIFY(item("inbox-messages"));
         QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 3);
         snapshot("telegram-inbox");
+    }
+
+    /**
+     * Пункт GitHub ведёт на экран репозитория. Демо не разрешает запись,
+     * переход в очередь выбирает только Issues, в том числе в истории.
+     */
+    void github() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-tools");
+        click("entry-github");
+        QTRY_VERIFY(item("github-page"));
+        QTRY_VERIFY(item("github-project") && item("github-project")->isVisible());
+        QTRY_COMPARE(item("github-project")->property("value").toString(), "mayak-web");
+        QVERIFY(!item("github-save")->isEnabled());
+        QVERIFY(!item("github-intake")->isEnabled());
+        QVERIFY(!item("github-settings")->isEnabled());
+        QTRY_VERIFY(item("github-issue-1"));
+        QTRY_VERIFY(itemBounds("github-flow").width() > 0);
+        snapshot("github-demo");
+        QTest::keyClick(window, Qt::Key_F1);
+        QTRY_VERIFY(item("guideArticle") && item("guideArticle")->isVisible());
+        QTRY_VERIFY(item("guideArticle")->property("text").toString().contains("Recent issues"));
+        QTRY_VERIFY(guideHeadingVisible("GitHub Issues"));
+        snapshot("github-guide");
+        click("guideClose");
+        QTRY_VERIFY(!window->property("guideOpen").toBool());
+        window->resize(320, 740);
+        QTRY_VERIFY(item("github-page")->width() <= 320);
+        QTRY_VERIFY(itemBounds("github-flow").isEmpty());
+        QTRY_VERIFY(itemBounds("github-rule").top() > itemBounds("github-recent").bottom());
+        QTRY_VERIFY(itemBounds("github-inbox").bottom() < itemBounds("github-intake").top());
+        snapshot("github-phone");
+        window->resize(1360, 860);
+        QTRY_VERIFY(item("github-page")->width() > 900);
+        QTRY_VERIFY(itemBounds("github-recent").right() < itemBounds("github-rule").left());
+        click("settings");
+        click("theme-1");
+        click("applySettings");
+        QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
+        snapshot("github-light");
+        click("github-inbox");
+        QTRY_VERIFY(item("inbox-page"));
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        QTRY_VERIFY(item("inbox-title")
+            && item("inbox-title")->property("text").toString().contains("Фильтр"));
+        click("inbox-history");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+    }
+
+    /**
+     * Настройка подключения, правило и активация независимы. Фикстура
+     * отвечает только локально и не вызывает GitHub даже при подтверждении.
+     */
+    void githubIntake() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"tint":1})"));
+        prefs.sync();
+        SettingsFixture fixture;
+        bool callbackReady = false;
+        bool connected = false;
+        bool confirmed = false;
+        bool saved = false;
+        bool truncated = false;
+        int version = 0;
+        const auto fallback = fixture.server.extra;
+        fixture.server.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (path == "/api/plugins") {
+                return R"({"plugins":[
+                    {"id":"github","name":"GitHub","enabled":true,"system":true,"nav":{"path":"/github"}},
+                    {"id":"inbox","name":"Входящие","enabled":true,"system":true,"nav":{"path":"/inbox"}}
+                ]})";
+            }
+            if (path == "/api/projects") {
+                return R"({"projects":[{"id":"shop","title":"Магазин"}]})";
+            }
+            if (path == "/api/github/status" && !callbackReady) {
+                return R"({"configured":false,"connection":"disconnected",
+                    "reason":"github_callback_unconfigured"})";
+            }
+            if (path == "/api/github/connect" && request.startsWith("POST ")) {
+                ++fixture.githubConnects;
+                connected = request.contains("\"owner\":\"shop\"") && request.contains("\"repo\":\"web\"");
+            }
+            if (connected && (path == "/api/github/status" || path == "/api/github/connect")) {
+                if (!confirmed) {
+                    return R"({"configured":true,"connection":"connecting","repositoryId":"12",
+                        "fullName":"shop/web"})";
+                }
+                return R"({"configured":true,"connection":"connected","repositoryId":"12",
+                    "fullName":"shop/web"})";
+            }
+            if (path == "/api/github/rules") {
+                const auto rules = QByteArray(R"([{"repositoryId":"12","project":"shop","kind":"bug"}])");
+                if (request.startsWith("PUT ")) {
+                    saved = request.contains("\"project\":\"shop\"");
+                    return QByteArray(R"({"ok":true,"rules":RULES})").replace("RULES", rules);
+                }
+                return QByteArray(R"({"policyFingerprint":"ghpol1:HASH","rules":RULES})")
+                    .replace("HASH", QByteArray(64, saved ? 'a' : 'b'))
+                    .replace("RULES", saved ? rules : QByteArray("[]"));
+            }
+            if (path == "/api/inbox/status") {
+                const auto state = version == 0 ? "never_activated" : version == 1 ? "active" : "deactivated";
+                return QByteArray(R"({"channels":[{"id":"github","plugin":"enabled","connection":"connected",
+                    "readOnly":false,"participation":"STATE","activationVersion":VERSION}]})")
+                    .replace("STATE", state).replace("VERSION", QByteArray::number(version));
+            }
+            if (path == "/api/inbox" && version > 0) {
+                return QByteArray(R"({"channels":[{"id":"github","plugin":"enabled","connection":"connected",
+                    "activationVersion":1}],"truncated":TRUNCATED,"items":[
+                    {"ref":"filters","revision":"REV","channel":{"id":"github","label":"GitHub"},
+                     "title":"Фильтр сбрасывается при возврате в каталог",
+                     "source":{"title":"shop/web NUMBER318"},
+                     "messages":[{"messageRef":"filter_msg","occurredAt":1797837720}]},
+                    {"ref":"other","revision":"REV","channel":{"id":"telegram"},"title":"Telegram",
+                     "messages":[{"messageRef":"other_msg","occurredAt":1797839950}]},
+                    {"ref":"layout","revision":"REV","channel":{"id":"github","label":"GitHub"},
+                     "title":"Выровнять отступы в карточке товара","source":{"title":"shop/web NUMBER314"},
+                     "messages":[{"messageRef":"layout_msg","occurredAt":1797825120,
+                         "decision":{"status":"dismissed"}}]},
+                    {"ref":"stock","revision":"REV","channel":{"id":"github","label":"GitHub"},
+                     "title":"Показывать наличие товара при выборе размера",
+                     "source":{"title":"shop/web NUMBER316"},
+                     "messages":[{"messageRef":"stock_msg","occurredAt":1797830520}]}
+                ]})").replace("REV", "v1_" + QByteArray(43, 'a'))
+                    .replace("NUMBER", "#")
+                    .replace("TRUNCATED", truncated ? "true" : "false");
+            }
+            if (path == "/api/inbox/channels/github/activate" && saved && version == 0) {
+                ++version;
+                return R"({"channel":{"id":"github"},"activation":{"participation":"active"}})";
+            }
+            if (path == "/api/inbox/channels/github/deactivate" && version == 1) {
+                ++version;
+                return R"({"channel":{"id":"github"},"activation":{"participation":"deactivated"}})";
+            }
+            return fallback(path, request);
+        };
+        fixture.server.install();
+        fixture.server.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        auto *root = engine.rootObjects().first();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1300, 860);
+        QTRY_VERIFY(item("card-0"));
+        click("rail-tools");
+        click("entry-github");
+        QTRY_VERIFY(item("github-settings") && item("github-settings")->isEnabled());
+        QVERIFY(!item("github-project")->isVisible());
+        QTRY_VERIFY(item("github-description")->property("text").toString()
+            .contains("GRIGDESK_GITHUB_WEBHOOK_BASE_URL"));
+        snapshot("github-callback");
+        click("github-settings");
+        QTRY_VERIFY(item("channelConnect") && item("channelConnect")->isVisible());
+        QVERIFY(!item("channelConnect")->isEnabled());
+        QCOMPARE(fixture.githubConnects, 0);
+        callbackReady = true;
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_COMPARE(item("github-settings")->property("text").toString(), "Подключить GitHub");
+        snapshot("github-disconnected");
+        window->resize(320, 740);
+        QTRY_VERIFY(itemBounds("github-inbox").top() > itemBounds("github-settings").bottom());
+        QTRY_VERIFY(itemBounds("github-setup").top() > itemBounds("github-overview").bottom());
+        snapshot("github-setup-phone");
+        window->resize(1300, 860);
+        QTRY_VERIFY(itemBounds("github-flow").width() > 0);
+        click("github-settings");
+        QTRY_VERIFY(item("channelConnect") && item("channelConnect")->isEnabled());
+        QCOMPARE(fixture.githubConnects, 0);
+        click("channelConnect");
+        QTRY_VERIFY(item("channelToken") && item("channelToken")->isVisible());
+        item("channelOwner")->setProperty("text", "shop");
+        item("channelRepo")->setProperty("text", "web");
+        item("channelToken")->setProperty("text", "demo");
+        click("settingsDialogProceed");
+        QTRY_VERIFY(connected);
+        QTRY_VERIFY(!item("channelToken") || !item("channelToken")->isVisible());
+        QCOMPARE(fixture.githubConnects, 1);
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        QTRY_VERIFY(item("github-description")->property("text").toString().contains("подтверждения"));
+        QVERIFY(!item("github-project")->isVisible());
+        snapshot("github-connecting");
+        confirmed = true;
+        QTRY_VERIFY_WITH_TIMEOUT(item("github-project")->isEnabled(), 10000);
+        QCOMPARE(fixture.githubConnects, 1);
+        snapshot("github-rule");
+        QVERIFY(!item("github-intake")->isEnabled());
+        click("github-project");
+        QTest::keyClick(window, Qt::Key_End);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(item("github-save")->isEnabled());
+        click("github-save");
+        QTRY_VERIFY(saved);
+        QTRY_VERIFY(item("github-intake")->isEnabled());
+        QTRY_VERIFY(item("github-saved")->isVisible());
+        click("github-wish");
+        QTRY_COMPARE(item("github-kind")->property("value").toString(), "wish");
+        QVERIFY(item("github-save")->isEnabled());
+        QVERIFY(!item("github-intake")->isEnabled());
+        click("github-cancel");
+        QTRY_COMPARE(item("github-kind")->property("value").toString(), "bug");
+        QVERIFY(item("github-intake")->isEnabled());
+        snapshot("github-ready");
+        click("github-intake");
+        QTRY_COMPARE(item("confirm-accept")->property("text").toString(), "Включить приём");
+        click("confirm-cancel");
+        QCOMPARE(version, 0);
+        click("github-intake");
+        click("confirm-accept");
+        QTRY_COMPARE(version, 1);
+        QTRY_COMPARE(item("github-intake")->property("text").toString(), "Приостановить");
+        QTRY_VERIFY(item("github-issue-2"));
+        QVERIFY(!item("github-issue-3"));
+        QTRY_COMPARE(item("github-count")->property("labelText").toString(), "К разбору · 2");
+        QVERIFY(item("github-title-0")->property("text").toString().contains("Фильтр"));
+        QVERIFY(item("github-title-1")->property("text").toString().contains("наличие"));
+        snapshot("github-active");
+        window->resize(1877, 683);
+        QTRY_VERIFY(itemBounds("github-rule").bottom() <= window->height());
+        QTRY_VERIFY(itemBounds("github-issue-2").bottom() <= window->height());
+        snapshot("github-wide");
+        window->resize(390, 844);
+        QTRY_VERIFY(itemBounds("github-rule").top() > itemBounds("github-recent").bottom());
+        snapshot("github-active-phone");
+        window->resize(900, 750);
+        QTRY_VERIFY(itemBounds("github-recent").right() < itemBounds("github-rule").left());
+        snapshot("github-medium");
+        window->resize(1300, 860);
+        truncated = true;
+        click("section-refresh");
+        QTRY_VERIFY(!item("github-count")->isVisible());
+        QVERIFY(item("github-issue-2")->isVisible());
+        truncated = false;
+        click("section-refresh");
+        QTRY_VERIFY(item("github-count")->isVisible());
+        click("github-intake");
+        QTRY_COMPARE(item("confirm-accept")->property("text").toString(), "Приостановить");
+        click("confirm-accept");
+        QTRY_COMPARE(version, 2);
+        QTRY_COMPARE(item("github-intake")->property("text").toString(), "Включить приём");
+        snapshot("github-paused");
+        window->resize(390, 844);
+        QTRY_VERIFY(itemBounds("github-recent").top() > itemBounds("github-rule").bottom());
+        window->resize(1300, 860);
+        QTRY_VERIFY(itemBounds("github-recent").right() < itemBounds("github-rule").left());
+        click("github-issue-2");
+        QTRY_VERIFY(item("inbox-page"));
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        QTRY_VERIFY(item("inbox-title")
+            && item("inbox-title")->property("text").toString().contains("отступы"));
     }
 
     /**

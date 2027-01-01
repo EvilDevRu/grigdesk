@@ -128,7 +128,12 @@ test('agentSearch меняется только отдельным CAS и вхо
   );
   assert.equal((await store.ruleFor(REPOSITORY)).agentSearch, true);
 
-  await store.write([rule({ kind: 'wish' })]);
+  await assert.rejects(() => store.write([rule({ kind: 'wish' })], {
+    expectedPolicyFingerprint: before.policyFingerprint,
+  }), { code: 'github_rules_stale_policy' });
+  assert.deepEqual(await store.readPolicy(), enabled);
+
+  await store.write([rule({ kind: 'wish' })], { expectedPolicyFingerprint: enabled.policyFingerprint });
   const afterHumanEdit = await store.readPolicy();
   assert.equal(afterHumanEdit.rules[0].agentSearch, true, 'обычная форма не снимает и не включает opt-in');
   assert.notEqual(afterHumanEdit.policyFingerprint, enabled.policyFingerprint);
@@ -149,6 +154,36 @@ test('обычный rules write не принимает agentSearch из untrus
     (err) => err.code === 'github_rules_invalid',
   );
   assert.deepEqual(await store.read(), []);
+});
+
+test('две разные записи одной версии получают один успех и один конфликт', async t => {
+  const { file } = await fixture(t);
+  const store = new GitHubRulesStore({
+    file,
+    accountRef: ACCOUNT,
+    repositoryId: REPOSITORY,
+  });
+  const initial = rule({ project: 'shop', kind: 'bug' });
+
+  await store.write([initial]);
+
+  const { policyFingerprint } = await store.readPolicy();
+  const expected = { expectedPolicyFingerprint: policyFingerprint };
+  const changes = [{ ...initial, kind: 'wish' }, { ...initial, project: 'docs' }];
+  const results = await Promise.allSettled(changes.map(row => store.write([row], expected)));
+  const successes = results.filter(result => result.status === 'fulfilled');
+  const conflicts = results.filter(result => result.status === 'rejected');
+
+  assert.equal(successes.length, 1);
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].reason.code, 'github_rules_stale_policy');
+  assert.equal(conflicts[0].reason.statusCode, 409);
+  assert.deepEqual(await store.read(), successes[0].value);
+
+  const persisted = await readFile(file, 'utf8');
+
+  await assert.rejects(() => store.write([], expected), { code: 'github_rules_stale_policy' });
+  assert.equal(await readFile(file, 'utf8'), persisted);
 });
 
 test('другой account/repository не может прочитать или записать чужой allowlist', async (t) => {

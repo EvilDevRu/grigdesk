@@ -1,4 +1,4 @@
-// Package incoming задаёт общую публичную проекцию карточки для двух экранов.
+// Package incoming задаёт общую проекцию карточек и управление приёмом каналов.
 // Нативные адреса не извлекаются из ссылок и не попадают в сообщения.
 package incoming
 
@@ -95,6 +95,20 @@ type Feed struct {
 var reference = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 var revision = regexp.MustCompile("^v1_[A-Za-z0-9_-]{43}$")
 
+// Статус и команды подключения используют одни коды GitHub. Оба экрана
+// получают только ключи каталога, без ответов провайдера и адреса вебхука.
+func GitHubErrors() map[string]string {
+	return map[string]string{
+		"github_token_invalid":         "prefTokenInvalid",
+		"github_forbidden":             "prefTokenInvalid",
+		"github_callback_unconfigured": "githubCallback",
+		"github_callback_invalid":      "githubCallback",
+		"github_hook_changed":          "githubHookChanged",
+		"github_issues_disabled":       "githubIssuesDisabled",
+		"github_not_found":             "githubNotFound",
+	}
+}
+
 // Ссылка непрозрачна. Проверяем только алфавит и длину перед подстановкой
 // в сегмент маршрута. Владелец и версия проверяются заново на сервере.
 func ValidRef(value string) bool {
@@ -121,14 +135,14 @@ func (f *Feed) Channel(id string) *Channel {
 	return nil
 }
 
-// Недоступность «Входящих» не мешает просматривать каталог бота.
+// Недоступность «Входящих» не мешает просматривать подключение источника.
 // Отсутствие канала отличается от выключенного пользователем приёма.
-func Telegram(ctx context.Context, port int) *Channel {
+func ReadChannel(ctx context.Context, port int, id string) *Channel {
 	var state Feed
 	if api.Read(ctx, port, "/api/inbox/status", demo, &state) != "" {
 		return nil
 	}
-	return state.Channel("telegram")
+	return state.Channel(id)
 }
 
 // Старый сервер не умеет фильтровать по источнику. Отказ ручки не даёт
@@ -208,19 +222,26 @@ func (f *Feed) demoSource(chat, thread int64) {
 	})
 }
 
-// Приём меняет только версия канала. Сохранение формы бота не инициирует
-// активацию и не задаёт точку отсчёта для архива.
-func Participate(ctx context.Context, port int, action string, version *int64) string {
+// Источник выбирает свой канал до отправки команды. Версия и подтверждение
+// относятся к этому каналу даже при одинаковых версиях двух источников.
+func Participate(ctx context.Context, port int, channel, action string, version *int64) string {
 	if port == 0 || version == nil || *version < 0 || action != "activate" && action != "deactivate" {
 		return "invalid"
 	}
+	changed, disconnected := "tgChanged", "tgReadOnly"
+	if channel == "github" {
+		changed, disconnected = "githubChanged", "githubChanged"
+	} else if channel != "telegram" {
+		return "invalid"
+	}
+
 	data, _ := json.Marshal(map[string]int64{"activationVersion": *version})
-	path := "/api/inbox/channels/telegram/" + action
+	path := "/api/inbox/channels/" + channel + "/" + action
 	raw, failure := transport.Exchange(ctx, port, "POST", path, data, transport.Options{
 		MIME: "application/json",
 		ErrorCodes: map[string]string{
-			"stale_activation":     "tgChanged",
-			"channel_disconnected": "tgReadOnly",
+			"stale_activation":     changed,
+			"channel_disconnected": disconnected,
 		},
 	})
 	if failure != "" {
@@ -230,7 +251,7 @@ func Participate(ctx context.Context, port int, action string, version *int64) s
 		Channel    struct{ ID string }
 		Activation struct{ Participation string }
 	}
-	if json.Unmarshal(raw, &reply) != nil || reply.Channel.ID != "telegram" ||
+	if json.Unmarshal(raw, &reply) != nil || reply.Channel.ID != channel ||
 		action == "activate" && reply.Activation.Participation != "active" ||
 		action == "deactivate" && reply.Activation.Participation != "deactivated" {
 		return "tgUncertain"

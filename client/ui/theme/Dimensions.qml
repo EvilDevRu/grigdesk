@@ -181,6 +181,10 @@ QtObject {
     readonly property int taskFooter: 38 + step * 4
     readonly property int taskEditor: 112
 
+    readonly property int githubContent: 1000
+    readonly property int githubRule: 352
+    readonly property int githubArtwork: 360
+
     readonly property int routesShelf: 316
     readonly property int routesPreview: 960
     readonly property int routeContent: 720

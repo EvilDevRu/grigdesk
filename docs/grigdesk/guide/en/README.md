@@ -54,7 +54,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Executor access profiles](access-profiles.md)
 - [Projects and repositories: details, narrow-screen configuration and connection skill](projects.md)
 - [Tasks and agent discussions, pipeline launch, boards and recovery](tasks.md)
-- [Inbox, Telegram and GitHub](incoming.md)
+- [Inbox, Telegram, GitHub and conflicting rule edits](incoming.md)
 - [Starting and running pipelines](pipelines.md), including counts beside the board timer,
   the Qt queue, per-stage models, the full route diagram, and list and tree views of changed files
 - [Pipeline widget on your phone](pipeline-widget.md)

@@ -60,7 +60,7 @@ func control(ctx context.Context, port int, q Query, secret []byte) Page {
 			return Page{Error: failure}
 		}
 		if q.Kind == "activate" || q.Kind == "deactivate" {
-			return Page{Error: incoming.Participate(ctx, port, q.Kind, q.ActivationVersion)}
+			return Page{Error: incoming.Participate(ctx, port, "telegram", q.Kind, q.ActivationVersion)}
 		}
 		return send(ctx, port, "POST", q.Kind, map[string]any{})
 	case "pult", "service-chat":

@@ -353,9 +353,16 @@ export class GitHubRulesStore {
     return this._policy(await this._read());
   }
 
+  /**
+   * Запись формы сравнивает ожидаемую версию в общей очереди с agentSearch.
+   * Исторический вызов без версии сохраняет прежний контракт записи.
+   */
   async write(
     rules: unknown,
-    { projects = null }: { projects?: string[] | null } = {},
+    { projects = null, expectedPolicyFingerprint }: {
+      projects?: string[] | null;
+      expectedPolicyFingerprint?: string;
+    } = {},
   ): Promise<GitHubRule[]> {
     if (!Array.isArray(rules) || rules.length > 1) {
       fail('github_rules_invalid', 'GitHub v1 принимает список из нуля или одного repository rule.');
@@ -369,6 +376,12 @@ export class GitHubRulesStore {
       // Human allowlist editor не владеет agent opt-in. При обычной правке
       // существующее значение сохраняется, новое правило всегда начинается с false.
       const current = await this._read();
+
+      if (expectedPolicyFingerprint !== undefined
+          && !sameFingerprint(this._policy(current).policyFingerprint, expectedPolicyFingerprint)) {
+        stalePolicy('GitHub policy изменилась после чтения формы.');
+      }
+
       const next = clean.map((rule) => ({
         ...rule,
         agentSearch: current[0]?.repositoryId === rule.repositoryId

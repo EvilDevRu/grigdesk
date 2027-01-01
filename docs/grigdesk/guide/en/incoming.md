@@ -46,6 +46,42 @@ rule apply only to the primary board. With one available board, there is no boar
 selection step. If the board rejects the task fields, choose **Create task** again
 to specify a project on boards that support projects.
 
+## GitHub Issues
+
+1. Open **Tools → GitHub**. If the repository is disconnected, select **Connect GitHub**.
+   Enter the owner, repository name and token in settings. The GrigDesk server needs
+   a public HTTPS webhook URL. If the page reports a webhook URL problem, ask the
+   administrator to check `GRIGDESK_GITHUB_WEBHOOK_BASE_URL`. Issues must be enabled
+   in the repository. Demo mode is read-only.
+2. Close settings. Wait for **Connected** next to the repository name. If confirmation
+   takes too long, check that GitHub can reach the webhook URL. Use the gear next to
+   the status to reopen connection settings.
+3. Under **Issue rule**, select a GrigDesk project and a task type, then select
+   **Save rule**. When **Rule saved** appears, select **Enable intake** at the top
+   of the page and confirm.
+
+If another window changed the rule, GrigDesk shows the current project and task type.
+Review them and confirm your choice again. If the client asks you to update the server
+to save the rule, update it and reopen GitHub.
+If the selected project was deleted, choose another project. If the page refresh
+fails after saving, select **Refresh** to reload the confirmed rule.
+
+Press **F1** on the GitHub page in GrigDesk Qt to open this section of the guide.
+The heading **Issue intake is on** confirms the setup. To check delivery, wait for
+someone to open a new issue in this repository. **Recent issues** shows up to five
+of the latest GitHub cards. Select a row to open the card in Inbox. Reviewed cards
+open in History. If the card has moved off the first page of the list, GrigDesk
+reports that the queue has changed.
+
+**To review** counts pending cards across the entire GitHub queue. If only part of
+the queue loads, a warning replaces the count. Select **Open Inbox** to see more
+cards with the GitHub filter already selected.
+
+Only new issues from one repository enter Inbox. Comments, edits and pull requests are
+excluded. **Pause intake** keeps the connection and existing cards.
+Issues opened before activation or during a pause stay excluded. If intake status is
+unavailable, check that Inbox is enabled in plugin settings and refresh the GitHub page.
+
 ## Telegram in GrigDesk Qt
 
 After connecting to the server, open Telegram from Tools. Demo mode lets you explore the page

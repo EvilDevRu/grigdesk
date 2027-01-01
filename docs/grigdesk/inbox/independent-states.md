@@ -5,8 +5,8 @@
 | ось | действие | что меняется |
 |---|---|---|
 | системный плагин | включить/выключить в настройках | доступны ли страница, routes и network loop канала |
-| provider connection | `connect`, `recheck`, `disconnect` на странице канала | credentials, ingress и verified provider identity |
-| участие в Inbox | `activate`, `deactivate` на `/inbox` | допускаются ли новые сообщения в общую очередь |
+| provider connection | `connect`, `recheck`, `disconnect` в настройках подключения | credentials, ingress и verified provider identity |
+| участие в Inbox | `activate`, `deactivate` на странице источника в Qt или на `/inbox` в вебе | допускаются ли новые сообщения в общую очередь |
 
 Connect не активирует Inbox. Activate не подключает provider. Обычное выключение общего
 плагина Inbox не стирает channel stores и не отключает provider ingress.

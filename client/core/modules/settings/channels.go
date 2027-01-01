@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+
+	"grigdesk.local/tools/client/core/incoming"
 )
 
 // Представление общей настройки подключения не включает фрагмент токена,
@@ -14,6 +16,7 @@ type channel struct {
 	Account    string `json:"account"`
 	Name       string `json:"name"`
 	State      string `json:"state"`
+	Problem    string `json:"problem,omitempty"`
 	Cleanup    bool   `json:"cleanup"`
 	Conflict   bool   `json:"conflict"`
 }
@@ -21,6 +24,7 @@ type channel struct {
 type channelRecord struct {
 	Configured     *bool
 	Connection     string
+	Reason         string
 	RepositoryID   string
 	FullName       string
 	CleanupPending bool
@@ -50,6 +54,7 @@ func readChannel(ctx context.Context, port int, name string) Reply {
 		result.Account = record.RepositoryID
 		result.Name = record.FullName
 		result.Cleanup = record.CleanupPending
+		result.Problem = incoming.GitHubErrors()[record.Reason]
 	} else if name == "telegram" && record.Bot.Configured != nil {
 		result.Configured = *record.Bot.Configured
 		if record.Bot.BotID > 0 {

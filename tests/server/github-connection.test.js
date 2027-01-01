@@ -332,6 +332,31 @@ async function acceptPing(env, saved = null) {
   return env.connection.handleWebhook(current.ingressRef, request.body, request.headers);
 }
 
+test('ошибка адреса вебхука оставляет GitHub отключённым без черновика и запросов', async (t) => {
+  const env = await fixture(t);
+
+  for (const [url, code] of [
+    ['', 'github_callback_unconfigured'],
+    ['http://example.test/hooks/github', 'github_callback_invalid'],
+  ]) {
+    env.connection.webhookBaseUrl = url;
+    assert.equal((await env.connection.status()).reason, code);
+    await assert.rejects(() => connectWaitingPing(env), { code });
+
+    const state = await env.connection.status();
+
+    assert.equal(state.connection, 'disconnected');
+    assert.equal(state.configured, false);
+    assert.equal(state.reason, code);
+    assert.equal(await env.credentials.read(), null);
+    assert.equal(env.api.counters.getRepository, 0);
+  }
+
+  env.connection.webhookBaseUrl = BASE_URL;
+  assert.equal((await env.connection.status()).reason, null);
+  await connectWaitingPing(env);
+});
+
 test('connect остаётся pending до единственного signed ping и не раскрывает credentials', async (t) => {
   const env = await fixture(t);
   const saved = await connectWaitingPing(env);

@@ -261,6 +261,50 @@ TestCase {
         compare(next.reader.sent[1].ref, "elsewhere")
     }
 
+    // Строка GitHub ссылается на конкретную карточку даже на узком экране.
+    // Если решение уже принято, вкладку выбираем по свежей карточке.
+    function test_issueLinks() {
+        const initial = {
+            target: {
+                channel: "github",
+                ref: "issue"
+            },
+            selected: {ref: "old"},
+            search: "старый поиск",
+            chatFilter: "telegram:Оплата"
+        }
+        const app = start({
+            initial,
+            single: true
+        })
+        const done = {status: "skipped"}
+        const reply = page("issue", done, done)
+
+        compare(app.reader.sent[0].ref, "issue")
+        verify(!app.reader.sent[0].preview)
+        compare(app.source.sent.length, 0)
+        reply.rows[0].channel = "github"
+        reply.rows.unshift(row("telegram", 0))
+        app.reader.received(reply)
+        compare(app.model.card.ref, "issue")
+        compare(app.model.search, "")
+        compare(app.model.chatFilter, "github")
+        verify(app.model.history)
+        compare(app.model.matches.length, 1)
+        compare(app.model.matches[0].ref, "issue")
+
+        app.leaving()
+        app.memory.target = {channel: "github"}
+        const next = start({initial: app.memory})
+
+        compare(next.reader.sent[0].ref, "")
+        verify(!next.reader.sent[0].preview)
+        verify(!next.model.history)
+        next.reader.received({rows: [row("telegram")]})
+        compare(next.model.matches.length, 0)
+        verify(!next.model.target)
+    }
+
     // Одинаковое название в общем списке не подменяет адрес темы.
     // После ошибки источника запрещён автоматический переход к соседу.
     function test_outsideFirstPage() {

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import githubModule from '../../server/src/modules/github/index.ts';
+import { GitHubRulesStore } from '../../server/src/lib/github/rulesStore.ts';
 import { GITHUB_WEBHOOK_BODY_LIMIT } from '../../server/src/lib/github/webhook.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -19,7 +23,11 @@ const STATUS = {
   cleanupPending: false,
 };
 
-async function fixture(t, { enabled = true, connectionOver = {}, projects = ['grigdesk'] } = {}) {
+/**
+ * Контрольные маршруты получают синтетическое подключение и журнал вызовов.
+ * Для проверки гонки через HTTP им передаётся обычное файловое хранилище.
+ */
+async function fixture(t, { enabled = true, connectionOver = {}, projects = ['grigdesk'], rulesStore } = {}) {
   const calls = {
     status: 0,
     connect: [],
@@ -56,7 +64,7 @@ async function fixture(t, { enabled = true, connectionOver = {}, projects = ['gr
       return {
         context: {
           repositoryId: '123456',
-          rules: {
+          rules: rulesStore ?? {
             async read() { calls.rulesRead += 1; return structuredClone(rules); },
             async readPolicy() {
               calls.rulesRead += 1;
@@ -288,6 +296,95 @@ test('human rules PUT не может пронести agentSearch в общий
   assert.equal(response.json().error, 'invalid_request');
   assert.deepEqual(calls.rulesWrite, []);
   assert.equal(calls.status, 0);
+});
+
+test('rules PUT сверяет версию после чтения статуса и оставляет запись второго окна', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'github-rules-http-'));
+  const file = path.join(dir, 'rules.json');
+  const { repositoryId } = STATUS;
+  const store = new GitHubRulesStore({
+    file,
+    repositoryId,
+    accountRef: 'acc_CCCCCCCCCCCCCCCCCCCCCC',
+  });
+  const initial = {
+    repositoryId,
+    project: 'shop',
+    kind: 'bug',
+  };
+  const readingStatus = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let holdStatus = false;
+
+  const { app, events } = await fixture(t, {
+    rulesStore: store,
+    projects: ['shop', 'docs'],
+    connectionOver: {
+      async status() {
+        if (holdStatus) {
+          holdStatus = false;
+          readingStatus.resolve(true);
+          await resume.promise;
+        }
+
+        return structuredClone(STATUS);
+      },
+    },
+  });
+
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const legacy = await app.inject({
+    method: 'PUT',
+    url: '/api/github/rules',
+    payload: { repositoryId, rules: [initial] },
+  });
+
+  assert.equal(legacy.statusCode, 200);
+  assert.equal(legacy.json().rules[0].project, 'shop');
+
+  const url = await app.listen({ host: '127.0.0.1', port: 0 }) + '/api/github/rules';
+  const { policyFingerprint } = await fetch(url).then(response => response.json());
+  const put = (changes, version = policyFingerprint) => fetch(url, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      repositoryId,
+      expectedPolicyFingerprint: version,
+      rules: [{ ...initial, ...changes }],
+    }),
+  });
+
+  holdStatus = true;
+
+  const outdated = put({ kind: 'wish' });
+
+  // Ранний HTTP-отказ до входа в status тоже должен завершить тест.
+  assert.equal(await Promise.race([readingStatus.promise, outdated.then(response => response.status)]), true);
+
+  let persisted;
+
+  try {
+    const saved = await put({ project: 'docs' });
+
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).rules[0].project, 'docs');
+    persisted = await readFile(file, 'utf8');
+  } finally {
+    resume.resolve();
+  }
+
+  const conflict = await outdated;
+
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).error, 'github_rules_stale_policy');
+  assert.equal(await readFile(file, 'utf8'), persisted);
+  assert.equal(events.length, 2);
+
+  const malformed = await put({}, null);
+
+  assert.equal(malformed.status, 400);
+  assert.equal(await readFile(file, 'utf8'), persisted);
 });
 
 test('rules write запрещён disconnected до lease и store', async (t) => {

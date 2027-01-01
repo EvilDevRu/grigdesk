@@ -92,6 +92,9 @@ Sheet {
         } else if (key === "devices") {
             key = "connection"
             number = 1
+        } else if (key === "github") {
+            key = "integrations"
+            number = 1
         }
         if (key === "agents" && entity) {
             provider = entity

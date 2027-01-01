@@ -166,7 +166,7 @@ func overview(ctx context.Context, port int) Page {
 	}
 	page := Page{
 		Status:  s,
-		Channel: incoming.Telegram(ctx, port),
+		Channel: incoming.ReadChannel(ctx, port, "telegram"),
 	}
 	if port == 0 {
 		page.ProjectNames = example.ProjectNames

@@ -466,6 +466,19 @@ export class GitHubConnection {
         cleanupPending: false,
       };
     }
+
+    // До ввода токена показываем причину, по которой нельзя создать вебхук.
+    // Уже сохранённое подключение использует свой адрес даже при смене настроек.
+    let reason = this.reason;
+
+    if (!view.configured && this.connection === 'disconnected' && !reason) {
+      try {
+        callbackBase(this.webhookBaseUrl);
+      } catch (error) {
+        reason = safeReason(errorCode(error));
+      }
+    }
+
     return {
       configured: view.configured as boolean,
       state: view.state as string | null,
@@ -473,7 +486,7 @@ export class GitHubConnection {
       fullName: view.fullName as string | null,
       connectedAt: view.connectedAt as number | null,
       connection: this.connection,
-      reason: this.reason,
+      reason,
       cleanupPending: view.state === 'cleanup_pending',
     };
   }
@@ -590,7 +603,6 @@ export class GitHubConnection {
           409,
         );
       }
-      this._setConnection('connecting');
       if (pending) {
         if (!sameSecret(pending.token, trustedToken)) {
           fail('github_pending_mismatch', 'Pending GitHub connection создана с другим PAT.', 409);
@@ -612,6 +624,10 @@ export class GitHubConnection {
           connectedAt: null,
         });
       }
+
+      // Ошибка адреса или сохранения черновика не должна оставлять
+      // интерфейс в ожидании подтверждения несуществующего вебхука.
+      this._setConnection('connecting');
 
       try {
         const repository = verifiedRepository(

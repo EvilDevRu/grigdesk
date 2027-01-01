@@ -10,7 +10,7 @@
 
 - [Список и переписка в Qt](workspace-layout.md)
 - [Очередь в клиенте Qt](workspace-layout.md#очередь-в-клиенте-qt) — поиск, выбор сообщений,
-  история и переход из чата или темы Telegram
+  история, переход из чата или темы Telegram и поиск ссылки в общей странице при переходе из GitHub
 - [Выбор доски и проекта в Qt](workspace-layout.md#выбор-доски) и
   [создание задачи на выбранной доске](http-and-realtime.md#доска-для-ручной-задачи)
 - [Подтверждения и предупреждения в карточке Qt](action-toasts.md)
@@ -19,7 +19,7 @@
 - [Три независимых состояния](independent-states.md)
 - [Activation и решения](activation-and-decisions.md)
 - [GitHub Issues](github-issues.md) —
-  [проверка подключения, правила и приёма в очереди](github-issues.md#проверка-приёма)
+  [вебхук, проверка версии правила, выбор проекта после удаления и приём в Qt](github-issues.md#проверка-приёма)
 - [HTTP, сводка по решениям и real-time](http-and-realtime.md), включая
   [выборку по источнику](http-and-realtime.md#выборка-по-источнику) для клиента Qt
 - [Identity, leases и stores](identity-leases-and-stores.md)

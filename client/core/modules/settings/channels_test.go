@@ -16,6 +16,10 @@ func TestChannelConnection(t *testing.T) {
 	}}
 	expect(t, run(t, query, get(service+"/status", off),
 		send("POST", service+"/connect", `{"token":"HIDDEN","owner":"test","repo":"bugs"}`, on)), "")
+	missing := send("POST", service+"/connect", `{"token":"HIDDEN","owner":"test","repo":"bugs"}`,
+		`{"error":"github_callback_unconfigured","message":"HIDDEN"}`)
+	missing.status = 409
+	expect(t, run(t, query, get(service+"/status", off), missing), "githubCallback")
 	expect(t, run(t, query, get(service+"/status", on)), "settingsConflict")
 	query.Action, query.Target = "disconnect", "11"
 	expect(t, run(t, query, get(service+"/status", on)), "settingsConflict")

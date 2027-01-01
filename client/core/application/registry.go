@@ -14,6 +14,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/docker"
 	"grigdesk.local/tools/client/core/modules/editor"
+	"grigdesk.local/tools/client/core/modules/github"
 	"grigdesk.local/tools/client/core/modules/inbox"
 	"grigdesk.local/tools/client/core/modules/pipeline"
 	"grigdesk.local/tools/client/core/modules/projects"
@@ -87,6 +88,7 @@ var client = register([]section{
 		handle: api.BindTimed(docker.Handle, docker.Timeout),
 	},
 	{ID: "inbox", Plugin: true, View: "inbox/InboxPage.qml", handle: api.BindTimed(inbox.Handle, inbox.Timeout)},
+	{ID: "github", Plugin: true, View: "github/GitHubPage.qml", handle: api.Bind(github.Handle)},
 	{ID: "telegram", Plugin: true, View: "telegram/TelegramPage.qml",
 		handle: api.BindTimed(telegram.Handle, telegram.Timeout)},
 	{ID: "video", Plugin: true, View: "video/VideoPage.qml", handle: api.BindTimed(video.Handle, video.Timeout)},

@@ -57,7 +57,10 @@ interface InboxLease {
     repositoryId: string;
     rules: {
       readPolicy: () => Promise<Payload>;
-      write: (rules: unknown, options: { projects: unknown }) => Promise<unknown>;
+      write: (rules: unknown, options: {
+        projects: unknown;
+        expectedPolicyFingerprint?: string;
+      }) => Promise<unknown>;
       setAgentSearch: (input: {
         enabled: boolean;
         expectedPolicyFingerprint: string;
@@ -265,17 +268,24 @@ async function githubModule(fastify: FastifyInstance, opts: GitHubModuleOptions)
   fastify.put('/api/github/rules', run(async (request, reply) => (
     opts.withReferences ?? ((op) => op())
   )(async () => {
-    const body = exactBody(request.body, ['repositoryId', 'rules']);
+    const body = exactBody(request.body, ['repositoryId', 'rules', 'expectedPolicyFingerprint'])
+      ?? exactBody(request.body, ['repositoryId', 'rules']);
+    const fingerprint = body?.expectedPolicyFingerprint;
     let expectedRepositoryId: string | null = null;
     try {
       if (typeof body?.repositoryId === 'string') {
         expectedRepositoryId = normalizeGitHubRepositoryId(body.repositoryId);
       }
     } catch { /* Некорректный клиентский CAS. */ }
-    if (!body || expectedRepositoryId === null) return reply.code(400).send({
-      error: 'invalid_request',
-      message: 'Ожидались ровно canonical repositoryId и rules.',
-    });
+
+    if (!body || expectedRepositoryId === null
+        || (Object.hasOwn(body, 'expectedPolicyFingerprint')
+            && (typeof fingerprint !== 'string' || !POLICY_FINGERPRINT_RE.test(fingerprint)))) {
+      return reply.code(400).send({
+        error: 'invalid_request',
+        message: 'Ожидались canonical repositoryId, rules и необязательный expectedPolicyFingerprint.',
+      });
+    }
     if (Array.isArray(body.rules) && (body.rules as unknown[]).some((rule) => (
       isPlainRecord(rule) && Object.hasOwn(rule, 'agentSearch')
     ))) {
@@ -314,7 +324,11 @@ async function githubModule(fastify: FastifyInstance, opts: GitHubModuleOptions)
       }
 
       if (!lease.isCurrent()) throw accountChanged();
-      const rules = await lease.context.rules.write(body.rules, { projects });
+
+      const rules = await lease.context.rules.write(body.rules, {
+        projects,
+        ...(typeof fingerprint === 'string' ? { expectedPolicyFingerprint: fingerprint } : {}),
+      });
       if (!lease.isCurrent()) throw accountChanged();
       changed('rules');
       return { ok: true, rules };
