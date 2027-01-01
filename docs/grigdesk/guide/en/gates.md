@@ -3,6 +3,10 @@
 A gate is a planned decision about a plan, reason or result.
 Cursor returns and failure analysis are separate actions.
 
+A stage can request a human decision when a required check is unavailable. A reply
+to the arbiter clarifies how to proceed. Completing the check requires evidence or
+a gate decision supported by the route.
+
 ## Let the arbiter decide
 
 Open **Settings → Automation → Arbiter** and choose a model.

@@ -213,6 +213,12 @@ test('при отказе среды арбитр отличает доступ 
   context.policies = [{ node: context.identity.node, policy }];
 
   assert.match(prompt(), /готовность стенда не доказывает доступ/u);
+  assert.match(prompt(), /передал решение человеку по исходу этапа/u);
+  assert.match(prompt(), /не утверждает исключение/u);
+  assert.match(prompt(), /policy\.profileTests/u);
+  context.identity.stop = 'no-progress';
+  assert.doesNotMatch(prompt(), /передал решение человеку по исходу этапа/u);
+  context.identity.stop = 'human';
   assert.match(prompt(), /независимый повтор/u);
   assert.equal(guidance.test(prompt()), process.platform === 'linux');
 
@@ -542,9 +548,17 @@ test('публичный текст сохранён до завершения e
     sourceRevision: 1,
     complete: false
   });
-  await new Promise((resolve) => setTimeout(resolve, 25));
+  // Сброс публичного текста ждём по условию, а не фиксированной паузой:
+  // под параллельной нагрузкой таймер сброса может опоздать.
+  const flushed = Date.now() + 2000;
+  let page = await fx.store.read('7', fx.doc.id);
 
-  assert.equal((await fx.store.read('7', fx.doc.id)).messages[0].text, 'Читаю журнал.');
+  while (!page.messages.length && Date.now() < flushed) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    page = await fx.store.read('7', fx.doc.id);
+  }
+
+  assert.equal(page.messages[0].text, 'Читаю журнал.');
   finish({ reply: text + framedResult });
   await running;
 
