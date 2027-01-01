@@ -210,6 +210,11 @@ QtObject {
     readonly property int pipelineDecision: 92 + step * 4
     readonly property int pipelineTabs: 52 + step * 4
 
+    readonly property int soundWorkspace: 1600
+    readonly property int soundText: 148 + step * 12
+    readonly property int soundDirection: 84 + step * 8
+    readonly property int soundAction: touch ? 50 : 48 + step * 4
+
     readonly property int meetingWidth: 1032
     readonly property int videoStep: 22 + step * 2
     readonly property int videoTimeline: touch ? 44 : 39

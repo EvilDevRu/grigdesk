@@ -148,6 +148,18 @@ test('ключ чата передаётся только в явно подкл
   assert.deepEqual(profile.cloudEnv('model-studio'), { GRIGDESK_VOICE_QWEN_API_KEY: 'test-voice-key' });
   process.env.GRIGDESK_VOICE_QWEN_SERVICE = 'qwencloud-token';
   assert.deepEqual(profile.cloudEnv('qwencloud-token'), { GRIGDESK_VOICE_QWEN_API_KEY: 'test-voice-key' });
+  assert.deepEqual(profile.cloudEnv('model-studio'), {});
+
+  process.env.GRIGDESK_VOICE_QWEN_SERVICE = 'model-studio';
+  assert.deepEqual(profile.cloudEnv('model-studio'), { GRIGDESK_VOICE_QWEN_API_KEY: 'test-voice-key' });
+
+  delete process.env.GRIGDESK_VOICE_QWEN_API_KEY;
+  delete process.env.DASHSCOPE_API_KEY;
+  assert.deepEqual(profile.cloudEnv('model-studio'), {});
+  process.env.GRIGDESK_VOICE_QWEN_SERVICE = 'qwencloud-token';
+  assert.equal(profile.preferred(), 'qwen-token');
+  assert.deepEqual(profile.cloudEnv('qwencloud-token'), { TOKEN_PLAN_API_KEY: 'test-dedicated' });
+  assert.deepEqual(profile.cloudEnv('model-studio'), {});
 });
 
 test('декодер получает только путь, домашний каталог и прокси сервера', () => {

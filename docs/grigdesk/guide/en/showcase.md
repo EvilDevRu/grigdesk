@@ -44,7 +44,7 @@ Demo mode simulates this workflow with sample data. It produces no downloadable 
    Running-attempt and unresponsive-interface warnings are shown before attaching.
    Use Open sandboxes to raise an environment in its own section.
 3. Choose a voice and supported pace before analysis. Install Piper or Silero in
-   voice settings; Qwen cloud requires a server environment key. Size and license
+   voice settings. For Qwen cloud, [set the key in the server environment](voice.md#before-you-begin). Size and license
    are shown before installation. In Video voice, click a flag to see every voice
    that supports that language. Click All to clear the flag filter. Search by voice
    name, ID, or language name, such as `Russian`. Language names in Russian and

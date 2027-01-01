@@ -101,7 +101,7 @@ func voiceList(ctx context.Context, engines []voicecore.Engine, id string, asJSO
 					state = "недоступен: " + voice.Reason
 				}
 				_, _ = fmt.Fprintf(&output, "%s/%s — %s; языки: %s; %s\n", meta.ID, voice.ID,
-					voice.Name, strings.Join(voice.Languages, ", "), state)
+					voice.Name, voice.LanguageList(), state)
 			}
 		}
 	}

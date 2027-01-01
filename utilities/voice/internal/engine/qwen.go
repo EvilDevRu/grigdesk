@@ -112,6 +112,7 @@ func (qwen Qwen) Voices(ctx context.Context) ([]voicecore.Voice, error) {
 	} else if strings.HasPrefix(qwen.Key, "sk-sp-") {
 		reason = "нужен выбор подписочного сервиса"
 	}
+	basePrefix := qwen.Meta().Model + "-"
 	for i := range voices {
 		voices[i].Available = state.Status == "ready"
 		if !voices[i].Available {
@@ -119,6 +120,12 @@ func (qwen Qwen) Voices(ctx context.Context) ([]voicecore.Voice, error) {
 		}
 		if qwen.Service != tokenService {
 			voices[i].Timbre, voices[i].Styles = "", nil
+			continue
+		}
+		// Только у базовых голосов Plus язык образца независим от language_hints.
+		// Системным голосам оставляем их собственный набор языков.
+		if strings.HasPrefix(voices[i].ID, basePrefix) && !voices[i].CanSpeak("ru") {
+			voices[i].TrialLanguages = []string{"ru"}
 		}
 	}
 	return voices, nil
@@ -175,19 +182,20 @@ func (qwen Qwen) token(
 	ctx context.Context, input voicecore.Input, text voicecore.Prepared, voice voicecore.Voice,
 ) (voicecore.Result, error) {
 	language := input.Language
+	var detected string
 	if language == "" {
-		language = voicecore.Language(text.Text)
-		if !slices.Contains(voice.Languages, language) {
+		detected = voicecore.Language(text.Text)
+		language = detected
+		if !voice.CanSpeak(language) {
 			language = voice.Languages[0]
 		}
 	}
-	if !slices.Contains(voice.Languages, language) {
-		languages := strings.Join(voice.Languages, ", ")
-		message := fmt.Sprintf("Голос «%s» поддерживает языки: %s.", voice.Name, languages)
+	if !voice.CanSpeak(language) {
+		message := fmt.Sprintf("Голос «%s» поддерживает языки: %s.", voice.Name, voice.LanguageList())
 		return voicecore.Result{}, voicecore.Usage(message)
 	}
 	marked := tokenText(text)
-	instruction, err := tokenInstruction(marked, language, input.Instruction)
+	instruction, err := tokenInstruction(marked, input.Instruction)
 	if err != nil {
 		return voicecore.Result{}, err
 	}
@@ -208,8 +216,17 @@ func (qwen Qwen) token(
 	}
 	const endpoint = "/api/v1/services/audio/tts/SpeechSynthesizer"
 	result, err := qwen.audio(ctx, endpoint, input.File, payload, true)
+	if detected == "ru" && language != detected {
+		const warning = "Голос «%s» не поддерживает русский язык. В Qwen передана подсказка языка: %s."
+		result.Warnings = append(result.Warnings, fmt.Sprintf(warning, voice.Name, language))
+	}
+	if slices.Contains(voice.TrialLanguages, language) {
+		const warning = "Пробная озвучка на русском языке. Возможен акцент, проверьте произношение."
+		result.Warnings = append(result.Warnings, warning)
+	}
 	if strings.ContainsRune(marked, '\u0301') {
-		result.Warnings = []string{"Ударения Qwen экспериментальны: проверьте произношение по аудио."}
+		const warning = "Ударения Qwen экспериментальны: проверьте произношение по аудио."
+		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, err
 }
@@ -227,10 +244,10 @@ func tokenText(text voicecore.Prepared) string {
 	return result.String()
 }
 
-// tokenInstruction выдаёт общую подсказку и первые 12 разных размеченных слов.
-// Проверка общей длины выполняется перед любым сетевым эффектом.
-func tokenInstruction(text, language, instruction string) (string, error) {
-	parts := []string{"Speak " + languageNames[language] + " naturally. Read only the provided text."}
+// tokenInstruction задаёт подачу и первые 12 разных размеченных слов.
+// Язык запроса передаётся отдельно в language_hints по контракту Qwen.
+func tokenInstruction(text, instruction string) (string, error) {
+	parts := []string{"Speak naturally. Read only the provided text."}
 	if strings.ContainsRune(text, '\u0301') {
 		parts = append(parts, "Follow the acute accent marks: stress the marked vowel. Do not read explanations.")
 		words := unique(stressedWords.FindAllString(text, -1))

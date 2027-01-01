@@ -27,6 +27,9 @@ QtObject {
     readonly property int boardTable: 680
     readonly property int boardRoles: 860
     readonly property int boardCompact: 435
+    readonly property int soundSplit: 960
+    readonly property int soundFields: 436
+    readonly property int soundShort: 610
     readonly property int videoSplit: 820
     readonly property int videoColumns: 1080
     readonly property int videoHeader: 690

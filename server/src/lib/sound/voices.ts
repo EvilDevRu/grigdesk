@@ -28,6 +28,7 @@ async function profile(engine: VoiceEngine) {
       id: item.id,
       name: item.name,
       languages: item.languages ?? [item.language],
+      ...(item.trialLanguages && { trialLanguages: item.trialLanguages }),
     })),
   };
 }
@@ -70,8 +71,8 @@ async function readSpeech(engines: VoiceEngine[], input: unknown) {
   const current = await profile(engine).catch(() => null);
   const speaker = current?.voices.find((item) => item.id === voice);
 
-  if (!current?.ready || !speaker || !speaker.languages.includes(language)
-    || !current.languages.includes(language)) {
+  if (!current?.ready || !speaker || !current.languages.includes(language)
+    || (!speaker.languages.includes(language) && !speaker.trialLanguages?.includes(language))) {
     throw new SoundError('voice_unavailable', 409);
   }
 

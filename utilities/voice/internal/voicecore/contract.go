@@ -58,13 +58,30 @@ type Doctor struct {
 }
 
 type Voice struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Languages []string `json:"languages"`
-	Timbre    string   `json:"timbre,omitempty"`
-	Styles    []string `json:"styles,omitempty"`
-	Available bool     `json:"available"`
-	Reason    string   `json:"reason"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Languages      []string `json:"languages"`
+	TrialLanguages []string `json:"trialLanguages,omitempty"`
+	Timbre         string   `json:"timbre,omitempty"`
+	Styles         []string `json:"styles,omitempty"`
+	Available      bool     `json:"available"`
+	Reason         string   `json:"reason"`
+}
+
+// CanSpeak учитывает и пробные языки синтеза. Они не заменяют языки
+// из каталога, по которым выбирается основная речь диктора.
+func (v Voice) CanSpeak(language string) bool {
+	return slices.Contains(v.Languages, language) || slices.Contains(v.TrialLanguages, language)
+}
+
+// LanguageList сохраняет порядок каталога и отмечает пробные варианты.
+// В JSON и в запросе к сервису коды языков остаются без звёздочки.
+func (v Voice) LanguageList() string {
+	languages := strings.Join(v.Languages, ", ")
+	for _, trial := range v.TrialLanguages {
+		languages += ", " + strings.ToUpper(trial) + "*"
+	}
+	return languages
 }
 
 type Input struct {

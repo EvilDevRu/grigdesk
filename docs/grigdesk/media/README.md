@@ -11,9 +11,9 @@
 
 - [Скачивание медиа по HTTP с изолированным DNS](../server/isolated-statistics-fetch.md#нативные-ответы-и-потоки)
 
-- [«Звук» в Qt, выбор тарифа, библиотека, общий плеер чата и сцен, копия дубля в сцене](sound-studio.md)
+- [«Звук» в Qt, тарифы, ключ Token Plan, поиск голосов, пробная озвучка, дубли, счётчик библиотеки и копия дубля в сцене](sound-studio.md)
 - [Ядро voice: путь к команде в рабочей копии и поставке, Model Studio, Token Plan и локальные движки](voice-core.md)
-- [Qwen Token Plan в voice: каталог голосов и языков, инструкции, ударения и потоковый WAV](voice-qwen-token-plan.md)
+- [Qwen Token Plan в voice, пробный русский RU*, предупреждение о подмене языка, инструкции и ударения](voice-qwen-token-plan.md)
 
 - [Ссылки установки системных зависимостей речи](speech-dependency-links.md)
 - [Установка Whisper в Qt, проверка готовности диктовки после обновления и удаления, повторная загрузка статуса, PCM и GGML для Windows и Android](speech-installation.md)

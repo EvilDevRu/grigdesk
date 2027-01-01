@@ -35,9 +35,10 @@ type Import struct {
 }
 
 type Voice struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Languages []string `json:"languages"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Languages      []string `json:"languages"`
+	TrialLanguages []string `json:"trialLanguages,omitempty"`
 }
 
 type Profile struct {

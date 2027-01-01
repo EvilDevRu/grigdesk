@@ -16,20 +16,36 @@ Rectangle {
     readonly property var labels: studio.labels
     readonly property alias player: preview
     readonly property var dialog: save.visible ? save : confirm.visible ? confirm : picker
-    readonly property bool compact: width < Skin.limits.sheet
-    readonly property bool tiny: width < Skin.limits.conversation
-    readonly property var selected: studio.chosen
-    readonly property bool canAct: studio.available && !!selected && !studio.busy
+    readonly property bool split: width >= Skin.limits.soundSplit
+    readonly property bool tiny: width < Skin.limits.phone
+    readonly property bool resultsOnly: !split && (reviewing || studio.library)
+    readonly property int inset: tiny ? Skin.space.lg : Skin.space.section
+    property bool reviewing: false
+
     readonly property string failure: studio.problem || (preview.failure
         ? labels[preview.failure] || labels.invalid : "")
     objectName: "sound-page"
     color: Skin.colors.base
 
+    onResultsOnlyChanged: viewport.contentY = 0
+    onSplitChanged: {
+        if (split) {
+            reviewing = false
+        }
+    }
+
     function reload() {
         studio.refresh()
     }
 
+    // На телефоне просмотр дублей открывается поверх рабочего режима.
+    // Первый шаг назад возвращает редактор, следующий — исходную сцену.
     function goBack() {
+        if (resultsOnly) {
+            openSection(studio.tab)
+            return true
+        }
+
         if (!studio.sceneTarget) {
             return false
         }
@@ -53,31 +69,33 @@ Rectangle {
         save.open()
     }
 
-    // Высота заголовка меняется после получения каталога и при переходе в одну
-    // колонку. Иначе ListView оставит редактор текста за верхней границей.
-    function showEditor() {
-        list.forceLayout()
-        list.positionViewAtBeginning()
+    function openSection(id) {
+        reviewing = false
+        studio.chooseSection(id)
     }
 
     Component.onCompleted: {
-        Qt.callLater(showEditor)
         studio.refresh()
         if (studio.incoming) {
             picker.open()
         }
     }
-    onSelectedChanged: {
-        if (preview?.current && preview.current !== selected?.id) {
-            preview.reset()
-        }
-    }
 
     Connections {
         target: pageRoot.studio
-        function onTabChanged() {
+        function onSectionChanged() {
             preview.reset()
-            Qt.callLater(pageRoot.showEditor)
+        }
+        function onChosenChanged() {
+            if (preview.current && preview.current !== pageRoot.studio.chosen?.id) {
+                preview.reset()
+            }
+        }
+        function onTakeReady() {
+            pageRoot.reviewing = !pageRoot.split
+        }
+        function onSceneTargetChanged() {
+            pageRoot.reviewing = false
         }
         function onIncomingChanged() {
             if (pageRoot.studio.incoming) {
@@ -113,249 +131,218 @@ Rectangle {
         id: header
         host: pageRoot.host
         title: pageRoot.labels.sound
-        hasBack: !!pageRoot.studio.sceneTarget
+        hasBack: pageRoot.resultsOnly || !!pageRoot.studio.sceneTarget
         busy: pageRoot.studio.busy || pageRoot.studio.reading || pageRoot.studio.loadingVoices
         onBack: pageRoot.goBack()
         onReloadPage: pageRoot.reload()
     }
 
-    ColumnLayout {
+    // При минимальной высоте окна даже одна карточка с панелью действий
+    // выше доступной области. В обычном окне прокручиваются только панели.
+    Flickable {
+        id: viewport
+
+        objectName: "sound-viewport"
         anchors.top: header.bottom
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.topMargin: Skin.space.md
-        anchors.bottomMargin: Skin.space.lg
-        width: Math.min(parent.width - 2 * Skin.space.pageInset, Skin.sizes.settingsWidth)
-        spacing: Skin.space.md
+        anchors.topMargin: pageRoot.inset
+        anchors.bottomMargin: pageRoot.inset
+        width: Math.min(parent.width - 2 * pageRoot.inset, Skin.sizes.soundWorkspace)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        contentWidth: width
+        contentHeight: body.height
+        ScrollBar.vertical: ScrollBar {
+            parent: pageRoot
+            anchors.left: viewport.right
+            anchors.top: viewport.top
+            anchors.bottom: viewport.bottom
+        }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Skin.space.sm
+        ColumnLayout {
+            id: body
 
-            Choice {
-                objectName: "sound-tab-choice"
+            width: viewport.width
+            height: Math.max(implicitHeight, viewport.height)
+            spacing: Skin.space.md
+
+            RowLayout {
                 Layout.fillWidth: true
-                visible: pageRoot.tiny
-                label: pageRoot.labels.soundCategory
-                items: pageRoot.studio.tabs
-                value: pageRoot.studio.tab
-                onPicked: id => pageRoot.studio.tab = id
-            }
-            Repeater {
-                model: pageRoot.tiny ? [] : pageRoot.studio.tabs.slice(0, 3)
-                delegate: ListTab {
-                    required property var modelData
-                    objectName: "sound-tab-" + modelData.id
+                visible: !!pageRoot.studio.sceneTarget
+                Glyph {
+                    name: "showcase"
+                    ink: Skin.colors.accent
+                }
+                Caption {
+                    Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    symbol: pageRoot.compact ? "" : modelData.icon
-                    title: modelData.label
-                    compact: pageRoot.compact
-                    chosen: pageRoot.studio.tab === modelData.id
-                    onClicked: pageRoot.studio.tab = modelData.id
+                    text: [pageRoot.studio.sceneTarget?.title, pageRoot.studio.sceneTarget?.name]
+                        .filter(Boolean).join("  ·  ")
+                    color: Skin.colors.accent
+                }
+                DeskButton {
+                    objectName: "sound-detach"
+                    flatStyle: true
+                    description: pageRoot.labels.soundDetach
+                    symbol: "close"
+                    onClicked: pageRoot.studio.sceneTarget = null
                 }
             }
+
+            RowLayout {
+                visible: !!status.text
+                Layout.fillWidth: true
+                spacing: Skin.space.md
+                Glyph {
+                    name: pageRoot.studio.busy ? "sound" : pageRoot.failure ? "alert" : "info"
+                    ink: pageRoot.failure ? Skin.colors.warn : Skin.colors.accent
+                }
+                Caption {
+                    id: status
+                    objectName: "sound-status"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: pageRoot.studio.busy ? pageRoot.studio.description : pageRoot.failure
+                        || (preview.player?.failed
+                            ? pageRoot.labels.chatMediaFallback : pageRoot.studio.notice)
+                    color: pageRoot.failure ? Skin.colors.warn : Skin.colors.soft
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                }
+                DeskButton {
+                    visible: !pageRoot.studio.busy
+                    symbol: "close"
+                    flatStyle: true
+                    description: pageRoot.labels.close
+                    onClicked: {
+                        pageRoot.studio.problem = ""
+                        pageRoot.studio.notice = ""
+                        preview.reset()
+                    }
+                }
+            }
+
             Item {
-                visible: !pageRoot.tiny
+                id: workbench
+
+                readonly property int gap: pageRoot.tiny ? Skin.space.lg : Skin.space.xxl
+                readonly property int editorWidth: pageRoot.split
+                    ? Math.round((width - Skin.space.section) * 0.53) : width
+
                 Layout.fillWidth: true
-            }
-            ListTab {
-                objectName: "sound-tab-library"
-                visible: !pageRoot.tiny
+                Layout.fillHeight: true
                 Layout.minimumWidth: 0
-                title: pageRoot.labels.soundLibrary
-                symbol: pageRoot.compact ? "" : "library"
-                number: pageRoot.studio.savedCount || -1
-                chosen: pageRoot.studio.library
-                onClicked: pageRoot.studio.tab = "library"
-            }
-            DeskButton {
-                symbol: "help"
-                flatStyle: true
-                description: pageRoot.labels.soundHelp
-                onClicked: pageRoot.host.events.openGuide("sound", "")
-            }
-        }
-        Separator { Layout.fillWidth: true }
+                Layout.minimumHeight: Math.max(pageRoot.split ? results.implicitHeight : 0,
+                    modeBar.height + gap + (pageRoot.resultsOnly
+                        ? results.implicitHeight : composer.implicitHeight))
 
-        RowLayout {
-            Layout.fillWidth: true
-            visible: !!pageRoot.studio.sceneTarget
-            Glyph {
-                name: "showcase"
-                ink: Skin.colors.accent
-            }
-            Caption {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: [pageRoot.studio.sceneTarget?.title, pageRoot.studio.sceneTarget?.name]
-                    .filter(Boolean).join("  ·  ")
-                color: Skin.colors.accent
-            }
-            DeskButton {
-                objectName: "sound-detach"
-                flatStyle: true
-                description: pageRoot.labels.soundDetach
-                symbol: "close"
-                onClicked: pageRoot.studio.sceneTarget = null
-            }
-        }
-
-        RowLayout {
-            visible: !!status.text
-            Layout.fillWidth: true
-            spacing: Skin.space.md
-            Caption {
-                id: status
-                objectName: "sound-status"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: pageRoot.studio.busy ? pageRoot.studio.description : pageRoot.failure
-                    || (preview.player?.failed ? pageRoot.labels.chatMediaFallback : pageRoot.studio.notice)
-                color: pageRoot.failure ? Skin.colors.warn : Skin.colors.soft
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-            }
-            DeskButton {
-                visible: !pageRoot.studio.busy
-                symbol: "close"
-                flatStyle: true
-                description: pageRoot.labels.close
-                onClicked: {
-                    pageRoot.studio.problem = ""
-                    pageRoot.studio.notice = ""
-                    preview.reset()
-                }
-            }
-        }
-        ListView {
-            id: list
-            objectName: "sound-list"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 0
-            boundsBehavior: Flickable.StopAtBounds
-            clip: true
-            spacing: Skin.space.md
-            model: pageRoot.studio.matches
-            currentIndex: -1
-            ScrollBar.vertical: ScrollBar {}
-
-            header: ColumnLayout {
-                width: list.width - Skin.space.sm
-                onHeightChanged: Qt.callLater(pageRoot.showEditor)
-                spacing: Skin.space.lg
-
-                Item { implicitHeight: Skin.space.xs }
-                SoundComposer {
-                    visible: !pageRoot.studio.library
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    studio: pageRoot.studio
-                }
-                Separator {
-                    Layout.fillWidth: true
-                    Layout.topMargin: Skin.space.lg
-                    visible: !pageRoot.studio.library
-                }
-                Search {
-                    objectName: "sound-filter"
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    visible: pageRoot.studio.library
-                    text: pageRoot.studio.filter
-                    clearLabel: pageRoot.labels.clear
-                    placeholderText: pageRoot.labels.soundSearch
-                    onTextChanged: pageRoot.studio.filter = text
-                }
                 RowLayout {
-                    Layout.fillWidth: true
+                    id: modeBar
+
+                    width: workbench.editorWidth
                     spacing: Skin.space.md
-                    Caption {
+
+                    Choice {
+                        objectName: "sound-tab-choice"
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: (pageRoot.studio.library ? pageRoot.labels.soundLibrary
-                            : pageRoot.labels.soundTakes) + "  " + list.count
-                        font.weight: Skin.text.strong
-                        font.pixelSize: Skin.text.title
+                        visible: pageRoot.tiny
+                        label: pageRoot.labels.soundCategory
+                        items: pageRoot.studio.tabs
+                        value: pageRoot.studio.section
+                        onPicked: id => pageRoot.openSection(id)
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: modes.implicitHeight + 2 * Skin.space.xs
+                        visible: !pageRoot.tiny
+                        color: Skin.colors.side
+                        radius: Skin.radius.composer
+
+                        RowLayout {
+                            id: modes
+
+                            anchors.fill: parent
+                            anchors.margins: Skin.space.xs
+                            spacing: Skin.space.xs
+                            uniformCellSizes: true
+
+                            Repeater {
+                                model: pageRoot.tiny ? []
+                                    : pageRoot.split ? pageRoot.studio.categories : pageRoot.studio.tabs
+                                delegate: ListTab {
+                                    required property var modelData
+
+                                    objectName: "sound-tab-" + modelData.id
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    chosen: modelData.id === (pageRoot.split
+                                        ? pageRoot.studio.tab : pageRoot.studio.section)
+                                    compact: pageRoot.width < Skin.limits.split
+                                    symbol: compact ? "" : modelData.icon
+                                    title: modelData.label
+                                    number: modelData.id === "library" ? pageRoot.studio.savedCount || -1 : -1
+                                    onClicked: pageRoot.openSection(modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    DeskButton {
+                        objectName: "sound-switch-view"
+                        visible: !pageRoot.split
+                        symbol: pageRoot.resultsOnly ? "edit" : "sound"
+                        text: pageRoot.resultsOnly ? pageRoot.labels.editor
+                            : pageRoot.labels.soundTakes + "  " + pageRoot.studio.currentTakes.length
+                        onClicked: {
+                            if (pageRoot.resultsOnly) {
+                                pageRoot.openSection(pageRoot.studio.tab)
+                            } else {
+                                pageRoot.reviewing = true
+                            }
+                        }
                     }
                     DeskButton {
-                        objectName: "sound-add-chat"
-                        text: pageRoot.labels.soundAddChat
-                        description: pageRoot.labels.soundImportGuide
+                        symbol: "help"
                         flatStyle: true
-                        symbol: "chat"
-                        enabled: pageRoot.studio.available && !pageRoot.studio.busy
-                        onClicked: picker.open()
+                        description: pageRoot.labels.soundHelp
+                        onClicked: pageRoot.host.events.openGuide("sound", "")
                     }
                 }
-                Item { implicitHeight: Skin.space.xs }
-            }
-            delegate: SoundTake {
-                width: list.width - Skin.space.sm
-                studio: pageRoot.studio
-                preview: pageRoot.player
-            }
-            footer: Caption {
-                width: list.width - Skin.space.sm
-                visible: !list.count
-                topPadding: Skin.space.xl
-                color: Skin.colors.muted
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: pageRoot.studio.reading ? pageRoot.labels.loading
-                    : !pageRoot.studio.library ? pageRoot.labels.soundEmpty
-                    : pageRoot.studio.filter ? pageRoot.labels.soundNoMatches
-                    : pageRoot.labels.soundEmptyLibrary
-            }
-        }
-        Separator {
-            Layout.fillWidth: true
-            visible: !!pageRoot.selected
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Skin.space.md
-            visible: !!pageRoot.selected
-            enabled: pageRoot.canAct
-            DeskButton {
-                objectName: "sound-save"
-                symbol: pageRoot.selected?.saved ? "check" : "star"
-                text: pageRoot.compact ? "" : pageRoot.selected?.saved
-                    ? pageRoot.labels.soundPinned : pageRoot.labels.soundPin
-                description: pageRoot.selected?.saved ? pageRoot.labels.soundUnpin : pageRoot.labels.soundPin
-                flatStyle: true
-                selected: !!pageRoot.selected?.saved
-                onClicked: pageRoot.studio.send({
-                    kind: "save",
-                    id: pageRoot.selected.id,
-                    saved: !pageRoot.selected.saved
-                })
-            }
-            DeskButton {
-                objectName: "sound-delete"
-                flatStyle: true
-                symbol: "trash"
-                description: pageRoot.labels.soundDelete
-                onClicked: pageRoot.removeTake(pageRoot.selected)
-            }
-            Item { Layout.fillWidth: true }
-            DeskButton {
-                objectName: "sound-download"
-                symbol: "download"
-                text: pageRoot.tiny ? "" : pageRoot.labels.soundDownload
-                description: pageRoot.labels.soundDownload
-                onClicked: pageRoot.download(pageRoot.selected)
-            }
-            DeskButton {
-                objectName: "sound-insert"
-                Layout.minimumWidth: 0
-                visible: pageRoot.selected?.kind === "speech"
-                enabled: pageRoot.studio.canInsert
-                symbol: "showcase"
-                text: pageRoot.labels.soundInsert
-                description: enabled ? text : pageRoot.labels.soundNoFilms
-                ink: Skin.colors.accent
-                onClicked: pageRoot.studio.insert(pageRoot.selected, pageRoot.studio.sceneTarget)
+
+                SoundComposer {
+                    id: composer
+
+                    width: workbench.editorWidth
+                    anchors.top: modeBar.bottom
+                    anchors.topMargin: workbench.gap
+                    anchors.bottom: parent.bottom
+                    visible: !pageRoot.resultsOnly
+                    studio: pageRoot.studio
+                    scrollPage: viewport.height < Skin.limits.shortList
+                }
+
+                SoundResults {
+                    id: results
+
+                    anchors.top: pageRoot.split ? parent.top : modeBar.bottom
+                    anchors.topMargin: pageRoot.split ? 0 : workbench.gap
+                    anchors.bottom: parent.bottom
+                    anchors.left: pageRoot.split ? modeBar.right : parent.left
+                    anchors.leftMargin: pageRoot.split ? Skin.space.section : 0
+                    anchors.right: parent.right
+                    visible: pageRoot.split || pageRoot.resultsOnly
+                    studio: pageRoot.studio
+                    preview: pageRoot.player
+                    split: pageRoot.split
+                    onAdd: picker.open()
+                    onRemove: take => pageRoot.removeTake(take)
+                    onDownload: take => pageRoot.download(take)
+                }
             }
         }
     }

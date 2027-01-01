@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { createPackageEngines } from '../../server/src/lib/showcase/voice/packageEngine.ts';
+import { createVoiceRegistry } from '../../server/src/lib/showcase/voice/registry.ts';
+import { voiceConnection } from '../../server/src/lib/sound/connection.ts';
 import { createSoundService } from '../../server/src/lib/sound/service.ts';
 import { goCandidate } from '../helpers/goCandidate.mts';
 import { startHttpFixture } from '../tracker/helpers/httpFixture.mts';
@@ -179,7 +181,116 @@ for (const service of ['model-studio', 'qwencloud-token']) {
   });
 }
 
-test('VOICE-GO-SOUND: студия получает каталог подписки и один нормализованный WAV', async t => {
+test('VOICE-GO-QWEN: язык китайского образца не отменяет русский язык текста', async t => {
+  const { home } = await syntheticHome();
+  const server = await startHttpFixture(t, (request, response) => {
+    if (request.method === 'GET') {
+      response.end(sampleWav(true));
+
+      return;
+    }
+
+    const url = `http://${request.headers.host}/sample.wav`;
+
+    response.end(JSON.stringify({ output: { audio: { url } } }));
+  });
+  const env = childEnv(home, {
+    PATH: '',
+    TOKEN_PLAN_API_KEY: 'sk-sp-fixture',
+    GRIGDESK_VOICE_QWEN_BASE_URL: server.baseUrl,
+  });
+  const profile = ['--service', 'qwencloud-token', '--engine', 'qwen'];
+  const voice = 'qwen-audio-3.0-tts-plus-longcanzhuyue';
+  const file = path.join(home, 'trial.wav');
+  const args = ['generate', ...profile, '--text', 'Прив+ет', '--out', file, '--voice'];
+  const list = await runProcess(t, executable, ['voices', ...profile], { env });
+
+  assert.equal(list.code, 0, list.stderr.toString());
+  assert.match(list.stdout.toString(), /longcanzhuyue .*zh, RU\*/u);
+
+  for (const id of ['longanlingxin', 'longanlufeng', 'qwen-audio-3.0-tts-plus-unknown']) {
+    const failed = await runProcess(t, executable, [...args, id, '--language', 'ru'], { env });
+
+    assert.equal(failed.code, 2);
+  }
+
+  assert.equal(server.requests.length, 0);
+
+  const result = await runProcess(t, executable, [...args, voice], { env });
+
+  assert.equal(result.code, 0, result.stderr.toString());
+  assert.deepEqual(server.requests.map(item => item.method), ['POST', 'GET']);
+
+  const { input } = JSON.parse(server.requests[0]!.body.toString());
+  const { warnings } = JSON.parse(result.stdout.toString());
+
+  assert.equal(input.voice, voice);
+  assert.deepEqual(input.language_hints, ['ru']);
+  assert.doesNotMatch(input.instruction, /Speak (Russian|Chinese)/u);
+  assert.match(warnings.join(' '), /акцент/u);
+  assert.match(warnings.join(' '), /Ударения/u);
+
+  const systemVoice = 'longanlingxin';
+  const fallback = await runProcess(t, executable, [...args, systemVoice], { env });
+
+  assert.equal(fallback.code, 0, fallback.stderr.toString());
+  assert.deepEqual(server.requests.map(item => item.method), ['POST', 'GET', 'POST', 'GET']);
+
+  const request = JSON.parse(server.requests[2]!.body.toString()).input;
+  const reported = JSON.parse(fallback.stdout.toString()).warnings;
+
+  assert.equal(request.voice, systemVoice);
+  assert.deepEqual(request.language_hints, ['zh']);
+  assert.match(reported.join(' '), /не поддерживает русский язык.*zh/u);
+});
+
+test('VOICE-GO-SOUND: отдельный ключ явного Token Plan работает во всех каталогах', async t => {
+  const { home } = await syntheticHome();
+  const env = process.env;
+  const settings = {
+    GRIGDESK_VOICE_QWEN_SERVICE: 'qwencloud-token',
+    TOKEN_PLAN_API_KEY: 'sk-sp-fixture',
+  };
+  const voiceDir = path.join(home, 'voice');
+  const isolated = childEnv(home, { GRIGDESK_VOICE_DIR: voiceDir });
+  const withTokenPlan = { ...isolated, ...settings };
+
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = withTokenPlan;
+
+  const local = await runProcess(t, executable, ['engines', '--json'], { env: withTokenPlan });
+
+  assert.equal(local.code, 0, local.stderr.toString());
+
+  const standalone: Array<{ id: string; status: string }> = JSON.parse(local.stdout.toString());
+
+  assert.equal(standalone.find(row => row.id === 'qwen')?.status, 'ready');
+
+  const voice = voiceConnection({ qwenHome: home, rootDir: home });
+  const engines = createPackageEngines({
+    voiceBin: executable,
+    voiceDir,
+    env: isolated,
+    cloudEnv: voice.cloudEnv,
+  });
+  const studio = createSoundService({
+    directory: path.join(home, 'studio'),
+    engines,
+    preferred: voice.preferred,
+  });
+  const showcase = await createVoiceRegistry(engines).statuses();
+  const catalog = await studio.catalog();
+
+  assert.equal(showcase.find(row => row.id === 'qwen-token')?.doctor.status, 'ready');
+  assert.equal(showcase.find(row => row.id === 'qwen-studio')?.doctor.status, 'blocked');
+  assert.equal(catalog.preferred, 'qwen-token');
+  assert.equal(catalog.profiles.find(row => row.id === 'qwen-token')?.ready, true);
+  assert.equal(catalog.profiles.find(row => row.id === 'qwen-studio')?.ready, false);
+});
+
+test('VOICE-GO-SOUND: студия отличает пробный язык и запрашивает один WAV на дубль', async t => {
   const { home } = await syntheticHome();
   const audio = await startHttpFixture(t, (_request, response) => {
     response.end(Buffer.concat([sampleWav(true), Buffer.alloc(48000 - 8)]));
@@ -207,9 +318,16 @@ test('VOICE-GO-SOUND: студия получает каталог подпис�
   const catalog = await studio.catalog();
   const profile = catalog.profiles.find(item => item.id === catalog.preferred);
   const speaker = profile?.voices.find(item => item.id === 'longanhuan_v3.6');
+  const trial = profile?.voices.find(item => item.id === 'qwen-audio-3.0-tts-plus-loongolivialin');
 
   assert.ok(profile?.ready && profile.instruction);
   assert.ok(speaker && speaker.languages.includes('ru'));
+  assert.equal(profile.voices[0]?.id, speaker.id);
+  assert.equal(speaker.trialLanguages, undefined);
+  assert.ok(trial);
+  assert.deepEqual(trial.languages, ['en']);
+  assert.deepEqual(trial.trialLanguages, ['ru']);
+  assert.equal(profile.voices.filter(item => item.trialLanguages?.includes('ru')).length, 597);
   assert.equal(server.requests.length, 0);
 
   const id = '1'.repeat(32);
@@ -221,10 +339,18 @@ test('VOICE-GO-SOUND: студия получает каталог подпис�
     pace: 'slow',
     instruction: 'Спокойно.',
   };
+
+  await assert.rejects(studio.create(id, { ...input, voice: 'longanlingxin' }, false), {
+    message: 'voice_unavailable',
+    status: 409,
+  });
+  assert.equal(server.requests.length, 0);
+
   const page = await studio.create(id, input, false);
 
   assert.deepEqual(await studio.create(id, input, false), page);
   assert.equal(page.takes[0]?.durationMs, 1000);
+  assert.equal(page.takes[0]?.voice, speaker.name);
   assert.equal(page.takes[0]?.peaks.length, 160);
   assert.equal(server.requests.length, 1);
   assert.equal(audio.requests.length, 1);
@@ -233,10 +359,29 @@ test('VOICE-GO-SOUND: студия получает каталог подпис�
   const body = JSON.parse(wire.body.toString());
 
   assert.equal(wire.url, '/api/v1/services/audio/tts/SpeechSynthesizer');
+  assert.equal(body.model, 'qwen-audio-3.0-tts-plus');
+  assert.equal(body.input.voice, speaker.id);
   assert.equal(body.input.text, 'Приве́т, студия.');
   assert.equal(body.input.rate, 0.85);
   assert.deepEqual(body.input.language_hints, ['ru']);
   assert.match(body.input.instruction, /Спокойно\./u);
+
+  // В цифрах нет подсказки для автоопределения языка. Только явный выбор
+  // в студии позволит запросить русский вместо языка английского образца.
+  const second = await studio.create('2'.repeat(32), {
+    ...input,
+    voice: trial.id,
+    text: '2027',
+  }, false);
+  const request = JSON.parse(server.requests[1]!.body.toString());
+
+  assert.equal(server.requests.length, 2);
+  assert.equal(audio.requests.length, 2);
+  assert.equal(request.model, 'qwen-audio-3.0-tts-plus');
+  assert.equal(request.input.voice, trial.id);
+  assert.deepEqual(request.input.language_hints, ['ru']);
+  assert.equal(second.takes[0]?.voice, trial.name);
+  assert.equal(second.takes[0]?.warning, true);
 });
 
 test('VOICE-GO-SILERO: передаёт ударения и темп, отклоняет неподдерживаемый текст до Python', async (t) => {

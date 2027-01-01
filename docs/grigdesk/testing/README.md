@@ -823,8 +823,10 @@ GRIGDESK_QT_PROJECTS_BINARY="$OUT/linux/qt_projects_test" \
 
 ## Звук в Qt
 
-[Проверки студии](../media/sound-studio.md#проверка) включают `tests/server/sound.test.js`,
-`qt_chat_test soundDraft`, `tests/qt/chat-server.test.mjs` и `tests/server/showcase-qt.test.mts`.
+[Проверки студии](../media/sound-studio.md#проверка) включают `qt_showcase_test soundLayout`
+для широкого и узкого окна, поиска по ID и выбора пробного языка, `tests/server/sound.test.js`,
+`tests/voice/voice-go.test.mts` с локальным имитатором QwenCloud, `qt_chat_test soundDraft`,
+`tests/qt/chat-server.test.mjs` и `tests/server/showcase-qt.test.mts` для дублей, библиотеки и сцен.
 Временные серверы запускаются [общей командой для Qt](unified-client-checks.md).
 Для сквозной проверки нужен FFmpeg. Облачный сервис и оплаченные запросы не требуются.
 

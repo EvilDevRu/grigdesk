@@ -56,21 +56,23 @@ export function voiceConnection(config: QwenConfig) {
   }
 
   /**
-   * Выделенный ключ без привязки профиля проверяет сам voice, как в CLI.
-   * Для Token Plan без привязки прежде берём именованный ключ подписки: общий
-   * ключ может оказаться ключом Model Studio и закрыть готовый профиль.
-   * Отдельный ключ подписки не попадает в окружение Model Studio.
+   * Явный профиль привязывает выделенный ключ voice к своему сервису.
+   * Именованный ключ подписки служит запасным для явного Token Plan,
+   * а без привязки имеет приоритет, поскольку ключ voice может быть от Model Studio.
    */
   function cloudEnv(service: VoiceProfile): Record<string, string> {
     const env = process.env;
     const profile = env.GRIGDESK_VOICE_QWEN_SERVICE;
+    const dedicated = (!profile || profile === service) && env.GRIGDESK_VOICE_QWEN_API_KEY;
+    const subscription = service === 'qwencloud-token' && (!profile || profile === service)
+      && env.TOKEN_PLAN_API_KEY;
 
-    if (service === 'qwencloud-token' && !profile && env.TOKEN_PLAN_API_KEY) {
-      return { TOKEN_PLAN_API_KEY: env.TOKEN_PLAN_API_KEY };
+    if (subscription && (!profile || !dedicated)) {
+      return { TOKEN_PLAN_API_KEY: subscription };
     }
 
-    if ((!profile || profile === service) && env.GRIGDESK_VOICE_QWEN_API_KEY) {
-      return { GRIGDESK_VOICE_QWEN_API_KEY: env.GRIGDESK_VOICE_QWEN_API_KEY };
+    if (dedicated) {
+      return { GRIGDESK_VOICE_QWEN_API_KEY: dedicated };
     }
 
     if (env.DASHSCOPE_API_KEY && chatProfile(config) === service) {

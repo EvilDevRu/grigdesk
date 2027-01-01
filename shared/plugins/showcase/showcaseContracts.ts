@@ -588,6 +588,7 @@ const voiceInfo = objectOf({
   name: text,
   language: text,
   languages: optional(listOf(text)),
+  trialLanguages: optional(listOf(text)),
   available: boolean,
   reason: text,
   // Возможности относятся к выбранному диктору, а не ко всему движку. Старый

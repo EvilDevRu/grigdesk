@@ -3,6 +3,7 @@
 #include "testPlayer.h"
 
 #include <QBuffer>
+#include <QQmlExpression>
 #include <QSignalSpy>
 
 class ShowcaseTest final : public WindowTest {
@@ -177,6 +178,15 @@ class ShowcaseTest final : public WindowTest {
         QTRY_VERIFY(item("sound-save")->property("selected").toBool());
         click("sound-tab-library");
         QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+        QVERIFY(item("sound-text")->isVisible());
+        QCOMPARE(item("sound-pace")->property("value").toString(), "fast");
+        item("sound-filter")->setProperty("text", "Long");
+        choose("sound-library-kind", Qt::Key_End);
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 0);
+        click("sound-reset-filter");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+        QVERIFY(item("sound-filter")->property("text").toString().isEmpty());
+        QVERIFY(item("sound-library-kind")->property("value").toString().isEmpty());
         item("sound-filter")->setProperty("text", "Посторонняя запись");
         QTRY_COMPARE(item("sound-list")->property("count").toInt(), 0);
         item("sound-filter")->setProperty("text", "an HUAN");
@@ -187,7 +197,229 @@ class ShowcaseTest final : public WindowTest {
         QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
     }
 
+    /**
+     * В длинном списке есть обычный русский голос, английский с пробным
+     * русским и системный без русского. Поиск не должен менять выбор сам.
+     */
+    void checkTrialVoices() {
+        auto *voice = item("sound-voice");
+        auto *search = item("sound-voice-filter");
+        auto *hint = item("sound-service-status");
+        QTRY_VERIFY(search && search->isVisible());
+        QTRY_COMPARE(voice->property("currentText").toString(), "Long An Huan");
+        QTRY_VERIFY(voice->property("count").toInt() > 12);
+        QTRY_VERIFY(hint->property("text").toString().contains("RU*"));
+        search->setProperty("text", "longanlingxin");
+        QTRY_COMPARE(voice->property("count").toInt(), 0);
+        QVERIFY(!item("sound-create")->isEnabled());
+        search->setProperty("text", "longcanzhuyue");
+        QTRY_COMPARE(voice->property("count").toInt(), 1);
+        choose("sound-voice", Qt::Key_Home);
+        QTRY_VERIFY(voice->property("currentText").toString().contains("longcanzhuyue"));
+
+        search->setProperty("text", "LOONGOLIVIA");
+        QTRY_COMPARE(voice->property("count").toInt(), 1);
+        QVERIFY(!item("sound-create")->isEnabled());
+        choose("sound-voice", Qt::Key_Home);
+        QTRY_COMPARE(voice->property("value").toString(), "qwen-audio-3.0-tts-plus-loongolivialin");
+        QTRY_COMPARE(voice->property("currentText").toString(), "Olivia Lin · RU*");
+        QTRY_VERIFY(search->property("text").toString().isEmpty());
+        QTRY_VERIFY(item("sound-create")->isEnabled());
+        snapshot("sound-voice-selected", "sound-page");
+
+        choose("sound-language", Qt::Key_Down);
+        QTRY_COMPARE(item("sound-language")->property("value").toString(), "en");
+        QTRY_VERIFY(!hint->isVisible());
+        choose("sound-voice", Qt::Key_End);
+        QTRY_VERIFY(!voice->property("currentText").toString().contains("RU*"));
+        choose("sound-language", Qt::Key_Home);
+        QTRY_COMPARE(voice->property("currentText").toString(), "Long An Huan");
+    }
+
+    /**
+     * После перехода к одной панели кнопка открытия результатов остаётся
+     * на экране. Проверяем выбор темпа и перенос прокрутки при малой высоте.
+     */
+    void checkNarrowEditor(const QString &phrase) {
+        QQmlExpression touch(qmlContext(item("sound-page")), item("sound-page"), "Skin.touch = true");
+        touch.evaluate();
+        QVERIFY2(!touch.hasError(), qPrintable(touch.error().toString()));
+
+        for (const int width : {900, 768, 390, 320}) {
+            window->resize(width, 844);
+            QTRY_COMPARE(window->contentItem()->width(), width);
+            QTRY_VERIFY(item("sound-switch-view")->isVisible());
+            QTRY_VERIFY(!item("sound-results")->isVisible());
+            QTRY_VERIFY(!item("sound-viewport")->property("interactive").toBool());
+            QTRY_VERIFY(itemBounds("sound-page").contains(itemBounds("sound-create")));
+            QTRY_VERIFY(itemBounds("sound-stress-hint").bottom() < itemBounds("sound-instruction").top());
+            snapshot(QString("sound-editor-%1").arg(width), "sound-page");
+            if (width <= 390) {
+                QTRY_VERIFY(item("sound-options-summary")->isVisible());
+                QTRY_VERIFY(itemBounds("sound-form").contains(itemBounds("sound-options-summary")));
+                click("sound-options-toggle");
+                QTRY_VERIFY(item("sound-pace")->isVisible());
+                QTRY_VERIFY(itemBounds("sound-form").contains(itemBounds("sound-pace")));
+                QTRY_VERIFY(itemBounds("sound-form").contains(itemBounds("sound-service-status")));
+                snapshot(QString("sound-options-%1").arg(width), "sound-page");
+                if (width == 390) {
+                    choose("sound-pace", Qt::Key_End);
+                }
+                QTRY_COMPARE(item("sound-pace")->property("value").toString(), "fastest");
+                click("sound-options-toggle");
+                QTRY_VERIFY(!item("sound-pace")->isVisible());
+            }
+            click("sound-switch-view");
+            QTRY_VERIFY(item("sound-results")->isVisible());
+            QVERIFY(!item("sound-create")->isVisible());
+            click("sound-switch-view");
+            QTRY_VERIFY(item("sound-create")->isVisible());
+            QCOMPARE(item("sound-text")->property("text").toString(), phrase);
+        }
+
+        choose("sound-tab-choice", Qt::Key_End);
+        QTRY_VERIFY(item("sound-filter")->isVisible());
+        click("section-back");
+        QTRY_VERIFY(item("sound-composer")->isVisible());
+        QCOMPARE(item("sound-text")->property("text").toString(), phrase);
+        QCOMPARE(item("sound-pace")->property("value").toString(), "fastest");
+
+        window->resize(320, 340);
+        auto *viewport = item("sound-viewport");
+        QTRY_VERIFY(viewport->property("interactive").toBool());
+        QTRY_VERIFY(!item("sound-form")->property("interactive").toBool());
+        const auto start = itemBounds("sound-composer").topLeft().toPoint() + QPoint(30, 10);
+        swipe(start, QPoint(0, -120));
+        QTRY_VERIFY(viewport->property("contentY").toReal() > 0);
+        QTRY_VERIFY(!viewport->property("moving").toBool());
+        viewport->setProperty("contentY", viewport->property("contentHeight").toReal() - viewport->height());
+        QTRY_VERIFY(itemBounds("sound-viewport").contains(itemBounds("sound-create")));
+        snapshot("sound-short", "sound-page");
+        window->resize(390, 844);
+        QTRY_VERIFY(itemBounds("sound-viewport").contains(itemBounds("sound-tab-choice")));
+        QTRY_VERIFY(itemBounds("sound-viewport").contains(itemBounds("sound-create")));
+    }
+
+    /**
+     * При смене фильтра сразу после прокрутки Qt ещё может создавать плеер
+     * за краем списка. Проверяем переход от полной библиотеки к пустой и обратно.
+     */
+    void checkFullLibrary(ConnectionFixture &fixture) {
+        QJsonArray peaks;
+        for (int i = 0; i < 160; ++i) {
+            peaks.append(i % 100);
+        }
+
+        QJsonArray takes;
+        for (int i = 1; i <= 128; ++i) {
+            takes.append(QJsonObject{
+                {"id", QString::number(i).rightJustified(32, '0')},
+                {"kind", i % 2 ? "speech" : "music"},
+                {"title", QString("Запись %1").arg(i)},
+                {"engine", "chat"},
+                {"createdAt", "2026-01-01T00:00:00Z"},
+                {"saved", true},
+                {"durationMs", 1000},
+                {"size", 32044},
+                {"peaks", peaks}
+            });
+        }
+        fixture.respond("/api/sound", QJsonDocument(QJsonObject{{"takes", takes}}).toJson());
+
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("sound-tab-library") && item("sound-tab-library")->isVisible());
+        click("sound-tab-library");
+        click("section-refresh");
+        auto *list = item("sound-list");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        QCOMPARE(item("sound-tab-library")->property("number").toInt(), 128);
+        swipe(itemBounds("sound-list").center().toPoint(), QPoint(0, -230));
+        QTRY_VERIFY(list->property("contentY").toReal() > 0);
+        QTRY_VERIFY(!list->property("moving").toBool());
+        choose("sound-library-kind", Qt::Key_End);
+        QTRY_COMPARE(list->property("count").toInt(), 64);
+        QCOMPARE(item("sound-tab-library")->property("number").toInt(), 128);
+        QTRY_VERIFY(list->property("atYBeginning").toBool());
+        item("sound-filter")->setProperty("text", "Нет совпадений");
+        QTRY_COMPARE(list->property("count").toInt(), 0);
+        click("sound-reset-filter");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        QTRY_VERIFY(list->property("atYBeginning").toBool());
+        window->resize(900, 960);
+        QTRY_VERIFY(item("sound-switch-view")->isVisible());
+        QTRY_VERIFY(item("sound-tab-library") && item("sound-tab-library")->isVisible());
+        QCOMPARE(item("sound-tab-library")->property("number").toInt(), 128);
+    }
+
 private slots:
+    /**
+     * Большое окно показывает черновик рядом с библиотекой. На телефоне
+     * показываем одну панель, сохраняя текст и параметры при всех переходах.
+     */
+    void soundLayout() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.respond("/api/plugins", R"({"plugins":[{"id":"sound","enabled":true,
+            "system":true,"nav":{"path":"/sound","group":"tools","order":45}}]})");
+        fixture.respond("/api/sound", R"({"takes":[]})");
+        auto voices = QJsonDocument::fromJson(R"([
+            {"id":"longanhuan_v3.6","name":"Long An Huan","languages":["ru","en"]},
+            {"id":"longanlingxin","name":"Long An Ling Xin","languages":["en","zh"]},
+            {"id":"qwen-audio-3.0-tts-plus-loongolivialin","name":"Olivia Lin",
+             "languages":["en"],"trialLanguages":["ru"]},
+            {"id":"qwen-audio-3.0-tts-plus-longcanzhuyue","name":"龙璨竹月",
+             "languages":["zh"],"trialLanguages":["ru"]}
+        ])").array();
+        for (int i = 1; i <= 10; ++i) {
+            voices.append(QJsonObject{
+                {"id", QString("voice-%1").arg(i)},
+                {"name", QString("Голос %1").arg(i)},
+                {"languages", QJsonArray{"zh"}},
+                {"trialLanguages", QJsonArray{"ru"}}
+            });
+        }
+        fixture.respond("/api/sound/voices", R"({"preferred":"qwen-token","profiles":[
+            {"id":"qwen-token","ready":true,"maxChars":2000,"languages":["ru","en"],
+             "stress":true,"experimental":true,"pace":true,"instruction":true,
+             "voices":)" + QJsonDocument(voices).toJson(QJsonDocument::Compact) + "}]}");
+
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"density":0,"tint":1,"rounding":1})"));
+        prefs.sync();
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1920, 1080);
+        click("rail-tools");
+        click("entry-sound");
+        QTRY_VERIFY(item("sound-voice") && item("sound-voice")->isVisible());
+        QTRY_VERIFY(item("sound-empty")->isVisible());
+        const QString phrase = "Тестирование звукового движка";
+        item("sound-text")->setProperty("text", phrase);
+        QTRY_VERIFY(item("sound-create")->isEnabled());
+        QVERIFY(itemBounds("sound-composer").right() < itemBounds("sound-results").left());
+        snapshot("sound-wide", "sound-page");
+        checkTrialVoices();
+        QVERIFY(!QTest::currentTestFailed());
+
+        click("sound-tab-library");
+        QTRY_VERIFY(item("sound-filter")->isVisible());
+        QVERIFY(item("sound-text")->isVisible());
+        click("sound-tab-takes");
+        QTRY_VERIFY(!item("sound-filter")->isVisible());
+
+        checkNarrowEditor(phrase);
+        QVERIFY(!QTest::currentTestFailed());
+        checkFullLibrary(fixture);
+    }
+
     /**
      * Проверяем обе стороны перехода между инструментами. Синтетический WAV
      * слушаем до и после прикрепления, без системного плеера и платных вызовов.
@@ -220,12 +452,24 @@ private slots:
         click("sound-stress");
         QTRY_COMPARE(item("sound-text")->property("text").toString(), phrase);
         item("sound-instruction")->setProperty("text", "Спокойно, с паузой после первого предложения.");
+        click("sound-tab-library");
+        QTRY_VERIFY(item("sound-filter")->isVisible());
         click("sound-create");
         QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+        QVERIFY(!item("sound-filter")->isVisible());
         choose("sound-pace", Qt::Key_Down);
         QTRY_COMPARE(item("sound-pace")->property("value").toString(), "fast");
+        window->resize(390, 844);
+        QTRY_VERIFY(item("sound-switch-view")->isVisible());
+        QTRY_VERIFY(!item("sound-results")->isVisible());
         click("sound-create");
         QTRY_COMPARE(item("sound-list")->property("count").toInt(), 2);
+        QTRY_VERIFY(item("sound-results")->isVisible());
+        QTRY_VERIFY(itemBounds("sound-list").contains(itemBounds("sound-play-0")));
+        snapshot("sound-takes-phone", "sound-page");
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("sound-composer")->isVisible());
+        QTRY_VERIFY(itemBounds("sound-composer").right() < itemBounds("sound-results").left());
         snapshot("sound-studio", "sound-page");
         compareTakes(player);
         QVERIFY(!QTest::currentTestFailed());
@@ -255,7 +499,8 @@ private slots:
         window->resize(360, 720);
         QTRY_VERIFY(item("sound-tab-choice")->isVisible());
         snapshot("sound-compact-voice", "sound-page");
-        QTRY_VERIFY(itemBounds("sound-text").top() >= itemBounds("sound-list").top());
+        QTRY_VERIFY(itemBounds("sound-form").contains(itemBounds("sound-text")));
+        QVERIFY(!item("sound-results")->isVisible());
     }
 
     /**

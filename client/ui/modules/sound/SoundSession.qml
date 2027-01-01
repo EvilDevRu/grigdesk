@@ -14,7 +14,7 @@ Operation {
     readonly property bool available: !!entry && nav.desk.connected && !!nav.desk.port
         && nav.plugins.some(item => item.system && item.group === "tools" && item.id === "sound")
     readonly property bool busy: !!pending
-    readonly property bool library: tab === "library"
+    readonly property string section: library ? "library" : tab
     readonly property bool speech: tab === "speech"
     readonly property bool viaChat: !speech || engine === "chat"
     readonly property SoundDraft draft: tab === "effect" ? effects : tab === "music" ? music
@@ -25,6 +25,8 @@ Operation {
     readonly property SoundDraft music: SoundDraft { length: "20" }
 
     property string tab: "speech"
+    property bool library: false
+    property string libraryKind: ""
     property string engine: ""
     property string language: ""
     property string voice: ""
@@ -42,12 +44,16 @@ Operation {
     property string catalogError: ""
     property string notice: ""
 
-    readonly property var tabs: [
+    readonly property var categories: [
         {id: "speech", label: labels.soundSpeech, icon: "mic"},
         {id: "effect", label: labels.soundEffects, icon: "sound"},
-        {id: "music", label: labels.soundMusic, icon: "music"},
-        {id: "library", label: labels.soundLibrary, icon: "library"}
+        {id: "music", label: labels.soundMusic, icon: "music"}
     ]
+    readonly property var tabs: categories.concat({
+        id: "library",
+        label: labels.soundLibrary,
+        icon: "library"
+    })
     readonly property var services: [
         {id: "qwen-token", label: labels.soundToken},
         {id: "qwen-studio", label: labels.soundStudio},
@@ -72,25 +78,29 @@ Operation {
         : profile?.languages || []).map(id => ({
             id, label: Qt.locale(id).nativeLanguageName || id.toUpperCase()
         }))
-    readonly property var voices: (profile?.voices || []).filter(item => item.languages.includes(language))
-        .map(item => ({id: item.id, label: item.name}))
+    readonly property string trialMark: language.toUpperCase() + "*"
+    readonly property var voices: (profile?.voices || [])
+        .filter(item => item.languages.includes(language) || item.trialLanguages?.includes(language))
+        .map(item => voiceChoice(item))
     readonly property bool instructions: viaChat || !!profile?.instruction
     readonly property int limit: viaChat ? 2000 : profile?.maxChars || 2000
     readonly property bool valid: !!draft.text.trim() && draft.text.length <= limit
         && (!instructions || draft.instruction.length <= 1200)
     readonly property bool ready: available && valid && !busy && (viaChat ? canDraft && !!draftModel
         : !loadingVoices && !!profile?.ready && voices.some(item => item.id === voice))
-    readonly property var matches: takes.filter(item => library
-        ? item.saved && (!filter.trim() || searchText(item).includes(filter.trim().toLowerCase()))
-        : item.kind === tab)
+    readonly property var currentTakes: takes.filter(item => item.kind === tab)
+    readonly property var matches: library ? takes.filter(item => item.saved
+        && (!libraryKind || item.kind === libraryKind)
+        && (!filter.trim() || searchText(item).includes(filter.trim().toLowerCase()))) : currentTakes
     readonly property var chosen: matches.find(item => item.id === selected) || matches[0] || null
     readonly property int savedCount: takes.filter(item => item.saved).length
 
     signal insert(var take, var context)
     signal returnToScene()
     signal showChats()
+    signal takeReady()
 
-    onTabChanged: {
+    onSectionChanged: {
         notice = ""
         problem = ""
     }
@@ -109,13 +119,40 @@ Operation {
         }
     }
 
+    // Библиотека меняет только список записей. Редактор на широком экране
+    // продолжает работать с той же репликой, эффектом или музыкой.
+    function chooseSection(id) {
+        if (id !== "library") {
+            tab = id
+        }
+        library = id === "library"
+    }
+
     function serviceName(id) {
         return id === "chat" ? labels.soundFromChat : services.find(item => item.id === id)?.label || ""
     }
 
+    // У китайских образцов показываем и латинскую часть ID, чтобы найденные
+    // по ней голоса можно было различить даже без шрифта с иероглифами.
+    function voiceChoice(item) {
+        const trial = !!item.trialLanguages?.includes(language)
+        const parts = [item.name]
+        if (trial) {
+            parts.push(trialMark)
+            if (item.languages.includes("zh")) {
+                parts.push(item.id.slice(item.id.lastIndexOf("-") + 1))
+            }
+        }
+        return {
+            id: item.id,
+            trial,
+            label: parts.join(" · ")
+        }
+    }
+
     function searchText(item) {
         return [item.title, item.voice, serviceName(item.engine),
-            tabs.find(t => t.id === item.kind)?.label].join(" ").toLowerCase()
+            categories.find(t => t.id === item.kind)?.label].join(" ").toLowerCase()
     }
 
     // Переключение языка сбрасывает диктора только при явном выборе. Исчезнувший
@@ -173,7 +210,7 @@ Operation {
             scene: scene.id,
             name: scene.title
         }
-        tab = "speech"
+        chooseSection("speech")
         reveal()
     }
 
@@ -216,6 +253,7 @@ Operation {
             events.compose({draftModel, draft: prompt()})
             return
         }
+        library = false
         send({
             kind: "speak",
             speech: {
@@ -280,11 +318,12 @@ Operation {
         if (page.selected) {
             const result = takes.find(item => item.id === page.selected)
             if (job.kind === "import") {
-                tab = result.kind
+                chooseSection(result.kind)
             }
-            if (tab === result.kind) {
+            if (section === result.kind) {
                 selected = result.id
                 notice = result.warning ? labels.soundWarning : ""
+                takeReady()
             }
         } else if (job.kind === "delete") {
             notice = labels.soundDeleted
@@ -302,7 +341,8 @@ Operation {
         profiles = []
         takes = []
         selected = ""
-        tab = "speech"
+        chooseSection("speech")
+        libraryKind = ""
         model = ""
         filter = ""
         engine = ""

@@ -70,7 +70,7 @@ Sheet {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             label: picker.labels.soundCategory
-            items: picker.studio.tabs.slice(0, 3)
+            items: picker.studio.categories
             value: picker.category
             onPicked: id => picker.category = id
         }

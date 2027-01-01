@@ -22,7 +22,7 @@ voice — синтез речи в WAV
 Общие опции: --dir КАТАЛОГ, --api-key КЛЮЧ, --json, --service СЕРВИС.
 Сервис: --service → GRIGDESK_VOICE_QWEN_SERVICE → model-studio.
   model-studio — обычный Model Studio API, qwen3-tts-flash, 48 голосов.
-  qwencloud-token — подписка QwenCloud Token Plan, qwen-audio-3.0-tts-plus, один проверенный голос.
+  qwencloud-token — QwenCloud Token Plan, qwen-audio-3.0-tts-plus, 600 голосов, из них 597 с RU*.
 Сервис нельзя определить по префиксу ключа: sk-sp- бывает у разных подписок.
 Ключ: --api-key → GRIGDESK_VOICE_QWEN_API_KEY → DASHSCOPE_API_KEY.
 В qwencloud-token перед DASHSCOPE_API_KEY также проверяется TOKEN_PLAN_API_KEY.
@@ -34,6 +34,9 @@ voice — синтез речи в WAV
 Без --engine выбирается первый готовый: Qwen → Piper → Silero.
 При наличии ключа текст уйдёт в платное облако. Для локальной речи укажите --engine.
 После отказа синтеза другой движок автоматически не вызывается.
+RU* в списке голосов Token Plan означает пробную озвучку на русском. Возможен акцент.
+Русский определяется по кириллице. Для озвучки по-русски текста без кириллицы укажите --language ru.
+Список бесплатный, синтез расходует квоту подписки.
 Лимит канонического текста: Model Studio 600 символов, Token Plan/Piper/Silero 2000.
 Ударения: з+амок, зам+ок. Silero применяет их. Token Plan принимает также за́мок/замо́к,
 передаёт метки с инструкцией и предупреждает: произношение экспериментальное, нужно прослушивание.

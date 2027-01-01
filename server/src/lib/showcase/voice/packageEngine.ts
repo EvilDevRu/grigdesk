@@ -313,6 +313,7 @@ interface CliVoice {
   id: string;
   name: string;
   languages: string[];
+  trialLanguages?: string[];
   available: boolean;
   reason: string;
 }
@@ -468,6 +469,7 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
           name: voice.name,
           language: voice.languages.includes('ru') ? 'ru' : voice.languages[0] ?? 'ru',
           languages: voice.languages,
+          ...(voice.trialLanguages && { trialLanguages: voice.trialLanguages }),
           available: voice.available,
           reason: voice.reason,
         }));

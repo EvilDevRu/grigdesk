@@ -8,119 +8,135 @@ import "../../theme"
 
 Rectangle {
     id: row
-    required property var modelData
+
+    required property var rowData
     required property int index
     required property SoundSession studio
     required property AudioPreview preview
 
-    readonly property bool chosen: studio.chosen?.id === modelData.id
-    readonly property bool compact: width < Skin.limits.conversation
+    readonly property bool chosen: studio.chosen?.id === rowData.id
+    readonly property bool compact: width < Skin.limits.form
     readonly property var labels: studio.labels
-    readonly property string source: modelData.engine === "qwen-token" ? labels.soundTokenShort
-        : modelData.engine === "qwen-studio" ? labels.soundStudioShort : studio.serviceName(modelData.engine)
+    readonly property string source: rowData.engine === "qwen-token" ? labels.soundTokenShort
+        : rowData.engine === "qwen-studio" ? labels.soundStudioShort : studio.serviceName(rowData.engine)
     readonly property string number: labels.soundTakeNumber.replace("{number}", studio.matches.length - index)
-    readonly property string title: modelData.title.replace(/\s+/g, " ").trim()
-    readonly property string when: Format.time(modelData.createdAt)
-    readonly property string pace: studio.paces.find(item => item.id === modelData.pace)?.label || ""
-    readonly property string category: studio.tabs.find(item => item.id === modelData.kind)?.label || ""
-    readonly property string details: [studio.library ? category : "", source, modelData.voice,
-        modelData.pace !== "normal" ? pace : ""].filter(Boolean).join("  ·  ")
-    readonly property color ink: chosen ? Skin.colors.accent
-        : modelData.engine === "chat" ? Skin.colors.ok : Skin.colors.soft
+    readonly property string title: rowData.title.replace(/\s+/g, " ").trim()
+    readonly property string when: Format.time(rowData.createdAt)
+    readonly property string pace: rowData.pace === "normal" ? ""
+        : studio.paces.find(item => item.id === rowData.pace)?.label || ""
+    readonly property var category: studio.categories.find(item => item.id === rowData.kind)
+    readonly property string details: [source, rowData.voice, pace].filter(Boolean)
+        .join(compact ? " · " : "  ·  ")
+    readonly property alias anchorLayout: content
+    readonly property int inset: compact ? Skin.space.lg : Skin.space.xl
 
     objectName: "sound-take-" + index
-    implicitHeight: content.implicitHeight + 2 * Skin.space.lg
-    color: chosen ? Skin.colors.active : hovered.hovered ? Skin.colors.hover : Skin.colors.side
-    radius: Skin.radius.card
+    implicitHeight: content.implicitHeight + 2 * inset
+    color: chosen ? Qt.tint(Skin.colors.base, Skin.colors.active)
+        : hovered.hovered ? Skin.colors.hover : Skin.colors.base
+    radius: Skin.radius.composer
     border.width: Skin.sizes.border
-    border.color: chosen ? Qt.alpha(Skin.colors.accent, 0.62) : "transparent"
+    border.color: chosen ? Qt.alpha(Skin.colors.accent, 0.62) : Skin.colors.line
 
-    HoverHandler { id: hovered }
+    HoverHandler {
+        id: hovered
+    }
     TapHandler {
-        onTapped: row.studio.selected = row.modelData.id
+        onTapped: row.studio.selected = row.rowData.id
     }
 
-    RowLayout {
+    ColumnLayout {
         id: content
-        anchors.fill: parent
-        anchors.margins: Skin.space.lg
-        spacing: Skin.space.lg
 
-        AudioPlayer {
-            id: player
+        anchors.fill: parent
+        anchors.margins: row.inset
+        spacing: Skin.space.sm
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Skin.space.md
+
+            Glyph {
+                visible: row.studio.library
+                name: row.category?.icon || "sound"
+                ink: row.chosen ? Skin.colors.accent : Skin.colors.muted
+            }
+            Caption {
+                Layout.minimumWidth: 0
+                text: row.studio.library ? row.category?.label || "" : row.number
+                color: row.chosen ? Skin.colors.accent : Skin.colors.ink
+                font.pixelSize: Skin.text.label
+                font.weight: Skin.text.strong
+            }
+            Glyph {
+                visible: row.rowData.saved
+                name: "star"
+                size: Skin.sizes.iconSmall
+                ink: Skin.colors.accent
+                filled: true
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            Caption {
+                text: row.when
+                color: Skin.colors.muted
+                font.pixelSize: Skin.text.caption
+            }
+            DeskButton {
+                objectName: "sound-select-" + row.index
+                symbol: row.chosen ? "check" : "circle"
+                description: row.labels.soundSelect + " · " + row.title
+                flatStyle: true
+                selected: row.chosen
+                Accessible.selected: selected
+                onClicked: row.studio.selected = row.rowData.id
+            }
+        }
+
+        Caption {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            text: row.title
+            font.pixelSize: Skin.text.brand
+            font.weight: Skin.text.medium
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            ToolTip.visible: hovered.hovered && truncated
+            ToolTip.delay: Skin.motion.hint
+            ToolTip.text: Format.tooltip(row.title + "\n" + row.details)
+        }
+        Caption {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            font.pixelSize: row.compact ? Skin.text.caption : Skin.text.body
+            color: Skin.colors.muted
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            text: row.details
+        }
+        AudioPlayer {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.topMargin: Skin.space.md
             spacing: Skin.space.lg
             session: row.preview
-            trackId: row.modelData.id
+            trackId: row.rowData.id
             title: row.title
             labels: row.labels
             language: row.studio.nav.desk.language
-            durationMs: row.modelData.durationMs
-            peaks: row.modelData.peaks
+            durationMs: row.rowData.durationMs
+            peaks: row.rowData.peaks
             primary: row.chosen
-            ink: row.ink
-            stacked: row.compact
+            ink: row.chosen ? Skin.colors.accent : Skin.colors.soft
             enabled: row.studio.available
             toggleName: "sound-play-" + row.index
             trackName: "sound-wave-" + row.index
             onRequested: seconds => {
-                row.studio.selected = row.modelData.id
+                row.studio.selected = row.rowData.id
                 row.studio.notice = ""
-                row.preview.play(row.modelData.id, seconds)
+                row.preview.play(row.rowData.id, seconds)
             }
-
-            details: [
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Skin.space.sm
-                    Caption {
-                        Layout.fillWidth: row.studio.library
-                        Layout.minimumWidth: row.studio.library ? 0 : implicitWidth
-                        wrapMode: row.compact && row.studio.library ? Text.Wrap : Text.NoWrap
-                        maximumLineCount: 2
-                        text: row.studio.library ? row.title : row.number
-                        font.pixelSize: Skin.text.label
-                        font.weight: Skin.text.strong
-                        ToolTip.visible: hovered.hovered && (!row.studio.library || truncated)
-                        ToolTip.delay: Skin.motion.hint
-                        ToolTip.text: Format.tooltip(row.title + "\n" + row.details + "  ·  " + row.when)
-                    }
-                    Caption {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        visible: !row.studio.library
-                        text: row.title
-                        font.pixelSize: Skin.text.caption
-                        color: Skin.colors.soft
-                    }
-                    Glyph {
-                        visible: row.modelData.saved
-                        name: "star"
-                        size: Skin.sizes.iconSmall
-                        ink: Skin.colors.accent
-                    }
-                },
-                Caption {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    font.pixelSize: Skin.text.caption
-                    color: Skin.colors.muted
-                    wrapMode: row.compact ? Text.Wrap : Text.NoWrap
-                    maximumLineCount: 2
-                    text: row.details
-                }
-            ]
-        }
-
-        DeskButton {
-            objectName: "sound-select-" + row.index
-            symbol: row.chosen ? "check" : "circle"
-            text: row.compact ? player.clock : ""
-            description: row.labels.soundSelect
-            flatStyle: true
-            selected: row.chosen
-            onClicked: row.studio.selected = row.modelData.id
         }
     }
 }

@@ -29,6 +29,12 @@ Model Studio rejects subscription keys before network access; Token Plan checks 
 and format, while a live request is still needed to confirm actual access.
 [QwenCloud subscription API](https://docs.qwencloud.com/token-plan/best-practices/speech-synthesis).
 
+To configure the subscription for Sound and Presentations, set
+`GRIGDESK_VOICE_QWEN_SERVICE=qwencloud-token` and `TOKEN_PLAN_API_KEY` in the server
+environment. If you also set `GRIGDESK_VOICE_QWEN_API_KEY` for this profile, the server
+uses it first. With no explicit profile, these tools check `TOKEN_PLAN_API_KEY` first
+for Token Plan.
+
 Without `--engine`, the first ready engine wins: Qwen → Piper → Silero.
 **With a ready cloud profile, text is sent to the provider and billed through its API or plan.**
 Select `--engine piper`
@@ -56,16 +62,25 @@ voice generate --service qwencloud-token --engine qwen --language ru \
 Pace values are `slowest`, `slow`, `normal`, `fast`, `fastest`. Default voices are
 Cherry for Model Studio, `longanhuan_v3.6` for Token Plan, irina for Piper and xenia for Silero.
 Run `voice voices --engine qwen --service qwencloud-token` for Token Plan system and base voices
-and their languages. Pass a voice ID from the list with `--voice`. Token Plan uses the text
-and the voice's supported languages (`ru`, `en`, `zh`). Use `--language` to pick one explicitly.
-Russian synthesis with Long An Huan was tested experimentally.
+and their languages. Pass a voice ID with `--voice`. Without `--language`, Token Plan
+uses the text and the voice's languages (`ru`, `en`, `zh`).
 Model Studio defaults to Auto. An unknown voice is an error.
+
+Long An Huan is the default Russian voice for Token Plan. Another 597 base voices
+are marked `RU*` for trial use in Russian. For example, to try Olivia Lin, add
+`--voice qwen-audio-3.0-tts-plus-loongolivialin` to the Token Plan command.
+Token Plan detects Russian from Cyrillic. For Russian speech from text without Cyrillic,
+add `--language ru`. In JSON, `languages` lists the sample language
+and `trialLanguages` lists Russian. Listing voices uses no quota. Synthesis uses
+subscription quota. You may hear an accent. Individual pronunciation has not been
+verified for all voices.
 
 ## Result
 
 A successful `generate` saves a WAV and prints one JSON line containing the engine, model,
 service, voice, path, byte size, format, `ignoredDirections` and `warnings`.
-The last two fields report ignored directions and experimental stress warnings.
+`warnings` covers trial languages, experimental stress marks, and language fallback
+when a system voice does not support detected Russian.
 Without `--out`, the name contains a UTC
 timestamp and random UUID. Failure preserves an existing output file. List and installation
 commands support `--json`; diagnostics go to stderr. Exit codes are 0 for success,

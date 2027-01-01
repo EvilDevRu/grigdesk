@@ -37,6 +37,8 @@ export interface VoiceInfo {
   name: string;
   language: string;
   languages?: string[];
+  // Языки для пробы не меняют язык штатного образца голоса.
+  trialLanguages?: string[];
   // Недоступный ранее выбранный голос остаётся видимым с причиной: тихая подмена
   // другим голосом посреди ролика хуже честного отказа.
   available: boolean;
