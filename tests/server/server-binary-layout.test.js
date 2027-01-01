@@ -10,7 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { createRuntimeContextPlugin } from '../../server/scripts/sea/context.mts';
 import { createModuleUrlsPlugin } from '../../server/scripts/sea/moduleUrls.mts';
 import { stageFactoryCandidate } from '../../server/scripts/binary/factoryCandidate.mts';
+import { createPackageEngines } from '../../server/src/lib/showcase/voice/packageEngine.ts';
+import { voiceCatalog } from '../../server/src/lib/sound/voices.ts';
 import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
+import { createFakeShowcaseVoice } from './helpers/showcaseVoice.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -133,6 +136,58 @@ test('SB06: dataHomeCheck по умолчанию проверяет I, явны
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(source.status, 78, source.stderr);
+});
+
+test('voice: локальный ELF читает каталог из bin/utilities, комплект использует bin', async (t) => {
+  const input = await fixture(t);
+  const bin = path.join(input.installation, 'bin');
+  const local = path.join(bin, 'utilities', 'voice');
+  const cli = await createFakeShowcaseVoice(input.home, { ready: ['qwen-token'], russian: true });
+  const entry = await compile(input, [
+    'import { config } from "./server/src/config.ts";',
+    'process.stdout.write(config.showcaseVoiceBin);',
+  ].join('\n'));
+
+  // Физическая папка ELF отделена от ресурсов сервера. Каждый запуск читает
+  // конфигурацию заново, без настроек машины и без запуска настоящей фабрики.
+  function configuredVoice(override = '') {
+    const result = spawnSync(process.execPath, [entry], {
+      env: {
+        ...input.env,
+        GRIGDESK_ENGINE_MODE: 'external',
+        FACTORY_HOME: input.root,
+        GRIGDESK_SHOWCASE_VOICE_BIN: override,
+      },
+      encoding: 'utf8',
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+
+    return result.stdout;
+  }
+
+  await fs.mkdir(path.dirname(local), { recursive: true });
+  await fs.copyFile(cli.voiceBin, local);
+  assert.equal(configuredVoice(), path.join(bin, 'voice'));
+
+  await fs.mkdir(path.join(input.installation, 'tools'));
+  await fs.writeFile(path.join(input.installation, 'tools/build-go-utilities.sh'), '');
+
+  const voiceBin = configuredVoice();
+
+  assert.equal(voiceBin, local);
+  assert.equal(configuredVoice(cli.voiceBin), cli.voiceBin);
+
+  const engines = createPackageEngines({
+    voiceBin,
+    voiceDir: cli.voiceDataDir,
+    cloudEnv: cli.voiceCloudEnv,
+  });
+  const catalog = await voiceCatalog(engines, 'qwen-token');
+  const token = catalog.profiles.find((item) => item.id === catalog.preferred);
+
+  assert.equal(token?.ready, true);
+  assert.ok(token.voices.some((voice) => voice.languages.includes('ru')));
 });
 
 test('SB06: DeepSeek и PATH используют I/bin при наличии квитанции, override сохраняется', async (t) => {

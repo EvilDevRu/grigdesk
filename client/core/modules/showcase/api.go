@@ -10,12 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"grigdesk.local/tools/client/core/internal/audio"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
 // Разбор на сервере включает бриф, работу модели и проверку на стенде.
 // Запуск сборки отвечает сразу, долгое ожидание идёт отдельными короткими чтениями.
 func Timeout(q Query) time.Duration {
+	if q.Kind == "attach" {
+		return 5 * time.Minute
+	}
 	if q.Kind == "prepare" {
 		return 30 * time.Minute
 	}
@@ -56,6 +60,8 @@ func (c *call) exchange(method, path string, input, result any) bool {
 		switch problem.Error {
 		case "revision_conflict", "build_request_conflict":
 			c.page.Error = "filmConflict"
+		case "take_missing":
+			c.page.Error = "soundMissing"
 		case "plugin_disabled":
 			c.page.Error = "filmDisabled"
 		case "target_unavailable", "target_changed":
@@ -96,7 +102,11 @@ func (p Project) valid() bool {
 	seen := map[string]bool{}
 	for _, s := range p.Scenes {
 		if !sceneID.MatchString(s.ID) || seen[s.ID] || s.Actions == nil ||
-			s.Frame != nil && !s.Frame.valid("frame") {
+			s.Frame != nil && !s.Frame.valid("frame") || s.Audio != nil && !s.Audio.valid("audio") {
+			return false
+		}
+		if take := s.AudioSource.Take; take != nil && (s.AudioSource.Kind != "recorded" ||
+			s.Audio == nil || !audio.ValidPeaks(take.Peaks)) {
 			return false
 		}
 		seen[s.ID] = true
@@ -247,6 +257,17 @@ func (c *call) exchangeRun(q Query, method, path string, body any) {
 	c.page.Run = &run
 }
 
+// Успешная вставка меняет редакцию и источник именно у выбранной сцены.
+// В ответе обязателен опубликованный артефакт, доступный независимо от библиотеки.
+func (p Project) recorded(q Query) bool {
+	for _, scene := range p.Scenes {
+		if scene.ID == q.SceneID {
+			return p.Revision > q.Revision && scene.AudioSource.Kind == "recorded" && scene.Audio != nil
+		}
+	}
+	return false
+}
+
 // Handle отделяет автономный режим до входа в транспорт. Реальный запрос
 // не подставляет демонстрационных данных ни при каком сетевом отказе.
 func Handle(ctx context.Context, port int, q Query) Page {
@@ -268,6 +289,13 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		c.configure(q)
 	case "scene":
 		c.edit(q)
+	case "attach":
+		if c.project("POST", q.ID, "/scenes/"+q.SceneID+"/audio", map[string]any{
+			"expectedRevision": q.Revision,
+			"takeId":           q.TakeID,
+		}) && !c.page.Project.recorded(q) {
+			return Page{Error: "invalid"}
+		}
 	case "build", "poll", "cancel":
 		c.run(q)
 	case "frame":

@@ -20,6 +20,7 @@ export interface VoiceCapabilities {
   languages: string[];
   tone: boolean;
   pace: boolean;
+  instruction?: boolean;
   emphasis: boolean;
   pause: boolean;
   stress: boolean;
@@ -63,6 +64,7 @@ export interface VoiceDirection {
 
 export interface SynthesisInput {
   canonicalText: string;
+  instruction?: string;
   direction: VoiceDirection;
   voiceRef: string | null;
   language: string | null;

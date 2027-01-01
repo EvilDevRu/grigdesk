@@ -136,6 +136,13 @@ func matchesMedia(kind string, header []byte) bool {
 	return false
 }
 
+// CanImportAudio разрешает звуковой студии передать ссылку читателю разговора.
+// Вложения принадлежат отдельному маршруту и не являются результатами агента.
+func CanImportAudio(id, name string) bool {
+	return chat.ValidID(id) && chat.ValidMediaName(name) && shared.AudioMIME(name) != "" &&
+		!strings.HasPrefix(name, chat.AttachmentPrefix)
+}
+
 // DownloadMedia не передаёт серверу путь назначения на устройстве. Тело потока
 // записывается только после проверки типа, размера и сигнатуры в начале ответа.
 func DownloadMedia(ctx context.Context, port int, id, name string, out io.Writer) string {

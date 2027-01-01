@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { grigDeskCliPath } from '../../server/src/lib/cliPath.ts';
+import { grigDeskCliPath, voiceBinaryPath } from '../../server/src/lib/cliPath.ts';
 import { isNodeVersionSupported } from '../../server/src/lib/nodeVersion.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -120,17 +120,25 @@ test('штатные launcher-ы добавляют CLI установки и п
   ].join(':'));
 });
 
-test('PATH агента различает bin/utilities рабочей копии и bin подписанного поколения', (t) => {
+test('PATH агента и voice различают рабочую копию и подписанное поколение', (t) => {
   const tree = mkdtempSync(path.join(os.tmpdir(), 'grigdesk-cli-layout-'));
   const signedBin = path.join(tree, 'generations', '0.2.0', 'server', 'bin');
+  const tools = path.join(path.dirname(signedBin), 'tools');
   const sourceBin = path.join(root, 'bin');
   const utilities = path.join(sourceBin, 'utilities');
 
   t.after(() => rmSync(tree, { recursive: true, force: true }));
 
+  // Даже при случайно скопированном сборщике поколение использует свой bin.
+  mkdirSync(tools, { recursive: true });
+  writeFileSync(path.join(tools, 'build-go-utilities.sh'), '');
+
   assert.equal(grigDeskCliPath(root, utilities + ':/usr/bin', sourceBin),
     [utilities, sourceBin, '/usr/bin'].join(':'));
   assert.equal(grigDeskCliPath(root, '/usr/bin', signedBin), signedBin + ':/usr/bin');
+  assert.equal(voiceBinaryPath(sourceBin), path.join(utilities, 'voice'));
+  assert.equal(voiceBinaryPath(signedBin), path.join(signedBin, 'voice'));
+  assert.equal(voiceBinaryPath(signedBin, '/explicit/voice'), '/explicit/voice');
 });
 
 test('существующий bin текущей установки сохраняет приоритет над старыми CLI-ссылками', (t) => {

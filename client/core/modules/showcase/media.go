@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"io"
 
+	"grigdesk.local/tools/client/core/internal/audio"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -58,6 +59,18 @@ func readImage(ctx context.Context, port int, id string, a Artifact) Page {
 	return Page{Image: "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(buf.Bytes())}
 }
 
+// Даже после удаления оригинала из студии можно прослушать копию сцены.
+// Отдаём только заявленный в текущей редакции WAV с тем же размером.
+func downloadRecording(ctx context.Context, port int, id string, recording Artifact, out io.Writer) string {
+	return transport.Binary(ctx, port, artifactPath(id, recording.ID), nil,
+		func(kind string, size int64, src io.Reader) string {
+			if size != recording.Size {
+				return "invalid"
+			}
+			return audio.CopyWave(out, kind, size, src)
+		})
+}
+
 // Download сверяет связь с опубликованным результатом до скачивания.
 // При пересборке нельзя незаметно отдать иной файл под прежним названием.
 func Download(ctx context.Context, port int, id, artifact, kind string, out io.Writer) string {
@@ -67,6 +80,15 @@ func Download(ctx context.Context, port int, id, artifact, kind string, out io.W
 	c := call{ctx: ctx, port: port}
 	if !c.project("GET", id, "", nil) {
 		return c.page.Error
+	}
+
+	if kind == "wav" {
+		for _, scene := range c.page.Project.Scenes {
+			if scene.Audio != nil && scene.Audio.ID == artifact {
+				return downloadRecording(ctx, port, id, *scene.Audio, out)
+			}
+		}
+		return "expired"
 	}
 
 	final := c.page.Project.Final

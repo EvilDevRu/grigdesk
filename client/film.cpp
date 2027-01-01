@@ -81,7 +81,8 @@ QString transfer(quint64 request, const QString &path, const std::atomic_bool &c
  */
 bool PageReader::fetchFilm(const QString &project, const QString &artifact,
                            const QString &kind, const QUrl &destination) {
-    if (kind != "mp4" && (kind != "srt" || destination.isEmpty())) {
+    if (project.contains(QChar::Null) || artifact.contains(QChar::Null)
+        || (kind != "wav" && kind != "mp4" && (kind != "srt" || destination.isEmpty()))) {
         return false;
     }
     return fetchMedia(Media::Film, project, artifact, kind, destination);
@@ -127,6 +128,7 @@ bool PageReader::fetchMedia(Media media, const QString &owner, const QString &fi
 
     const bool play = destination.isEmpty();
     const bool chat = media == Media::ChatMedia;
+    const bool player = chat || (media == Media::Film && kind == "wav");
     const bool resultFile = media == Media::ChatResult;
     if (resultFile && play) {
         return false;
@@ -141,7 +143,7 @@ bool PageReader::fetchMedia(Media media, const QString &owner, const QString &fi
         return false;
     }
 
-    const bool reuse = chat && !play && preview && chatPreview.chat == owner
+    const bool reuse = player && !play && preview && chatPreview.chat == owner
         && chatPreview.name == file && QFile::exists(chatPreview.path);
     std::shared_ptr<QTemporaryDir> temporary;
     if (reuse) {
@@ -152,12 +154,12 @@ bool PageReader::fetchMedia(Media media, const QString &owner, const QString &fi
         if (!temporary->isValid()) {
             return false;
         }
-        path = temporary->filePath(play && !chat ? localMovie : QStringLiteral("download.") + kind);
+        path = temporary->filePath(play && !player ? localMovie : QStringLiteral("download.") + kind);
     }
 
     if (play) {
         preview = temporary;
-        chatPreview = chat ? ChatPreview{owner, file, path} : ChatPreview{};
+        chatPreview = player ? ChatPreview{owner, file, path} : ChatPreview{};
     }
 
     running = true;
@@ -185,8 +187,11 @@ bool PageReader::fetchMedia(Media media, const QString &owner, const QString &fi
         // Удерживаем каталог, пока рабочий поток не закончил запись.
         Q_UNUSED(temporary)
         QVariantMap result{{"error", error}};
-        if (chat && play && error.isEmpty()) {
+        if (player && play && error.isEmpty()) {
             result.insert("mediaUrl", QUrl::fromLocalFile(path));
+            if (chat && GrigdeskCanImportAudio(owner.toUtf8().data(), file.toUtf8().data())) {
+                result.insert("soundSource", true);
+            }
         }
         return result;
     }));

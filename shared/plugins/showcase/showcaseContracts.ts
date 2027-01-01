@@ -300,6 +300,13 @@ const audioSource = objectOf({
   kind: oneOf('tts', 'recorded'),
   voiceRef: nullable(text),
   artifactId: nullable(text),
+  // У дубля храним подпись и огибающую вместе со сценой. Ссылок на библиотеку
+  // или исходный чат здесь нет, при пересборке они не потребуются.
+  take: optional(objectOf({
+    engine: text,
+    voice: text,
+    peaks: listOf(wholeNumber),
+  })),
 });
 
 const scene = objectOf({

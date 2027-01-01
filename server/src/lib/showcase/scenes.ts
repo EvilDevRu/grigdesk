@@ -207,6 +207,7 @@ export function createScene(project: ShowcaseProject, draft: SceneDraft): Showca
       kind: 'tts',
       voiceRef: inheritedVoice ?? project.voiceRef ?? null,
       artifactId: null,
+      take: null,
     },
     audio: null,
     clip: null,

@@ -22,6 +22,7 @@ import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts'
 import { ChatProjectWorkspaces } from '../../lib/chat/projectWorkspaces.ts';
 import { ChatArtifactRuns } from '../../lib/chat/artifactRuns.ts';
 import { openChatMedia } from '../../lib/chat/media.ts';
+import type { ChatAudioReader } from '../../lib/sound/audio.ts';
 import { inspectResults, openResultFile, RESULT_PAGE_LIMIT } from '../../lib/chat/results.ts';
 import { readVisualization } from '../../lib/chat/visualizations.ts';
 import { StorageBudgetError } from '../../lib/storageBudget.ts';
@@ -425,6 +426,7 @@ interface ChatPrefs extends Record<string, unknown> {
 }
 
 interface ChatModuleOptions {
+  connectAudio?: (reader: ChatAudioReader) => void;
   tracker?: TrackerFacade;
   help?: HelpService;
   projectsService?: Pick<ProjectsService, 'withReferences' | 'registerDeletionCleanup'>;
@@ -5954,6 +5956,23 @@ async function registerChat(
       .send(opened.stream);
   });
 
+  /**
+   * Плеер и импорт в библиотеку используют одну проверку записи и рабочего места.
+   * За пределами чата доступен только проверенный аудиопоток, без корней и истории.
+   */
+  async function chatMedia(id: string, file: unknown, audioOnly: boolean) {
+    const record = await history.readMetadata(id);
+
+    return record ? openChatMedia({
+      chatId: id,
+      runs: artifactRuns,
+      config,
+      workspace: () => workspaceOf(record),
+    }, file, audioOnly) : null;
+  }
+
+  opts.connectAudio?.((id, file) => chatMedia(id, file, true));
+
   // В Qt 0.3.14 был только маршрут звука. Для него сохраняем прежние
   // ограничения и не выдаём видеоролик даже при двойном назначении WebM.
   for (const endpoint of ['/api/chat/:id/media', '/api/chat/:id/audio']) {
@@ -5967,14 +5986,7 @@ async function registerChat(
         reply.header('Cross-Origin-Resource-Policy', 'same-origin');
       },
     }, async (request, reply) => {
-      const id = request.params.id;
-      const record = await history.readMetadata(id);
-      const media = record && await openChatMedia({
-        chatId: id,
-        runs: artifactRuns,
-        config,
-        workspace: () => workspaceOf(record),
-      }, request.body?.path, audioOnly);
+      const media = await chatMedia(request.params.id, request.body?.path, audioOnly);
 
       if (!media) {
         return reply.code(404).send({ error: audioOnly ? 'audio_unavailable' : 'media_unavailable' });

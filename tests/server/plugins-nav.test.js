@@ -31,6 +31,7 @@ test('системные инструменты имеют явные group/orde
       ssh: ['dock', 40],
       db: ['dock', 50],
       docker: ['dock', 60],
+      sound: ['tools', 45],
       showcase: ['tools', 50],
     },
   );
@@ -104,6 +105,7 @@ test('каждый системный плагин объявляет род р�
       ssh: 'dev',
       db: 'dev',
       docker: 'dev',
+      sound: 'knowledge',
       showcase: 'knowledge',
       'usage-forecast': 'dev',
     },

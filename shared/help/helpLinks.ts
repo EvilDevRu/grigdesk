@@ -13,6 +13,7 @@ export const HELP_CONTEXT_ARTICLES: Readonly<Record<string, string>> = {
 
   '/docker': 'docker',
   '/sandboxes': 'sandboxes',
+  '/sound': 'sound',
   '/showcase': 'showcase',
 
   '/3d': 'plugins',

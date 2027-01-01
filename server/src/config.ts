@@ -8,6 +8,7 @@ import {
   deepSeekDistributionMode, findLegacyDeepSeekBinary, readDeepSeekNpmBinding,
 } from './lib/deepseek/distribution.ts';
 import { readClientConfig } from './lib/clientAccess/config.ts';
+import { voiceBinaryPath } from './lib/cliPath.ts';
 import { factoryProfilesRoot, factoryRuntimePaths } from './lib/factoryRuntime.ts';
 import { profilesDirFor } from './lib/runtimeLayout.ts';
 import {
@@ -253,8 +254,8 @@ export const config = {
   // или журнал он не должен.
   showcaseAuthDir: process.env.GRIGDESK_SHOWCASE_AUTH_DIR
     || path.join(dataStateDir, 'showcase-auth'),
-  // Голосовой пакет установлен рядом с сервером, явный путь сильнее каталога установки.
-  showcaseVoiceBin: process.env.GRIGDESK_SHOWCASE_VOICE_BIN || '',
+  // «Звук» и «Презентации» используют один пакет из рабочей копии или поставки.
+  showcaseVoiceBin: voiceBinaryPath(installationBin, process.env.GRIGDESK_SHOWCASE_VOICE_BIN),
   // Браузер записи объявляется явно. Найденный в чужом кэше бинарник установкой
   // зависимости раздела не считается: версия Playwright требует свою ревизию, и
   // случайная чужая даёт то падающую запись, то пустой клип.

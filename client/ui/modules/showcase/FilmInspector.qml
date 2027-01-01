@@ -24,6 +24,19 @@ Rectangle {
     radius: Skin.radius.lg
     clip: true
 
+    AudioPreview {
+        id: preview
+        reader: inspector.studio.readers.sceneAudio
+        multimedia: inspector.studio.nav.desk.multimedia
+        project: inspector.movie?.id || ""
+    }
+    onSceneChanged: preview?.reset()
+    onVisibleChanged: {
+        if (!visible) {
+            preview?.reset()
+        }
+    }
+
     component Fact: ColumnLayout {
         id: fact
         required property string label
@@ -131,9 +144,33 @@ Rectangle {
                     }
                     Fact {
                         label: inspector.labels.filmVoice
-                        value: inspector.scene?.audioSource?.kind === "recorded"
-                            ? inspector.labels.filmRecordedVoice : inspector.studio.voiceName
+                        value: inspector.studio.sceneVoice
                         tone: Skin.colors.accent
+                    }
+                    AudioPlayer {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        visible: !!inspector.scene?.audio && !inspector.studio.demo
+                        enabled: inspector.studio.available
+                        session: preview
+                        trackId: inspector.scene?.audio?.id || ""
+                        labels: inspector.labels
+                        language: inspector.studio.nav.desk.language
+                        durationMs: inspector.scene?.audio?.durationMs || 0
+                        peaks: inspector.studio.take?.peaks || []
+                        toggleName: "film-listen"
+                        trackName: "film-wave"
+                        onRequested: seconds => preview.play(trackId, seconds)
+                    }
+                    Caption {
+                        Layout.fillWidth: true
+                        visible: !!text
+                        wrapMode: Text.Wrap
+                        color: preview.failure ? Skin.colors.warn : Skin.colors.muted
+                        text: preview.failure ? inspector.labels[preview.failure] || inspector.labels.invalid
+                            : preview.player?.failed ? inspector.labels.chatMediaFallback
+                            : inspector.scene?.audioSource?.kind === "recorded"
+                                ? inspector.labels.soundKept : ""
                     }
                     Separator {
                         Layout.fillWidth: true

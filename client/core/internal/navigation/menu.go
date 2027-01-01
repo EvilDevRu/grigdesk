@@ -43,6 +43,7 @@ var builtins = map[string]struct {
 	"video":    {"tools", 10},
 	"telegram": {"tools", 20},
 	"github":   {"tools", 30},
+	"sound":    {"tools", 45},
 	"showcase": {"tools", 50},
 	"shelf":    {"dock", 20},
 	"ssh":      {"dock", 40},

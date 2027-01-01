@@ -132,6 +132,7 @@ export async function chatAppFixture(t, {
   shutdownInterruptMs = 150,
   extraRoutes = null,
   beforeChat = /** @type {BeforeChat | null} */ (null),
+  connectAudio = undefined,
   taskEnv = null,
   modelsRegistry = async () => ({ 'test-provider': [{ id: 'test-model', efforts: [] }] }),
   syntheticPorts = {},
@@ -196,6 +197,7 @@ export async function chatAppFixture(t, {
 
   await app.register(chatModule, {
     config,
+    ...(connectAudio ? { connectAudio } : {}),
     factoryState: {
       async readEnv() {
         return taskEnv ?? {};

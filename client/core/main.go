@@ -189,6 +189,17 @@ func GrigdeskFilm(id C.ulonglong, port C.int, project, artifact, kind *C.char, f
 	return C.CString(reason)
 }
 
+// GrigdeskCanImportAudio открывает кнопку студии для звуковых результатов.
+// Проверку рабочего каталога при самом копировании снова выполняет сервер.
+//
+//export GrigdeskCanImportAudio
+func GrigdeskCanImportAudio(chatID, name *C.char) C.int {
+	if application.CanImportAudio(C.GoString(chatID), C.GoString(name)) {
+		return 1
+	}
+	return 0
+}
+
 // GrigdeskChatMediaPath оставляет в документе только адреса записей,
 // которые может разобрать тот же модуль при нажатии на ссылку.
 //

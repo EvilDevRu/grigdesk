@@ -435,6 +435,10 @@ right arrow key to skip back or forward 10 seconds. To return to the chat at the
 playback position, select **Exit full screen** or press Esc. The close button stops
 playback or cancels a download in progress.
 
+For audio from a workspace or run results, choose **Add to Sound** in the player.
+Select a category and confirm to save a separate copy in the [studio](sound.md).
+You can insert a speech take into a presentation scene.
+
 Chat supports video files up to 1 GiB in MP4, M4V, MPG4, MOV, QT, MKV, WebM, AVI, DivX,
 MPG, MPEG, MPE, M1V, M2V, VOB, TS, M2T, M2TS, MTS, 3GP, 3GPP, 3G2, 3GPP2, WMV, ASF,
 FLV, F4V and OGV. Audio files can be up to 256 MiB. Supported audio formats include MP3,

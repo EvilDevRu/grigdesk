@@ -12,6 +12,8 @@ import { promisify } from 'node:util';
 import { storedChat } from '../server/helpers/history.mts';
 import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
 import { createHelpService } from '../../server/src/lib/help/service.ts';
+import { createSoundService } from '../../server/src/lib/sound/service.ts';
+import soundModule from '../../server/src/modules/sound/index.ts';
 import helpModule from '../../server/src/modules/help/index.ts';
 import { DocumentReader } from '../../server/src/lib/documents/reader.ts';
 import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
@@ -75,6 +77,10 @@ function registerWindow(app, devices, requests, scenario) {
       return reply.code(403).send({});
     }
 
+    if (scenario === 'studio') {
+      request.authKind = 'session';
+    }
+
     const route = request.url.split('?')[0];
 
     requests.push({
@@ -124,7 +130,18 @@ function registerWindow(app, devices, requests, scenario) {
       modes: [{ id: 'default' }],
     }],
   }));
-  app.get('/api/plugins', async () => ({ plugins: [] }));
+  app.get('/api/plugins', async () => ({
+    plugins: scenario === 'studio' ? [{
+      id: 'sound',
+      enabled: true,
+      system: true,
+      nav: {
+        path: '/sound',
+        group: 'tools',
+        order: 45,
+      },
+    }] : [],
+  }));
   app.get('/api/projects', async () => ({ projects: [] }));
   app.get('/api/tasks', async () => ({ tasks: [] }));
   app.get('/api/trackers/timers', async () => ({ timers: [], unavailable: [] }));
@@ -295,14 +312,27 @@ async function checkChatMedia(t, scenario, bytes) {
   const chatId = 'qt-' + scenario;
   const title = video ? 'Смотреть' : 'Прослушать';
   const attachment = video ? 'Оригинал видео.mp4' : 'Оригинал звук.wav';
+  const studio = scenario === 'studio';
   const device = deviceProfile('phone');
+  let library;
   const requests = [];
   const { root, app } = await chatAppFixture(t, {
     executor: controlledExecutor().executor,
     withSsePlugin: true,
-    beforeChat: (server, { root, config }) => {
+    connectAudio: studio ? open => library.connectChat(open) : undefined,
+    beforeChat: async (server, { root, config }) => {
       config.dataStateDir = path.join(root, 'state');
       registerWindow(server, [device], requests, scenario);
+
+      if (studio) {
+        library = createSoundService({
+          directory: path.join(root, 'sound'),
+          engines: [],
+          preferred: () => 'qwen-token',
+        });
+        server.decorate('pluginEnabled', id => id === 'sound');
+        await server.register(soundModule, { service: library });
+      }
     },
   });
   const { dataStateDir, chatsDir, artifactsDir } = app.chatConfig;
@@ -327,6 +357,21 @@ async function checkChatMedia(t, scenario, bytes) {
     }],
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
+
+  if (studio) {
+    await openWindow(root, app.server.address().port, device, scenario, 'soundImport');
+
+    const takes = await library.list();
+
+    assert.equal(takes.length, 1);
+    assert.equal(takes[0].engine, 'chat');
+    assert.equal(takes[0].durationMs, 8000);
+    assert.equal(requests.filter(item => item.route.endsWith('/import')).length, 1);
+    assert.ok(!JSON.stringify(takes).includes(root));
+
+    return;
+  }
+
   await openWindow(root, app.server.address().port, device, scenario, 'mediaServer');
 
   const saved = await readFile(path.join(root, device.name, 'Downloads', attachment));
@@ -344,14 +389,19 @@ const mediaOptions = {
   skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
 };
 
-test('Qt получает запись запуска и аудиовложение своего чата', mediaOptions, async t => {
-  const pcm = Buffer.alloc(128000);
-  const header = Buffer.from(
-    '5249464624f4010057415645666d74201000000001000100401f0000803e0000020010006461746100f40100', 'hex',
-  );
+for (const [scenario, name] of [
+  ['audio', 'Qt получает запись запуска и аудиовложение своего чата'],
+  ['studio', 'Qt переносит запись чата в студию, перематывает и сохраняет WAV'],
+]) {
+  test(name, mediaOptions, async t => {
+    const pcm = Buffer.alloc(128000);
+    const header = Buffer.from(
+      '5249464624f4010057415645666d74201000000001000100401f0000803e0000020010006461746100f40100', 'hex',
+    );
 
-  await checkChatMedia(t, 'audio', Buffer.concat([header, pcm]));
-});
+    await checkChatMedia(t, scenario, Buffer.concat([header, pcm]));
+  });
+}
 
 test('Qt показывает видео запуска и сохраняет видеовложение со старого маршрута', mediaOptions, async t => {
   try {

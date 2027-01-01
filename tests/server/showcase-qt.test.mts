@@ -8,7 +8,11 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 import type { FastifyInstance } from '../../server/node_modules/fastify/fastify.js';
+import { createPackageEngines } from '../../server/src/lib/showcase/voice/packageEngine.ts';
+import { createSoundService } from '../../server/src/lib/sound/service.ts';
 import showcase from '../../server/src/modules/showcase/index.ts';
+import sound from '../../server/src/modules/sound/index.ts';
+import { createFakeShowcaseVoice } from './helpers/showcaseVoice.js';
 import { recordedFixture } from './helpers/showcaseRecorded.js';
 
 const binary = process.env.GRIGDESK_QT_SHOWCASE_TEST_BINARY;
@@ -19,10 +23,12 @@ const Fastify = requireServer('fastify');
  * Окно видит пустые данные соседних разделов. Запросы к презентациям
  * проходят обычные ручки с временной оконной сессией в пределах теста.
  */
-function registerWindow(app: FastifyInstance, key: string) {
+function registerWindow(app: FastifyInstance, key: string, withSound = false) {
   const cookie = 'grigdesk_sid=' + randomBytes(24).toString('base64url');
 
-  app.decorate('pluginEnabled', (id: string) => id === 'showcase');
+  const tools = withSound ? ['showcase', 'sound'] : ['showcase'];
+
+  app.decorate('pluginEnabled', (id: string) => tools.includes(id));
   app.addHook('onRequest', async (request, reply) => {
     reply.header('X-GrigDesk-Api', '0.1');
 
@@ -51,16 +57,16 @@ function registerWindow(app: FastifyInstance, key: string) {
     return {};
   });
   app.get('/api/plugins', async () => ({
-    plugins: [{
-      id: 'showcase',
+    plugins: tools.map(id => ({
+      id,
       enabled: true,
       system: true,
       nav: {
-        path: '/showcase',
+        path: '/' + id,
         group: 'tools',
-        order: 50,
+        order: id === 'sound' ? 45 : 50,
       },
-    }],
+    })),
   }));
   app.get('/api/providers', async () => ({ providers: [] }));
   app.get('/api/projects', async () => ({ projects: [] }));
@@ -78,7 +84,7 @@ function registerWindow(app: FastifyInstance, key: string) {
  * Передаём процессу Qt только временный порт и путь тестового ключа.
  * Системная конфигурация и состояние приложения пользователя не участвуют.
  */
-async function runClient(root: string, port: number, key: string) {
+async function runClient(root: string, port: number, key: string, action = 'delivery:service') {
   assert.ok(binary);
 
   const runtime = path.join(root, 'runtime');
@@ -88,7 +94,7 @@ async function runClient(root: string, port: number, key: string) {
   await writeFile(keyFile, key, { mode: 0o600 });
 
   try {
-    await promisify(execFile)(binary, ['delivery:service'], {
+    await promisify(execFile)(binary, [action], {
       env: {
         ...process.env,
         GRIGDESK_WINDOW_KEY_PATH: keyFile,
@@ -194,4 +200,57 @@ test('Qt, Go и Fastify разделяют правку сценария и сб
   assert.equal(project.scenes[0]?.subtitleText, 'Проверьте итог.');
   assert.deepEqual(project.scenes[0]?.actions, script.scenes[0]?.actions);
   assert.equal(project.latestFinal, null);
+});
+
+test('Qt сохраняет дубль подписки в библиотеку и передаёт независимую копию в сцену', {
+  skip: !binary && 'Укажите GRIGDESK_QT_SHOWCASE_TEST_BINARY с путём к qt_showcase_test',
+  timeout: 90000,
+}, async t => {
+  const fixture = await recordedFixture(t);
+  const key = randomBytes(32).toString('base64url');
+  const app: FastifyInstance = Fastify({ logger: false });
+  const cli = await createFakeShowcaseVoice(path.join(fixture.root, 'engine'), {
+    ready: ['qwen-token', 'silero'],
+    russian: true,
+  });
+  const library = createSoundService({
+    directory: path.join(fixture.root, 'sound'),
+    engines: createPackageEngines({
+      voiceBin: cli.voiceBin,
+      voiceDir: cli.voiceDataDir,
+      cloudEnv: cli.voiceCloudEnv,
+    }),
+    preferred: () => 'qwen-token',
+  });
+
+  t.after(() => app.close());
+  registerWindow(app, key, true);
+  await app.register(requireServer('@fastify/multipart'));
+  await app.register(sound, { service: library });
+  await app.register(showcase, {
+    service: fixture.service,
+    sound: library,
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+
+  const address = app.server.address();
+
+  assert.ok(address && typeof address !== 'string');
+  await runClient(fixture.root, address.port, key, 'soundService');
+
+  const takes = await library.list();
+  const project = await fixture.service.readProject(fixture.project.id);
+
+  assert.equal(takes.length, 2);
+  assert.equal(takes[0]?.engine, 'qwen-token');
+  assert.equal(takes[0]?.saved, true);
+  assert.equal(takes[0]?.language, 'ru');
+  assert.equal(takes[0]?.pace, 'fast');
+  assert.equal(takes[0]?.durationMs, 3200);
+  assert.equal(takes[1]?.durationMs, 4200);
+  assert.notDeepEqual(takes[0]?.peaks, takes[1]?.peaks);
+  assert.deepEqual(project.scenes[0]?.audioSource.take?.peaks, takes[0]?.peaks);
+  assert.equal(project.scenes[0]?.audioSource.kind, 'recorded');
+  assert.equal(project.scenes[0]?.narration, fixture.project.scenes[0]?.narration);
+  assert.equal((await fixture.service.overview()).buildRuns?.length, 0);
 });

@@ -26,7 +26,7 @@ import { unsupportedDirections } from './contract.ts';
 export interface PackageEngineOptions {
   voiceBin: string;
   voiceDir: string;
-  cloudEnv: () => Record<string, string>;
+  cloudEnv: (service: 'model-studio' | 'qwencloud-token') => Record<string, string>;
   // Поддельный executable тестов получает своё окружение (маркерные файлы).
   env?: NodeJS.ProcessEnv;
 }
@@ -143,6 +143,7 @@ interface CliResult {
  */
 function runVoice(
   options: PackageEngineOptions,
+  service: CliEngineSpec['service'],
   args: string[],
   deadlineMs: number,
   signal?: AbortSignal,
@@ -164,13 +165,16 @@ function runVoice(
       ...(options.env ?? {}),
     };
 
-    for (const [key, value] of Object.entries(options.cloudEnv())) {
-      if (value) {
-        env[key] = value;
-      }
+    // Сервис и его ключ всегда приходят из одного профиля адаптера. На выбор
+    // окружения не влияют текст, имя диктора и другие аргументы команды.
+    const argv = [...args];
+
+    if (service) {
+      argv.splice(1, 0, '--service', service);
+      Object.assign(env, options.cloudEnv(service));
     }
 
-    const child = spawn(options.voiceBin, args, {
+    const child = spawn(options.voiceBin, argv, {
       env,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -231,11 +235,11 @@ function runVoice(
       }
     }
 
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout = (stdout + chunk.toString('utf8')).slice(-STDOUT_LIMIT);
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout = (stdout + chunk).slice(-STDOUT_LIMIT);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_LIMIT);
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-STDERR_LIMIT);
     });
     child.on('error', (error) => {
       finish(new ShowcaseError(
@@ -262,11 +266,12 @@ function runVoice(
  */
 async function voiceJson<Value>(
   options: PackageEngineOptions,
+  spec: CliEngineSpec,
   args: string[],
   deadlineMs: number,
   signal?: AbortSignal,
 ): Promise<Value> {
-  const result = await runVoice(options, [...args, '--json'], deadlineMs, signal);
+  const result = await runVoice(options, spec.service, [...args, '--json'], deadlineMs, signal);
 
   if (result.code !== 0) {
     const message = result.stderr.trim().split('\n').at(-1) ?? 'Движок voice отказал.';
@@ -290,6 +295,7 @@ interface CliModel {
     pace: boolean;
     stress: boolean;
     stressMode?: 'experimental';
+    instruction?: boolean;
     maxChars: number;
     formats: string[];
   };
@@ -327,10 +333,6 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
     return `${spec.cliEngine}:${spec.service ?? ''}`;
   }
 
-  function serviceArgs(spec: CliEngineSpec): string[] {
-    return spec.service ? ['--service', spec.service] : [];
-  }
-
   /**
    * Каталог возможностей кэшируется отдельно для пары движок/сервис.
    * Холодный вызов читает CLI, прогретый не запускает второй процесс.
@@ -343,7 +345,7 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
       return cached.value;
     }
 
-    const value = await voiceJson<CliModel[]>(options, ['models', ...serviceArgs(spec)], 30_000);
+    const value = await voiceJson<CliModel[]>(options, spec, ['models'], 30_000);
 
     modelsCache.set(key, { at: Date.now(), value });
 
@@ -362,7 +364,7 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
       return cached.value;
     }
 
-    const value = await voiceJson<CliEngineStatus[]>(options, ['engines', ...serviceArgs(spec)], 120_000);
+    const value = await voiceJson<CliEngineStatus[]>(options, spec, ['engines'], 120_000);
 
     enginesCache.set(key, { at: Date.now(), value });
 
@@ -371,7 +373,7 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
 
   async function version(): Promise<string> {
     if (!versionCache) {
-      const result = await runVoice(options, ['version'], 15_000);
+      const result = await runVoice(options, null, ['version'], 15_000);
 
       versionCache = result.stdout.trim() || 'voice unknown';
     }
@@ -405,6 +407,7 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
           languages: entry.capabilities.languages,
           tone: false,
           pace: entry.capabilities.pace,
+          instruction: entry.capabilities.instruction === true,
           emphasis: false,
           pause: false,
           stress: entry.capabilities.stress,
@@ -458,11 +461,7 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
       async voices(): Promise<VoiceInfo[]> {
         const args = ['voices', '--engine', spec.cliEngine];
 
-        if (spec.service) {
-          args.push('--service', spec.service);
-        }
-
-        const listed = await voiceJson<CliVoice[]>(options, args, 120_000);
+        const listed = await voiceJson<CliVoice[]>(options, spec, args, 120_000);
 
         return listed.map((voice) => ({
           id: voice.id,
@@ -487,16 +486,20 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
         const outFile = path.join(synthesisOptions.outputDir, `voice-${randomUUID()}.wav`);
         const args = ['generate', '--engine', spec.cliEngine];
 
-        if (spec.service) {
-          args.push('--service', spec.service);
-        }
-
         if (input.voiceRef) {
           args.push('--voice', input.voiceRef);
         }
 
-        if (spec.service === 'qwencloud-token' && input.language) {
+        if (spec.cliEngine === 'qwen' && input.language) {
           args.push('--language', input.language);
+        }
+
+        if (input.instruction) {
+          if (!capabilities.instruction) {
+            throw new ShowcaseError('bad_instruction', 'Движок не поддерживает инструкции.');
+          }
+
+          args.push('--instruction', input.instruction);
         }
 
         args.push('--text', text, '--out', outFile);
@@ -509,7 +512,7 @@ export function createPackageEngines(options: PackageEngineOptions): VoiceEngine
           file: string;
           ignoredDirections: string[];
           warnings?: string[];
-        }>(options, args, synthesisOptions.deadlineMs, synthesisOptions.signal);
+        }>(options, spec, args, synthesisOptions.deadlineMs, synthesisOptions.signal);
         const handle = await fs.open(result.file, 'r');
         const header = Buffer.alloc(4096);
 

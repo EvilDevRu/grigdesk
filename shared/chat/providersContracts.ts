@@ -170,6 +170,7 @@ export interface ProviderEntry {
 
 export interface ProviderDistribution {
   label?: string;
+  installGroup?: string;
   managed?: boolean;
   external?: boolean;
   ready: boolean;

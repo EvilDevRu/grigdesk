@@ -1,7 +1,31 @@
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 
+import { installationCandidate } from '../../../shared/node/bundleLayout.ts';
+
 const FALLBACK_PATH = '/usr/local/bin:/usr/bin:/bin';
+
+/**
+ * Локальный ELF тоже работает в режиме packaged. Рабочую копию узнаём
+ * по сборщику рядом с физическим bin, сохраняя раскладку установленного поколения.
+ */
+function utilityDirectory(bin: string): string {
+    const builder = path.join(path.dirname(bin), 'tools/build-go-utilities.sh');
+
+    if (existsSync(builder) && !installationCandidate(path.join(bin, 'grigdesk-server'))) {
+        return path.join(bin, 'utilities');
+    }
+
+    return bin;
+}
+
+/**
+ * Студия и презентации запускают один и тот же voice без поиска по PATH.
+ * Явный путь сохраняется и при ошибке запуска, чтобы не подменить выбранный пакет.
+ */
+export function voiceBinaryPath(bin: string, override?: string | null): string {
+    return override || path.join(utilityDirectory(bin), 'voice');
+}
 
 /**
  * CLI этой установки доступны дочерним агентам без симлинков в домашнем каталоге.
@@ -17,13 +41,8 @@ export function grigDeskCliPath(
 
     if (rootDir && path.isAbsolute(rootDir)) {
         const bin = binDirectory ?? path.join(rootDir, 'bin');
-        const checkout = path.dirname(bin);
 
-        directories.unshift(bin);
-
-        if (existsSync(path.join(checkout, 'tools/build-go-utilities.sh'))) {
-            directories.unshift(path.join(bin, 'utilities'));
-        }
+        directories.unshift(utilityDirectory(bin), bin);
     }
 
     return [...new Set(directories)].join(path.delimiter);

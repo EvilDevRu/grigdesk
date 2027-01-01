@@ -16,6 +16,10 @@ Rectangle {
     required property bool multimedia
     required property real maxVideoHeight
 
+    property bool soundEnabled: false
+    property bool audioFile: false
+    signal toStudio(string chat, string name, string title)
+
     readonly property alias picker: fileDialog
     readonly property var dialog: fileDialog.visible ? fileDialog : fullScreen
     readonly property bool expanded: fullScreen.visible && !fullScreen.leaving
@@ -31,6 +35,7 @@ Rectangle {
     readonly property bool external: !multimedia || !!player?.failed || engine.status === Loader.Error
     readonly property bool playing: !!player?.playing
     readonly property string title: pending?.title || currentTitle
+    readonly property bool canImport: soundEnabled && audioFile && !video
     readonly property string status: failure || (pending ? labels.filmDownloading
         : downloaded ? labels.filmDownloaded
         : player?.failed ? labels.chatMediaFallback
@@ -159,6 +164,7 @@ Rectangle {
         failure = ""
         file = ""
         currentTitle = ""
+        audioFile = false
         inlineControl = null
         if (pending || current) {
             pending = null
@@ -228,6 +234,7 @@ Rectangle {
             } else if (job.save) {
                 saved.restart()
             } else if (page.mediaUrl) {
+                media.audioFile = !!page.soundSource
                 media.file = page.mediaUrl
                 if (!media.multimedia) {
                     media.toggle()

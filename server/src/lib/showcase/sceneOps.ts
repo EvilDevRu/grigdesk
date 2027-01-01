@@ -8,11 +8,11 @@
 // Артефакты при правке НЕ удаляются: они просто перестают совпадать со своими
 // входами. Так правка фразы оставляет клип на месте, а откат правки возвращает
 // прежнюю свежесть без повторной записи.
-import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { withWorkDirectory } from '../../../../shared/node/files.ts';
 import { publishArtifact } from './artifacts.ts';
-import { ShowcaseError } from './errors.ts';
+import { revisionConflict, ShowcaseError } from './errors.ts';
 import { PRODUCER_VERSIONS } from './formats.ts';
 import { normalizeImportedAudio, probeResult } from './render/assembler.ts';
 import {
@@ -349,31 +349,50 @@ export function createSceneOps(deps: SceneOpsDeps) {
     expectedRevision: number,
     sceneId: string,
     sourceFile: string,
+    take?: ShowcaseScene['audioSource']['take'],
   ): Promise<ShowcaseProject> {
     assertEnabled();
 
     const project = await readProject(id);
-    const scene = sceneOf(project, sceneId);
-    const names = store.namesOf(id);
-    const sceneDir = path.join(names.scenesDir, scene.id, 'artifacts');
-    const normalized = path.join(names.dir, `import-${scene.id}.wav`);
 
-    await fs.mkdir(names.dir, { recursive: true });
-    await normalizeImportedAudio(sourceFile, normalized);
+    if (project.revision !== expectedRevision) {
+      throw revisionConflict(project.revision);
+    }
+
+    const scene = sceneOf(project, sceneId);
+
+    return withWorkDirectory(store.namesOf(id).dir, async (work) => {
+      const normalized = path.join(work, 'import.wav');
+
+      await normalizeImportedAudio(sourceFile, normalized);
+
+      return saveRecording(id, expectedRevision, scene, normalized, take);
+    });
+  }
+
+  /**
+   * Рабочий WAV принадлежит одной попытке. Два окна с одной редакцией не
+   * перезапишут файл друг друга до окончательной проверки в updateProject.
+   */
+  async function saveRecording(
+    id: string,
+    expectedRevision: number,
+    scene: ShowcaseScene,
+    normalized: string,
+    take?: ShowcaseScene['audioSource']['take'],
+  ): Promise<ShowcaseProject> {
+    const sceneId = scene.id;
+    const sceneDir = path.join(store.namesOf(id).scenesDir, scene.id, 'artifacts');
 
     const probed = await probeResult(normalized);
 
     if (!probed.audio || probed.durationMs <= 0) {
-      await fs.rm(normalized, { force: true });
-
       throw new ShowcaseError('bad_audio', 'В загруженном файле нет звуковой дорожки.', 400);
     }
 
     const sceneLimits = limits();
 
     if (probed.durationMs > sceneLimits.maxSceneSeconds * 1000) {
-      await fs.rm(normalized, { force: true });
-
       throw new ShowcaseError(
         'audio_too_long',
         `Звук сцены длиннее предела ${sceneLimits.maxSceneSeconds} с.`,
@@ -425,7 +444,12 @@ export function createSceneOps(deps: SceneOpsDeps) {
         targetDir: sceneDir,
       })
       : null;
-    const audioSource = { kind: 'recorded' as const, voiceRef: null, artifactId: artifact.id };
+    const audioSource = {
+      kind: 'recorded' as const,
+      voiceRef: null,
+      artifactId: artifact.id,
+      take: take ?? null,
+    };
     const saved = await store.updateProject(id, expectedRevision, (current) => ({
       ...current,
       scenes: replaceScene(current, {

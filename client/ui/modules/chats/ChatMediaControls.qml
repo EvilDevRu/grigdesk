@@ -91,6 +91,15 @@ RowLayout {
         onClicked: bar.session.expand()
     }
     DeskButton {
+        objectName: "chatMediaStudio"
+        visible: bar.session.canImport
+        enabled: bar.session.available
+        symbol: "sound"
+        text: bar.compact ? "" : bar.labels.soundToStudio
+        description: bar.labels.soundToStudio
+        onClicked: bar.session.toStudio(bar.session.chatId, bar.session.current, bar.session.currentTitle)
+    }
+    DeskButton {
         objectName: "chatMediaSave"
         visible: !bar.inCard && !!bar.session.current
         enabled: bar.session.available

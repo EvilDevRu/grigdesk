@@ -302,6 +302,8 @@
       "catalog",
       "install",
       "extension",
+      "3D",
+      "Studio3D",
       "Qt",
       "Git",
       "version",
@@ -366,6 +368,26 @@
       "slot",
       "start",
       "remove"
+    ]
+  },
+  {
+    "file": "sound.md",
+    "id": "sound",
+    "title": "Sound in GrigDesk Qt",
+    "section": "Tools",
+    "keywords": [
+      "sound",
+      "voice",
+      "speech",
+      "QwenCloud Token Plan",
+      "subscription",
+      "Codex Sound",
+      "effects",
+      "music",
+      "takes",
+      "library",
+      "WAV",
+      "scene"
     ]
   },
   {

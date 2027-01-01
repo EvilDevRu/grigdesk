@@ -36,6 +36,9 @@ Operation {
             && item.ref.kind === project?.ref?.kind)?.label || project?.ref?.id || labels.filmNoTarget
     readonly property string voiceName: voices.find(item => item.id === project?.voiceRef)?.name
         || project?.voiceRef || labels.filmServerVoice
+    readonly property var take: scene?.audioSource?.take
+    readonly property string sceneVoice: scene?.audioSource?.kind !== "recorded" ? voiceName
+        : take?.engine === "chat" ? labels.soundFromChat : take?.voice || labels.filmRecordedVoice
     readonly property bool previous: !!finalFile && (!finalFile.current || watching || resume
         || ["build", "result"].includes(pending?.kind))
     readonly property var activeStates: ["queued", "running", "cancelling"]
@@ -65,6 +68,8 @@ Operation {
     property bool reading: false
     property bool readingVoices: false
     property bool resume: false
+    property bool soundAvailable: false
+    signal narrate(var movie, var scene)
     signal configure(var task, var existing, var draft)
 
     running: busy
@@ -196,6 +201,18 @@ Operation {
         }
     }
 
+    // Снимок взят из подтверждённого диалога, а не из последней открытой
+    // карточки. Сервер сверит редакцию до обработки и перед публикацией.
+    function attach(movie, sceneId, takeId) {
+        if (!writable || failed || !soundAvailable) {
+            return
+        }
+        selectProject(movie)
+        selected = sceneId
+        send({kind: "attach", id: movie.id, revision: movie.revision, sceneId, takeId})
+        reveal()
+    }
+
     function build() {
         if (canBuild) {
             send({kind: "build", id: project.id, revision: project.revision})
@@ -265,7 +282,8 @@ Operation {
         }
         if (sent.kind !== "open" && sent.kind !== "result") {
             failed = null
-            notice = sent.kind === "prepare" ? labels.filmScriptReady : labels.filmSaved
+            notice = sent.kind === "prepare" ? labels.filmScriptReady
+                : sent.kind === "attach" ? labels.soundAttached : labels.filmSaved
         }
         if (sent.kind === "result") {
             report()

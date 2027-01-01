@@ -78,6 +78,7 @@ type Model struct {
 	Hidden         bool     `json:"hidden,omitempty"`
 	Extra          bool     `json:"extra,omitempty"`
 	UntrustedText  bool     `json:"untrustedText,omitempty"`
+	SoundDraft     bool     `json:"soundDraft,omitempty"`
 }
 
 // Installation содержит только разрешённые действия и выбранную копию.
@@ -106,6 +107,7 @@ type Provider struct {
 	Capabilities struct {
 		ChatAutoCompact bool
 		UntrustedText   bool
+		SoundDraft      bool
 	}
 	ID                                        string
 	Type                                      any
@@ -179,6 +181,7 @@ func AvailableModels(providers []Provider) []Model {
 				(p.InTurn.Confirmation == "forwarded" || p.InTurn.Confirmation == "consumed")
 			model.InTurnImages = model.InTurnText && p.InTurn.Images
 			model.UntrustedText = p.Capabilities.UntrustedText
+			model.SoundDraft = p.Capabilities.SoundDraft
 			model.Provider = p.ID
 			model.ProviderName = name
 			model.ProviderColor = color

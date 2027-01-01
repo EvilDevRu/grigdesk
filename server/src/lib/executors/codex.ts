@@ -3548,6 +3548,7 @@ export default {
         supervised_db: Object.freeze(['list', 'schema']) }) }) : undefined;
   },
   id: 'codex',
+  soundDraft: true,
   acceptsSystemInstructions: true,
   accessProfiles: codexAccess,
   chatSpeed: {

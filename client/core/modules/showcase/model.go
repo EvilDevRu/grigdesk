@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf16"
+
+	"grigdesk.local/tools/client/core/internal/audio"
 )
 
 const base = "/api/showcase"
@@ -17,12 +19,13 @@ var (
 	profileID = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,40}$")
 	sandboxID = regexp.MustCompile("^[1-9][0-9]{0,18}$")
 	taskID    = regexp.MustCompile("^[0-9]{1,12}$")
-	mediaID   = regexp.MustCompile("^(frame|final|subtitles)-[a-f0-9]{12}$")
+	mediaID   = regexp.MustCompile("^(frame|final|subtitles|audio)-[a-f0-9]{12}$")
 	voiceID   = regexp.MustCompile("^[^:[:space:][:cntrl:]]+:[^:[:space:][:cntrl:]]+$")
 )
 
 type Query struct {
 	Kind, ID, RunID, ArtifactID string
+	SceneID, TakeID             string
 	Revision                    int64
 	Form                        *Form
 	Edit                        *Edit
@@ -149,11 +152,17 @@ type Scene struct {
 	Actions   []Action  `json:"actions"`
 	Stale     bool      `json:"stale"`
 	Frame     *Artifact `json:"frame"`
+	Audio     *Artifact `json:"audio"`
 	Timing    *struct {
 		Total int `json:"totalMs"`
 	} `json:"timing"`
 	AudioSource struct {
 		Kind string `json:"kind"`
+		Take *struct {
+			Engine string `json:"engine"`
+			Voice  string `json:"voice"`
+			Peaks  []int  `json:"peaks"`
+		} `json:"take,omitempty"`
 	} `json:"audioSource"`
 	Checks []struct {
 		Status string `json:"status"`
@@ -241,6 +250,8 @@ func (q Query) valid() bool {
 	case "save", "prepare":
 		return q.Form != nil && q.Form.valid() && (owned || q.ID == "" && q.Revision == 0) &&
 			(q.Kind != "prepare" || q.Form.Target != nil)
+	case "attach":
+		return owned && audio.ValidTake(q.TakeID) && sceneID.MatchString(q.SceneID)
 	case "scene":
 		return owned && q.Edit != nil && sceneID.MatchString(q.Edit.ID) &&
 			strings.TrimSpace(q.Edit.Title) != "" && strings.TrimSpace(q.Edit.Narration) != ""

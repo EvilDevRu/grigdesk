@@ -386,6 +386,10 @@ export interface ExecutorAdapter {
   defaultPermissionMode?: string;
   permissionModeSelectionPolicy?: 'preserve-explicit';
   permissionModesRequiringExplicitSelection?: readonly string[];
+  // Поддержка адресного черновика для звукового плагина в чате. Это не
+  // подтверждение установки плагина или наличия квоты конкретного аккаунта.
+  soundDraft?: boolean;
+  mediaAccess?: (config: unknown) => MediaAccess | undefined;
   workToolPolicy?: (mode: string) =>
     import('../../../../shared/chat/chatPermissionModes.ts').WorkToolPolicy | undefined;
   runtimeProfileFingerprint?: (preparedRuntime: PreparedExecutorRuntime) => string;

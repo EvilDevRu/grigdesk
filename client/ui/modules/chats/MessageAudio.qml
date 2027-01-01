@@ -33,6 +33,15 @@ ColumnLayout {
             onRequested: audio.media.play(audio.path, audio.name, audio)
         }
         DeskButton {
+            objectName: audio.active ? "chatAudioStudio" : ""
+            visible: audio.active && audio.media.canImport
+            enabled: audio.media.available
+            symbol: "sound"
+            flatStyle: true
+            description: audio.media.labels.soundToStudio
+            onClicked: audio.media.toStudio(audio.media.chatId, audio.path, audio.name)
+        }
+        DeskButton {
             objectName: audio.active ? "chatAudioClose" : ""
             visible: audio.active
             symbol: "close"

@@ -8,7 +8,7 @@
 npm-зависимости остаются внешними, предупреждение esbuild останавливает сборку.
 
 Запись `factory-browser` перечисляет в `browserModes` поддерживаемые режимы
-`offline` и `visibility`. [Движок этапа](../pipeline/browser-transport.md)
+`offline`, `visibility`, `grid`, `hover`, `enter` и `upload-csv`. [Движок этапа](../pipeline/browser-transport.md)
 получает только известные режимы выбранного помощника. Для старого каталога
 без этого поля список пуст.
 

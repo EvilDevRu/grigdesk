@@ -4,6 +4,8 @@ import { readFile, writeFile, copyFile, chmod, mkdir, symlink } from 'node:fs/pr
 import path from 'node:path';
 import test from 'node:test';
 
+import { createPackageEngines } from '../../server/src/lib/showcase/voice/packageEngine.ts';
+import { createSoundService } from '../../server/src/lib/sound/service.ts';
 import { goCandidate } from '../helpers/goCandidate.mts';
 import { startHttpFixture } from '../tracker/helpers/httpFixture.mts';
 import { childEnv, runProcess, syntheticHome } from '../tracker/helpers/processFixture.mts';
@@ -176,6 +178,66 @@ for (const service of ['model-studio', 'qwencloud-token']) {
     }
   });
 }
+
+test('VOICE-GO-SOUND: студия получает каталог подписки и один нормализованный WAV', async t => {
+  const { home } = await syntheticHome();
+  const audio = await startHttpFixture(t, (_request, response) => {
+    response.end(Buffer.concat([sampleWav(true), Buffer.alloc(48000 - 8)]));
+  });
+  const server = await startHttpFixture(t, (_request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ output: { audio: { url: audio.baseUrl + '/take.wav' } } }));
+  });
+  const engines = createPackageEngines({
+    voiceBin: executable,
+    voiceDir: path.join(home, 'voice'),
+    env: childEnv(home, {
+      PATH: '',
+      GRIGDESK_VOICE_QWEN_BASE_URL: server.baseUrl,
+    }),
+    cloudEnv: (service): Record<string, string> => service === 'qwencloud-token'
+      ? { TOKEN_PLAN_API_KEY: 'sk-sp-fixture' }
+      : {},
+  });
+  const studio = createSoundService({
+    directory: path.join(home, 'studio'),
+    preferred: () => 'qwen-token',
+    engines,
+  });
+  const catalog = await studio.catalog();
+  const profile = catalog.profiles.find(item => item.id === catalog.preferred);
+  const speaker = profile?.voices.find(item => item.id === 'longanhuan_v3.6');
+
+  assert.ok(profile?.ready && profile.instruction);
+  assert.ok(speaker && speaker.languages.includes('ru'));
+  assert.equal(server.requests.length, 0);
+
+  const id = '1'.repeat(32);
+  const input = {
+    text: 'Прив+ет, студия.',
+    engine: profile.id,
+    voice: speaker.id,
+    language: 'ru',
+    pace: 'slow',
+    instruction: 'Спокойно.',
+  };
+  const page = await studio.create(id, input, false);
+
+  assert.deepEqual(await studio.create(id, input, false), page);
+  assert.equal(page.takes[0]?.durationMs, 1000);
+  assert.equal(page.takes[0]?.peaks.length, 160);
+  assert.equal(server.requests.length, 1);
+  assert.equal(audio.requests.length, 1);
+
+  const wire = server.requests[0]!;
+  const body = JSON.parse(wire.body.toString());
+
+  assert.equal(wire.url, '/api/v1/services/audio/tts/SpeechSynthesizer');
+  assert.equal(body.input.text, 'Приве́т, студия.');
+  assert.equal(body.input.rate, 0.85);
+  assert.deepEqual(body.input.language_hints, ['ru']);
+  assert.match(body.input.instruction, /Спокойно\./u);
+});
 
 test('VOICE-GO-SILERO: передаёт ударения и темп, отклоняет неподдерживаемый текст до Python', async (t) => {
   const { home } = await syntheticHome();

@@ -78,6 +78,17 @@ screens and stack on narrow screens. Once scenes exist, settings move to the rig
 or below the scenes in a narrow workspace. Expand How the line sounds and Speech
 and actions for additional scene fields; collapsing them preserves your input.
 
+## Narrate a selected scene
+
+In the editor, select a scene and click **Sound**. Its script opens in the [studio](sound.md).
+Listen to the takes, select one and click **Insert into scene**. Check the video,
+scene and script. Confirm the replacement if the scene already has a recording.
+Use **Change take** to reopen the studio. The script and subtitles stay unchanged.
+Select ▶ in the scene inspector to play the recording. Select a point on the waveform
+to start there. For recordings without a waveform, use the slider once the file loads.
+The next build reuses the saved copy
+even if you delete the take from the studio.
+
 ## Result
 
 The card stores the video, scenes and subtitles. The previous file remains available

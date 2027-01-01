@@ -786,6 +786,13 @@ GRIGDESK_QT_PROJECTS_BINARY="$OUT/linux/qt_projects_test" \
 передать путь к готовому бинарнику. После записи сверяются файлы временного профиля,
 включая переменную, уровень усилий, скорость и резервного исполнителя.
 
+## Звук в Qt
+
+[Проверки студии](../media/sound-studio.md#проверка) включают `tests/server/sound.test.js`,
+`qt_chat_test soundDraft`, `tests/qt/chat-server.test.mjs` и `tests/server/showcase-qt.test.mts`.
+Временные серверы запускаются [общей командой для Qt](unified-client-checks.md).
+Для сквозной проверки нужен FFmpeg. Облачный сервис и оплаченные запросы не требуются.
+
 ## Видео в Qt
 
 После сборки [клиента Qt](../overview/qt-client.md#linux) с `BUILD_TESTING=ON`

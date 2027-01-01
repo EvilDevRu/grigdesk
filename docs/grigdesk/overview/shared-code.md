@@ -149,8 +149,14 @@ TypeScript должны согласовываться с API. Их совмес
 Для [презентаций](qt-client.md#презентации) `Stream` проверяет длину из карточки,
 для [аудио и видео в чате](qt-chat.md#аудио-и-видео) `DownloadMedia` сверяет заголовок и размер.
 Типы хранятся в `shared/chat/audioFormats.json` и `shared/chat/videoFormats.json`.
-Чат и встречи используют общий плеер `components/MediaSurface.qml`,
-`components/MediaSlider.qml` для ползунка и `Format.mediaTime` для времени записи.
+Чат, встречи, студия и редактор сцен используют `components/MediaSurface.qml` для воспроизведения.
+Для строки аудиофайла в карточке и на панели чата, в дубле или сцене используйте `components/AudioPlayer.qml`.
+Передайте `session` (`ChatMedia` или `AudioPreview`), `trackId` и `labels`.
+Сигнал `requested` передаёт −1 для старта или паузы и смещение в секундах при выборе точки
+на `SoundWave`. Для волны нужны `peaks` и `durationMs`. Без огибающей `MediaSlider`
+перематывает открытый файл с сохранением паузы. Метаданные и статус помещаются в `details`.
+При `stacked` подписи находятся над дорожкой, а время `clock` размещает вызывающий компонент.
+Время записи форматируют `Format.mediaTime` и `Format.audioTime`.
 Просмотр наборов изображений без модального слоя даёт `components/ImageGallery.qml`:
 список кадров задаёт владелец, [черновик чата](../chat/qt-draft-images.md) открывает
 панель над полем ввода. Из шапки, меню и компактной строки открывается

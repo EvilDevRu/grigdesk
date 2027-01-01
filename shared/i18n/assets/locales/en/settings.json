@@ -1023,6 +1023,12 @@
       },
       "navigation": "Docker"
     },
+    "sound": {
+      "name": "Sound",
+      "description": "Narrate text, compare takes and save chat audio for use in presentations.",
+      "fields": {},
+      "navigation": "Sound"
+    },
     "showcase": {
       "name": "Presentations",
       "description": "Create a video in scenes: script, narration, browser recording and MP4 with subtitles. Addresses, screens and login come from the profile.",

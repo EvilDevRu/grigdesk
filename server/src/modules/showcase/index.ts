@@ -40,6 +40,8 @@ import { mediaTypeOf } from '../../lib/showcase/artifacts.ts';
 import { PROFILE_RE } from '../../lib/profiles.ts';
 import { toPublicJob } from '../../lib/showcase/jobs.ts';
 import type { ShowcaseService } from '../../lib/showcase/service.ts';
+import type { SoundService } from '../../lib/sound/service.ts';
+import { SoundError } from '../../lib/sound/errors.ts';
 import type { SceneSyncCueInput } from '../../lib/showcase/sceneOps.ts';
 import type { PronunciationOverrideInput } from '../../lib/showcase/voice/preparation.ts';
 
@@ -55,6 +57,7 @@ declare module 'fastify' {
 
 interface ShowcaseModuleOptions {
   service: ShowcaseService;
+  sound?: Pick<SoundService, 'audio'>;
 }
 
 interface ProjectRoute {
@@ -391,7 +394,7 @@ function readStorySource(value: unknown): ShowcaseStorySource | null | undefined
   }
 }
 
-export default fp<ShowcaseModuleOptions>(async function showcaseModule(fastify, { service }) {
+export default fp<ShowcaseModuleOptions>(async function showcaseModule(fastify, { service, sound }) {
   fastify.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/showcase')) {
       return;
@@ -662,18 +665,23 @@ export default fp<ShowcaseModuleOptions>(async function showcaseModule(fastify, 
    * отвергается явно: multipart рвёт его на лимите молча.
    */
   fastify.post<SceneRoute>('/api/showcase/:id/scenes/:sceneId/audio', async (request, reply) => {
+    const upload = request.isMultipart?.();
+    const data = upload ? await request.file() : null;
+    const takeId = request.body?.takeId;
 
-    const data = await request.file();
+    if (!upload && (!sound || !fastify.pluginEnabled('sound'))) {
+      return reply.code(403).send({ error: 'plugin_disabled' });
+    }
 
-    if (!data) {
+    if (!data && (upload || typeof takeId !== 'string')) {
       return reply.code(400).send({ error: 'no_file' });
     }
 
-    const revisionField = data.fields?.expectedRevision;
+    const revisionField = data?.fields?.expectedRevision;
     const revisionValue = Array.isArray(revisionField) ? revisionField[0] : revisionField;
-    const expectedRevision = Number(
-      revisionValue && 'value' in revisionValue ? revisionValue.value : NaN,
-    );
+    const expectedRevision = upload
+      ? Number(revisionValue && 'value' in revisionValue ? revisionValue.value : NaN)
+      : Number(request.body?.expectedRevision);
 
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
       return reply.code(400).send({ error: 'bad_revision' });
@@ -683,9 +691,19 @@ export default fp<ShowcaseModuleOptions>(async function showcaseModule(fastify, 
     const file = path.join(directory, 'audio.upload');
 
     try {
-      await pipeline(data.file, createWriteStream(file));
+      // Дубль копируется на сервере. Через соединение с телефоном идёт только
+      // идентификатор, а нормализация и проверка речи общие с ручной загрузкой.
+      const take = !upload && sound && typeof takeId === 'string'
+        ? await sound.audio(takeId, true)
+        : null;
 
-      if (data.file.truncated) {
+      if (take) {
+        await pipeline(take.stream, createWriteStream(file));
+      } else if (data) {
+        await pipeline(data.file, createWriteStream(file));
+      }
+
+      if (data?.file.truncated) {
         return reply.code(413).send({ error: 'file_too_large' });
       }
 
@@ -694,8 +712,13 @@ export default fp<ShowcaseModuleOptions>(async function showcaseModule(fastify, 
         expectedRevision,
         request.params.sceneId,
         file,
+        take?.preview,
       );
     } catch (error) {
+      if (error instanceof SoundError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+
       return sendError(reply, error);
     } finally {
       await rm(directory, { recursive: true, force: true });

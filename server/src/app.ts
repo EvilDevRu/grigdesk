@@ -127,6 +127,9 @@ import { createDockerService } from './lib/docker/service.ts';
 import { createSandboxActivityGuard } from './lib/sandboxes/activityGuard.ts';
 import { createSandboxService } from './lib/sandboxes/service.ts';
 import { createShowcaseService } from './lib/showcase/service.ts';
+import { createPackageEngines } from './lib/showcase/voice/packageEngine.ts';
+import { voiceConnection } from './lib/sound/connection.ts';
+import { createSoundService } from './lib/sound/service.ts';
 import { resolveInboxTriageTarget } from './lib/inbox/triage.ts';
 
 import apiVersionPlugin from './plugins/apiVersion.ts';
@@ -180,6 +183,7 @@ import dbModule from './modules/db/index.ts';
 import dockerModule from './modules/docker/index.ts';
 import sandboxesModule from './modules/sandboxes/index.ts';
 import showcaseModule from './modules/showcase/index.ts';
+import soundModule from './modules/sound/index.ts';
 import { DocumentReader } from './lib/documents/reader.ts';
 
 // npm start и существующий systemd-юнит тоже дают агентам CLI текущей установки.
@@ -904,10 +908,24 @@ async function build(desktopParent: DesktopParent | null) {
   });
   telegramConnection.attachPoller(telegramPoller);
 
+  // Оба инструмента используют один пакет и одинаковый выбор ключей. Библиотека
+  // и доступ к ней независимы от включения и состояния конвейера презентаций.
+  const voiceDataDir = process.env.GRIGDESK_VOICE_DIR || path.join(os.homedir(), '.grigdesk', 'voice');
+  const voiceBin = config.showcaseVoiceBin;
+  const voice = voiceConnection(config);
+  const soundService = createSoundService({
+    directory: path.join(config.dataStateDir, 'sound'),
+    engines: createPackageEngines({
+      voiceBin,
+      voiceDir: voiceDataDir,
+      cloudEnv: voice.cloudEnv,
+    }),
+    preferred: voice.preferred,
+  });
+
   // Презентации: раздел держит свои ролики и журнал заданий, а цель показа берёт
   // из реестра стендов и объявления профиля. Служба живёт весь срок сервера —
   // запись браузера переживает перезапуск, и журнал заданий надо сверять на старте.
-  const voiceDataDir = process.env.GRIGDESK_VOICE_DIR || path.join(os.homedir(), '.grigdesk', 'voice');
   const showcaseService = createShowcaseService({
     showcaseDir: config.showcaseDir,
     authDir: config.showcaseAuthDir,
@@ -915,13 +933,9 @@ async function build(desktopParent: DesktopParent | null) {
     stateDir: config.stateDir,
     browserPath: config.showcaseBrowser || null,
     browserDir: config.showcaseBrowserDir,
-    voiceBin: config.showcaseVoiceBin || null,
+    voiceBin,
     voiceDataDir,
-    voiceCloudEnv: () => ({
-      DASHSCOPE_API_KEY: process.env.DASHSCOPE_API_KEY ?? '',
-      TOKEN_PLAN_API_KEY: process.env.TOKEN_PLAN_API_KEY ?? '',
-      GRIGDESK_VOICE_QWEN_API_KEY: process.env.GRIGDESK_VOICE_QWEN_API_KEY ?? '',
-    }),
+    voiceCloudEnv: voice.cloudEnv,
     listProjects: () => listProjects(config, prefs),
     sandboxOverview: () => sandboxService.overview(),
     sandboxActivityGuard,
@@ -1253,6 +1267,9 @@ async function build(desktopParent: DesktopParent | null) {
       if (id === 'docker' && !enabled) {
         await dockerService.disable();
       }
+      if (id === 'sound' && !enabled) {
+        soundService.cancel();
+      }
       if (id === 'showcase') {
         // Выключение не оставляет работающий конвейер: приём новых шагов
         // прекращается, а идущие задания снимаются. Данные роликов остаются.
@@ -1401,9 +1418,14 @@ async function build(desktopParent: DesktopParent | null) {
   await fastify.register(dbModule, { service: dbService, installs: dbEngineInstalls });
   await fastify.register(dockerModule, { service: dockerService });
   await fastify.register(sandboxesModule, { service: sandboxService });
-  await fastify.register(showcaseModule, { service: showcaseService });
+  await fastify.register(soundModule, { service: soundService });
+  await fastify.register(showcaseModule, {
+    service: showcaseService,
+    sound: soundService,
+  });
   await fastify.register(browserModule, browser);
   await fastify.register(chatModule, {
+    connectAudio: soundService.connectChat,
     help,
     tracker,
     browser,

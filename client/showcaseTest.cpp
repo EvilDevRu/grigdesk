@@ -145,7 +145,119 @@ class ShowcaseTest final : public WindowTest {
         snapshot("film-server-script");
     }
 
+    /**
+     * На обеих страницах проверяем загруженный файл до очистки кеша
+     * проигрывателя, чтобы ссылка на пустую временную копию не прошла тест.
+     */
+    void checkWave(const QUrl &url) {
+        QFile local(url.toLocalFile());
+        QVERIFY(local.open(QIODevice::ReadOnly));
+        QVERIFY(local.size() > 44);
+        QCOMPARE(local.read(4), "RIFF");
+        QVERIFY(local.seek(8));
+        QCOMPARE(local.read(4), "WAVE");
+    }
+
+    /**
+     * Переход на соседнюю волну обязан подменить файл и выбрать новый
+     * дубль. В библиотеку попадёт только второй, более короткий вариант.
+     */
+    void compareTakes(TestPlayer &player) {
+        click("sound-play-1");
+        QTRY_VERIFY(player.url.isLocalFile());
+        checkWave(player.url);
+        const auto first = QFile(player.url.toLocalFile()).size();
+        player.url = QUrl();
+        click("sound-play-0");
+        QTRY_VERIFY(player.url.isLocalFile());
+        checkWave(player.url);
+        QVERIFY(QFile(player.url.toLocalFile()).size() < first);
+        player.url = QUrl();
+        click("sound-save");
+        QTRY_VERIFY(item("sound-save")->property("selected").toBool());
+        click("sound-tab-library");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+        item("sound-filter")->setProperty("text", "Посторонняя запись");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 0);
+        item("sound-filter")->setProperty("text", "an HUAN");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+        click("sound-filter-clear");
+        click("sound-delete");
+        click("confirm-cancel");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+    }
+
 private slots:
+    /**
+     * Проверяем обе стороны перехода между инструментами. Синтетический WAV
+     * слушаем до и после прикрепления, без системного плеера и платных вызовов.
+     */
+    void soundService() {
+        const int port = qEnvironmentVariableIntValue("GRIGDESK_QT_SHOWCASE_TEST_PORT");
+        if (!port || !ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный сервер showcase-qt");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        TestPlayer player;
+        QQmlApplicationEngine engine;
+        loadClient(engine, port, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        window->setProperty("multimedia", false);
+        click("rail-tools");
+        click("entry-sound");
+        QTRY_VERIFY(item("sound-service"));
+        QTRY_COMPARE(item("sound-service")->property("value").toString(), "qwen-token");
+        QTRY_VERIFY(item("sound-text") && item("sound-instruction"));
+        QVERIFY(!item("sound-create")->isEnabled());
+        const QString phrase = "Выберите доставку. Под ценой появится сумма скидки.";
+        item("sound-text")->setProperty("text", phrase);
+        item("sound-text")->setProperty("cursorPosition", 3);
+        click("sound-stress");
+        QTRY_COMPARE(item("sound-text")->property("text").toString(), QString(phrase).insert(3, "+"));
+        click("sound-stress");
+        QTRY_COMPARE(item("sound-text")->property("text").toString(), phrase);
+        item("sound-instruction")->setProperty("text", "Спокойно, с паузой после первого предложения.");
+        click("sound-create");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+        choose("sound-pace", Qt::Key_Down);
+        QTRY_COMPARE(item("sound-pace")->property("value").toString(), "fast");
+        click("sound-create");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 2);
+        snapshot("sound-studio", "sound-page");
+        compareTakes(player);
+        QVERIFY(!QTest::currentTestFailed());
+        snapshot("sound-library", "sound-page");
+        window->resize(360, 720);
+        QTRY_VERIFY(item("sound-tab-choice")->isVisible());
+        snapshot("sound-compact", "sound-page");
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("sound-tab-speech") && item("sound-tab-speech")->isVisible());
+        click("sound-insert");
+        QTRY_VERIFY(item("sound-scene-confirm") && item("sound-scene-confirm")->isEnabled());
+        snapshot("sound-scene", "sound-scene-sheet");
+        click("sound-scene-confirm");
+        QTRY_VERIFY(item("film-listen") && item("film-listen")->isVisible());
+        QTRY_VERIFY(item("film-wave") && item("film-wave")->isVisible());
+        QTRY_COMPARE(item("film-scene-voice")->property("text").toString(), "Long An Huan");
+        click("film-listen");
+        QTRY_VERIFY(player.url.isLocalFile());
+        checkWave(player.url);
+        snapshot("sound-recorded");
+        click("film-sound");
+        QTRY_VERIFY(item("sound-detach") && item("sound-detach")->isVisible());
+        QTRY_VERIFY(item("sound-text") && !item("sound-text")->property("text").toString().isEmpty());
+        QVERIFY(item("sound-text")->property("text").toString() != phrase);
+        click("sound-detach");
+        QTRY_COMPARE(item("sound-text")->property("text").toString(), phrase);
+        window->resize(360, 720);
+        QTRY_VERIFY(item("sound-tab-choice")->isVisible());
+        snapshot("sound-compact-voice", "sound-page");
+        QTRY_VERIFY(itemBounds("sound-text").top() >= itemBounds("sound-list").top());
+    }
+
     /**
      * Автор меняет реплику, может отменить сборку и вернуться из другого
      * раздела. Результат демонстрации нельзя отправить в системный плеер.

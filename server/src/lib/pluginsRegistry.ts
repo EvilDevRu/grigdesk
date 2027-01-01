@@ -401,6 +401,22 @@ export const SYSTEM: PluginManifest[] = [
     ],
   },
   {
+    id: 'sound',
+    system: true,
+    defaultEnabled: true,
+    name: 'Звук',
+    version: '0.1.0',
+    description: 'Озвучка текста, сравнение дублей и библиотека звуков из чата для презентаций.',
+    category: 'knowledge',
+    nav: {
+      path: '/sound',
+      label: 'Звук',
+      group: 'tools',
+      order: 45,
+    },
+    settings: [],
+  },
+  {
     id: 'showcase',
     system: true,
     defaultEnabled: true,

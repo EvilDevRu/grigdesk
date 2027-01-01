@@ -66,6 +66,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Editor in GrigDesk Qt, creating and removing worktrees, shortcuts, Git and chat](qt-editor.md)
 - [Docker](docker.md)
 - [Sandboxes and test environments](sandboxes.md)
+- [Sound in GrigDesk Qt](sound.md) — speech takes, Codex Sound and the library
 - [Presentations and videos: editor, timeline, voices, scene reshooting and verification](showcase.md)
 - [Opening a site on the server, sharing a tab in Qt and troubleshooting](browser.md)
 - [GrigDesk settings](settings.md)

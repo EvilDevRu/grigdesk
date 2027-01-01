@@ -21,6 +21,7 @@ import "modules/docker"
 import "modules/projects"
 import "modules/video"
 import "modules/showcase"
+import "modules/sound"
 
 ApplicationWindow {
     id: app
@@ -66,6 +67,7 @@ ApplicationWindow {
     readonly property var widths: profile.widths
     readonly property alias browserSession: browserState
     readonly property alias showcase: films
+    readonly property alias sound: audioStudio
     readonly property alias selected: chatArea.selected
     readonly property alias ready: chatArea.ready
     readonly property alias chatId: chatArea.chatId
@@ -86,7 +88,7 @@ ApplicationWindow {
     readonly property bool dialogOpen: guideOpen || !!exitDialog.phase
         || projectPrompt.visible || preferences.visible
         || worktreeDialog.visible || installDialog.visible
-        || chatArea.editorDialog.visible || filmSetup.visible || sectionMenu.visible
+        || chatArea.editorDialog.visible || filmSetup.visible || audioSheet.visible || sectionMenu.visible
         || mainBar.usagePanel.visible || mainBar.resourcePopup.visible || alerts.panel.visible
         || !!sectionHost.dialog || !!dockHost.dialog || !!editor?.dialogOpen
         || !!mainBar.machineMenu?.visible
@@ -307,9 +309,36 @@ ApplicationWindow {
     }
     ShowcaseSession {
         id: films
+        soundAvailable: audioStudio.available && !audioStudio.busy
+        onNarrate: (movie, scene) => audioStudio.openScene(movie, scene)
         registry: jobs
         nav: navigator
         onConfigure: (task, existing, draft) => filmSetup.show(task, existing, draft)
+    }
+    SoundSession {
+        id: audioStudio
+        nav: navigator
+        events: bus
+        registry: jobs
+        canDraft: chatArea.canStartChat
+        canInsert: films.writable && !films.failed
+        onInsert: (take, origin) => audioSheet.show(take, origin)
+        onReturnToScene: {
+            if (films.available) {
+                films.reveal()
+            } else {
+                sceneTarget = null
+            }
+        }
+        onShowChats: {
+            app.swiped = false
+            app.collapsed = false
+            navigator.home()
+        }
+    }
+    SceneAudioSheet {
+        id: audioSheet
+        studio: films
     }
     FilmSetup {
         id: filmSetup
@@ -321,6 +350,8 @@ ApplicationWindow {
         function onConnectionChanged() {
             worktreeDialog.close()
             filmSetup.clear()
+            audioSheet.close()
+            audioStudio.clear()
             films.clear()
             routesSession.clear()
         }
@@ -414,6 +445,8 @@ ApplicationWindow {
     }
     State.AppEvents {
         id: bus
+        soundEnabled: audioStudio.available && !audioStudio.busy
+        onAudioToStudio: (chatId, file, title) => audioStudio.fromChat(chatId, file, title)
         onConnectionChanged: {
             runWriter.runnerRetries = []
             database.clear()
@@ -800,7 +833,8 @@ ApplicationWindow {
             event.accepted = false
             if (dialogOpen) {
                 const front = [
-                    worktreeDialog, projectPrompt, preferences, chatArea.editorDialog, filmSetup, sectionMenu,
+                    worktreeDialog, projectPrompt, preferences, chatArea.editorDialog, filmSetup,
+                    audioSheet, sectionMenu,
                     mainBar.usagePanel, mainBar.resourcePopup, alerts.panel, dockHost.dialog,
                     sectionHost.dialog, mainBar.machineMenu
                 ].find(p => p?.visible)

@@ -71,7 +71,7 @@ QtObject {
         const id = card.id
         const local = (card.system || !desk.localMode) && typeof labels[id] === "string"
         const icon = core.some(item => item.id === id) || Commands.tools.includes(id)
-            || ["inbox", "tools", "video", "telegram", "github", "showcase"].includes(id)
+            || ["inbox", "tools", "video", "telegram", "github", "sound", "showcase"].includes(id)
         return {
             id: id,
             group: card.group,

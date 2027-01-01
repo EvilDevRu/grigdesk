@@ -43,9 +43,10 @@ import type { DeliveryChannelDeps } from './deliveryChannels.ts';
 import { PROFILE_RE } from '../profiles.ts';
 import { createVoiceRegistry } from './voice/registry.ts';
 import { createStressDictionaryStore } from './voice/dictionary.ts';
-import { createPackageEngines } from './voice/packageEngine.ts';
+import { createPackageEngines, type PackageEngineOptions } from './voice/packageEngine.ts';
 import { createPackageInstaller } from './voice/packageInstall.ts';
 import type { SpeechCheckInput } from './voice/speechCheck.ts';
+import { voiceBinaryPath } from '../cliPath.ts';
 import { runtimeInstallationBin } from '../runtimePaths.ts';
 import os from 'node:os';
 import { createBrowserInstaller } from './browserInstall.ts';
@@ -100,7 +101,7 @@ export interface ShowcaseServiceOptions {
   // приходят из окружения сервера: пакет не читает его файловые хранилища.
   voiceBin?: string | null;
   voiceDataDir?: string | null;
-  voiceCloudEnv?: () => Record<string, string>;
+  voiceCloudEnv?: PackageEngineOptions['cloudEnv'];
   listProjects: () => Promise<string[]>;
   sandboxOverview?: () => Promise<Pick<SandboxOverview, 'sandboxes'>>;
   sandboxActivityGuard?: SandboxActivityGuard;
@@ -238,7 +239,7 @@ export function createShowcaseService(options: ShowcaseServiceOptions) {
   // первый готовый движок, как в самом пакете (Qwen → Piper → Silero). Ключи облака
   // передаются через env дочернего процесса; без ключа облако остаётся видимым
   // заблокированным с подсказкой пакета.
-  const voiceBin = options.voiceBin || path.join(runtimeInstallationBin(), 'voice');
+  const voiceBin = voiceBinaryPath(runtimeInstallationBin(), options.voiceBin);
   const voiceDataDir = options.voiceDataDir
     || process.env.GRIGDESK_VOICE_DIR
     || path.join(os.homedir(), '.grigdesk', 'voice');

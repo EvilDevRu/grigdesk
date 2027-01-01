@@ -7,6 +7,7 @@ import (
 
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/showcase"
+	"grigdesk.local/tools/client/core/modules/sound"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -14,8 +15,17 @@ import (
 // системная ссылка Android и ключи подключения не пересекают границу C ABI.
 func Film(id uint64, port int, project, artifact, kind string, fd int) string {
 	return download(id, port, fd, func(ctx context.Context, out io.Writer) string {
+		if kind == "wav" && project == "" {
+			return sound.Download(ctx, port, artifact, out)
+		}
 		return showcase.Download(ctx, port, project, artifact, kind, out)
 	})
+}
+
+// CanImportAudio отличает результат чата от вложений. Одна проверка используется
+// при показе действия плеера и при отправке запроса на копирование в студию.
+func CanImportAudio(id, name string) bool {
+	return chats.CanImportAudio(id, name)
 }
 
 func ChatMediaPath(source string) string {

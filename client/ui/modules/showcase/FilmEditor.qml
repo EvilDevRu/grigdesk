@@ -52,6 +52,16 @@ ColumnLayout {
             Layout.fillWidth: true
         }
         DeskButton {
+            objectName: "film-sound"
+            visible: movie.scripted && movie.studio.soundAvailable
+            symbol: "sound"
+            text: movie.compact ? "" : movie.studio.scene?.audioSource?.take
+                ? movie.labels.soundChangeTake : movie.labels.sound
+            description: movie.labels.soundNarrate
+            enabled: movie.studio.writable && !movie.studio.failed
+            onClicked: movie.studio.narrate(movie.studio.project, movie.studio.scene)
+        }
+        DeskButton {
             objectName: "film-edit"
             symbol: "edit"
             visible: movie.scripted

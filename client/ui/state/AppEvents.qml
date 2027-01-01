@@ -3,6 +3,8 @@ import QtQuick
 QtObject {
     signal projectEditor(string project, string repo, string root, bool changes)
     signal projectChats(string project)
+    property bool soundEnabled: false
+    signal audioToStudio(string chatId, string file, string title)
     signal compose(var source)
     signal editorDraft(var source)
     signal editorChanges(var source)

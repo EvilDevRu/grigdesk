@@ -31,10 +31,11 @@ ColumnLayout {
             color: Skin.colors.soft
         }
         Caption {
+            objectName: "film-scene-voice"
             visible: !strip.compact && strip.count > 0
             Layout.maximumWidth: Skin.sizes.agentWidth
             color: Skin.colors.muted
-            text: strip.studio.voiceName
+            text: strip.studio.sceneVoice
             font.pixelSize: Skin.text.caption
         }
         DeskButton {

@@ -5691,6 +5691,114 @@ NODE
     }
 
     /**
+     * Студия выбирает исполнителя с поддержкой аудиозапроса, даже если
+     * у другого выше приоритет. Запрос остаётся в локальном поле редактора.
+     */
+    void soundDraft() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        QList<QJsonObject> created;
+        ConnectionFixture fixture;
+        serveNewChats(fixture, created);
+        fixture.respond("/api/plugins", R"({"plugins":[{"id":"sound","enabled":true,
+            "system":true,"nav":{"path":"/sound","group":"tools","order":45}}]})");
+        fixture.respond("/api/providers", R"({"providers":[
+            {"id":"custom","available":true,"models":[{"id":"Model"}]},
+            {"id":"codex","available":true,"capabilities":{"soundDraft":true},
+             "models":[{"id":"gpt-test","name":"GPT Test"}]}]})");
+        fixture.respond("/api/sound", R"({"takes":[]})");
+        fixture.respond("/api/sound/voices", R"({"profiles":[],"preferred":"qwen-token"})");
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1380);
+        QVERIFY(window);
+        QTRY_VERIFY(item("input"));
+        item("input")->setProperty("text", "Продолжить текущий разговор");
+        click("rail-tools");
+        click("entry-sound");
+        click("sound-tab-effect");
+        QTRY_VERIFY(item("sound-text"));
+        const QString request = "Тихий щелчок закрывающейся защёлки";
+        item("sound-text")->setProperty("text", request);
+        click("sound-tab-music");
+        QTRY_VERIFY(item("sound-text")->property("text").toString().isEmpty());
+        item("sound-text")->setProperty("text", "Спокойный оригинальный фон без вокала");
+        click("sound-tab-effect");
+        QTRY_COMPARE(item("sound-text")->property("text").toString(), request);
+        QTRY_VERIFY(item("sound-create")->isEnabled());
+        snapshot("sound-effect", "sound-page");
+        click("sound-create");
+        QTRY_COMPARE(created.size(), 1);
+        const auto chat = created.first();
+        QCOMPARE(chat["modelRef"].toObject()["provider"].toString(), "codex");
+        QCOMPARE(chat["modelRef"].toObject()["model"].toString(), "gpt-test");
+        QVERIFY(!QJsonDocument(chat).toJson().contains(request.toUtf8()));
+        QTRY_COMPARE(window->property("chatId").toString(), chat.value("id").toString());
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("input") && item("input")->property("text").toString().contains(request));
+        const auto draft = item("input")->property("text").toString();
+        QVERIFY(!draft.contains("вокала"));
+        QVERIFY(!draft.contains("текущий разговор"));
+        QVERIFY(!item("message-0"));
+        snapshot("sound-draft");
+    }
+
+    /**
+     * Переносим звук ответа через настоящий читатель чата и возвращаем готовый
+     * WAV через независимый плеер. Окно не отправляет файл до подтверждения.
+     */
+    void soundImport() {
+        const int port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_CHAT_PORT");
+        if (!port || !ConnectionFixture::isolated()) {
+            QSKIP("Нужна фикстура tests/qt/chat-server.test.mjs");
+        }
+
+        TestPlayer external;
+        QQmlApplicationEngine engine;
+        openServer(engine, port, 1250, true);
+        QVERIFY(window);
+        click("chatResultPlay-0-0");
+        QTRY_VERIFY(item("chatAudioStudio") && item("chatAudioStudio")->isVisible());
+        const auto first = item("chatMedia")->property("file").toUrl().toLocalFile();
+        QFile source(first);
+        QVERIFY(source.open(QFile::ReadOnly));
+        const auto bytes = source.readAll();
+        source.close();
+        click("chatAudioStudio");
+        QTRY_VERIFY(item("sound-import-confirm") && item("sound-import-confirm")->isVisible());
+        QTRY_VERIFY(item("sound-list"));
+        QCOMPARE(item("sound-list")->property("count").toInt(), 0);
+        snapshot("sound-import", "sound-import-sheet");
+        click("sound-import-confirm");
+        QTRY_COMPARE(item("sound-list")->property("count").toInt(), 1);
+        auto *page = item("sound-page");
+        QVERIFY(page);
+        auto *player = page->property("player").value<QObject *>();
+        QVERIFY(player);
+        click("sound-play-0");
+        QTRY_VERIFY(!player->property("file").toString().isEmpty());
+        if (window->property("multimedia").toBool()) {
+            QTRY_VERIFY(player->property("playing").toBool());
+            click("sound-play-0");
+            QTRY_VERIFY(!player->property("playing").toBool());
+            click("sound-wave-0");
+            QTRY_VERIFY(player->property("fraction").toDouble() >= 0.4);
+            QTRY_VERIFY(player->property("playing").toBool());
+        } else {
+            QTRY_VERIFY(external.url.isLocalFile() && external.url.toLocalFile() != first);
+        }
+        click("sound-download");
+        auto *dialog = page->property("dialog").value<QObject *>();
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        const auto name = dialog->property("selectedFile").toUrl().fileName();
+        QVERIFY(name.startsWith("grigdesk-") && name.endsWith(".wav"));
+        verifyMediaSave(dialog, name, bytes);
+    }
+
+    /**
      * Закрепление карточки занимает сессию одновременно с обновлением моделей.
      * Клик должен пережить оба ответа, без повторного создания и потери ошибки записи.
      */

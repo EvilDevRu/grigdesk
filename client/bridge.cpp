@@ -596,6 +596,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "videoFiles", "videoJob", "videoPlan", "videoSettings",
                              "videoFrame", "videoClip", "videoTarget", "videoWrite",
                              "filmList", "filmVoices", "filmEdit", "filmWatch",
+                             "soundList", "soundVoices", "soundWrite", "soundAudio",
+                             "soundDownload", "soundScenes", "sceneAudio",
                              "filmFrame", "filmFile",
                              "settingsRead", "settingsWrite", "settingsAction", "storageAction",
                              "providerInstall",

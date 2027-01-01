@@ -997,6 +997,8 @@ component Cell: Item {
             Layout.bottomMargin: Skin.space.sm
             maxVideoHeight: conversation.height * 0.34
             reader: conversation.desk.readers.chatMedia
+            soundEnabled: !!conversation.desk.events?.soundEnabled
+            onToStudio: (chat, file, title) => conversation.desk.events.audioToStudio(chat, file, title)
             port: conversation.visible && conversation.desk.connected ? conversation.desk.port : 0
             chatId: conversation.desk.chatId
             labels: conversation.labels
