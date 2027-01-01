@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -119,5 +120,69 @@ printf 'codex-cli 0.42.0\n'
 	data, err := os.ReadFile(log)
 	if err != nil || string(data) != "--version\n" {
 		t.Fatalf("argv пробы=%q, ошибка=%v", data, err)
+	}
+}
+
+// Профиль проверяет и резервных исполнителей. GLM обязан пройти ту же проверку
+// режима и поставки, что и у движка, без запуска модели и без передачи ключей.
+func TestProfileCheckHostGLM(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "engine")
+	helpers := filepath.Join(root, "server", "runtime", "helpers")
+	if err := os.MkdirAll(helpers, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	dsh := filepath.Join(root, "deepseek")
+	node := filepath.Join(root, "node")
+	helper := filepath.Join(helpers, "glm-runtime-info.mjs")
+	wrapper := filepath.Join(helpers, "glm-runner.mjs")
+	for path, body := range map[string]string{
+		dsh:     "#!/bin/sh\nexit 71\n",
+		wrapper: "запуск исполнителя запрещён",
+		helper:  "проба совместимости GLM",
+		node: `#!/bin/bash
+set -eu
+[[ $# == 4 && $1 == "${0%/*}/server/runtime/helpers/glm-runtime-info.mjs" ]]
+[[ $2 == --probe && $3 == --binary && $4 == "${0%/*}/deepseek" ]]
+[[ -z ${ZAI_API_KEY:-}${ZAI_CODING_API_KEY:-}${DEEPSEEK_API_KEY:-} ]]
+case "${GRIGDESK_GLM_API_MODE:-}" in
+    api|coding-plan) echo glm-ready ;;
+    *) echo '{"code":"glm_factory_mode_unsupported","message":"hidden-output"}' >&2; exit 1 ;;
+esac
+`,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("FACTORY_HOME", home)
+	t.Setenv("FACTORY_EXTERNAL_CLI_DESCRIPTOR", "")
+	t.Setenv("GRIGDESK_DEEPSEEK_NODE_BIN", node)
+	t.Setenv("GRIGDESK_DEEPSEEK_BIN", dsh)
+	t.Setenv("GRIGDESK_DEEPSEEK_CACHE_DIR", "")
+	t.Setenv("ZAI_API_KEY", "dummy")
+	t.Setenv("ZAI_CODING_API_KEY", "dummy")
+	t.Setenv("DEEPSEEK_API_KEY", "dummy")
+	cfg := map[string]string{"STAGE_BUILD_FAILOVER": "glm"}
+	for _, mode := range []string{"api", "coding-plan"} {
+		t.Setenv("GRIGDESK_GLM_API_MODE", mode)
+		if err := probeProfileProviders(context.Background(), cfg, root); err != nil {
+			t.Fatalf("отклонён рабочий режим %s: %v", mode, err)
+		}
+	}
+
+	t.Setenv("GRIGDESK_GLM_API_MODE", "")
+	err = probeProfileProviders(context.Background(), cfg, root)
+	if err == nil || !strings.Contains(err.Error(), "glm:access_mode") ||
+		strings.Contains(err.Error(), "hidden-output") {
+		t.Fatalf("ожидалась безопасная причина отказа GLM: %v", err)
 	}
 }

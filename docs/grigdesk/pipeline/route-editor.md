@@ -69,6 +69,9 @@
    `FACTORY_PROFILES_DIR` на её корень и запустите `factory profile-check <profile> --quick`.
    Выполните `factory check --profile <profile> --route <route-id> --routes-dir <temp-store>`
    для каждого маршрута и `RUN_HOST_PREFLIGHT=1 factory profile-check <profile> --host-preflight`.
+   Для [GLM](../../engine/GLM.md) проверка хоста использует режим доступа установленной поставки
+   из `GRIGDESK_GLM_API_MODE` и её помощник проверки совместимости. Если команда вернула
+   `glm:access_mode`, сверьте режим окружения проверки. Проба запускается и для резервного GLM.
    Проверьте rendering агентских этапов на синтетическом контексте и переходы команд и ворот.
    Подробности и прежняя команда Bash описаны в [образце](profile-sample.md).
 3. Покажите diff и результаты. Примените согласованные изменения в файлы профиля.

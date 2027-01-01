@@ -180,15 +180,27 @@ func probeProfileProviders(ctx context.Context, config map[string]string, dir st
 	slices.Sort(names)
 	for _, name := range names {
 		switch name {
-		case "minimax":
+		case "glm", "minimax":
 			binary, err := os.Executable()
 			if err != nil {
 				return err
 			}
-			req := runner.DispatchRequest{Environment: os.Environ(), Primary: name,
-				FactoryHome: runner.FactoryHome(os.Environ(), binary)}
+			// Каждый исполнитель проверяется отдельно, включая резервных. Для GLM
+			// запускаем проверку режима доступа с DSH из той же поставки, что и у этапа.
+			env := os.Environ()
+			req := runner.DispatchRequest{
+				Environment: env,
+				Primary:     name,
+				FactoryHome: runner.FactoryHome(env, binary),
+			}
+
 			if _, err := runner.Preflight(ctx, req, []runner.StageAdmission{{}}); err != nil {
-				return fmt.Errorf("host preflight: MiniMax Code недоступен: %w", err)
+				label := "MiniMax Code"
+				if name == "glm" {
+					label = "GLM"
+				}
+
+				return fmt.Errorf("host preflight: %s недоступен: %w", label, err)
 			}
 		case "codex", "claude", "kimi", "qwen":
 			result := host.RunProcess(ctx, host.Process{
