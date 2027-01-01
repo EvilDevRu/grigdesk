@@ -283,8 +283,13 @@ name in the stage details under **Result**. Completed runs and archived runs are
 2. Choose **Model**, **Effort** and, when available, **Speed**. Select **Inherit** to
    restore the project setting for one field at a time. Hover over the label to see
    where the value comes from.
-3. Compatible choices save immediately. If a combination is unavailable, adjust the
-   indicated field. The last saved settings remain in effect until then.
+3. Compatible choices save immediately. Once the save is confirmed, you can edit the
+   next field on the same stage while the diagram refreshes in the background.
+   If a combination is unavailable, adjust the indicated field. The last saved
+   settings remain in effect until then.
+
+If models fail to load, the saved runner stays visible. Select ↻ on the **Runners**
+tab to retry or choose another runner.
 
 [MiniMax Code](minimax.md) uses bubblewrap on a Linux server or Docker Desktop with the
 `grigdesk-minimax:1` image on macOS and Windows. Use a supported `mcode` version and

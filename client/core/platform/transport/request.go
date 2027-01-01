@@ -225,6 +225,7 @@ func (e endpoint) exchange(
 			if declared {
 				opts.Problem.Error = failure.Error
 				opts.Problem.Message = failure.Message
+				opts.Problem.SHA256 = failure.SHA256
 			}
 			if rawCode {
 				return nil, "api:" + failure.Error

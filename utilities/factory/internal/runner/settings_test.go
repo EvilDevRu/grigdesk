@@ -129,6 +129,34 @@ func TestApplyStageSpeedModes(t *testing.T) {
 	}
 }
 
+// Проба флагов и чтение моделей редактора должны начаться независимо.
+// Два встречных маркера проверяют это без сравнения времени на разных машинах.
+func TestCodexEditorParallelMetadata(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("фикстура использует shell")
+	}
+	req, cli := catalogFixture(t, catalogJSON("fixture"))
+	probe, _ := writeFeatureCLI(t, `
+		: > flags.started
+		while [ ! -f models.started ]; do sleep 0.02; done
+		echo 'fast_mode stable true'`)
+	node := filepath.Join(filepath.Dir(cli), "node")
+	body := `#!/bin/sh
+: > models.started
+while [ ! -f flags.started ]; do sleep 0.02; done
+echo '` + catalogJSON("fixture") + `'
+`
+	if err := os.WriteFile(node, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	req.Environment = append(req.Environment, "GRIGDESK_CODEX_BIN="+probe)
+
+	models, err := StageModels(t.Context(), req, "codex")
+	if err != nil || len(models) != 1 || !slices.Equal(models[0].SpeedModes, []string{"standard", "fast"}) {
+		t.Fatalf("потерян результат одной из двух проверок: %+v, %v", models, err)
+	}
+}
+
 // TestCodexStageEditorReadsSpeedBeforeCheckout проверяет выбор до подготовки этапа.
 // Редактор читает возможности каждой модели, а допуск запуска требует подтверждённой папки.
 func TestCodexStageEditorReadsSpeedBeforeCheckout(t *testing.T) {

@@ -2,6 +2,7 @@ import { isChatSpeed, type ChatSpeed } from '../chat/chatSpeed.ts';
 import { contractDecoders } from '../lib/contractDecoders.ts';
 
 export const STAGE_RUNNER_SPEED_ACCEPT = 'application/json; grigdesk-stage-speed=1';
+export const STAGE_RUNNER_EDITOR_ACCEPT = 'application/json; grigdesk-stage-editor=1';
 
 export interface StageRunnerIdentity {
   task: string;

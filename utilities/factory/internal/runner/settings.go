@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"grigdesk.local/tools/utilities/factory/internal/host"
@@ -159,10 +160,6 @@ func stageModels(
 		}
 	}
 	speedProbe := provider == "codex" && (scoped || editor && physicalRunnerDirectory(cwd))
-	var features codexFeatures
-	if speedProbe {
-		features, _ = probeCodexFeatures(ctx, candidate, cwd, env)
-	}
 	if provider == "deepseek" || provider == "glm" {
 		env = append(env, "GRIGDESK_DEEPSEEK_BIN="+candidate.Binary, "GRIGDESK_DEEPSEEK_RUNTIME_MODE=binary")
 	}
@@ -181,8 +178,25 @@ func stageModels(
 	if external := candidate.Run.External; external != nil && (provider == "codex" || provider == "claude") {
 		args = append(args, external.helperDescriptor())
 	}
+
+	// Редактор читает независимые флаги и модели одной копии параллельно.
+	// Обе сессии обязаны закрыться до возврата, включая ошибку любого из чтений.
+	var probes sync.WaitGroup
+	var features codexFeatures
+	if speedProbe {
+		readFlags := func() {
+			features, _ = probeCodexFeatures(ctx, candidate, cwd, env)
+		}
+		if editor {
+			probes.Go(readFlags)
+		} else {
+			readFlags()
+		}
+	}
 	result := host.RunProcess(ctx, host.Process{Path: node,
 		Args: args, Dir: cwd, Env: env, Timeout: timeout, Limit: 2 * 1024 * 1024, Owned: true})
+	probes.Wait()
+
 	var metadata struct {
 		Schema int          `json:"schema"`
 		Models []StageModel `json:"models"`

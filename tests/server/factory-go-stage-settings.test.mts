@@ -18,6 +18,7 @@ import {
   buildFactoryExternalCliDescriptor,
 } from '../../server/src/lib/providerInstall/factoryExternalCli.ts';
 import { reserveFactoryRuntime } from '../../server/src/lib/factoryRuntimePins.ts';
+import { FactoryRunnerControl } from '../../server/src/lib/runnerControl.ts';
 import { acquireCliLease, inspectCliLeases } from '../../server/src/lib/providerInstall/leases.ts';
 import { readRunnerAttempts } from '../../server/src/lib/runnerState.ts';
 import { executableIdentity } from '../../server/src/lib/providerInstall/executableIdentity.ts';
@@ -25,7 +26,8 @@ import {
   createRuntimePaths, helperCommandFor, readHelperCatalog,
 } from '../../server/src/lib/runtimePaths.ts';
 import {
-  decodeStageRunnerOptions, STAGE_RUNNER_SPEED_ACCEPT, type StageRunnerApply, type StageRunnerOptions,
+  decodeStageRunnerOptions, STAGE_RUNNER_EDITOR_ACCEPT, STAGE_RUNNER_SPEED_ACCEPT,
+  type StageRunnerApply, type StageRunnerOptions,
 } from '../../shared/pipeline/stageRunnerSettings.ts';
 import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 import { codexModelFixture } from '../helpers/factoryStageModelMetadata.mjs';
@@ -1089,6 +1091,19 @@ async function speedStage(t: TestContext, scenario: SpeedScenario = {}) {
       headers: accept ? { ...headers, Accept: accept } : headers,
     });
 
+    const opening = new URLSearchParams(query);
+
+    opening.delete('provider');
+
+    const editor = () => app.inject({
+      method: 'GET',
+      url: `/api/tasks/71/runner/options?${opening}`,
+      headers: {
+        ...headers,
+        Accept: STAGE_RUNNER_EDITOR_ACCEPT,
+      },
+    });
+
     /**
      * Читает полную форму через HTTP и проверяет согласование кеширования.
      * Вариант без Accept вызывается отдельно для проверки старых клиентов.
@@ -1097,7 +1112,7 @@ async function speedStage(t: TestContext, scenario: SpeedScenario = {}) {
       const response = await get(accept);
 
       assert.equal(response.statusCode, 200, response.body);
-      assert.equal(response.headers.vary, 'Accept');
+      assert.match(String(response.headers.vary), /(?:^|,)\s*Accept\s*(?:,|$)/iu);
       assert.equal(response.headers['cache-control'], 'no-store');
 
       return decodeStageRunnerOptions(response.json());
@@ -1166,6 +1181,7 @@ async function speedStage(t: TestContext, scenario: SpeedScenario = {}) {
     return {
       identity,
       get,
+      editor,
       options,
       graphRunner,
       post,
@@ -1224,10 +1240,114 @@ async function acceptedSpeed(
   const response = await live.post(payload, accept);
 
   assert.equal(response.statusCode, 200, response.body);
-  assert.equal(response.headers.vary, 'Accept');
+  assert.match(String(response.headers.vary), /(?:^|,)\s*Accept\s*(?:,|$)/iu);
 
   return decodeStageRunnerOptions(response.json());
 }
+
+test('редактор читает каталог один раз, а каждую запись проверяет движок', speedTimeout, async (t) => {
+  const fx = await speedStage(t);
+  const live = await fx.start();
+  const response = await live.editor();
+
+  assert.equal(response.statusCode, 200, response.body);
+  assert.match(String(response.headers.vary), /(?:^|,)\s*Accept\s*(?:,|$)/iu);
+  assert.equal(response.headers['cache-control'], 'no-store');
+
+  const { settings, runners } = response.json();
+  const shown = decodeStageRunnerOptions(settings);
+
+  assert.ok(Array.isArray(runners));
+  assert.equal(shown.selection.parametersFor, 'codex');
+  assert.deepEqual(shown.models[0]?.speedModes, ['standard', 'fast']);
+
+  const next = speedPayload(shown, 'editor-first');
+
+  next.selection.effort = 'low';
+
+  const first = await acceptedSpeed(live, next);
+  const second = speedPayload(first, 'editor-second');
+
+  second.selection.speed = 'fast';
+
+  const saved = await acceptedSpeed(live, second);
+
+  assert.equal(saved.selection.effort, 'low');
+  assert.equal(saved.selection.speed, 'fast');
+
+  await fx.catalog(false);
+
+  const stale = await live.post(speedPayload(saved, 'editor-stale'), STAGE_RUNNER_SPEED_ACCEPT);
+
+  assert.equal(stale.statusCode, 409, stale.body);
+  assert.match(stale.json().message, /catalog_stale/u);
+
+  const raw = await fs.readFile(path.join(fx.root, 'settings-argv.jsonl'), 'utf8');
+  const calls = raw.trim().split('\n').map((line) => JSON.parse(line)[4]);
+
+  assert.deepEqual(calls, ['show', 'apply', 'apply', 'apply']);
+
+  await fs.rename(fx.metadata, fx.metadata + '.parked');
+
+  const unavailable = await live.editor();
+  const empty = decodeStageRunnerOptions(unavailable.json().settings);
+
+  assert.equal(unavailable.statusCode, 200);
+  assert.deepEqual(empty.models, []);
+  assert.equal(empty.revision, saved.revision);
+  assert.deepEqual(empty.selection, saved.selection);
+  assert.deepEqual(unavailable.json().runners, runners);
+});
+
+test('предварительный каталог ограничен выбором, версией, запуском и сроком', speedTimeout, async (t) => {
+  const fx = await speedStage(t);
+  const live = await fx.start();
+  const view = await live.options();
+  const payload = speedPayload(view, 'catalog-key');
+  const other = {
+    ...payload.selection,
+    primary: 'other',
+    parametersFor: 'other',
+  };
+  let now = Date.now();
+
+  // Время меняется только для проверки срока хранения. Движок уже отдал
+  // эталонный снимок, дальше регистрируем выбор команд без реальных записей.
+  t.mock.method(Date, 'now', () => now);
+
+  const cases: {
+    change: Partial<StageRunnerApply>;
+    wait?: number;
+    legacy?: boolean;
+  }[] = [
+    { change: { expectedRevision: view.revision + 1 } },
+    { change: { catalogRevision: 'changed' } },
+    { change: { expectedRun: { id: 'run', epoch: 1 } } },
+    { change: { identity: { ...view.identity, node: 'other' } } },
+    { change: { selection: other } },
+    { change: {}, legacy: true },
+    { change: {}, wait: 60_000 },
+  ];
+
+  for (const { change, wait, legacy } of cases) {
+    const control = new FactoryRunnerControl(fx.fixture.config);
+    const calls: string[] = [];
+
+    control.settingsCommand = async (operation) => {
+      calls.push(operation);
+
+      return view;
+    };
+
+    await control.settingsOptions({
+      identity: view.identity,
+      speedWire: true,
+    });
+    now += wait ?? 0;
+    await control.applySettings({ ...payload, ...change }, !legacy);
+    assert.deepEqual(calls, ['show', 'options', 'apply']);
+  }
+});
 
 test('скорость Codex через HTTP сохраняется и действует на одну эпоху и узел', speedTimeout, async (t) => {
   const fx = await speedStage(t, { twoNodes: true });

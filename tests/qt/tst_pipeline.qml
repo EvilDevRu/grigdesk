@@ -1589,6 +1589,44 @@ Item {
             compare(editor.draft.model, null)
         }
 
+        // Подтверждение next открывает только следующие поля этого редактора.
+        // Пока список и граф обновляются, остальные действия по-прежнему закрыты.
+        function test_runnerNextWhileRefreshing() {
+            const state = runnerCard()
+            const editor = feed.editor
+            const count = write.count
+            runners.received({
+                settings: settings(),
+                runners: ["worker"]
+            })
+            editor.update("speed", "standard")
+            verify(!editor.editable)
+            const saved = settings(4)
+            saved.selection = write.last.change.selection
+            write.received({
+                settings: saved,
+                notice: "pipeRunnerSaved"
+            })
+            verify(feed.rechecking)
+            verify(feed.queue.busy)
+            verify(!feed.writable)
+            verify(editor.editable)
+            editor.update("effort", "")
+            compare(write.count, count + 2)
+            compare(write.last.change.expectedRevision, 4)
+            compare(write.last.change.requestId, "save-4")
+            compare(write.last.change.selection.speed, "standard")
+            verify(!editor.editable)
+
+            write.received({error: "pipeRunnerChanged"})
+            verify(!editor.canPick)
+            verify(!feed.writable)
+            queue.received({rows: jobsList()})
+            card.received(state)
+            verify(feed.writable)
+            verify(!editor.editable)
+        }
+
         // Недоступный каталог оставляет сохранённые значения в форме.
         // Другой исполнитель получает свои параметры без переноса чужой скорости.
         function test_runnerMissingCatalog() {

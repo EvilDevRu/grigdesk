@@ -9,6 +9,8 @@ import type {
 } from '../../../shared/pipeline/stageRunnerSettings.ts';
 
 const PROVIDER_RE = /^[a-z][a-z0-9_-]*$/;
+const catalogLifetimeMs = 60_000;
+const catalogLimit = 16;
 
 export class RunnerControlInputError extends Error {}
 
@@ -69,8 +71,66 @@ export function legacyStageRunnerOptions(options: StageRunnerOptions): StageRunn
 export class FactoryRunnerControl {
   readonly routeConfig: RouteConfig;
 
+  private readonly catalogs = new Map<string, {
+    expires: number;
+    view: StageRunnerOptions;
+  }>();
+
   constructor(routeConfig: RouteConfig) {
     this.routeConfig = routeConfig;
+  }
+
+  private catalogKey(id: StageRunnerIdentity, provider: string, speedWire: boolean) {
+    return JSON.stringify([id.task, id.profile, id.attempt, id.node, id.stage, provider, speedWire]);
+  }
+
+  /**
+   * Оставляем только последние полные ответы для предварительной проверки записи.
+   * При просмотре другого исполнителя selection всё ещё указывает на сохранённого.
+   */
+  private rememberCatalog(view: StageRunnerOptions, provider: string, speedWire: boolean) {
+    const key = this.catalogKey(view.identity, provider, speedWire);
+
+    this.catalogs.delete(key);
+
+    if (view.models.length && view.catalogRevision) {
+      const oldest = this.catalogs.keys().next();
+
+      if (this.catalogs.size >= catalogLimit && !oldest.done) {
+        this.catalogs.delete(oldest.value);
+      }
+
+      this.catalogs.set(key, {
+        expires: Date.now() + catalogLifetimeMs,
+        view,
+      });
+    }
+
+    return view;
+  }
+
+  /**
+   * Снимок годится на одну попытку с теми же версиями и запуском. Он никогда
+   * не заменяет чтение для окна или проверку живого каталога самим apply.
+   */
+  private takeCatalog(payload: StageRunnerApply, speedWire: boolean) {
+    const key = this.catalogKey(payload.identity, payload.selection.parametersFor, speedWire);
+    const saved = this.catalogs.get(key);
+
+    if (!saved) {
+      return;
+    }
+
+    this.catalogs.delete(key);
+
+    const { view, expires } = saved;
+
+    if (Date.now() < expires && view.revision === payload.expectedRevision
+      && view.catalogRevision === payload.catalogRevision
+      && view.actual?.run.id === payload.expectedRun?.id
+      && view.actual?.run.epoch === payload.expectedRun?.epoch) {
+      return view;
+    }
   }
 
   /**
@@ -105,15 +165,15 @@ export class FactoryRunnerControl {
     provider?: string;
     speedWire?: boolean;
   }): Promise<StageRunnerOptions> {
-    if (provider === undefined) {
-      return this.settingsCommand('show', identity, [], speedWire);
-    }
-
-    if (!PROVIDER_RE.test(provider)) {
+    if (provider !== undefined && !PROVIDER_RE.test(provider)) {
       throw new RunnerControlInputError('Некорректный исполнитель.');
     }
 
-    return this.settingsCommand('options', identity, ['--provider', provider], speedWire);
+    const view = provider === undefined
+      ? await this.settingsCommand('show', identity, [], speedWire)
+      : await this.settingsCommand('options', identity, ['--provider', provider], speedWire);
+
+    return this.rememberCatalog(view, provider ?? view.selection.parametersFor, speedWire);
   }
 
   /**
@@ -125,7 +185,7 @@ export class FactoryRunnerControl {
     let options;
 
     try {
-      options = await this.settingsOptions({
+      options = this.takeCatalog(payload, speedWire) ?? await this.settingsOptions({
         identity: payload.identity,
         provider: payload.selection.parametersFor,
         speedWire,
@@ -155,8 +215,10 @@ export class FactoryRunnerControl {
     }
 
     try {
-      return await this.settingsCommand('apply', payload.identity,
+      const saved = await this.settingsCommand('apply', payload.identity,
         ['--payload', JSON.stringify(payload)], speedWire);
+
+      return this.rememberCatalog(saved, saved.selection.parametersFor, speedWire);
     } catch (error) {
       if (error instanceof StageRunnerCommandError && error.timedOut) {
         const current = await this.settingsCommand('show', payload.identity, [], speedWire);

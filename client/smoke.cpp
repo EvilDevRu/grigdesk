@@ -4258,7 +4258,7 @@ private slots:
                 {"path":"README.md","add":2,"del":0,"newContent":"# Web\nExport\n"}
             ]}
         ]})";
-        reads["/api/factory/runners"] = R"({"runners":["codex","claude"]})";
+        int editorReads = 0;
         auto settings = QJsonDocument::fromJson(R"({
             "schema":1, "revision":4, "catalogRevision":"current",
             "identity":{"task":"145","profile":"atlas","attempt":"a_11111111111111111111111111111111",
@@ -4305,7 +4305,14 @@ private slots:
                 ++diffReads;
             }
             if (path == base + "runner/options") {
-                return QJsonDocument(settings).toJson();
+                ++editorReads;
+                if (!request.contains("Accept: application/json; grigdesk-stage-editor=1")) {
+                    return {};
+                }
+                return QJsonDocument(QJsonObject{
+                    {"settings", settings},
+                    {"runners", QJsonArray{"codex", "claude"}}
+                }).toJson();
             }
             if (path == base + "runner/settings") {
                 save(request);
@@ -4345,21 +4352,30 @@ private slots:
 
         click("pipeline-open-runner");
         QTRY_VERIFY(item("pipeline-runner-speed") && item("pipeline-runner-speed")->isEnabled());
+        QCOMPARE(editorReads, 1);
         fixture.holdPath = base + "runner/settings";
         choose("pipeline-runner-speed", Qt::Key_End);
         QTRY_COMPARE(fixture.held.size(), 1);
         QVERIFY(!item("pipeline-runner-speed")->isEnabled());
+        // Редактор открывает следующую правку по квитанции до обновления
+        // очереди. Закрываем попытку только после завершения фоновой сверки.
+        fixture.holdPath = "/api/tasks";
         QCOMPARE(fixture.release(), 1);
         QTRY_COMPARE(saves, 1);
+        QTRY_COMPARE(fixture.held.size(), 1);
         QTRY_VERIFY(item("pipeline-runner-speed")->isEnabled());
+        QVERIFY(!item("pipeline-runner-refresh")->isEnabled());
         QCOMPARE(item("pipeline-runner-speed")->property("value").toString(), "=ultrafast");
+        fixture.holdPath.clear();
+        QCOMPARE(fixture.release(), 1);
+        QTRY_VERIFY(item("pipeline-runner-refresh") && item("pipeline-runner-refresh")->isEnabled());
         snapshot("pipeline-speed");
 
         reads[state].replace("\"terminal\": null", "\"terminal\": \"completed\"");
         reads["/api/tasks"].replace("human-rewind", "completed");
         QTRY_VERIFY(fixture.events);
         fixture.events->write("event: state-change\ndata: {}\n\n");
-        QTRY_VERIFY(!item("pipeline-runner-model")->isVisible());
+        QTRY_VERIFY(item("pipeline-runner-model") && !item("pipeline-runner-model")->isVisible());
         click("pipeline-tab-result");
         QTRY_COMPARE(item("pipeline-report")->property("source").toString(), report);
         snapshot("pipeline-delivery");

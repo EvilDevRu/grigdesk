@@ -69,6 +69,7 @@ QtObject {
     property bool active: false
     property bool deferred: false
     property bool rechecking: false
+    property string savedRunner: ""
     property bool manual: false
     property var owner: null
     property string chosen: ""
@@ -82,6 +83,7 @@ QtObject {
     // Смена задачи, попытки или подключения отменяет весь набор чтений.
     // Результат решения обрабатывает один долгоживущий PipelineWriter.
     function select(row) {
+        savedRunner = ""
         rechecking = false
         editor.reset()
         owner = row
@@ -166,6 +168,7 @@ QtObject {
     // Самостоятельно выбранный прошлый этап оставляем на экране.
     function received(previous) {
         rechecking = false
+        savedRunner = ""
         if (!card || !owner) {
             clearExtras()
             complete()
@@ -270,17 +273,21 @@ QtObject {
         loadExtras()
     }
 
-    // Снимки, запрошенные до ответа записи, больше не открывают кнопки.
-    // Держим исходный граф на экране до чтения новой очереди и карточки.
+    // После подтверждённого next редактор получил новую ревизию и каталог.
+    // Только следующая правка того же узла может идти параллельно сверке графа.
     function afterWrite(query, result) {
         if (!active) {
             return
         }
         const settings = query.kind === "runnerSave"
-        if (!settings || !editor.acceptWrite(query, result) || tab !== "runners") {
+        const accepted = settings && editor.acceptWrite(query, result)
+        if (!accepted || tab !== "runners") {
             written(query, result)
         }
         if (owns(query)) {
+            savedRunner = accepted && query.change.mode === "next" && query.revision === revision
+                && !result.error && result.notice === "pipeRunnerSaved" && result.settings?.models?.length
+                ? result.settings.nextId || "" : ""
             rechecking = true
             queue.cancel()
             graph.cancel()
@@ -300,6 +307,7 @@ QtObject {
             return
         }
         if (!online) {
+            savedRunner = ""
             rechecking = !!owner
             editor.cancel()
             for (const channel of [queue, graph, document, changes, activity, conversation]) {

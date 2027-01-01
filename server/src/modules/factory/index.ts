@@ -3,7 +3,8 @@ import { answerFactoryInteraction, factoryInteractionAnswer, listFactoryInteract
   from '../../lib/glm/factoryInteraction.ts';
 import { randomUUID } from 'node:crypto';
 import {
-  decodeStageRunnerApply, decodeStageRunnerIdentity, StageRunnerSettingsInputError, STAGE_RUNNER_SPEED_ACCEPT,
+  decodeStageRunnerApply, decodeStageRunnerIdentity, StageRunnerSettingsInputError,
+  STAGE_RUNNER_EDITOR_ACCEPT, STAGE_RUNNER_SPEED_ACCEPT,
 } from '../../../../shared/pipeline/stageRunnerSettings.ts';
 import type { StageRunnerIdentity } from '../../../../shared/pipeline/stageRunnerSettings.ts';
 import {
@@ -3316,11 +3317,24 @@ async function factoryModule(
 
         const capability = await probeFactoryStageRunnerSpeedCapability(config, identity);
         const speedWire = capability.status === 'supported';
-        const options = await runnerControl.settingsOptions({
+        const loading = runnerControl.settingsOptions({
           identity,
           provider,
           speedWire,
         });
+
+        // show уже читает каталог сохранённого исполнителя. В режиме редактора
+        // возвращаем его вместе со списком фабрики, даже если моделей пока нет.
+        if (provider === undefined && request.headers.accept === STAGE_RUNNER_EDITOR_ACCEPT) {
+          const [view, runners] = await Promise.all([loading, listInstalledRunners(config)]);
+
+          return {
+            settings: speedWire ? view : legacyStageRunnerOptions(view),
+            runners,
+          };
+        }
+
+        const options = await loading;
 
         return speedWire && request.headers.accept === STAGE_RUNNER_SPEED_ACCEPT
           ? options : legacyStageRunnerOptions(options);

@@ -12,6 +12,7 @@ import (
 )
 
 const runnerAccept = "application/json; grigdesk-stage-speed=1"
+const runnerEditorAccept = "application/json; grigdesk-stage-editor=1"
 
 var (
 	providerPattern  = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
@@ -185,9 +186,9 @@ func runnerFailure(problem transport.Problem, failure string) string {
 	return failure
 }
 
-// Без provider движок возвращает сохранённый выбор даже при сбое
-// каталога. Только повтор с явным именем разрешает выбирать параметры.
-func (c connection) optionsFor(provider string) (*RunnerOptions, string) {
+// Редактор может получить список исполнителей вместе с первым каталогом.
+// Для явного выбора и сверки квитанции сохраняем прежний формат ответа.
+func (c connection) fetchOptions(provider, accept string) ([]byte, string) {
 	args := url.Values{
 		"profile": {c.Profile},
 		"attempt": {c.Attempt},
@@ -200,11 +201,19 @@ func (c connection) optionsFor(provider string) (*RunnerOptions, string) {
 	var problem transport.Problem
 	path := c.path() + "/runner/options?" + args.Encode()
 	raw, failure := transport.Exchange(c.ctx, c.port, "GET", path, nil, transport.Options{
-		Accept:  runnerAccept,
+		Accept:  accept,
 		Problem: &problem,
 	})
 	if failure != "" {
 		return nil, runnerFailure(problem, failure)
+	}
+	return raw, ""
+}
+
+func (c connection) optionsFor(provider string) (*RunnerOptions, string) {
+	raw, failure := c.fetchOptions(provider, runnerAccept)
+	if failure != "" {
+		return nil, failure
 	}
 	return c.decodeOptions(raw, provider)
 }
@@ -240,29 +249,68 @@ func (c connection) runnerSettings() Page {
 	return page
 }
 
-// Исполнителей определяет фабрика. Отказ чтения одного каталога
-// не лишает человека возможности выбрать другого исполнителя.
-func (c connection) readRunner() Page {
-	saved, failure := c.optionsFor("")
+// Прежний сервер игнорирует новый Accept и отдаёт настройки без обёртки.
+// Только для него читаем список отдельно и подтверждаем каталог явно.
+func (c connection) openEditor() (Page, bool) {
+	raw, failure := c.fetchOptions("", runnerEditorAccept)
 	if failure != "" {
-		return Page{Error: failure}
+		return Page{Error: failure}, false
 	}
-	saved.Models = nil
+	var data struct {
+		Settings json.RawMessage
+		Runners  []string
+	}
+	if json.Unmarshal(raw, &data) != nil {
+		return Page{Error: "invalid"}, false
+	}
+	combined := data.Settings != nil
+	if combined {
+		if data.Runners == nil {
+			return Page{Error: "invalid"}, false
+		}
+		raw = data.Settings
+	}
+
+	saved, failure := c.decodeOptions(raw, "")
+	if failure != "" {
+		return Page{Error: failure}, false
+	}
 	page := Page{Settings: saved}
-	var data struct{ Runners []string }
-	if failure = c.get("/api/factory/runners", &data); failure != "" {
-		page.Error = failure
-		return page
+	if !combined {
+		saved.Models = nil
+		if failure = c.get("/api/factory/runners", &data); failure != "" {
+			page.Error = failure
+			return page, false
+		}
 	}
 	for _, name := range data.Runners {
 		if providerPattern.MatchString(name) && !slices.Contains(page.Runners, name) {
 			page.Runners = append(page.Runners, name)
 		}
 	}
+	return page, combined
+}
+
+// Сохранённый каталог уже относится к parametersFor. Для другого черновика
+// читаем его собственные модели, при отказе оставляем список исполнителей.
+func (c connection) readRunner() Page {
+	page, combined := c.openEditor()
+	if page.Error != "" {
+		return page
+	}
+	saved := page.Settings
 	provider := c.Provider
 	if provider == "" {
 		provider = saved.Selection.ParametersFor
 	}
+	if combined && provider == saved.Selection.ParametersFor && provider == saved.Effective.Primary {
+		if !saved.editable() {
+			page.Error = "pipeRunnerNoCatalog"
+		}
+		return page
+	}
+
+	saved.Models = nil
 	options, failure := c.optionsFor(provider)
 	if failure != "" {
 		page.Error = failure

@@ -22,7 +22,9 @@ QtObject {
     readonly property bool restarting: ["pending", "consumed"].includes(options?.receipt?.state)
     readonly property bool outdated: !!options?.actual && node?.status === "run"
         && latest?.epoch > options.actual.run.epoch
-    readonly property bool canPick: eligible && feed.writable && !busy && !!options && !uncertain
+    readonly property bool canPick: eligible && feed.canChange && !busy && !!options && !uncertain
+        && (!feed.rechecking || !!feed.savedRunner && feed.savedRunner === options.nextId
+            && observed === stamp)
         && !outdated && !restarting
         && !["expired", "pipeRunnerChanged", "pipeRunnerUnavailable"].includes(error)
     readonly property bool editable: canPick && catalogReady && !!draft && !!catalog
@@ -39,7 +41,7 @@ QtObject {
     readonly property string conflict: catalogReady && catalog ? validate() : ""
     readonly property bool dirty: !!draft && ["primary", "parametersFor", "model", "effort", "speed"]
         .some(field => (draft[field] ?? null) !== (options?.selection?.[field] ?? null))
-    readonly property bool restartable: !!options?.actual && node?.status === "run"
+    readonly property bool restartable: !feed.rechecking && !!options?.actual && node?.status === "run"
         && !!feed.card?.live && !outdated
 
     property string observed: ""

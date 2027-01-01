@@ -6,6 +6,7 @@ type Problem struct {
 	StatusCode int `json:"-"`
 	Error      string
 	Message    string
+	SHA256     string
 }
 
 // Параметры формирует только Go. Передать произвольный заголовок из QML нельзя.

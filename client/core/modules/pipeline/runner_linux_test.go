@@ -68,8 +68,8 @@ func runnerView(q Query) payload {
 	}
 }
 
-// Сначала читаем сохранённое назначение, затем запрашиваем его каталог.
-// Произвольный идентификатор исполнителя не должен требовать правки клиента.
+// Прежний сервер игнорирует новый Accept. Тогда сначала читаем сохранённое
+// назначение, затем запрашиваем список и точный каталог исполнителя.
 func TestRunnerOptions(t *testing.T) {
 	q := runnerQuery("runnerOptions")
 	reads := make(chan string, 4)
@@ -79,8 +79,12 @@ func TestRunnerOptions(t *testing.T) {
 			return
 		}
 		a := r.URL.Query()
+		accept := runnerAccept
+		if a.Get("provider") == "" {
+			accept = runnerEditorAccept
+		}
 		if r.Method != "GET" || r.URL.Path != samplePath+"/runner/options" ||
-			r.Header.Get("Accept") != runnerAccept || a.Get("node") != q.Target || a.Get("stage") != q.Key ||
+			r.Header.Get("Accept") != accept || a.Get("node") != q.Target || a.Get("stage") != q.Key ||
 			a.Get("profile") != sampleProfile || a.Get("attempt") != sampleAttempt {
 			t.Error("Неверный запрос настроек", r.URL)
 		}
@@ -99,6 +103,57 @@ func TestRunnerOptions(t *testing.T) {
 		len(view.Models[0].SpeedModes) != 3 || view.Selection.Effort == nil || *view.Selection.Effort != "" ||
 		len(reads) != 2 || <-reads != "" || <-reads != "worker" {
 		t.Fatal(page, view)
+	}
+}
+
+// Начальный снимок заполняет форму за одно обращение даже при пустом
+// каталоге. Чужой черновик не должен получить модели текущего назначения.
+func TestRunnerEditor(t *testing.T) {
+	q := runnerQuery("runnerOptions")
+	var reads atomic.Int32
+	var empty atomic.Bool
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		view := runnerView(q)
+		if r.Method != "GET" || r.URL.Path != samplePath+"/runner/options" {
+			t.Error("Лишний запрос редактора", r.URL)
+		}
+		if r.URL.Query().Get("provider") == "other" && r.Header.Get("Accept") == runnerAccept {
+			view["catalogRevision"] = "other-models"
+			response(t, w, view)
+			return
+		}
+		if r.Header.Get("Accept") != runnerEditorAccept || r.URL.Query().Has("provider") {
+			t.Error("Неверное открытие редактора", r.URL)
+		}
+		if empty.Load() {
+			view["models"] = []payload{}
+		}
+		response(t, w, payload{
+			"settings": view,
+			"runners":  []string{"worker", "other", "other", "bad/id"},
+		})
+	})
+
+	page := Handle(t.Context(), port, q)
+	if reads.Load() != 1 || page.Error != "" || !slices.Equal(page.Runners, []string{"worker", "other"}) ||
+		page.Settings == nil || !page.Settings.editable() || !page.Settings.WithSpeed {
+		t.Fatal(page, reads.Load())
+	}
+
+	empty.Store(true)
+	page = Handle(t.Context(), port, q)
+	if reads.Load() != 2 || page.Error != "pipeRunnerNoCatalog" || len(page.Runners) != 2 ||
+		page.Settings == nil || page.Settings.editable() {
+		t.Fatal(page, reads.Load())
+	}
+
+	draft := q
+	draft.Provider = "other"
+	page = Handle(t.Context(), port, draft)
+	if reads.Load() != 4 || page.Error != "" || page.Settings == nil ||
+		page.Settings.Provider != "other" || page.Settings.CatalogRevision != "other-models" {
+		t.Fatal(page, reads.Load())
 	}
 }
 
