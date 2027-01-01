@@ -7119,18 +7119,20 @@ private slots:
         QTRY_VERIFY(fixture.server.events);
         fixture.moreUpdates = true;
         fixture.server.events->write("event: providers-update\ndata: {}\n\n");
-        QTRY_VERIFY(item("usageUpgrade-deepseek") && item("usageUpgrade-deepseek")->isVisible());
+        QTRY_VERIFY(item("usageUpgrade-kimi") && item("usageUpgrade-kimi")->isVisible());
+        QVERIFY(item("usageUpdate-glm")->isVisible());
+        QVERIFY(!item("usageUpgrade-glm")->isVisible());
         QCOMPARE(itemBounds("usagePanel"), bounds);
         QCOMPARE(itemBounds("usageUpgrade-codex"), arrow);
-        QVERIFY(item("usageUpgrade-kimi")->isVisible());
+        QVERIFY(!item("usageUpgrade-deepseek")->isVisible());
         QVERIFY(!item("providerUpgrade"));
         QCOMPARE(fixture.prepared, 1);
         snapshot("agent-update-multiple", "usagePanel");
-        click("usageUpgrade-deepseek");
+        click("usageUpgrade-kimi");
         QTRY_VERIFY(item("agentInstallConfirm") && item("agentInstallConfirm")->isVisible());
         QCOMPARE(fixture.prepared, 2);
-        QCOMPARE(item("agentInstallCommand")->property("text").toString(), "example update deepseek");
-        QVERIFY(item("agentInstallTitle")->property("text").toString().contains("DeepSeek"));
+        QCOMPARE(item("agentInstallCommand")->property("text").toString(), "example update kimi");
+        QVERIFY(item("agentInstallTitle")->property("text").toString().contains("Kimi Code"));
         snapshot("agent-update-second", "agentInstallDialog");
         click("agentInstallDismiss");
 
@@ -7138,7 +7140,7 @@ private slots:
         QTRY_COMPARE(item("mainBar")->width(), 320);
         click("providerLimits");
         QTRY_VERIFY(item("usageUpgrade-codex") && item("usageUpgrade-codex")->isVisible());
-        QVERIFY(item("usageUpgrade-deepseek")->isVisible());
+        QVERIFY(item("usageUpgrade-kimi")->isVisible());
         QVERIFY(!itemBounds("usageUpgrade-codex").intersects(itemBounds("usageRefresh-codex")));
         snapshot("agent-update-narrow", "usagePanel");
         click("usageUpgrade-codex");
@@ -7183,18 +7185,52 @@ private slots:
         fixture.server.events->write("event: providers-update\ndata: {}\n\n");
         QTRY_VERIFY(item("settingsAgentAction-kimi")->isVisible());
         QCOMPARE(item("settingsAgentAction-kimi")->property("text").toString(), "Обновить");
+        // Три исполнителя используют один Harness. Переход на управляемую
+        // копию виден даже до входа в аккаунт и требует отдельного подтверждения.
+        QCOMPARE(item("settingsAgentOverview")->property("updates").toInt(), 3);
+        QCOMPARE(item("settingsAgentVersion-glm")->property("text").toString(), "0.2.5 → 0.2.8");
+        QCOMPARE(item("settingsAgentVersion-qwen")->property("text").toString(), "0.2.5 → 0.2.8");
         QCOMPARE(item("settingsAgent-qwen")->property("status").toString(), "Нужен вход");
-        QVERIFY(!item("settingsAgentAction-qwen")->isVisible());
+        for (const auto *id : {"deepseek", "glm", "qwen"}) {
+            auto *action = item(QString("settingsAgentAction-%1").arg(id));
+            QVERIFY(action && action->isVisible());
+            QCOMPARE(action->property("text").toString(), "Обновить");
+        }
+        snapshot("agent-external-update", "settingsAgentOverview");
+        click("settingsAgentAction-glm");
+        QTRY_COMPARE(fixture.switchPlans, 1);
+        QTRY_VERIFY(item("agentInstallConfirm")->isVisible());
+        QCOMPARE(item("agentInstallConfirm")->property("text").toString(), "Обновить");
+        QCOMPARE(item("agentInstallAffected")->property("text").toString(), "DeepSeek, GLM (Z.ai), Qwen");
+        snapshot("agent-external-plan", "agentInstallDialog");
+        click("agentInstallDismiss");
+        QCOMPARE(fixture.started, 0);
+        click("settingsAgentVersion-glm");
+        QTRY_VERIFY(item("agentOperation-install") && item("agentOperation-install")->isEnabled());
+        QCOMPARE(item("agentOperation-install")->property("text").toString(), "Обновить");
+        QVERIFY(item("agentSharedUpdate")->property("text").toString().contains("DeepSeek, GLM (Z.ai), Qwen"));
+        QTRY_VERIFY(item("agentOperationStatus")->isVisible());
+        QCOMPARE(item("agentOperationStatus")->property("title").toString(), "Последняя операция");
+        QVERIFY(item("agentOperationStatus")->property("text").toString().contains("0.2.2"));
+        snapshot("agent-external-history", "agentInstallationPanel");
+        click("agentOperation-install");
+        QTRY_COMPARE(fixture.switchPlans, 2);
+        QTRY_VERIFY(item("agentInstallConfirm")->isVisible());
+        click("agentInstallDismiss");
+        QCOMPARE(fixture.started, 0);
+        settingsTab(0);
         fixture.qwenReady = true;
         fixture.moreUpdates = false;
         fixture.server.events->write("event: providers-update\ndata: {}\n\n");
         QTRY_VERIFY(!item("settingsAgentAction-kimi")->isVisible());
+        QCOMPARE(item("settingsAgentVersion-glm")->property("text").toString(), "0.2.5");
         QCOMPARE(fixture.checks, 0);
         QCOMPARE(fixture.discoveries, 0);
         click("settingsAgentName-glm");
         QTRY_VERIFY(item("settingsAgent-glm")->property("selected").toBool());
         click("settingsAgentVersion-glm");
         QTRY_VERIFY(item("agentOperation-install") && item("agentOperation-install")->isEnabled());
+        QCOMPARE(item("agentOperation-install")->property("text").toString(), "Установить");
         settingsTab(0);
         click("settingsAgentVersion-codex");
         QTRY_VERIFY(item("agentOperation-update") && item("agentOperation-update")->isEnabled());
@@ -7285,6 +7321,17 @@ private slots:
         click("providerLimits");
         QTRY_VERIFY(item("usageUpgrade-codex") && !item("usageUpgrade-codex")->isVisible());
         QVERIFY(!item("usageUpdate-codex")->isVisible());
+        click("usageClose");
+
+        // После обновления сервер по-прежнему разрешает обслуживать копию.
+        // На вкладке установки остаются переустановка и удаление.
+        click("settings");
+        click("section-agents");
+        click("settingsAgentVersion-codex");
+        QTRY_VERIFY(item("agentOperation-reinstall") && item("agentOperation-reinstall")->isEnabled());
+        QVERIFY(item("agentOperation-uninstall")->isVisible());
+        QVERIFY(!item("agentOperation-update"));
+        snapshot("agent-installation-current", "agentInstallationPanel");
         QCOMPARE(fixture.started, 1);
         QCOMPARE(fixture.quota, 0);
     }

@@ -208,8 +208,8 @@ export function isProviderDistribution(value: unknown): value is ProviderDistrib
     return false;
   }
 
-  const textFields = ['label', 'authHint', 'installedVersion', 'availableVersion', 'availableTag',
-    'rollbackVersion', 'rollbackTag', 'error'];
+  const textFields = ['label', 'installGroup', 'authHint', 'installedVersion', 'availableVersion',
+    'availableTag', 'rollbackVersion', 'rollbackTag', 'error'];
   const flags = ['managed', 'external', 'canInstall', 'canRollback', 'canUninstall', 'packageUnavailable'];
   const problem = value.problem;
 

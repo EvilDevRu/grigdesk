@@ -15,7 +15,7 @@ import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getProviderAdapters, isChatExecutor, supportsScopedWorkspace } from '../../lib/executors/index.ts';
 import { normalizeExecutorType } from '../../../../shared/chat/executorTypes.ts';
-import type { ExecutorAdapter } from '../../lib/executors/index.ts';
+import type { ExecutorAdapter, ExecutorProbe } from '../../lib/executors/index.ts';
 import { catalogChecks } from '../../lib/catalogChecks.ts';
 import { getModelsRegistry, invalidateModelsRegistry, watchLiveModels } from '../../lib/modelsRegistry.ts';
 import { writeOperationalEvent } from '../../lib/operationalLog.ts';
@@ -312,6 +312,23 @@ async function providersModule(
   }
 
   /**
+   * Для проверки и карточки используем один признак нового выпуска от адаптера.
+   * Внешнюю копию нельзя обновить на месте, но её версия участвует в сравнении.
+   */
+  function distributionVersions(ex: ExecutorAdapter, probe: ExecutorProbe) {
+    const distribution = ex.distribution?.(config, probe) ?? null;
+    const current = distribution?.installedVersion ?? '';
+    const latest = probe.requirement ? '' : distribution?.availableVersion ?? '';
+
+    return {
+      distribution,
+      current,
+      latest,
+      outdated: Boolean(current && latest),
+    };
+  }
+
+  /**
    * Собирает карточки из общих источников адаптеров и моделей без чтения MCP.
    * Возможности объявляет исполнитель; подменённые источники изолируют офлайн-стенд.
    */
@@ -326,7 +343,7 @@ async function providersModule(
       const chatEnabled = isChatExecutor(ex);
       const [probe, auth] = await Promise.all([ex.probe(config), ex.auth(config, deps)]);
 
-      const distribution = ex.distribution?.(config, probe) || null;
+      const { distribution, latest, outdated } = distributionVersions(ex, probe);
       const managed = distribution?.managed === true;
       const managedLifecycle = managed && !probe.requirement && Boolean(ex.prepareDistribution);
       const distributionActions = distribution?.canInstall && !probe.requirement
@@ -422,7 +439,12 @@ async function providersModule(
         directSshPolicy: await directSshPolicyOf(ex),
         installed: ok,
         install: managed ? null : ex.install || null,
-        distribution: distribution ? { ...distribution, ...distributionActions, ready: ok } : null,
+        distribution: distribution ? {
+          ...distribution,
+          ...distributionActions,
+          installGroup: ex.distributionInstallGroup,
+          ready: ok,
+        } : null,
         // Куда смотреть при сбое вендора. Какой домен «свой» — знает только адаптер,
         // поэтому клиент использует готовый адрес из каталога.
         statusPage: ex.statusPage || null,
@@ -475,10 +497,8 @@ async function providersModule(
         settingsCatalog: typeof ex.nativeSettings?.discover === 'function',
         // Индикатор «вышла новая версия» — из фоновой проверки (updates), не из этого запроса:
         // ходить в сеть на каждый рендер топбара незачем.
-        latest: managed ? distribution?.availableVersion ?? null : updates.get(ex.id)?.latest ?? null,
-        updateAvailable: managed ? Boolean(!probe.requirement && !distribution?.external
-          && distribution?.installedVersion && distribution.availableVersion)
-          : !probeFailed && Boolean(updates.get(ex.id)?.outdated),
+        latest: managed ? latest || null : updates.get(ex.id)?.latest ?? null,
+        updateAvailable: managed ? outdated : !probeFailed && Boolean(updates.get(ex.id)?.outdated),
         checkedAt: updates.get(ex.id)?.at || null,
         models: chatEnabled ? models[ex.id] || [] : [],
         modes: modes || [],
@@ -1264,10 +1284,7 @@ async function providersModule(
           continue;
         }
 
-        const distribution = ex.distribution(config, await ex.probe(config));
-        const latest = distribution?.availableVersion ?? '';
-        const current = distribution?.installedVersion ?? '';
-        const outdated = Boolean(current && latest);
+        const { current, latest, outdated } = distributionVersions(ex, await ex.probe(config));
         const previous = updates.get(ex.id);
 
         if ((previous?.latest ?? '') !== latest || (previous?.outdated ?? false) !== outdated) {

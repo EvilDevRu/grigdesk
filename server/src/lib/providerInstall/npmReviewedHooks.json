@@ -176,5 +176,21 @@
     "files": {
       "verify-native-install.mjs": "e2430eccbb222f0818a199a80c9b7edbe60087e697a8d95c885402b372b26f49"
     }
+  },
+  {
+    "name": "@grigdesk/dsh",
+    "reviewedVersion": "0.2.8",
+    "integrity": "sha512-K/VqbLv4FpnACmZ4q9y1IXWHC8LqoWE7PfAtXGNrvF9r1P4gzbuDVBDZYLyGsvhhJXXLXYRELOFKQ/xv/ckB1Q==",
+    "lifecycle": {
+      "postinstall": "node scripts/postinstall.mjs"
+    },
+    "files": {
+      "bin/dsh.mjs": "f3f2627b830be1960cb685cad09b942848b6902b0de2e761d0d3a6b828c167af",
+      "bin/launcher.mjs": "8a79ae8a643d052cf407dbc187ee8b63c35aa5dc39e5a236db602f62a6ae51e9",
+      "scripts/postinstall.mjs": "a3938923b37c9da9f436fea75e72f314c7242908b64cf13b8817552347091b2e",
+      "scripts/lib/install.mjs": "d6b935a5463946bbaf6125ce108b36582dc6b602c8250a06cb51435af1357d9f",
+      "scripts/lib/layout.mjs": "f50a6f7c26e60169cc41d3ea2e77673f8a1044867baa471f67c15237e3b8d892",
+      "scripts/lib/platform.mjs": "c430284b93d0c5f06bb5c8908f46ea5169e6989474626706caf8c4c4681e5946"
+    }
   }
 ]

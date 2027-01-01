@@ -26,7 +26,8 @@ QtObject {
     readonly property bool working: tracking && !readError
     readonly property bool busy: !!request || !!preview || following
     readonly property string name: agent?.name || agent?.id || ""
-    readonly property string verb: actions.find(item => item.id === operation)?.text || ""
+    readonly property string verb: agent?.updateViaInstall ? labels.prefAgentUpdate
+        : actions.find(item => item.id === operation)?.text || ""
     readonly property var actions: [
         {
             id: "install",
@@ -63,14 +64,30 @@ QtObject {
     signal present()
     signal finished(bool ownJob)
 
+    // Сервер разрешает обновлять копию и после установки последней версии.
+    // Для кнопки и подготовки плана нужен ещё и признак нового выпуска.
     function operations(card) {
-        return actions.filter(item => card?.installation?.[item.capability])
+        return actions.filter(item => card?.installation?.[item.capability]
+                && (item.id !== "update" || card.updateAvailable))
+            .map(item => item.id === "install" && card.updateViaInstall
+                ? Object.assign({}, item, {text: labels.prefAgentUpdate}) : item)
     }
 
-    // Уведомление о новой версии и право обновить проверяются отдельно.
-    // Ручное обновление на вкладке установки возможно и без уведомления.
+    // Для внешней копии с новым выпуском действие ведёт к установке.
+    // В обзоре обе операции показываем одной кнопкой «Обновить».
     function canUpdate(card) {
-        return available && !!card?.updateAvailable && !!card.installation?.canUpdate
+        return available && !!card?.updateAvailable
+            && (!!card.installation?.canUpdate || !!card.updateViaInstall)
+    }
+
+    function providerName(card, id) {
+        return card?.sharedProviders?.find(item => item.id === id)?.name || id
+    }
+
+    function sharedUpdate(card) {
+        const names = card.sharedProviders.map(item => item.name || item.id)
+
+        return labels.prefAgentSharedUpdate.replace("{providers}", () => names.join(", "))
     }
 
     function updateLabel(card) {
@@ -133,6 +150,12 @@ QtObject {
     // Состав строк лимитов или выбор в настройках может измениться до ответа сервера.
     // Закрепляем исполнителя и операцию до закрытия предварительного просмотра.
     function begin(card, action) {
+        // Переход на управляемую копию всегда проходит через план установки.
+        // Сохраняем настоящее действие до конца опроса и при повторной подготовке.
+        if (action === "update" && card?.updateViaInstall) {
+            action = "install"
+        }
+
         if (!available || busy || !operations(card).some(item => item.id === action)) {
             return
         }
@@ -147,6 +170,8 @@ QtObject {
             color: card.color || "",
             version: card.version || "",
             latest: card.latest || "",
+            sharedProviders: card.sharedProviders || [],
+            updateViaInstall: action === "install" && !!card.updateViaInstall,
             protocol: card.installation.lifecycleProtocol || 0
         }
         operation = action
@@ -279,6 +304,15 @@ QtObject {
         }
 
         if (step === "prepare") {
+            // За время проверки сервер мог сменить выпуск или активную копию.
+            // При таком расхождении нужно заново открыть карточку с актуальными данными.
+            if (agent.updateViaInstall && (reply.info?.targetVersion !== agent.latest
+                    || reply.info?.fromVersion !== agent.version
+                    || !reply.info?.warnings?.some(item => item.code === "distribution_switch_managed"))) {
+                problem = "prefAgentPlanChanged"
+                return
+            }
+
             // Установленная версия уже актуальна. План, токен и задание
             // в этом случае не создаются, предыдущий результат сохраняется.
             upToDate = operation === "update" && reply.info?.outcome === "current"

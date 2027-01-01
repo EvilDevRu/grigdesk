@@ -157,9 +157,12 @@ Sheet {
                     color: Skin.colors.soft
                 }
                 SettingsHint {
+                    objectName: "agentInstallAffected"
                     visible: (dialog.plan?.affectedProviderIds || []).some(id => id !== dialog.agent?.id)
                     title: dialog.labels.prefAgentAffects
-                    text: (dialog.plan?.affectedProviderIds || []).join(", ")
+                    text: (dialog.plan?.affectedProviderIds || [])
+                        .map(id => dialog.flow.providerName(dialog.agent, id))
+                        .join(", ")
                     subtle: true
                 }
                 Repeater {

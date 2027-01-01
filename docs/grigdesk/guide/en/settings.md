@@ -152,14 +152,25 @@ For Tripo, **Install** opens a form for the key and region. After saving, use
 key when changing regions. To disconnect, select **Remove key** and confirm.
 **Install** reappears after the saved key is removed.
 
-Select the version to open the Installation tab. Agents that support manual updates
-offer **Update** here even without a dot. If you already have the latest version
-of Harness, GrigDesk confirms it and ends the check without reinstalling anything.
+Select the version to open the Installation tab. **Update** appears only when the server
+finds a newer version and allows the update. **Reinstall** and **Uninstall** may still
+be available for the current version. To check manually, return to Overview and
+select **Check for updates**.
 
-DeepSeek, GLM and Qwen share one copy of [Harness](deepseek.md). Before you confirm,
-the dialog lists the affected agents. If you use an external file, selecting **Install**
-on this tab shows a warning that installation will switch all three agents to a managed
-copy. GrigDesk keeps the external file.
+DeepSeek, GLM and Qwen share one copy of [Harness](deepseek.md) and update together.
+Overview counts the release once. Each eligible row shows a yellow dot and an arrow
+from the installed version to the new one. Select **Update** once, either in one
+of these rows or on the Installation tab.
+
+If you use an external file, review the affected agents and the warning about
+switching to a managed copy before confirming. GrigDesk preserves the external file.
+When no update is available, you can still switch by selecting **Install** on the
+Installation tab. The top of this tab shows the installed and available versions.
+**Last operation** shows the previous result, which may come from another agent's card.
+
+For npm installs, the server checks the package and its installation scripts separately.
+If you see a release that has no verification profile yet, you need a version of the
+GrigDesk server that supports that release.
 
 Before an install, update or reinstall, the window waits up to 12 minutes for a plan.
 The server may download the package and check its dependencies during this time.

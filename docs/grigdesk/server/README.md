@@ -110,7 +110,7 @@
 - [Авторизация и CLI-токен](authentication-and-cli-token.md)
 - [Публикация ключа на диске, проверка UID и обмен на сессию](window-key.md)
 - [Программная правка .env — только через общий писатель lib/envFile.ts](env-file-writer.md)
-- [Проверка кандидата npm до переключения Harness и восстановление привязки](deepseek-binary-install.md)
+- [Проверка кандидата npm, переход с внешнего Harness и восстановление привязки](deepseek-binary-install.md)
 - [Поставка Harness, сравнение версий-кандидатов, манифест и допуск GLM](deepseek-distribution-source.md), включая отдельный актив Windows
 - [Обновление GrigDesk и сохранение отдельно установленного DeepSeek](deepseek-binary-update.md)
 

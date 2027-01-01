@@ -554,6 +554,32 @@ test('действующая привязка без ссылки даёт confl
     assert.equal(selectedDeepSeekBinary(config), path.join(box.dataHome, 'current/deepseek'));
   });
 
+test('DSH 0.2.8 допускается к подтверждению, подмена скриптов этого выпуска запрещена', async (t) => {
+  const box = await fixture(t);
+  const profile = reviewed.find((item) => item.name === '@grigdesk/dsh' && item.reviewedVersion === '0.2.8');
+
+  assert.ok(profile);
+  assert.equal(profile.integrity,
+    'sha512-K/VqbLv4FpnACmZ4q9y1IXWHC8LqoWE7PfAtXGNrvF9r1P4gzbuDVBDZYLyGsvhhJXXLXYRELOFKQ/xv/ckB1Q==');
+  assert.deepEqual(profile.lifecycle, { postinstall: 'node scripts/postinstall.mjs' });
+  assert.deepEqual(Object.keys(profile.files).sort(), [
+    'bin/dsh.mjs', 'bin/launcher.mjs', 'scripts/lib/install.mjs', 'scripts/lib/layout.mjs',
+    'scripts/lib/platform.mjs', 'scripts/postinstall.mjs',
+  ]);
+
+  box.setLatest('0.2.8');
+
+  const plan = await prepareDeepSeekDistribution(box.config, { action: 'install' }, box.environment,
+    box.resolveRelease);
+
+  assert.equal(plan.external, true);
+  assert.equal(plan.targetVersion, '0.2.8');
+  await assert.rejects(fs.stat(box.calls), { code: 'ENOENT' });
+  await assert.rejects(plan.run(new AbortController().signal, async () => {}),
+    { code: 'installer_strategy_unverified' });
+  await assert.rejects(fs.stat(box.hookMarker), { code: 'ENOENT' });
+});
+
 test('выпуск без проверенного профиля не доходит до подтверждения', async (t) => {
   const box = await fixture(t);
   const profile = reviewed.find((entry) => entry.name === '@grigdesk/dsh'

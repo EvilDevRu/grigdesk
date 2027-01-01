@@ -140,6 +140,41 @@ func TestDistributionVersions(t *testing.T) {
 	}
 }
 
+// Только для внешней управляемой поставки с новой версией и планом v2
+// действие установки может представлять обновление в настройках.
+func TestExternalDistributionUpdate(t *testing.T) {
+	const list = `{"providers":[
+		{"id":"one","name":"One","installed":true,"updateAvailable":true,"latest":"0.2.8",
+		 "distribution":{"managed":true,"external":true,"installedVersion":"0.2.5","installGroup":"one-set"},
+		 "installation":{"canInstall":true,"lifecycleProtocol":2}},
+		{"id":"two","name":"Two","installed":true,
+		 "distribution":{"managed":true,"external":true,"installedVersion":"0.2.8","installGroup":"one-set"},
+		 "installation":{"canInstall":true,"lifecycleProtocol":2}},
+		{"id":"other","installed":true,"updateAvailable":true,"latest":"0.2.8",
+		 "distribution":{"managed":true,"external":true,"installedVersion":"0.2.5","installGroup":"other"},
+		 "installation":{"canInstall":true}},
+		{"id":"cli","installed":true,"updateAvailable":true,"latest":"2.1.1",
+		 "installation":{"canInstall":true,"lifecycleProtocol":2}}]}`
+	q := Query{Kind: "read", Resource: "providers"}
+	reply := run(t, q, get("/api/providers?wait=1", list))
+	expect(t, reply, "")
+	cards := reply.Items.([]provider)
+
+	if len(cards) != 4 || !cards[0].UpdateViaInstall || cards[0].Installation.Update {
+		t.Fatal(cards)
+	}
+	for i, card := range cards {
+		if i > 0 && card.UpdateViaInstall {
+			t.Fatal(card)
+		}
+		group := card.SharedProviders
+		if i < 2 && (len(group) != 2 || group[0].ID != "one" || group[1].Name != "Two") ||
+			i >= 2 && len(group) != 0 {
+			t.Fatal(card)
+		}
+	}
+}
+
 // Файл из выбранного npm-пакета есть, но проверка запуска не удалась.
 // В клиенте остаются номер пакета и обслуживание, доступ к чату закрыт.
 func TestPackageProbeFailure(t *testing.T) {

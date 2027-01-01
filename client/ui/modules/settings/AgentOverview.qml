@@ -13,7 +13,20 @@ ColumnLayout {
     readonly property var labels: agents.labels
     readonly property var cards: agents.cards
     readonly property int ready: cards.filter(card => card.available).length
-    readonly property int updates: cards.filter(card => card.updateAvailable).length
+    // В общей поставке достаточно одного подтверждения для всех карточек.
+    // Считаем её один раз, даже если у первого участника платформа не поддерживается.
+    readonly property var pending: {
+        const updates = new Map()
+
+        for (const card of cards) {
+            if (card.updateAvailable) {
+                updates.set(card.sharedProviders?.[0]?.id || card.id, card)
+            }
+        }
+
+        return Array.from(updates.values())
+    }
+    readonly property int updates: pending.length
     readonly property bool compact: width < Skin.limits.usageStack
     readonly property bool checking: agents.session.reading?.action === "check"
     readonly property bool checked: feedback.running && !providers.problem && !providers.loading
@@ -87,6 +100,14 @@ ColumnLayout {
         }
     }
 
+    Repeater {
+        model: summary.pending.filter(card => card.sharedProviders?.length)
+        SettingsHint {
+            required property var modelData
+            text: summary.agents.installer.sharedUpdate(modelData)
+            subtle: true
+        }
+    }
     SettingsCard {
         inset: Skin.space.sm
         spacing: 0

@@ -252,6 +252,7 @@ test('настоящий /api/providers возвращает managed binary dist
       assert.ok(card.distribution, `У ${id} должен быть объект distribution`);
       assert.equal(card.distribution.kind, 'binary');
       assert.equal(card.distribution.managed, true);
+      assert.equal(card.distribution.installGroup, deepseek.distributionInstallGroup);
       assert.ok(card.distribution.label);
       assert.equal(card.install, null);
       assert.equal(card.setupCommand, null);
@@ -330,6 +331,48 @@ test('карточка обнаруживает пропавший ELF и нов
   assert.equal(replaced.distribution.packageId, next.packageId);
   assert.equal(replaced.distribution.binaryVersion, next.binaryVersion);
   assert.equal('problem' in replaced.distribution, false);
+});
+
+test('внешний Harness показывает новый выпуск без разрешения обновить файл на месте', async (t) => {
+  const distribution = deepseek.distribution;
+  let latest;
+
+  t.mock.method(deepseek, 'distribution', (config, probe) => ({
+    ...distribution(config, probe),
+    ...(probe && latest ? { availableVersion: latest } : {}),
+  }));
+
+  const { app, binary, info } = await fixture(t, async () => {
+    latest = '0.2.8';
+  });
+  const read = async () => {
+    const response = await app.inject('/api/providers?wait=1');
+
+    return response.json().providers.find(({ id }) => id === 'deepseek');
+  };
+
+  assert.equal((await read()).updateAvailable, false);
+
+  const check = await app.inject({ method: 'POST', url: '/api/providers/check-updates' });
+  const update = check.json().updates.find(({ id }) => id === 'deepseek');
+  const card = await read();
+
+  assert.equal(update.outdated, true);
+  assert.equal(card.distribution.external, true);
+  assert.equal(card.distribution.installedVersion, info.binaryVersion);
+  assert.equal(card.latest, '0.2.8');
+  assert.equal(card.updateAvailable, true);
+  assert.equal(card.installation.canUpdate, false);
+  assert.equal(card.installation.canInstall, true);
+
+  await fsp.rename(binary, `${binary}.saved`);
+  await app.inject({ method: 'POST', url: '/api/providers/check-updates' });
+
+  const missing = await read();
+
+  assert.equal(missing.installed, false);
+  assert.equal(missing.latest, '0.2.8');
+  assert.equal(missing.updateAvailable, false);
 });
 
 test('каждая ручная проверка читает каталог заново, один раз для трёх карточек', async (t) => {

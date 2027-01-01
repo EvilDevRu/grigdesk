@@ -19,6 +19,11 @@ type setting struct {
 	}
 }
 
+type sharedProvider struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type provider struct {
 	ID                   string `json:"id"`
 	Name                 string `json:"name"`
@@ -35,11 +40,13 @@ type provider struct {
 	AccessProfiles       struct {
 		Supported bool `json:"supported"`
 	} `json:"accessProfiles"`
-	Installation    *directory.Installation `json:"installation,omitempty"`
-	UpdateAvailable bool                    `json:"updateAvailable"`
-	Settings        []option                `json:"settings"`
-	Connection      *credentialConnection   `json:"connection,omitempty"`
-	Models          []directory.Model       `json:"models"`
+	Installation     *directory.Installation `json:"installation,omitempty"`
+	UpdateAvailable  bool                    `json:"updateAvailable"`
+	UpdateViaInstall bool                    `json:"updateViaInstall,omitempty"`
+	SharedProviders  []sharedProvider        `json:"sharedProviders,omitempty"`
+	Settings         []option                `json:"settings"`
+	Connection       *credentialConnection   `json:"connection,omitempty"`
+	Models           []directory.Model       `json:"models"`
 }
 
 type providerRecord struct {
@@ -50,7 +57,10 @@ type providerRecord struct {
 	Requirement       string
 	ConnectionEnabled bool `json:"credentialConnection"`
 	Credentials       []credentialField
-	Distribution      struct{ InstalledVersion string }
+	Distribution      struct {
+		Managed, External              bool
+		InstalledVersion, InstallGroup string
+	}
 }
 
 // Один ответ описывает разные мастера доступа. Существующий контракт входа
@@ -73,6 +83,12 @@ func (p providerRecord) card(values fields) provider {
 	if card.Installed && p.Distribution.InstalledVersion != "" {
 		card.Version = p.Distribution.InstalledVersion
 	}
+	// Внешнюю копию можно заменить для чатов только через подтверждение
+	// установки управляемого пакета. Обычным CLI это действие не добавляем.
+	install := card.Installation
+	card.UpdateViaInstall = p.Distribution.Managed && p.Distribution.External &&
+		card.Installed && p.Distribution.InstalledVersion != "" && card.UpdateAvailable && card.Latest != "" &&
+		install != nil && install.Protocol == 2 && install.Install && !install.Update
 	card.QuotaLogin = p.QuotaAccess.QuotaLogin(p.ID)
 	card.Connection = p.connection()
 	card.Settings = nil
@@ -92,6 +108,19 @@ func (p providerRecord) card(values fields) provider {
 		}
 	}
 	return card
+}
+
+// Состав общей поставки определяет сервер. Сохраняем порядок и подписи
+// каталога даже для исполнителей, в которые ещё не выполнен вход.
+func sharedProviders(records []providerRecord) map[string][]sharedProvider {
+	groups := map[string][]sharedProvider{}
+	for _, item := range records {
+		group := item.Distribution.InstallGroup
+		if group != "" && item.Distribution.Managed && identifier.MatchString(item.ID) {
+			groups[group] = append(groups[group], sharedProvider{ID: item.ID, Name: item.Name})
+		}
+	}
+	return groups
 }
 
 // У исполнителя одна операция соответствует одному полю. Подтверждение
@@ -182,12 +211,17 @@ func providers(ctx context.Context, port int, q Query) Reply {
 
 	values := fields{}
 	cards := []provider{}
+	groups := sharedProviders(data.Providers)
 	for _, item := range data.Providers {
 		if !identifier.MatchString(item.ID) || q.Kind == "write" && item.ID != q.ID {
 			continue
 		}
 		card := item.card(values)
 		if q.Kind == "read" {
+			card.SharedProviders = nil
+			if group := groups[item.Distribution.InstallGroup]; item.Distribution.Managed && len(group) > 1 {
+				card.SharedProviders = group
+			}
 			cards = append(cards, card)
 			continue
 		}

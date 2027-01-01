@@ -10,7 +10,7 @@
 class AgentInstallFixture final {
     const QByteArray copy = QByteArray(64, 'c');
 
-    // У GLM и Qwen работает внешняя копия Harness. Сервер разрешает
+    // У трёх исполнителей работает внешняя копия Harness. Сервер разрешает
     // установить пакет из npm даже при наличии рабочей версии.
     QByteArray agents() const {
         return QByteArray(R"json({"providers":[
@@ -27,13 +27,16 @@ class AgentInstallFixture final {
              "updateAvailable":%4,"latest":"1.4.1",
              "accessProfiles":{"supported":true},"installation":{"canUpdate":true},"mcp":true},
             {"id":"deepseek","name":"DeepSeek","version":"0.2.4","available":true,
-             "updateAvailable":%4,"latest":"0.2.5",
+             "distribution":%9,"updateAvailable":%4,"latest":%8,
              "installed":true,"accessProfiles":{"supported":true},"authLabel":"API",
-             "installation":{"canUpdate":true},"models":[{"id":"v4"},{"id":"flash"}],"mcp":true},
+             "installation":{"canInstall":true,"lifecycleProtocol":2},
+             "models":[{"id":"v4"},{"id":"flash"}],"mcp":true},
             {"id":"glm","name":"GLM (Z.ai)","version":"0.2.4","available":true,
+             "distribution":%9,"updateAvailable":%4,"latest":%8,
              "installed":true,"accessProfiles":{"supported":true},"authLabel":"Coding Plan",
              "installation":{"canInstall":true,"lifecycleProtocol":2},"models":[{"id":"chat"}]},
             {"id":"qwen","name":"Qwen","version":"0.2.4","available":%6,
+             "distribution":%9,"updateAvailable":%4,"latest":%8,
              "installed":true,"authLabel":"Token Plan",
              "browserCredentials":{"origin":"https://account.qwencloud.com","name":"QwenCloud"},
              "credentials":[{"env":"GRIGDESK_QWEN_SERVICE","value":"qwencloud-token"},
@@ -47,7 +50,10 @@ class AgentInstallFixture final {
             .replace("%4", moreUpdates ? "true" : "false")
             .replace("%5", kimiInstalled ? "true" : "false")
             .replace("%6", qwenReady ? "true" : "false")
-            .replace("%7", tripoReady ? "true" : "false");
+            .replace("%7", tripoReady ? "true" : "false")
+            .replace("%8", moreUpdates ? R"("0.2.8")" : "null")
+            .replace("%9", R"({"external":true,"managed":true,"installGroup":"shared",
+                "installedVersion":"0.2.5"})");
     }
 
     // Наличие замера в кэше не определяет видимость значка. Проверка квоты
@@ -122,12 +128,24 @@ class AgentInstallFixture final {
                 "warnings":[{"message":"Проверьте каталог установки."}]})")
                 .replace("%1", QByteArray::number(QDateTime::currentMSecsSinceEpoch() + 300000));
         }
-        if (path == "/api/providers/deepseek/update/prepare" && body.isEmpty()) {
+        if (path == "/api/providers/kimi/update/prepare" && body.isEmpty()) {
             ++prepared;
-            return QByteArray(R"({"providerId":"deepseek","operation":"update","token":"preview-deepseek",
-                "expiresAt":%1,"command":"example update deepseek","shellChanges":[],"warnings":[],
-                "fromVersion":"0.2.4","targetVersion":"0.2.5"})")
+            return QByteArray(R"({"providerId":"kimi","operation":"update","token":"preview-kimi",
+                "expiresAt":%1,"command":"example update kimi","shellChanges":[],"warnings":[],
+                "fromVersion":"1.4.0","targetVersion":"1.4.1"})")
                 .replace("%1", QByteArray::number(QDateTime::currentMSecsSinceEpoch() + 300000));
+        }
+        if (path == "/api/providers/installations/v2/glm/install/prepare" && body.isEmpty()) {
+            ++switchPlans;
+            return QByteArray(R"({"providerId":"glm","operation":"install","token":"shared",
+                "expiresAt":%1,"command":"npm i -g @grigdesk/dsh@0.2.8 --prefix ~/.local",
+                "fromVersion":"0.2.5","targetVersion":"0.2.8","affectedProviderIds":["deepseek","glm","qwen"],
+                "shellChanges":[],"warnings":[{"code":"distribution_switch_managed","message":""}],
+                "footprint":[]})")
+                .replace("%1", QByteArray::number(QDateTime::currentMSecsSinceEpoch() + 300000));
+        }
+        if (path == "/api/providers/installations/v2/glm/install/start") {
+            ++started;
         }
         if (path == "/api/providers/installations/v2/codex/update/prepare"
                 && body.size() == 1 && body.value("installationId").toString().toUtf8() == copy) {
@@ -146,7 +164,8 @@ class AgentInstallFixture final {
         }
         if (path == "/api/providers/installations/v2/current") {
             if (!started) {
-                return R"({"recent":{},"active":null})";
+                return R"({"recent":{"glm":{"id":"previous","providerId":"deepseek","operation":"update",
+                    "status":"succeeded","after":"0.2.2","outcome":"updated"}},"active":null})";
             }
             finished = true;
             return R"({"recent":{"codex":{"id":"job","providerId":"codex","operation":"update",
@@ -165,6 +184,7 @@ public:
     int checks = 0;
     int discoveries = 0;
     int prepared = 0;
+    int switchPlans = 0;
     int started = 0;
     bool finished = false;
     bool moreUpdates = false;

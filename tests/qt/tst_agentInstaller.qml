@@ -24,6 +24,23 @@ TestCase {
             canReinstall: true
         }
     })
+    readonly property var external: ({
+        id: "agent",
+        version: "0.2.5",
+        latest: "0.2.8",
+        updateAvailable: true,
+        updateViaInstall: true,
+        installation: {
+            lifecycleProtocol: 2,
+            canInstall: true
+        }
+    })
+    readonly property var switchPlan: ({
+        token: "switch",
+        fromVersion: "0.2.5",
+        targetVersion: "0.2.8",
+        warnings: [{code: "distribution_switch_managed"}]
+    })
     readonly property var job: ({
         id: "second",
         providerId: "agent",
@@ -131,8 +148,8 @@ TestCase {
         compare(reader.sent[1].input, {token: plan.token})
     }
 
-    // Одной точки недостаточно для обновления. Без точки на вкладке
-    // установки остаётся ручное действие, если сервер его объявил.
+    // Уведомление о выпуске не заменяет разрешение сервера.
+    // Отказ в подготовке не должен приводить к запуску команды.
     function test_capabilities() {
         const denied = Object.assign({}, card, {installation: {}})
 
@@ -146,16 +163,29 @@ TestCase {
         flow.available = true
         verify(flow.canUpdate(card))
 
-        const manual = Object.assign({}, card, {updateAvailable: false})
-
-        verify(!flow.canUpdate(manual))
-        flow.begin(manual, "update")
+        flow.begin(card, "update")
         verify(flow.busy)
         reader.received({error: "prefInstallHeld"})
         compare(flow.problem, "prefInstallHeld")
         flow.confirm()
         compare(reader.sent.length, 1)
         verify(!flow.busy)
+    }
+
+    // У актуального Harness поле latest может быть пустым, у CLI — совпадать с версией.
+    // В обоих случаях оставляем обслуживание копии без повторной подготовки обновления.
+    function test_currentOperations() {
+        const installation = Object.assign({}, card.installation, {canUninstall: true})
+
+        for (const latest of ["", card.version]) {
+            const current = Object.assign({}, card, {latest, installation, updateAvailable: false})
+
+            verify(!flow.canUpdate(current))
+            compare(flow.operations(current).map(item => item.id), ["reinstall", "uninstall"])
+            flow.begin(current, "update")
+            compare(reader.sent.length, 0)
+            compare(opened.count, 0)
+        }
     }
 
     // Закрытие во время подготовки отзывает ответ. Закрытие уже
@@ -261,6 +291,40 @@ TestCase {
         flow.confirm()
         compare(reader.sent.length, 3)
         verify(!flow.result())
+    }
+
+    // Уведомление ведёт к установке общей копии. Проверяем маршрут обеих
+    // стадий и отсутствие автоматического запуска до подтверждения.
+    function test_switchToManaged() {
+        verify(flow.canUpdate(external))
+        compare(flow.operations(external).length, 1)
+        compare(flow.operations(external)[0].text, "prefAgentUpdate")
+        flow.begin(external, "update")
+        compare(reader.sent[0].target, "install")
+        compare(reader.sent[0].protocol, 2)
+        compare(flow.verb, "prefAgentUpdate")
+        reader.received({info: switchPlan})
+        compare(reader.sent.length, 1)
+        verify(flow.preview)
+        flow.confirm()
+        flow.confirm()
+        compare(reader.sent.length, 2)
+        compare(reader.sent[1].target, "install")
+        compare(reader.sent[1].input, {token: "switch"})
+    }
+
+    // Если активная копия или версия разошлись с карточкой, кнопка
+    // подтверждения не должна появиться даже при действующем токене.
+    function test_switchPlanChanged() {
+        for (const change of [{targetVersion: "0.2.4"}, {fromVersion: "0.2.8"}, {warnings: []}]) {
+            flow.reset()
+            flow.begin(external, "install")
+            reader.received({info: Object.assign({}, switchPlan, change)})
+            compare(flow.problem, "prefAgentPlanChanged")
+            verify(!flow.preview)
+            flow.confirm()
+            compare(reader.sent.length, 1)
+        }
     }
 
     // В одном плане могут быть коды без текста и сообщения старого сервера.

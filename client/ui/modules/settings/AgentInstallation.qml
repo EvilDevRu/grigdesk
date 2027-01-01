@@ -16,6 +16,7 @@ ColumnLayout {
     readonly property var operations: installer.operations(agent)
     readonly property bool ready: installer.available && !!installer.snapshot && !installer.readError
 
+    objectName: "agentInstallationPanel"
     spacing: Skin.space.panel
 
     function inspectAgent() {
@@ -58,6 +59,12 @@ ColumnLayout {
             title: view.labels.prefLatest
             value: view.agent?.latest || ""
             ink: view.agent?.updateAvailable ? Skin.colors.pending : Skin.colors.ink
+        }
+        SettingsHint {
+            objectName: "agentSharedUpdate"
+            visible: !!text
+            text: view.agent?.sharedProviders?.length ? view.installer.sharedUpdate(view.agent) : ""
+            subtle: true
         }
         SettingsHint {
             visible: !view.operations.length
@@ -104,12 +111,16 @@ ColumnLayout {
         }
     }
     SettingsHint {
+        objectName: "agentOperationStatus"
         visible: !view.agent.connection && !!view.current && !view.installer.readError
-        title: view.installer.statusText(view.current)
-        text: [view.current?.providerId, view.current?.after, view.labels[view.current?.failure]]
-            .filter(Boolean).join(" · ")
+        title: view.installer.active ? view.installer.statusText(view.current)
+            : view.labels.prefAgentLastOperation
+        text: [view.installer.active ? "" : view.installer.statusText(view.current),
+            view.current ? view.installer.providerName(view.agent, view.current.providerId) : "",
+            view.current?.after, view.labels[view.current?.failure]]
+                .filter(Boolean).join(" · ")
         ink: view.installer.active ? Skin.colors.accent : view.current?.status === "succeeded"
-            ? Skin.colors.ok : Skin.colors.warn
+            ? Skin.colors.muted : Skin.colors.warn
     }
     SettingsHint {
         visible: !view.agent.connection && !!text && !view.installer.readError

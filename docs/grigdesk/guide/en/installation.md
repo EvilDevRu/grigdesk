@@ -249,7 +249,8 @@ check the server address and create a pairing string.
 See [how to grant or revoke access](settings.md). On Linux, pairing requires
 a Secret Service keyring and libsecret.
 
-Click + to choose a model and workspace. You can write, pin, archive and restore chats.
+Select **+** and [start typing](chats.md#before-you-begin) while GrigDesk checks agents.
+You can change the model and workspace after the chat opens. You can pin, archive and restore chats.
 When you reopen the same chat on the same connection, Qt restores your
 [draft text](chats.md) on this device. Attach any files again.
 
@@ -259,8 +260,11 @@ to see tasks in that state. Select the pipeline icon to open the full queue.
 After you connect, the top bar shows installed or available chat providers. Installed
 providers stay visible before sign-in and during a temporary model catalog outage.
 Tripo appears once you configure its key, even though it has no chat models.
-While the server checks models, you can open New chat and enter a title.
-The model list fills in automatically when loading finishes. If it stays empty,
+When you reconnect, GrigDesk shows the last list of icons and models for this computer
+if it is less than 24 hours old. The server refreshes the list in the background.
+Hover over the icons to check progress. A temporary error leaves the previous list visible.
+GrigDesk checks the selected model for a new chat in the background. On the first connection the list appears
+after the check. If it stays empty,
 select Refresh in the model picker. To check access and models again after an outage,
 select ↻ in **Settings → Agents → Overview**. The top bar and model picker update automatically.
 

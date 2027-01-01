@@ -90,6 +90,12 @@ Native installers сохраняют admission и не превращаются 
 
 ## Ревью выпуска DSH
 
+Для `@grigdesk/dsh@0.2.8` с протоколом 2 в `npmReviewedHooks.json` закреплены
+SHA-512 архива, команда postinstall и SHA-256 всех шести модулей в `bin/` и `scripts/`.
+`tests/server/deepseek-binary-install.test.mts` проверяет подготовку плана для этой версии,
+отказ при подмене скриптов, сохранение действующего ELF при отмене и отказе проверки.
+Следующему выпуску нужен собственный профиль.
+
 Групповой lifecycle распаковывает точную версию `@grigdesk/dsh` в отдельный prefix
 с `--ignore-scripts`. Перед глобальной установкой из подготовленного offline-кэша
 он сверяет граф, команды хуков, SHA-256 файлов и SHA-512 integrity tarball.

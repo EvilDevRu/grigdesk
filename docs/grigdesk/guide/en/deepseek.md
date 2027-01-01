@@ -37,6 +37,14 @@ If you selected V4 Pro for text, GrigDesk keeps that choice.
 
 ### Install, update, roll back, or remove Harness
 
+In [GrigDesk Qt settings](settings.md#update-an-agent-in-grigdesk-qt), open
+**Agents → Overview → Check for updates**. When a new release is available, select
+**Update** for any one of the eligible agents. Before you confirm, GrigDesk shows
+the shared version for DeepSeek, GLM and Qwen and warns you if it needs to switch
+from an external file to a managed copy. The external file stays unchanged.
+
+In the web interface, use the following controls.
+
 1. Open **Settings → AI providers → Providers → DeepSeek, GLM or Qwen → Overview**.
 2. Select **Install** and confirm the proposed version. All three providers share one
    Harness release for the selected server. If an external file is selected, installation
@@ -49,7 +57,7 @@ Chats keep using the previous version of Harness while GrigDesk checks the updat
 If verification fails, the previous version stays active.
 
 After upgrading GrigDesk, an older managed ELF with its installation receipt can still run
-as an external copy. **Install** switches GrigDesk to npm and preserves the old file.
+as an external copy. You can switch to npm with **Install** even when no update is available.
 If the npm package disappears, **Install** or **Reinstall** restores it. **Uninstall program**
 clears the binding when the package directory is gone. Rollback requires the package.
 After the package is removed, the previous copy becomes external again — the dialog warns
