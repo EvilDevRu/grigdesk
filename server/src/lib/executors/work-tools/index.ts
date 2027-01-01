@@ -1,3 +1,4 @@
+import { mediaNames, mediaRegistrations, mediaWriteMode, type MediaPort } from './media.ts';
 import browser from './browser.ts';
 import help from './help.ts';
 import vision from './vision.ts';
@@ -25,7 +26,9 @@ const REGISTRATIONS = Object.freeze([
  * Browser добавляет свои action limits поверх прежнего policy. У providers без
  * policy остальные tools выводятся из единственного registry, не второй таблицы имён.
  */
-export function withBrowserToolPolicy(base: WorkToolPolicy | undefined, mode: string): WorkToolPolicy {
+export function withBrowserToolPolicy(
+  base: WorkToolPolicy | undefined, mode: string, media?: MediaPort['route'],
+): WorkToolPolicy {
   const allowedActions: Record<string, readonly string[]> = base ? { ...base.allowedActions } : {};
 
   if (!base) {
@@ -38,6 +41,12 @@ export function withBrowserToolPolicy(base: WorkToolPolicy | undefined, mode: st
       if (Array.isArray(actions) && actions.every((action) => typeof action === 'string')) {
         allowedActions[registration.descriptor.name] = [...actions];
       }
+    }
+  }
+
+  if (!base && media) {
+    for (const name of mediaNames(media)) {
+      allowedActions[name] = ['run'];
     }
   }
 
@@ -77,9 +86,11 @@ export const withHelpToolPolicy = withReadToolPolicy;
  */
 export function createWorkToolRegistry(options: Record<string, unknown> & {
   workToolPolicy?: WorkToolPolicy;
+  media?: MediaPort;
 } = {}) {
   const policy = options.workToolPolicy;
-  const active = REGISTRATIONS.filter((registration) => (
+  const media = mediaWriteMode(options.permissionMode) ? options.media : undefined;
+  const active = [...REGISTRATIONS, ...mediaRegistrations(media)].filter((registration) => (
     (!policy || Object.hasOwn(policy.allowedActions, registration.descriptor.name))
     && (typeof registration.enabled !== 'function' || registration.enabled(options))
   ));

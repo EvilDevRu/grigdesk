@@ -40,6 +40,7 @@ import { additionalWorkspaceWrite, additionalWorkspaceWriteSetting } from '../ch
 import { glmDirectDbBlocked } from '../glm/permissions.ts';
 import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
+import { mediaRoute } from '../dshMedia/catalog.ts';
 import { harnessWriteModes } from '../deepseek/toolPermissionPolicy.ts';
 
 type GlmConfig = DeepSeekRuntimeConfig & {
@@ -209,6 +210,22 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     color: '#FFFFFF',
     order: 5,
     workToolsTransport: 'mcp',
+    /**
+     * Режим выбирается так же, как для чата. Наличие второго ключа в окружении
+     * не даёт разрешения списывать деньги API из Coding Plan.
+     */
+    mediaAccess(config: unknown) {
+      const resolved = access(config as GlmConfig);
+
+      if (resolved.reason || resolved.mode !== 'api') {
+        return undefined;
+      }
+
+      const key = selectGlmServiceKey(resolved.mode, deps.env);
+      const route = mediaRoute('glm', resolved.mode);
+
+      return key && route ? { route, key } : undefined;
+    },
     workdir: { switch: 'reseed', roots: 'multi' },
     writeAdditionalFolders: additionalWorkspaceWrite,
     async chatAccess({ cwd, model, settings = {} }: {

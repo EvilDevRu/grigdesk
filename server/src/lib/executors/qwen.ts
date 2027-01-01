@@ -15,6 +15,8 @@ import { projectQwenModels, qwenCatalog } from '../qwen/catalog.ts';
 import { qwenDiscoveryStatus } from '../qwen/discovery.ts';
 import { requireQwenHarnessRuntime, runQwenHarness } from '../qwen/harness.ts';
 import { requireQwenSandbox } from '../qwen/harnessSandbox.ts';
+import { mediaRoute } from '../dshMedia/catalog.ts';
+import { selectedQwenService } from '../qwen/services.ts';
 import { qwenConfig, readQwenSnapshot, qwenCredentials } from '../qwen/settings.ts';
 import { QWEN_TURN_FAILURE_RULES } from '../qwen/turnFailureRules.ts';
 import { qwenUsage } from '../qwen/usage.ts';
@@ -173,6 +175,21 @@ const adapter: ExecutorAdapter = {
   untrustedInput: QWEN_UNTRUSTED_INPUT,
   runUntrusted: (input: Parameters<typeof runQwenUntrusted>[0]) => runQwenUntrusted(input),
   workToolsTransport: 'mcp',
+  /**
+   * Только автоматический каталог выбранного сервиса. Ручные маршруты
+   * и чужие ключи из settings.json не дают права на генерацию.
+   */
+  mediaAccess(config) {
+    try {
+      const key = process.env.DASHSCOPE_API_KEY;
+      const route = key && readQwenSnapshot(config).automatic
+        ? mediaRoute('qwen', selectedQwenService().baseUrl) : undefined;
+
+      return route && key ? { route, key } : undefined;
+    } catch {
+      return undefined;
+    }
+  },
   mcpStatus: () => ({ servers: [], note: 'MCP выдаётся сервером для каждого хода.' }),
   commands: () => readHarnessSkillCommands(),
   workdir: { switch: 'reseed', roots: 'multi' },

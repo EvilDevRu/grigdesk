@@ -50,6 +50,28 @@ QwenCloud, QwenCloud Token Plan и Alibaba Model Studio. Для Model Studio п�
 [QwenCloud API](https://docs.qwencloud.com/api-reference/chat/openai-chat) ·
 [Alibaba Model Studio API](https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions)
 
+## Генерация изображений и видео
+
+В обычном чате с правом записи и своей папкой результатов адаптер может выдать
+`mediaAccess`. Только автоматический каталог QwenCloud Token Plan, региональные API
+QwenCloud и DashScope дают `generate_image`, `edit_image`, `generate_video`, `extend_video`.
+Адаптер GLM даёт создание изображений и видео только в допущенном режиме Z.ai API.
+Доступность модели у конкретного аккаунта проверяет сервис при заказе.
+
+Мост `grigdesk-work` хранит схему и разрешённые имена, ключи ему не передаются.
+Модуль `server/src/lib/executors/work-tools/media.ts` разрешает текущий ход заново
+для каждого вызова из живой сессии. Смена подключения, закрытие хода, планирование
+и запрос из другой рабочей области исключают списание через прежний ход.
+Отдельное подтверждение человека требуется до чтения файлов и передачи заказа, в том числе
+в «Авто». Модель не задаёт путь записи. Отмена останавливает локальное ожидание,
+повторного POST нет. Файлы сохраняются в `results` текущего запуска.
+
+`server/src/lib/dshMedia` — снимок трёх файлов `src/launcher/media` поставки DSH 0.2.8.
+При синхронизации сверяйте `catalog.ts`, `client.ts` и `files.ts` побайтно с выбранным тегом
+и прогоняйте `tests/server/dsh-media.test.mts`. Сборка GrigDesk автономна.
+Для обновления Harness в DSH применяется проверяемая серия патчей. Хостовые инструменты
+GrigDesk используют MCP и не зависят от загрузки терминального расширения.
+
 ## Окно контекста и лимит ответа
 
 `loadQwenCatalog` разрешает маршрут, усилие, зрение и лимиты один раз для запроса каталога

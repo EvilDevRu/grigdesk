@@ -336,6 +336,9 @@ Qt без повторной загрузки и сброс поиска и вы
 
 Кнопка и права чата GLM, делегирование, планирование, workflow, цели и расписание описаны в статьях
 [RU](ru/deepseek.md#доступ-в-чате-glm), [EN](en/deepseek.md#glm-chat-access).
+Создание изображений и видео, подтверждение расхода квоты и ограничения подписок описаны в статьях
+Qwen [RU](ru/qwen.md#создание-изображений-и-видео), [EN](en/qwen.md#create-images-and-video)
+и GLM [RU](ru/deepseek.md#изображения-и-видео-в-glm), [EN](en/deepseek.md#images-and-video-in-glm).
 Независимое ревью Qwen через workflow, чтение рабочих папок и остановка критиков описаны в
 [RU](ru/qwen.md#независимое-ревью-в-чате) и [EN](en/qwen.md#independent-review-in-chat).
 

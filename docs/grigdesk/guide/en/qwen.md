@@ -136,6 +136,27 @@ Host mode has been retired. After switching from Qwen Code, GrigDesk retains the
 visible conversation history and starts a new executor session. Later turns
 continue that session.
 
+## Create images and video
+
+In a chat with write access, ask the agent to turn a drawing into a five-second video at 720p.
+Attach the source file or give its path in the working folder. Keep your chat model selected.
+Plan mode disables generation.
+
+- Qwen-Image-3.5 and Qwen-Image-3.0-Pro can create and edit images. Version 3.5 also
+  supports transparent backgrounds. The model uses a mask as a visual guide and may
+  change pixels outside the white area.
+- HappyWan creates videos and extends MP4 clips. It may return just the new segment.
+  Specify a duration from 2 to 45 seconds and whether you want sound.
+
+Use the automatic list for QwenCloud Token Plan or a direct QwenCloud or DashScope API.
+Availability depends on the region and account. HappyWan Prime and 4K require API access.
+Coding Plan never switches to a separate billing route.
+
+Review the model, settings, prompt and paths before approving each job, even in Auto mode.
+Find the output in the results folder for the current turn. Stopping the turn ends local
+processing. Jobs already accepted by the service may still incur charges.
+Check the job history before retrying.
+
 ## Independent review in chat
 
 With a compatible Harness version, ask Qwen to run several independent reviewers

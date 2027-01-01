@@ -216,6 +216,7 @@ import type {
 import type { Studio3dProvider } from '../studio3d/provider.ts';
 import type { ExternalCliDefinition } from '../providerInstall/inventoryTypes.ts';
 
+import type { MediaAccess, MediaPort } from './work-tools/media.ts';
 import { createWorkToolRegistry } from './work-tools/index.ts';
 import { createExecutorVisionInvoke } from './work-tools/vision.ts';
 import type { VisionExecutorResolver, VisionInvoke } from './work-tools/vision.ts';
@@ -529,6 +530,7 @@ export function createWorkTools({
   visionInvoke,
   visionExecutorResolver,
   visionTimeoutMs,
+  media,
 }: Record<string, unknown> = {}) {
   const visionSettings = visionProviderSettings as (() => Record<string, unknown>) | undefined;
   const invokeVision = (visionInvoke as VisionInvoke | undefined)
@@ -554,6 +556,7 @@ export function createWorkTools({
     resolveVisionModel,
     visionInvoke: invokeVision,
     visionTimeoutMs,
+    media: media as MediaPort | undefined,
     workToolPolicy: workToolPolicy as import('../../../../shared/chat/chatPermissionModes.ts').WorkToolPolicy,
   });
 }

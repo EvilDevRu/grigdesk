@@ -53,6 +53,9 @@ import {
   createWorkTools, getExecutor, withBrowserToolPolicy, withReadToolPolicy,
 } from '../../lib/executors/index.ts';
 import { resolveCatalogVisionModel } from '../../lib/chat/visionModel.ts';
+import {
+  chatMediaRoots, liveMediaPort, mediaWriteMode, turnMedia, type MediaPort,
+} from '../../lib/executors/work-tools/media.ts';
 import { chatVisionRoots } from '../../lib/chat/visionRoots.ts';
 import { createChatBrowserOwnerSource } from '../../lib/chat/browserOwners.ts';
 import type { BrowserService } from '../../lib/browser/browserService.ts';
@@ -374,6 +377,7 @@ interface ChatExecutor {
   prepareRuntime?: ExecutorAdapter['prepareRuntime'];
   runtimeProfileFingerprint?: ExecutorAdapter['runtimeProfileFingerprint'];
   workToolPolicy?: ExecutorAdapter['workToolPolicy'];
+  mediaAccess?: ExecutorAdapter['mediaAccess'];
   // Канал ввода в активный ход объявляет сам адаптер; отсутствие — честное «не умею».
   inTurnInput?: ExecutorAdapter['inTurnInput'];
   // Одноразовый вход нужен vision-инструменту и подсказке [Вложения].
@@ -492,6 +496,7 @@ interface RunningTurn extends ChatContextUsage {
   historySteps?: LiveSteps;
   historyFailure?: () => void;
   protectArtifactLinks?: (text: string) => void;
+  media?: MediaPort['invoke'];
   historyClearId?: string;
   ac: AbortController;
   compact: boolean;
@@ -4379,14 +4384,20 @@ async function registerChat(
     // Инструменты чтения (справка и разбор изображения) разрешены во всех режимах:
     // отсутствующий сервис справки сам отсекается enabled-проверкой реестра.
     const previousWorkPolicy = withReadToolPolicy(executor.workToolPolicy?.(permissionMode));
+    // Генерация доступна только при наличии собственной папки результатов и
+    // человека в чате. Политики служебных и ограниченных профилей не расширяем.
+    const mediaRoute = chatKey && artifactRun && !scheduledOwner && !routeProfile && !summaryWorkspace
+      && !plan && !slash && !previousWorkPolicy && mediaWriteMode(permissionMode)
+      ? executor.mediaAccess?.(config)?.route : undefined;
     const workToolPolicy = browserOwner
-      ? withBrowserToolPolicy(previousWorkPolicy, permissionMode) : previousWorkPolicy;
+      ? withBrowserToolPolicy(previousWorkPolicy, permissionMode, mediaRoute) : previousWorkPolicy;
     const workToolScopeKey = JSON.stringify([
       Boolean(opts.help),
       workProjectId || null,
       chatKey || id || 'free',
       permissionMode,
       workToolPolicy || null,
+      ...(mediaRoute ? [mediaRoute] : []),
       browserOwner,
       // Vision читает файлы из текущей рабочей области: смена папки должна дать
       // новый scope, иначе живой MCP сохранит корни прежнего разговора.
@@ -4399,6 +4410,8 @@ async function registerChat(
       target.record?.speed || 'standard',
     ]);
     const workToolsValue = createWorkTools({
+      media: mediaRoute
+        ? liveMediaPort(mediaRoute, workToolScopeKey, () => activeRuns.get(chatKey)) : undefined,
       helpInvoke: opts.help ? (input: unknown) => opts.help!.invoke(input) : undefined,
       visionProvider: executor.id,
       visionConfig: config,
@@ -4700,6 +4713,31 @@ async function registerChat(
       historySteps,
       historyFailure,
       protectArtifactLinks: artifactRun?.protectLinks,
+      media: mediaRoute && artifactRun && chatKey ? turnMedia({
+        route: mediaRoute,
+        access: () => executor.mediaAccess?.(config),
+        signal: ac.signal,
+        finished,
+        folder: path.join(artifactRun.directory, 'results'),
+        roots: async (args) => chatMediaRoots({
+          cwd: workspace.cwd,
+          extraDirs: workspace.extraDirs,
+          attachments: attachDir,
+          owned: (await artifactRuns?.roots(chatKey) ?? []).map((root) => root.path),
+          privateDirs: [artifactsDir, config.chatsDir, config.dataStateDir, config.dataHome],
+        }, args),
+        confirm: async (description, signal) => {
+          const decision = await requestDirectInteraction({
+            tool: 'Отправить файлы и описание для генерации с разовым расходом квоты?',
+            input: { description },
+            canRemember: false,
+            requiresExplicitUser: true,
+            signal,
+          }, chatKey);
+
+          return decision.allow === true && activeRuns.get(chatKey)?.runId === runId;
+        },
+      }) : undefined,
       historyClearId: target.record?.historyClearId || '',
       ac,
       compact: !!plan,

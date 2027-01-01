@@ -118,6 +118,17 @@ folders is returned by the tool with an escalation hint; confirmation stays for 
 The executor uses the available models and selected policy.
 Keys saved through the window apply on the server without manual file editing.
 
+### Images and video in GLM
+
+In a GLM chat with write access and a **Z.ai API** connection, ask for a GLM-Image picture
+or a CogVideoX-3 video. Videos can run for 5 or 10 seconds. You can request sound and
+supply the first and last frames. Coding Plan keeps these tools disabled even if you
+have also saved a separate API key.
+
+Review the prompt, model and files before sending. Each approval covers one job, including
+in Auto mode. The results folder for the turn holds the output. A job already accepted
+by the service may still incur charges if you stop the turn. Check its status before retrying.
+
 ## Limits and recovery
 
 GLM's ordinary API and Coding Plan are separate access profiles with separate keys and limits.
