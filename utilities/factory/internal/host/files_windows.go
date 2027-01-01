@@ -85,13 +85,23 @@ func OpenAt(root *os.Root, name string, flags int, mode os.FileMode, options Fil
 	return os.NewFile(uintptr(file), filepath.Join(root.Name(), name)), nil
 }
 
+// handlePath возвращает физический путь уже открытого объекта Win32.
+// Нулевой терминатор нужен для повторного открытия каталога через CreateFile.
+func handlePath(file *os.File) ([]uint16, error) {
+	name := make([]uint16, 32768)
+	length, err := windows.GetFinalPathNameByHandle(windows.Handle(file.Fd()), &name[0], uint32(len(name)), 0)
+	if err != nil || length == 0 || length >= uint32(len(name)) {
+		return nil, fmt.Errorf("путь открытого объекта: %w", errors.Join(os.ErrInvalid, err))
+	}
+	return name[:length+1], nil
+}
+
 // openDirectoryHandle открывает сам корень с нужными правами на DACL.
 // Исходный handle удерживается до проверки identity и признака reparse.
 func openDirectoryHandle(directory *os.File, access, share uint32) (*os.File, error) {
-	name := make([]uint16, 32768)
-	length, err := windows.GetFinalPathNameByHandle(windows.Handle(directory.Fd()), &name[0], uint32(len(name)), 0)
-	if err != nil || length == 0 || length >= uint32(len(name)) {
-		return nil, fmt.Errorf("путь открытого каталога: %w", errors.Join(os.ErrInvalid, err))
+	name, err := handlePath(directory)
+	if err != nil {
+		return nil, err
 	}
 	handle, err := windows.CreateFile(&name[0], access, share, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)

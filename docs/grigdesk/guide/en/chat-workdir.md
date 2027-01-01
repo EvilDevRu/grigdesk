@@ -15,8 +15,11 @@ Projects and task working copies can supply their own roots.
    is selected by default. Open the working folder menu to choose another repository or an
    existing Git worktree, including one created by a pipeline. Search by path, repository, or
    branch. You can choose a worktree without linking the conversation to a task.
-2. “No project” switches the conversation to the user's home folder. For another directory,
-   pick a recent folder in the working folder menu or press “By path” and enter an absolute path.
+2. “No project” normally opens the server user's home folder. If the Windows server stores
+   temporary files inside the user profile, GrigDesk creates `%USERPROFILE%\GrigDesk\Workspace`
+   for new conversations without a project. This keeps temporary files outside the working
+   folder for DeepSeek and GLM. Existing conversations keep their folders.
+   For another directory, pick a recent folder or press “By path” and enter an absolute path.
    Filesystem root, the entire home directory entered manually, relative paths and `~/` notation are not accepted.
 3. Check the current folder below the list. Additional repositories are marked in the project list.
    Additional paths outside the list appear below the current folder. Screen context alone does not change the folder.
@@ -106,6 +109,11 @@ for Qwen and off for DeepSeek and GLM. While the toggle is off, choosing a proje
 several repositories shows a warning: the agent writes only to the main folder, the rest
 stay readable. Modes without write access retain the read access
 allowed by the executor's isolation policy.
+On Windows, the DeepSeek and GLM setting grants write access to DSH file tools.
+In workspace write mode, commands can write only to the main folder and their private
+temporary folder. If an older conversation uses a profile that contains `TEMP`, create a new
+conversation without a project or choose a project that does not contain `TEMP`.
+
 If the original session no longer matches the executor settings, the dialog explains the refusal.
 The current folder and memory are preserved. You can cancel or explicitly choose “Switch without a summary”.
 An invalid explicit path does not silently switch the conversation.

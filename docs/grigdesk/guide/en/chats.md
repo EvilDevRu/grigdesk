@@ -337,6 +337,9 @@ scroll horizontally. The first four images in a reply load automatically.
 Select **Load image** for the others. GrigDesk Qt reserves
 space for each image while it loads. If the file is unavailable or the image
 points to an external site, the caption remains visible.
+If the server runs Windows, an image in the working folder can use a drive letter,
+for example `C:\Project\picture.png`. The path refers to the conversation server even
+when you view the image on another device.
 
 Select an image in a reply or an expanded step to view it in the conversation pane.
 Spread two fingers to zoom in and drag with one finger to pan. On a computer,

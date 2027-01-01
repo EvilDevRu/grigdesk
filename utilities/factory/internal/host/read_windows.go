@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/windows"
 	"grigdesk.local/tools/utilities/internal/processidentity"
 )
 
@@ -98,15 +99,20 @@ func TrustedReadCommand(args []string, out io.Writer) (bool, int) {
 	return true, 0
 }
 
-// readContained читает ограниченный префикс пользовательского файла относительно
-// открытого корня. OpenAt запрещает переходы через reparse points и потоки NTFS.
+// Без явного режима file читается только ограниченный префикс текста.
+// В обоих режимах OpenAt запрещает переходы через reparse points и потоки NTFS.
 func readContained(args []string, out io.Writer) int {
-	if len(args) != 4 || !filepath.IsAbs(args[1]) || filepath.Clean(args[1]) != args[1] ||
+	whole := len(args) == 5 && args[4] == "file"
+	if (!whole && len(args) != 4) || !filepath.IsAbs(args[1]) || filepath.Clean(args[1]) != args[1] ||
 		strings.Contains(args[2], "\\") {
 		return 2
 	}
+	maxBytes := (1024*1024 + 1) * 4
+	if whole {
+		maxBytes = 10_000_000
+	}
 	limit, err := strconv.Atoi(args[3])
-	if err != nil || limit <= 0 || limit > (1024*1024+1)*4 {
+	if err != nil || limit <= 0 || limit > maxBytes {
 		return 2
 	}
 	root, err := os.OpenRoot(args[1])
@@ -123,7 +129,51 @@ func readContained(args []string, out io.Writer) int {
 	if err != nil || !info.Mode().IsRegular() {
 		return 3
 	}
+	if whole {
+		return readWholeFile(file, info, filepath.Join(args[1], args[2]), int64(limit), out)
+	}
 	if _, err := io.Copy(out, io.LimitReader(file, int64(limit))); err != nil {
+		return 74
+	}
+	return 0
+}
+
+// Сопоставляем имя именно открытого файла с каноническим путём от сервера.
+// Это обнаруживает в том числе замену самого корня на ссылку до os.OpenRoot.
+func sameHandlePath(file *os.File, expected string) bool {
+	name, err := handlePath(file)
+	if err != nil {
+		return false
+	}
+	actual := windows.UTF16ToString(name)
+	if tail, ok := strings.CutPrefix(actual, `\\?\UNC\`); ok {
+		actual = `\\` + tail
+	} else {
+		actual = strings.TrimPrefix(actual, `\\?\`)
+	}
+	return actual == expected
+}
+
+// Читаем с того же handle и отдаём байты только после повторной сверки.
+// Код 4 отличает превышение лимита от исчезновения или замены файла.
+func readWholeFile(file *os.File, info os.FileInfo, expected string, limit int64, out io.Writer) int {
+	if !SingleLink(file, info) || !sameHandlePath(file, expected) {
+		return 3
+	}
+	if info.Size() > limit {
+		return 4
+	}
+
+	data := make([]byte, info.Size()+1)
+	n, err := io.ReadFull(file, data)
+	if err == nil {
+		return 4
+	}
+	if int64(n) != info.Size() || (err != io.ErrUnexpectedEOF && err != io.EOF) ||
+		!SingleLink(file, info) || !sameHandlePath(file, expected) {
+		return 3
+	}
+	if _, err := out.Write(data[:n]); err != nil {
 		return 74
 	}
 	return 0

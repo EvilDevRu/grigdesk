@@ -49,6 +49,75 @@ export class ChatWorkdirError extends Error {
 }
 
 /**
+ * Сравнивает физические каталоги по границе сегмента.
+ * Совпадение корней тоже считается нахождением внутри рабочей папки.
+ */
+export function withinWorkspace(root: string, directory: string) {
+  const relative = path.relative(root, directory);
+
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+/**
+ * В Windows DSH не может изолировать временные файлы внутри области записи.
+ * Выбор сохраняется один раз при создании чата. Отсутствие признака у старых
+ * чатов сохраняет прежний каталог и привязку к сессии даже после смены TEMP.
+ */
+export async function newChatHome(
+  platform = process.platform, home = os.homedir(), temp = os.tmpdir(),
+): Promise<{ windowsWorkspace?: true }> {
+  if (platform !== 'win32') {
+    return {};
+  }
+
+  const [profile, temporary] = await Promise.all([
+    fs.realpath(home),
+    fs.realpath(temp).catch(() => path.resolve(temp)),
+  ]);
+
+  return withinWorkspace(profile, temporary) ? { windowsWorkspace: true } : {};
+}
+
+/**
+ * Создаём по одному компоненту, чтобы не создать Workspace за ссылкой GrigDesk.
+ * Каталог с данными приложения или TEMP нельзя выдавать за рабочую папку.
+ * При отказе нет перехода к более широкому корню.
+ */
+export async function prepareWindowsWorkspace(home: string, temp: string, dataHome?: string) {
+  try {
+    let dir = await fs.realpath(home);
+    const components = ['GrigDesk', 'Workspace'];
+    const workspace = path.join(dir, ...components);
+    const temporary = await fs.realpath(temp).catch(() => path.resolve(temp));
+    const data = dataHome && await fs.realpath(dataHome).catch(() => path.resolve(dataHome));
+
+    if (withinWorkspace(workspace, temporary) || (data && withinWorkspace(workspace, data))) {
+      throw new Error('workspace_conflict');
+    }
+
+    for (const child of components) {
+      dir = path.join(dir, child);
+      await fs.mkdir(dir, { mode: 0o700 }).catch((error) => {
+        if (error.code !== 'EEXIST') {
+          throw error;
+        }
+      });
+
+      const entry = await fs.lstat(dir);
+
+      if (!entry.isDirectory() || entry.isSymbolicLink() || path.relative(dir, await fs.realpath(dir))) {
+        throw new Error('workspace_replaced');
+      }
+    }
+
+    return dir;
+  } catch {
+    throw new ChatWorkdirError('workdir_unavailable',
+      'Не удалось подготовить GrigDesk\\Workspace в профиле Windows. Выберите папку проекта.');
+  }
+}
+
+/**
  * Каталог проверяется после realpath: симлинк не скрывает корень или весь home.
  * Проверка доступности не требует записи, поскольку чат может работать в режиме чтения.
  * Весь home запрещён ручному выбору пути и дополнительным корням; allowHome снимает
@@ -236,9 +305,11 @@ export async function resolveWorkdirSource({ taskId, workdir, factoryState, trus
 export async function resolveChatWorkdir({
   taskId = null, workdir: value, provider, caps, validateWorkdir, config, prefs,
   factoryState, trustedProject, allowArchived = true, retainedProject, writableExtras = true,
+  windowsWorkspace = false,
 }: {
   taskId?: string | null;
   workdir?: unknown;
+  windowsWorkspace?: boolean;
   provider: string;
   caps: WorkdirCapability | null;
   validateWorkdir?: WorkdirValidator;
@@ -313,19 +384,25 @@ export async function resolveChatWorkdir({
         .map((repo) => ({ key: repo.key, path: repo.dir }));
     }
   }
-  // Встроенный выбор «Без проекта» работает в домашней папке пользователя.
-  // Ручной выбор пути и корни проектов/задач сохраняют запрет всего home.
+  // Выбор «Без проекта» принадлежит серверу. Явная папка, проект и задача
+  // никогда не подменяются каталогом, подготовленным для свободного чата.
+  const dedicated = !copies.length && workdir.kind === 'grigdesk' && windowsWorkspace;
+
   if (!copies.length) {
+    const home = dedicated
+      ? await prepareWindowsWorkspace(os.homedir(), os.tmpdir(), config.dataHome)
+      : os.homedir();
+
     copies = [{
       key: workdir.kind,
-      path: workdir.kind === 'path' ? workdir.path : os.homedir(),
+      path: workdir.kind === 'path' ? workdir.path : home,
     }];
   }
 
   copies = await Promise.all(copies.map(async (copy, index) => ({
     ...copy,
     path: await validateWorkdirPath(copy.path, {
-      allowHome: workdir.kind === 'grigdesk' && index === 0,
+      allowHome: workdir.kind === 'grigdesk' && !dedicated && index === 0,
     }),
   })));
 

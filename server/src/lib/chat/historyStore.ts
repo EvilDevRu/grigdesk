@@ -71,6 +71,7 @@ export interface StoredChat extends ChatRecord {
   surface?: string;
   sessionId?: string | null;
   workdirState?: WorkdirState;
+  windowsWorkspace?: true;
   sessionBindingState?: { state?: string; reason?: string };
   model?: unknown;
   modelRef?: unknown;

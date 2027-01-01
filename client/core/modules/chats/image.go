@@ -18,6 +18,12 @@ func imagePath(id, source string) string {
 	if !chat.ValidID(id) || len(source) > 8192 {
 		return ""
 	}
+	if name, windows := chat.WindowsImagePath(source); windows {
+		if name == "" {
+			return ""
+		}
+		return "/api/chat/" + id + "/image?path=" + url.QueryEscape(name)
+	}
 	u, err := url.Parse(source)
 	if err != nil || u.Host != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
 		u.ForceQuery || u.Opaque != "" || u.Scheme != "" && u.Scheme != "file" {

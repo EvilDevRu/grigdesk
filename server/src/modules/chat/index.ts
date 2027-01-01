@@ -162,6 +162,7 @@ import {
 import { createChatTitles } from '../../lib/chat/titleGeneration.ts';
 import { normalizeChatWorkdir, sameChatWorkdir } from '../../../../shared/chat/chatWorkdir.ts';
 import {
+  newChatHome,
   projectRepoWorktrees, resolveChatWorkdir, resolveWorkdirCapability, resolveWorkdirSource, ChatWorkdirError,
 } from '../../lib/chat/workdir.ts';
 import type { ResolvedWorkdir } from '../../lib/chat/workdir.ts';
@@ -1626,6 +1627,7 @@ async function registerChat(
 
     return resolveChatWorkdir({
       retainedProject,
+      windowsWorkspace: process.platform === 'win32' && record.windowsWorkspace === true,
       taskId: selection?.taskId === undefined ? record.taskId || null : selection.taskId,
       workdir: selection?.workdir ?? record.workdir,
       provider: ref?.provider || '',
@@ -1858,6 +1860,7 @@ async function registerChat(
     try {
       const body = request.body || {};
       const record = body.chatKey ? await history.readMetadata(body.chatKey) : {
+        ...await newChatHome(),
         modelRef: body.modelRef,
         taskId: null,
         workdir: { kind: 'grigdesk' },
@@ -3306,8 +3309,10 @@ async function registerChat(
     const at = Number.isSafeInteger(opts.sentAt) && opts.sentAt! > 0 ? opts.sentAt! : Date.now();
     const modelRef = normalizeModelRef(opts.modelRef) || null;
     const workdir = normalizeChatWorkdir(opts.workdir);
+    const defaults = !opts.id && workdir?.kind === 'grigdesk' ? await newChatHome() : {};
 
     await history.withNewChatGuard(async () => historyWriter.create({
+      ...defaults,
       id: chatKey,
       title: '',
       createdAt: at,
@@ -6842,12 +6847,15 @@ async function registerChat(
         await resolveTaskTarget(config, opts.tracker, task, { source, generation });
       }
 
+      const creating = initializing && !await history.readHead(id);
+      const defaults = creating && !taskId && workdir.kind === 'grigdesk' ? await newChatHome() : {};
+
       /**
        * Сравниваем начальную привязку с актуальной записью под блокировкой чата.
        * Параллельный POST или переход могли поменять её после первого чтения.
        */
       const saveView = () => historyWriter.mutateChat(id, (current, exists, head) => {
-        const next: Record<string, unknown> = {};
+        const next: Record<string, unknown> = exists ? {} : { ...defaults };
 
         // Писатель уже проверил удаление под блокировкой. Обычная отметка
         // прочтения не требует предварительного чтения всей истории.
@@ -6947,10 +6955,10 @@ async function registerChat(
         };
       }, { keepOrder: true, metadataOnly: true });
 
-      if (initializing && !await history.readHead(id)) {
+      if (creating) {
         await history.withNewChatGuard(async () => {
-          if ('workdir' in patch || taskId) {
-            await workspaceOf({ modelRef: requestedRef }, { taskId, workdir });
+          if ('workdir' in patch || taskId || defaults.windowsWorkspace) {
+            await workspaceOf({ modelRef: requestedRef, ...defaults }, { taskId, workdir });
           }
 
           return saveView();

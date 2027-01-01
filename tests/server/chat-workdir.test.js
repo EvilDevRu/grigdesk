@@ -10,7 +10,9 @@ import {
   normalizeRecentWorkdirs,
   sameChatWorkdir,
 } from '../../shared/chat/chatWorkdir.ts';
-import { resolveChatWorkdir, validateWorkdirPath } from '../../server/src/lib/chat/workdir.ts';
+import {
+  newChatHome, prepareWindowsWorkspace, resolveChatWorkdir, validateWorkdirPath,
+} from '../../server/src/lib/chat/workdir.ts';
 import { gitWorktreeCommonDir } from '../../server/src/lib/git.ts';
 import { chatAppFixture, TEST_MODEL_REF, seedChatFile } from './helpers/chat-turns.js';
 
@@ -325,6 +327,46 @@ test('«Без проекта» разрешает домашнюю папку, 
     ...f.input,
     workdir: { kind: 'path', path: os.homedir() },
   }), { code: 'bad_workdir' });
+});
+
+test('Windows выбирает отдельную папку только при пересечении профиля с TEMP', async (t) => {
+  const { root, first: home, second: outside } = await fixture(t);
+  const temp = path.join(home, 'AppData', 'Local', 'Temp');
+  const alias = path.join(root, 'temp-alias');
+
+  await fs.mkdir(temp, { recursive: true });
+  await fs.symlink(temp, alias, 'junction');
+  assert.deepEqual(await newChatHome('win32', home, temp), { windowsWorkspace: true });
+  assert.deepEqual(await newChatHome('win32', home, alias), { windowsWorkspace: true });
+  assert.deepEqual(await newChatHome('win32', home, outside), {});
+  assert.deepEqual(await newChatHome('linux', home, temp), {});
+  assert.deepEqual(await newChatHome('darwin', home, temp), {});
+
+  const work = path.join(home, 'GrigDesk', 'Workspace');
+  const [first, second] = await Promise.all([
+    prepareWindowsWorkspace(home, temp),
+    prepareWindowsWorkspace(home, temp),
+  ]);
+
+  assert.equal(first, await fs.realpath(work));
+  assert.equal(second, first);
+  assert.equal((await fs.stat(first)).isDirectory(), true);
+  assert.equal(await prepareWindowsWorkspace(home, outside), first);
+  await assert.rejects(prepareWindowsWorkspace(home, work), { code: 'workdir_unavailable' });
+});
+
+test('Windows не создаёт рабочую папку за ссылкой и не открывает вместо неё весь профиль', async (t) => {
+  const { first: home, second: outside } = await fixture(t);
+  const parent = path.join(home, 'GrigDesk');
+
+  await fs.symlink(outside, parent, 'junction');
+  await assert.rejects(prepareWindowsWorkspace(home, outside), { code: 'workdir_unavailable' });
+  assert.deepEqual(await fs.readdir(outside), []);
+
+  await fs.unlink(parent);
+  await fs.mkdir(parent);
+  await fs.symlink(home, path.join(parent, 'Workspace'), 'junction');
+  await assert.rejects(prepareWindowsWorkspace(home, outside), { code: 'workdir_unavailable' });
 });
 
 test('задача без доверенного проекта возвращает выбранную папку; битый env не маскируется', async (t) => {

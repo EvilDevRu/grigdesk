@@ -2,6 +2,9 @@
 import { constants, promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+
+import { windowsProcessHelper } from '../../../../shared/node/windowsProcessIdentity.ts';
+import { readWindowsContainedBytes } from '../../../../shared/node/windowsProtectedFiles.ts';
 import { config } from '../../config.ts';
 
 export const CHAT_IMAGE_MAX_BYTES = 10_000_000;
@@ -57,9 +60,14 @@ export async function readChatImage(
       return { status: 404, error: 'hidden' };
     }
 
-    const canonical = await fileSystem.realpath(file);
+    if (process.platform === 'win32' && file.slice(path.parse(file).root.length).includes(':')) {
+      return { status: 404, error: 'no_file' };
+    }
 
-    if (!canonicalRoots.some((root) => isWithinChatImageRoot(canonical, root))) {
+    const canonical = await fileSystem.realpath(file);
+    const root = canonicalRoots.find((candidate) => isWithinChatImageRoot(canonical, candidate));
+
+    if (!root) {
       return { status: 403, error: 'outside_workdir' };
     }
 
@@ -73,6 +81,17 @@ export async function readChatImage(
       if (!entry.isFile() || entry.isSymbolicLink()) {
         return { status: 404, error: 'no_file' };
       }
+    }
+
+    // В Windows нет /proc. Фабрика проверяет физическое имя открытого
+    // файла и читает его через тот же handle, без повторного открытия по пути.
+    if (process.platform === 'win32') {
+      const relative = path.relative(root, canonical).split(path.sep).join('/');
+      const bytes = await readWindowsContainedBytes(
+        windowsProcessHelper(), root, relative, CHAT_IMAGE_MAX_BYTES, 'file',
+      );
+
+      return bytes ? checkedImage(file, bytes) : { status: 404, error: 'no_file' };
     }
 
     const handle = await fileSystem.open(canonical,
@@ -105,19 +124,16 @@ export async function readChatImage(
         return { status: 413, error: 'too_big' };
       }
 
-      const type = imageType(bytes);
-      const expected = IMAGE_EXTENSIONS[path.extname(file).toLowerCase()];
-
-      if (!type || type !== expected) {
-        return { status: 415, error: 'not_image' };
-      }
-
-      return { bytes, type };
+      return checkedImage(file, bytes);
     } finally {
       await handle.close();
     }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+
+    if (code === 'EFBIG') {
+      return { status: 413, error: 'too_big' };
+    }
 
     if (['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM', 'ELOOP', 'ENXIO', 'ENODEV'].includes(code || '')) {
       return { status: 404, error: 'no_file' };
@@ -160,6 +176,21 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
 };
 
 /**
+ * На всех платформах сверяем сигнатуру с расширением запрошенного пути.
+ * Даже разрешённая ссылка внутри рабочей области не меняет тип ответа.
+ */
+function checkedImage(file: string, bytes: Buffer): ChatImageResult {
+  const type = imageType(bytes);
+  const expected = IMAGE_EXTENSIONS[path.extname(file).toLowerCase()];
+
+  if (!type || type !== expected) {
+    return { status: 415, error: 'not_image' };
+  }
+
+  return { bytes, type };
+}
+
+/**
  * Containment сравнивает сегменты пути, включая отдельный случай корня /.
  * Сосед с общим префиксом и любой выход через .. остаются вне области.
  */
@@ -179,7 +210,8 @@ function hiddenPath(file: string, roots: string[]): boolean {
   }
 
   const base = path.parse(file).root;
-  const parts = path.relative(base, file).split(path.sep);
+  const segments = path.relative(base, file).split(path.sep);
+  const parts = process.platform === 'win32' ? segments.map((part) => part.toLowerCase()) : segments;
 
   if (parts.includes('.git')) {
     return true;
@@ -191,9 +223,9 @@ function hiddenPath(file: string, roots: string[]): boolean {
     return false;
   }
 
-  const owner = path.join(base, ...parts.slice(0, firstState));
+  const owner = path.join(base, ...segments.slice(0, firstState));
 
-  return parts[firstState + 1] !== 'artifacts' || !roots.includes(owner) ||
+  return parts[firstState + 1] !== 'artifacts' || !roots.some((root) => path.relative(root, owner) === '') ||
     parts.slice(firstState + 1).includes('.state');
 }
 

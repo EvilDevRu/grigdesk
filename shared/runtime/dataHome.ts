@@ -51,7 +51,7 @@ function validPath(value: string): boolean {
  * Принимает локальный том Windows и приводит разделители к Win32-виду.
  * Обход через device paths, потоки NTFS и имена DOS устройств запрещён.
  */
-function windowsDataPath(value: string): string | null {
+export function windowsDataPath(value: string): string | null {
   const normalized = value.replaceAll('/', '\\').replace(/\\+$/, '');
 
   if (!/^[a-z]:\\/iu.test(normalized)) {

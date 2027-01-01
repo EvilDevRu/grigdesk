@@ -7,30 +7,46 @@ const execute = promisify(execFile);
 type FileKind = 'directory' | 'file' | 'immutable' | 'owner';
 
 /**
- * Файл внутри пользовательского каталога может иметь обычные права доступа.
- * Фабрика проверяет сам путь и читает не больше запрошенного числа байтов.
+ * Фабрика открывает путь относительно удержанного корня. Для целого файла
+ * усечение недопустимо, а префикс текста ограничен отдельно от размера файла.
  */
-export async function readWindowsContainedText(
-  factory: string, root: string, relative: string, limit: number,
-): Promise<string | null> {
-  const maxBuffer = (limit + 1) * 4;
+export async function readWindowsContainedBytes(
+  factory: string, root: string, relative: string, maxBuffer: number, mode: 'prefix' | 'file',
+): Promise<Buffer | null> {
   const result = await execute(factory, [
     '_windows-read-contained', root, relative, String(maxBuffer),
+    ...(mode === 'file' ? ['file'] : []),
   ], {
     encoding: 'buffer',
     timeout: 5000,
     windowsHide: true,
     maxBuffer,
   }).catch((error: unknown) => {
-    if ((error as { code?: unknown }).code === 3) {
+    const code = (error as { code?: unknown }).code;
+
+    if (code === 3) {
       return null;
+    }
+    if (mode === 'file' && code === 4) {
+      throw Object.assign(new Error('file_too_large'), { code: 'EFBIG' });
     }
 
     throw error;
   });
 
-  return !result || result.stdout.includes(0)
-    ? null : result.stdout.toString('utf8').slice(0, limit + 1);
+  return result?.stdout ?? null;
+}
+
+/**
+ * На символ UTF-8 нужно до четырёх байтов. Читаем один лишний символ
+ * для признака усечения, бинарные данные текстом не считаем.
+ */
+export async function readWindowsContainedText(
+  factory: string, root: string, relative: string, limit: number,
+): Promise<string | null> {
+  const bytes = await readWindowsContainedBytes(factory, root, relative, (limit + 1) * 4, 'prefix');
+
+  return !bytes || bytes.includes(0) ? null : bytes.toString('utf8').slice(0, limit + 1);
 }
 
 /**

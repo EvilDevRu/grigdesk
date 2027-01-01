@@ -39,6 +39,53 @@ func TestWindowsReadContained(t *testing.T) {
 	}
 }
 
+// Изображения могут содержать нулевые байты. При нехватке лимита,
+// подмене файла ссылкой или запросе потока клиент не получает даже часть файла.
+func TestWindowsReadContainedFile(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "папка")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(dir, "имя 1.png")
+	raw := []byte{0x89, 'P', 'N', 'G', 0, 0xff}
+	if err := os.WriteFile(name, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		file, limit string
+		code        int
+	}{
+		{"папка/имя 1.png", "6", 0},
+		{"папка/имя 1.png", "10000000", 0},
+		{"папка/имя 1.png", "5", 4},
+		{"папка/имя 1.png", "10000001", 2},
+		{"папка/имя 1.png:stream", "16", 3},
+		{"../имя 1.png", "16", 3},
+		{"папка", "16", 3},
+	} {
+		var out bytes.Buffer
+		args := []string{"_windows-read-contained", root, step.file, step.limit, "file"}
+		ok, rc := TrustedReadCommand(args, &out)
+		if !ok || rc != step.code || (rc == 0 && !bytes.Equal(out.Bytes(), raw)) || (rc != 0 && out.Len() != 0) {
+			t.Errorf("%+v: handled=%t rc=%d bytes=%x", step, ok, rc, out.Bytes())
+		}
+	}
+
+	if err := os.Link(name, filepath.Join(root, "alias.png")); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	args := []string{"_windows-read-contained", root, "alias.png", "10", "file"}
+	if _, rc := TrustedReadCommand(args, &out); rc != 3 || out.Len() != 0 {
+		t.Errorf("Жёсткая ссылка: rc=%d bytes=%x", rc, out.Bytes())
+	}
+}
+
 // Вспомогательный процесс получает argv напрямую. Сценарий CMD и путь,
 // выбранный по PATH, не могут использоваться вместо физического Node.
 func TestWindowsCliJob(t *testing.T) {

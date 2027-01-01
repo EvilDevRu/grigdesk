@@ -75,6 +75,32 @@ func actionImage(step Step) string {
 	return imageFile(source)
 }
 
+// WindowsImagePath выделяет букву диска сервера до разбора схемы URL.
+// Признак диска сохраняется при отказе, чтобы другой разбор не принял
+// недопустимое имя. Декодируем оставшийся путь ровно один раз.
+func WindowsImagePath(source string) (string, bool) {
+	const prefix = "file:///"
+	if len(source) >= len(prefix) && strings.EqualFold(source[:len(prefix)], prefix) {
+		source = source[len(prefix):]
+	}
+	if len(source) < 2 || source[1] != ':' ||
+		!(source[0] >= 'a' && source[0] <= 'z' || source[0] >= 'A' && source[0] <= 'Z') {
+		return "", false
+	}
+
+	name := strings.ReplaceAll(source[2:], "\\", "/")
+	if !strings.HasPrefix(name, "/") || strings.HasPrefix(name, "//") {
+		return "", true
+	}
+	// После диска api — обычный каталог, а не адрес обработчика сервера.
+	// Проверка относительной части не должна принять новый корень или схему.
+	file := markdownTarget(name[1:])
+	if strings.HasPrefix(file, "/") || strings.ContainsRune(file, ':') || shared.ResultKind(file) != "image" {
+		return "", true
+	}
+	return source[:2] + "/" + file, true
+}
+
 // Для шагов и вопросов допустимы только локальные пути и токены вложений.
 // Схема file тоже обозначает файл на стороне сервера разговора.
 func imageFile(source string) string {
@@ -82,6 +108,12 @@ func imageFile(source string) string {
 		return ""
 	}
 
+	if file, windows := WindowsImagePath(source); windows {
+		if file == "" {
+			return ""
+		}
+		return source
+	}
 	if scheme, _, ok := splitScheme(source); ok && scheme != "file" {
 		return ""
 	}

@@ -1,8 +1,10 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
-import { validateWorkdirPath } from './workdir.ts';
+import { validateWorkdirPath, withinWorkspace } from './workdir.ts';
 import { dataPath } from '../../../../shared/runtime/dataHome.ts';
+
+export { withinWorkspace };
 
 /**
  * Адаптеры используют одно описание настройки. Значение по умолчанию
@@ -29,16 +31,6 @@ export function additionalWorkspaceWrite(
   const value = settings?.writeAdditionalFolders;
 
   return typeof value === 'boolean' ? value : fallback;
-}
-
-/**
- * Сравнивает физические каталоги по границе сегмента.
- * Совпадение корней тоже считается нахождением внутри рабочей папки.
- */
-export function withinWorkspace(root: string, directory: string) {
-  const relative = path.relative(root, directory);
-
-  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
 /**
