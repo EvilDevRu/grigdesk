@@ -32,6 +32,7 @@ type Query struct {
 }
 
 type Reply struct {
+	Image     []byte `json:"image,omitempty"`
 	Values    fields `json:"values,omitempty"`
 	Info      any    `json:"info,omitempty"`
 	Items     any    `json:"items,omitempty"`
@@ -240,6 +241,10 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 		return direct(ctx, port, q)
 	case "plugins":
 		return plugins(ctx, port, q)
+	case "pluginIcon":
+		if q.Kind == "read" {
+			return pluginIcon(ctx, port, q.ID, q.Target)
+		}
 	case "providers":
 		return providers(ctx, port, q)
 	case "installation", "access", "mcp", "devices", "version", "processes", "market":

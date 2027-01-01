@@ -100,6 +100,7 @@ func validModel(value any, supportsSpeed bool) bool {
 
 type plugin struct {
 	ID           string         `json:"id"`
+	IconDigest   string         `json:"iconDigest,omitempty"`
 	Name         string         `json:"name"`
 	Version      string         `json:"version"`
 	Description  string         `json:"description"`
@@ -119,6 +120,7 @@ type placement struct {
 
 type manifest struct {
 	plugin
+	Icon          any
 	Values        fields
 	Placements    []placement
 	Nav           struct{ Label string }
@@ -130,6 +132,7 @@ type manifest struct {
 func (m manifest) card(values fields) plugin {
 	prefix := m.ID + "/"
 	card := m.plugin
+	card.IconDigest = m.iconDigest()
 	card.Incompatible = m.Compatibility.Status == "incompatible"
 	card.Name = cmp.Or(m.Name, m.Nav.Label, m.ID)
 	card.Settings = nil

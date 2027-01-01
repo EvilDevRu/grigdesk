@@ -12,20 +12,25 @@ ColumnLayout {
     readonly property var session: pane.session
     readonly property bool catalog: pane.tab === 1
     readonly property bool compact: width < Skin.limits.context
-    readonly property var items: (installed.page.items || []).map(item => pane.book.namedPlugin(item))
+    readonly property var items: grouped((installed.page.items || [])
+        .map(item => pane.book.namedPlugin(item)))
     readonly property var marketItems: market.page.info?.catalog?.plugins || []
-    readonly property var list: filtered(catalog ? marketItems : items)
+    readonly property string query: search.text.trim().toLowerCase()
+    readonly property var list: (catalog ? marketItems : items).filter(matches)
+    readonly property var firstBuiltin: list.find(item => item.system)
     readonly property var selection: list.find(item => item.id === pane.plugin) || list[0]
     readonly property var selected: !catalog ? selection : null
 
     spacing: Skin.space.xl
 
-    // Порядок внутри каждой группы сохранён из реестра. Встроенные модули
-    // доступны здесь и на тематических страницах через одни и те же поля.
-    function filtered(items) {
-        const word = search.text.trim().toLowerCase()
-        const entries = items.filter(item => [item.name, item.id].join(" ").toLowerCase().includes(word))
+    // Установленные пакеты группируем до поиска. Скрытые строки сохраняют
+    // загруженные значки, пока пользователь уточняет или очищает запрос.
+    function grouped(entries) {
         return entries.filter(item => !item.system).concat(entries.filter(item => item.system))
+    }
+
+    function matches(item) {
+        return [item.name, item.id].join(" ").toLowerCase().includes(view.query)
     }
 
     function choose(id) {
@@ -120,24 +125,24 @@ ColumnLayout {
             Layout.alignment: Qt.AlignTop
             spacing: Skin.space.xs
             Repeater {
-                model: view.catalog || view.compact ? [] : view.list
+                model: view.catalog || view.compact ? [] : view.items
                 ColumnLayout {
                     id: entry
                     required property var modelData
-                    required property int index
                     readonly property bool on: !!view.session.value("plugins", modelData.id + "/enabled")
                     readonly property bool selected: modelData.id === view.selected?.id
                     readonly property bool changed: view.session.edits.some(edit =>
                         edit.resource === "plugins" && edit.entity === modelData.id)
 
+                    visible: view.matches(modelData)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     spacing: Skin.space.xs
                     Caption {
                         Layout.leftMargin: Skin.space.lg
                         Layout.topMargin: Skin.space.md
-                        visible: entry.index === 0 || entry.modelData.system
-                            && !view.list[entry.index - 1].system
+                        visible: entry.modelData.id === (entry.modelData.system
+                            ? view.firstBuiltin : view.list[0])?.id
                         font.pixelSize: Skin.text.meta
                         font.weight: Skin.text.strong
                         font.letterSpacing: Skin.text.tracking
@@ -164,10 +169,29 @@ ColumnLayout {
                         }
                         contentItem: RowLayout {
                             spacing: Skin.space.md
-                            Glyph {
-                                name: entry.modelData.system && Symbols.paths[entry.modelData.id]
-                                    ? entry.modelData.id : "puzzle"
-                                ink: entry.selected ? Skin.colors.accent : Skin.colors.muted
+                            Item {
+                                implicitWidth: Skin.sizes.icon
+                                implicitHeight: Skin.sizes.icon
+                                Image {
+                                    id: icon
+                                    objectName: "pluginIcon-" + entry.modelData.id
+                                    anchors.fill: parent
+                                    fillMode: Image.PreserveAspectFit
+                                    mipmap: true
+                                    visible: status === Image.Ready
+                                        && (sourceSize.width > 1 || sourceSize.height > 1)
+                                    source: entry.modelData.iconDigest
+                                        ? view.session.reader.pluginIcon(icon, entry.modelData.id,
+                                            entry.modelData.iconDigest) : ""
+                                }
+                                Glyph {
+                                    objectName: "pluginGlyph-" + entry.modelData.id
+                                    anchors.centerIn: parent
+                                    visible: !icon.visible
+                                    name: entry.modelData.system && Symbols.paths[entry.modelData.id]
+                                        ? entry.modelData.id : "puzzle"
+                                    ink: entry.selected ? Skin.colors.accent : Skin.colors.muted
+                                }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -225,7 +249,7 @@ ColumnLayout {
     }
 
     Repeater {
-        model: view.catalog ? view.filtered(view.marketItems) : []
+        model: view.catalog ? view.list : []
         SettingsCard {
             id: card
             required property var modelData

@@ -49,6 +49,7 @@ public:
     Q_INVOKABLE QString projectIconFilter() const;
     Q_INVOKABLE QString projectIcon(const QUrl &file);
     Q_INVOKABLE QUrl chatImage(QObject *owner, const QString &chat, const QString &source) const;
+    Q_INVOKABLE QUrl pluginIcon(QObject *owner, const QString &id, const QString &digest) const;
 
 signals:
     void received(const QVariantMap &page);

@@ -6821,6 +6821,15 @@ private slots:
         }
         QTest::failOnWarning(QRegularExpression(".*"));
         SettingsFixture fixture;
+        // Пока загружается иконка выключенного пакета, форма уже доступна.
+        // После ответа рисунок должен заменить пазл в той же строке.
+        QBuffer png;
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        QVERIFY(QImage(":/icon.png").scaled(128, 128).save(&png, "PNG"));
+        const auto digest = QCryptographicHash::hash(png.data(), QCryptographicHash::Sha256).toHex();
+        const auto iconPath = "/api/plugins/reports/icon/" + digest;
+        fixture.server.respond(iconPath, png.data(), "image/png");
+        fixture.server.holdPath = iconPath;
         const auto base = fixture.server.extra;
         QJsonObject saved;
         fixture.server.extra = [&](const QByteArray &path, const QByteArray &request) {
@@ -6836,7 +6845,9 @@ private slots:
                 return QByteArray(R"({"plugins":[{"id":"notes","name":"Заметки","enabled":true,
                     "settings":[{"key":"writer","label":"Модель заметок","type":"model",
                      "requiresCapability":"untrustedText","supportsSpeed":true}],
-                    "values":{"writer":null}}]})");
+                    "values":{"writer":null}},
+                    {"id":"reports","name":"Отчёты","enabled":false,"icon":"%1"}]})")
+                    .replace("%1", iconPath);
             }
             if (path == "/api/plugins/notes/settings") {
                 const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4));
@@ -6859,6 +6870,21 @@ private slots:
         click("settings");
         click("section-plugins");
         const auto field = QStringLiteral("pref-notes/field/writer");
+        QTRY_VERIFY(!fixture.server.held.isEmpty() && item(field) && item(field)->isVisible());
+        QTRY_VERIFY(item("pluginGlyph-reports") && item("pluginGlyph-reports")->isVisible());
+        fixture.server.holdPath.clear();
+        QVERIFY(fixture.server.release(fixture.server.held.size()) > 0);
+        QTRY_VERIFY(item("pluginIcon-reports") && item("pluginIcon-reports")->isVisible());
+        QVERIFY(!item("pluginGlyph-reports")->isVisible());
+        QVERIFY(item("pluginGlyph-notes") && item("pluginGlyph-notes")->isVisible());
+
+        // Фильтр только скрывает строки, поэтому повторная загрузка не нужна.
+        QPointer<QQuickItem> loadedIcon = item("pluginIcon-reports");
+        item("settingsPluginSearch")->setProperty("text", "notes");
+        QTRY_VERIFY(loadedIcon && !loadedIcon->isVisible());
+        item("settingsPluginSearch")->setProperty("text", "");
+        QTRY_VERIFY(loadedIcon && loadedIcon->isVisible());
+
         click(field);
         QTRY_VERIFY(item("pickModel-atlas/a/b"));
         QCOMPARE(item("modelResults")->property("count").toInt(), 1);

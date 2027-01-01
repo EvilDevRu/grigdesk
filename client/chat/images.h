@@ -5,5 +5,5 @@
 class QQmlApplicationEngine;
 class PageReader;
 
-void installChatImages(QQmlApplicationEngine &engine, PageReader *history);
+void installImages(QQmlApplicationEngine &engine, PageReader *history, PageReader *settings);
 QImage decodeChatImage(const QByteArray &data);

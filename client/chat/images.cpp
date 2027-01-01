@@ -87,6 +87,7 @@ struct Source {
     int port = 0;
     QByteArray query;
     QByteArray encoded;
+    int thumbnail = 0;
 };
 
 /**
@@ -108,6 +109,10 @@ QImage readImage(quint64 request, Source source) {
     if (!bytes.isEmpty() && bytes.size() <= 10'000'000) {
         auto result = decodeChatImage(bytes);
         if (!result.isNull()) {
+            if (source.thumbnail && qMax(result.width(), result.height()) > source.thumbnail) {
+                return result.scaled(source.thumbnail, source.thumbnail, Qt::KeepAspectRatio,
+                                     Qt::SmoothTransformation);
+            }
             // Размер 1×1 зарезервирован для отказа. У одноцветного кадра сохраняем цвет.
             return result.size() == QSize(1, 1) ? result.scaled(2, 2) : result;
         }
@@ -136,13 +141,14 @@ public:
     }
 };
 
-class ChatImages final : public QQuickAsyncImageProvider {
+class AsyncImages final : public QQuickAsyncImageProvider {
+    const QString prefix;
     QMutex mutex;
     QHash<QString, Source> sources;
     QThreadPool pool;
 
 public:
-    explicit ChatImages(PageReader *reader) {
+    AsyncImages(PageReader *reader, const QString &name) : prefix("image://" + name + "/") {
         pool.setMaxThreadCount(2);
         connect(reader, &PageReader::invalidated, this, [this]() {
             QMutexLocker lock(&mutex);
@@ -151,8 +157,8 @@ public:
     }
 
     /**
-     * Ключ живёт не дольше делегата или выбранной истории. Путь не является URL
-     * для Qt, а запрос, подключение и адресат не восстанавливаются из URL картинки.
+     * Ключ живёт не дольше делегата или текущего подключения. Запрос,
+     * подключение и адресат не восстанавливаются из URL картинки.
      */
     QUrl add(QObject *owner, const Source &source) {
         const auto key = QUuid::createUuid().toString(QUuid::Id128);
@@ -162,7 +168,7 @@ public:
             QMutexLocker lock(&mutex);
             sources.remove(key);
         });
-        return QUrl("image://chat/" + key);
+        return QUrl(prefix + key);
     }
 
     QQuickImageResponse *requestImageResponse(const QString &key, const QSize &) override {
@@ -174,11 +180,35 @@ public:
 }
 
 /**
- * У окна собственный реестр изображений. Сброс очереди истории снимает все
- * ссылки этого окна, не затрагивая читателей других разделов приложения.
+ * У истории и настроек отдельные очереди и ключи в каждом окне.
+ * Переключение разговора не отменяет загрузку значков открытых настроек.
  */
-void installChatImages(QQmlApplicationEngine &engine, PageReader *history) {
-    engine.addImageProvider("chat", new ChatImages(history));
+void installImages(QQmlApplicationEngine &engine, PageReader *history, PageReader *settings) {
+    engine.addImageProvider("chat", new AsyncImages(history, "chat"));
+    engine.addImageProvider("plugins", new AsyncImages(settings, "plugins"));
+}
+
+/**
+ * Настройки получают миниатюру через тот же ограниченный декодер, что и чат.
+ * Адрес запроса строит ядро по идентификатору и отпечатку из реестра.
+ */
+QUrl PageReader::pluginIcon(QObject *owner, const QString &id, const QString &digest) const {
+    auto engine = owner ? qmlEngine(owner) : nullptr;
+    if (!port || !engine || id.isEmpty() || digest.size() != 64) {
+        return {};
+    }
+    auto images = dynamic_cast<AsyncImages *>(engine->imageProvider("plugins"));
+    if (!images) {
+        return {};
+    }
+    const QJsonObject query{
+        {"module", "settings"},
+        {"kind", "read"},
+        {"resource", "pluginIcon"},
+        {"id", id},
+        {"target", digest}
+    };
+    return images->add(owner, {port, QJsonDocument(query).toJson(QJsonDocument::Compact), {}, 64});
 }
 
 /**
@@ -190,7 +220,7 @@ QUrl PageReader::chatImage(QObject *owner, const QString &chat, const QString &s
     if (!port || !engine || chat.isEmpty() || source.isEmpty()) {
         return {};
     }
-    auto images = dynamic_cast<ChatImages *>(engine->imageProvider("chat"));
+    auto images = dynamic_cast<AsyncImages *>(engine->imageProvider("chat"));
     if (!images) {
         return {};
     }

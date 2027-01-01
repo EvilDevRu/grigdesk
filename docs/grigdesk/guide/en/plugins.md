@@ -3,6 +3,10 @@
 Choose Plugins in Settings. The Installed tab lists built-in modules and
 separately installed packages. Search by name or identifier.
 
+In a wide window, each external plugin shows its icon next to its name, even
+when disabled. A puzzle piece appears while the icon loads or if it is unavailable.
+Check the label below the name to see whether the plugin is enabled.
+
 ## Before you begin
 
 Built-in plugins are enabled by default. If you have changed a switch, the saved

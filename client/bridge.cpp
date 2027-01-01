@@ -613,7 +613,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     for (const auto *name : {"dockerLogs", "dockerStats", "chatWatch", "usageWatch", "catalogWatch"}) {
         readers.insert(name, QVariant::fromValue(new FeedReader(port, &engine)));
     }
-    installChatImages(engine, readers.value("history").value<PageReader *>());
+    installImages(engine, readers.value("history").value<PageReader *>(),
+                  readers.value("settingsRead").value<PageReader *>());
 
     // Сервер определяет видимость плагинов. Только локальный реестр Go
     // может назначить разделу собственное представление из ресурсов Qt.
