@@ -79,6 +79,11 @@ time, a countdown and the source’s estimate if available. The reset may happen
 earlier. This estimate is separate from your personal quota schedule and the
 24- and 48-hour forecasts. The countdown stays visible with the forecast collapsed.
 
+When at least one day remains, the timer shows full days separately. For example,
+`1d 03:08:19` means 27 hours, 8 minutes and 19 seconds. The label rounds the
+local time up to the next minute. The timer counts down to the exact deadline.
+If the plugin reports a new deadline, the open panel updates automatically.
+
 If no reset deadline is available, Codex Reset may report how long the site
 will watch for confirmation. In that case, “Observation window ends” appears
 below your banked resets. Reaching zero does not confirm a reset. The timer

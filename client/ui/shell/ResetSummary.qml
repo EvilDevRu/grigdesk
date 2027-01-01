@@ -57,6 +57,18 @@ Rectangle {
             : Format.date(at, true) + " " + Format.time(at)
     }
 
+    /**
+     * Дни считаем по оставшимся секундам, независимо от местной полуночи.
+     * На последней неполной секунде отсчёт ещё не должен показывать ноль.
+     */
+    function countdown(at) {
+        const seconds = Math.ceil((at - now) / 1000)
+        const days = Math.floor(seconds / 86400)
+        const clock = Format.duration(seconds % 86400)
+
+        return days ? labels.resetCountdownDays.replace("{days}", days).replace("{time}", clock) : clock
+    }
+
     ColumnLayout {
         id: body
         x: Skin.space.row
@@ -211,7 +223,11 @@ Rectangle {
                     const label = card.report.observationOnly
                         ? card.labels.resetObservationEnd : card.labels.resetDeadline
 
-                    return label.replace("{time}", card.stamp(card.report.deadlineAt))
+                    // Сайт подписывает конец окна с точностью до следующей минуты.
+                    // Для самого отсчёта и его скрытия нужна исходная отметка.
+                    const minute = Math.ceil(card.report.deadlineAt / 60000) * 60000
+
+                    return label.replace("{time}", card.stamp(minute))
                 }
             }
 
@@ -232,8 +248,7 @@ Rectangle {
                     font.pixelSize: Skin.text.label
                     font.weight: Skin.text.strong
                     color: Skin.colors.pending
-                    text: card.showCountdown
-                        ? Format.duration(Math.ceil((card.report.deadlineAt - card.now) / 1000)) : ""
+                    text: card.showCountdown ? card.countdown(card.report.deadlineAt) : ""
                 }
             }
         }

@@ -9,6 +9,7 @@
   "resetDone": "Общий сброс прошёл",
   "resetDeadline": "Срок общего сброса · {time}",
   "resetObservationEnd": "Конец наблюдения · {time}",
+  "resetCountdownDays": "{days} д {time}",
   "resetForecast": "Прогноз",
   "resetChance": "Вероятность события",
   "resetCombined": "Сброс или новая «банка»",

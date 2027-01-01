@@ -9,6 +9,7 @@
   "resetDone": "Global reset observed",
   "resetDeadline": "Global reset deadline · {time}",
   "resetObservationEnd": "Observation window ends · {time}",
+  "resetCountdownDays": "{days}d {time}",
   "resetForecast": "Forecast",
   "resetChance": "Event probability",
   "resetCombined": "Reset or new banked reset",

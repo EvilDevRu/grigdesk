@@ -103,6 +103,9 @@ Item {
             }
             readonly property var labels: new Proxy({
                 usageTitle: "Лимиты исполнителей",
+                resetDeadline: "Deadline · {time}",
+                resetToday: "Today at {time}",
+                resetCountdownDays: "{days}d {time}",
                 providerUpdateAvailable: "Update · {providers}",
                 providerUpdateAction: "Update {provider}"
             }, {
@@ -322,10 +325,11 @@ Item {
             const feed = strip.desk.usageFeed
             feed.showing = false
             channel.received({rows: {}})
-            const now = feed.now
+            const now = new Date(2026, 11, 31, 11, 51, 41).getTime()
+            feed.now = now
             const report = {
                 resetAt: now - 10000,
-                deadlineAt: now + 59758000,
+                deadlineAt: new Date(2026, 11, 31, 14, 59, 59, 999).getTime(),
                 deadlineScore: 93,
                 forecast: {}
             }
@@ -338,9 +342,27 @@ Item {
             const label = findChild(content, "resetCountdownLabel")
 
             tryCompare(timer, "visible", true)
-            compare(label.text, "resetDeadline")
-            compare(timer.text, "16:35:58")
+            compare(timer.text, "03:08:19")
+            compare(label.text, "Deadline · Today at 15:00")
             compare(score.text, "93%")
+
+            // Коррекция того же анонса приходит по подписке в открытую панель.
+            // Полные сутки видны до перехода к последним 23 часам.
+            const corrected = Object.assign({}, report, {deadlineAt: report.deadlineAt + 86400000})
+            liveChannel.received({resetReport: corrected})
+            compare(timer.text, "1d 03:08:19")
+            compare(label.text, "Deadline · 01.01 15:00")
+            compare(score.text, "93%")
+            feed.now = corrected.deadlineAt - 86400000
+            compare(timer.text, "1d 00:00:00")
+            feed.now += 1000
+            compare(timer.text, "23:59:59")
+            feed.now = now
+
+            const midnight = new Date(2026, 11, 31, 23, 59, 59, 999).getTime()
+            liveChannel.received({resetReport: Object.assign({}, report, {deadlineAt: midnight})})
+            compare(label.text, "Deadline · 01.01 00:00")
+            compare(timer.text, "12:08:19")
 
             const observation = {
                 observationOnly: true,
@@ -356,9 +378,9 @@ Item {
             verify(label.visible && timer.visible)
             feed.now = observation.deadlineAt
             verify(!label.visible && !timer.visible && !score.visible)
-            liveChannel.received({resetReport: report})
-            compare(label.text, "resetDeadline")
             feed.now = report.deadlineAt - 400
+            liveChannel.received({resetReport: report})
+            compare(label.text, "Deadline · Today at 15:00")
             compare(timer.text, "00:00:01")
             liveChannel.received({resetReport: Object.assign({}, report, {deadlineScore: null})})
             verify(!score.visible && timer.visible)
