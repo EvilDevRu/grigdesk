@@ -2547,6 +2547,56 @@ test('план окна учитывает только выбранную ка�
     await fs.access(oldRun.data);
   });
 
+test('окно удаляет с результатами только незакреплённые завершённые запуски старше срока',
+  linux, async (t) => {
+    const { runs, job, request } = await folderApi(t);
+    const target = await runs.begin('work', runId(), null, managed);
+    const pinned = await runs.begin('work', runId(), 'alpha', managed);
+    const recent = await runs.begin('work', runId(), 'alpha', managed);
+    const active = await runs.begin('active', runId(), null, managed);
+    const result = path.join(target.directory, 'results', 'value');
+
+    await fs.writeFile(result, 'результат');
+    await fs.writeFile(path.join(pinned.directory, '.keep'), '');
+    await target.finish(Date.now() - 31 * day);
+    await pinned.finish(Date.now() - 31 * day);
+    await recent.finish(Date.now() - 29 * day);
+
+    for (const olderThanMs of [undefined, day - 1, 3651 * day]) {
+      const { operation } = await job('/previews', { scope: 'runs', olderThanMs });
+      const invalid = await request('/plan', { previewId: operation.id, category: 'completed' });
+
+      assert.equal(invalid.statusCode, 400);
+    }
+
+    const preview = await job('/previews', { scope: 'runs', olderThanMs: 30 * day });
+    const previewId = preview.operation.id;
+    const plan = (await request('/plan', { previewId, category: 'completed' })).json();
+    const expected = preview.rows.find(row => row.path.endsWith(path.basename(target.directory)));
+
+    assert.equal(plan.action, 'remove');
+    assert.deepEqual(plan.ids, [expected.run.id]);
+
+    const choice = {
+      previewId,
+      action: plan.action,
+      ids: plan.ids,
+      confirmation: plan.confirmation,
+    };
+
+    assert.equal((await request('/cleanups', choice)).statusCode, 409);
+    await fs.access(result);
+
+    const cleaned = await job('/cleanups', { ...choice, acceptLoss: true });
+
+    assert.equal(cleaned.operation.olderThanMs, 30 * day);
+    await assert.rejects(fs.access(target.directory), { code: 'ENOENT' });
+    await fs.access(pinned.directory);
+    await fs.access(recent.directory);
+    await fs.access(active.directory);
+    await active.finish();
+  });
+
 test('общий лимит резервирует место для хода без проекта и учитывает более строгую квоту',
   linux, async (t) => {
     const { runs, service } = await fixture(t);

@@ -97,6 +97,45 @@ func TestStorageReading(t *testing.T) {
 	}
 }
 
+// Срок уходит в расчёт до отбора папок. Даже при совпадении идентификатора
+// ответ с другим сроком не даёт перейти к плану или принять итог удаления.
+func TestStorageManualAge(t *testing.T) {
+	q := Query{Kind: "action", Resource: "storage", Action: "preview", Target: "completed"}
+	expect(t, run(t, q), "invalid")
+	for _, invalid := range []string{"", "0", "00", "-1", "1.5", "3651", " 7"} {
+		q.Input = map[string]string{"days": invalid}
+		expect(t, run(t, q), "invalid")
+	}
+
+	q.Input = map[string]string{"days": "30"}
+	for _, category := range []string{"completed", "cache", "temporary", "interrupted"} {
+		q.Target = category
+		body := `{"scope":"runs","olderThanMs":2592000000}`
+		if category == "interrupted" {
+			body = `{"scope":"runs","olderThanMs":2592000000,"interrupted":true}`
+		}
+		expect(t, run(t, q, send("POST", storageFolders+"/previews", body, acceptedStorage)), "")
+	}
+
+	q.Target = "completed"
+	q.ID = storageTestID
+	q.Action = "poll"
+	q.Step = "preview"
+	url := storagePath + "/operations/" + q.ID
+	page := `{"operation":{"id":"` + q.ID + `","kind":"preview","status":"done","scope":"runs",
+		"olderThanMs":2592000000}}`
+	expect(t, run(t, q, get(url, strings.Replace(page, "2592000000", "0", 1))), "invalid")
+	body := `{"previewId":"` + q.ID + `","category":"completed"}`
+	empty := `{"previewId":"` + q.ID + `","action":"remove","ids":[]}`
+	expect(t, run(t, q, get(url, page), send("POST", storageFolders+"/plan", body, empty)), "")
+
+	q.Step = "cleanup"
+	page = strings.Replace(page, `"preview"`, `"cleanup","action":"remove"`, 1)
+	expect(t, run(t, q, get(url, page)), "")
+	q.Input["days"] = "31"
+	expect(t, run(t, q, get(url, page)), "invalid")
+}
+
 // Расчёт прерванных передаёт серверу отдельный явный признак. До согласия
 // нельзя вызвать удаление, подменить код или номер строки снимка.
 func TestStorageOperations(t *testing.T) {

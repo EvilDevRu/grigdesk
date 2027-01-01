@@ -3,11 +3,13 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"time"
 )
 
 const storageFolders = storagePath + "/folders"
 
-var storageCategory = oneOf("temporary", "cache", "interrupted")
+var storageCategory = oneOf("temporary", "cache", "interrupted", "completed")
 
 type storageProgress struct {
 	Kind      string `json:"kind"`
@@ -70,10 +72,27 @@ func readStorageSummary(ctx context.Context, port int) Reply {
 	return Reply{Info: summary}
 }
 
-// Передаём выбор как список внутренних номеров одного снимка. Нельзя
-// передать путь, выбрать закрепление или очистить целиком обычный запуск.
+// Ноль оставляет прежние правила для временных данных и прерванных ходов.
+// Удалить завершённый запуск с результатами без срока нельзя.
+func storageAge(q Query) (int64, bool) {
+	raw, present := q.Input["days"]
+	if !present {
+		raw = "0"
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || strconv.Itoa(days) != raw || days < 0 || days > 3650 {
+		return 0, false
+	}
+	if days == 0 && q.Target == "interrupted" {
+		return time.Hour.Milliseconds(), true
+	}
+	return int64(days) * (24 * time.Hour).Milliseconds(), days > 0 || q.Target != "completed"
+}
+
+// Две категории удаляют папку целиком. Их различают режим снимка
+// и возраст, которые сервер возвращает при каждом опросе.
 func storageChoice(category string) string {
-	if category == "interrupted" {
+	if category == "interrupted" || category == "completed" {
 		return "remove"
 	}
 	return category
@@ -134,7 +153,7 @@ func storagePlan(ctx context.Context, port int, q Query, progress storageProgres
 
 // Один опрос не держит соединение на весь обход. Сверяем тип задания
 // и режим проверки, чтобы старый ответ не открыл новое подтверждение.
-func storagePoll(ctx context.Context, port int, q Query) Reply {
+func storagePoll(ctx context.Context, port int, q Query, age int64) Reply {
 	raw, reason := exchange(ctx, port, "GET", storagePath+"/operations/"+q.ID, nil)
 	if reason != "" {
 		return failure(reason)
@@ -157,7 +176,7 @@ func storagePoll(ctx context.Context, port int, q Query) Reply {
 		return failure("invalid")
 	}
 	if q.Step != "inventory" && (op.Scope != "runs" || op.Interrupted != (q.Target == "interrupted") ||
-		op.Interrupted && op.OlderThanMs != 3600000 ||
+		op.OlderThanMs != age ||
 		q.Step == "cleanup" && op.Action != storageChoice(q.Target)) {
 		return failure("invalid")
 	}
@@ -181,16 +200,27 @@ func startStorage(ctx context.Context, port int, path string, body fields) Reply
 	return Reply{Operation: answer.OperationID}
 }
 
-// Окно запускает одну из трёх проверок на выбранной машине. Полная
-// очистка папки доступна только для подтверждённых прерванных ходов.
+// Порог передаётся до расчёта, а подтверждение использует только его снимок.
+// Без фильтра у прерванных запусков сохраняется серверный минимум в один час.
 func storageAction(ctx context.Context, port int, q Query) Reply {
 	if q.Action == "inventory" {
 		return startStorage(ctx, port, storagePath+"/inventory", fields{})
+	}
+	if q.Action == "poll" && q.Step == "inventory" && jobID(q.ID) {
+		return storagePoll(ctx, port, q, 0)
+	}
+
+	age, valid := storageAge(q)
+	if q.Action != "release" && !valid {
+		return failure("invalid")
 	}
 	if q.Action == "preview" && storageCategory(q.Target) {
 		body := fields{"scope": "runs"}
 		if q.Target == "interrupted" {
 			body["interrupted"] = true
+		}
+		if age >= (24 * time.Hour).Milliseconds() {
+			body["olderThanMs"] = age
 		}
 		return startStorage(ctx, port, storageFolders+"/previews", body)
 	}
@@ -203,8 +233,8 @@ func storageAction(ctx context.Context, port int, q Query) Reply {
 		_, reason := exchange(ctx, port, "POST", storageFolders+"/release", fields{"previewId": q.ID})
 		return Reply{Error: reason}
 	case "poll":
-		if q.Step == "inventory" || oneOf("preview", "cleanup")(q.Step) && storageCategory(q.Target) {
-			return storagePoll(ctx, port, q)
+		if oneOf("preview", "cleanup")(q.Step) && storageCategory(q.Target) {
+			return storagePoll(ctx, port, q, age)
 		}
 	case "cleanup":
 		var ids []int

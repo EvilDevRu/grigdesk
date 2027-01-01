@@ -262,8 +262,9 @@ same server's storage. If you see a Linux requirement, check the selected server
 
 - **Overview** shows free space on the artifact volume, the last automatic check and
   the last manual cleanup. Refresh reads existing figures. Select **Measure usage**
-  to count results, temporary files, cache and other data. See
-  [Clean up in Settings](data-and-backups.md#clean-up-in-settings) for manual cleanup.
+  to count results, temporary files, cache and other data. For
+  [manual cleanup](data-and-backups.md#clean-up-in-settings), choose a category and set
+  the minimum age in days. This leaves automatic retention periods unchanged.
 - **Auto cleanup** applies to all projects and to chats outside projects. Set expiry
   times for temporary files and results. Interrupted runs have a separate switch
   with confirmation and a separate retention period. Check the

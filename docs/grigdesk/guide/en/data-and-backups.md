@@ -158,13 +158,17 @@ finishes. Active, pinned and protected folders are skipped.
 
 1. Save important files elsewhere. Under **Storage → Overview**, select **Measure usage**.
    Opening the window does not scan the disk. Other includes older unclassified files.
-2. Under **Manual cleanup**, choose temporary files, cache or interrupted runs.
-   The selection includes all projects and runs outside projects. Manual cleanup can
-   remove temporary files and caches before their expiry. For interrupted runs, it
-   requires a verified outcome and at least an hour since both the outcome and the
-   last file change.
+2. Under **Manual cleanup**, choose a category and set **Older than (days)**.
+   The initial value is 14. Enter a whole number up to 3650. The selection includes
+   all projects and runs outside projects. Age is measured from run completion,
+   so an old folder can contain recently changed files.
+   - **Temporary files** and **Cache** keep results. Zero includes all ages.
+   - **Interrupted runs** removes entire folders. Both the verified outcome and the last
+     file change must be older than the selected age. Zero means one hour.
+   - **Completed runs with results** requires at least one day. The server removes
+     entire folders, including images and other results. The shared cache stays on disk.
 3. Select **Preview cleanup**. Review the folder count and estimated space to be freed.
-   Select **Cancel** to keep the files. To limit cleanup to one project or specific
+   Select **Cancel** to change the age or category. To limit cleanup to one project or specific
    folders, use the server terminal.
 4. Select **Clean up now** and confirm irreversible deletion. The chat stays available.
    Links to deleted files will stop working. The server checks again and skips changed

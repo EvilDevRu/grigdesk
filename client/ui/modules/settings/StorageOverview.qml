@@ -172,7 +172,8 @@ ColumnLayout {
                 objectName: "storageCategory"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                Layout.maximumWidth: view.compact ? Infinity : Skin.sizes.settingsChoice + Skin.space.gutter
+                Layout.maximumWidth: view.compact ? Infinity
+                    : Skin.sizes.settingsChoice + Skin.sizes.narrowField
                 label: view.labels.prefStorageManual
                 items: view.job.options
                 value: view.job.category
@@ -183,12 +184,56 @@ ColumnLayout {
                     view.job.category = id
                 }
             }
+            Caption {
+                Layout.fillWidth: true
+                text: view.labels.prefStorageOlderDays
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: Skin.space.md
+                Search {
+                    objectName: "storageAgeDays"
+                    Layout.preferredWidth: Skin.sizes.narrowField
+                    searchIcon: false
+                    clearLabel: view.labels.clear
+                    Accessible.name: view.labels.prefStorageOlderDays
+                    Accessible.description: ageHint.text
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    enabled: !view.job.active
+                    invalid: !view.job.validDays
+                    text: view.job.days
+                    onTextEdited: {
+                        view.job.notice = ""
+                        view.job.error = ""
+                        view.job.days = text
+                    }
+                    onCleared: view.job.days = ""
+                    onActiveFocusChanged: {
+                        if (activeFocus) {
+                            view.pane.reveal(this)
+                        }
+                    }
+                }
+                Caption {
+                    id: ageHint
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideNone
+                    color: view.job.validDays ? Skin.colors.muted : Skin.colors.warn
+                    text: view.job.category === "completed" ? view.labels.prefStorageRequiredAge
+                        : view.job.category === "interrupted" ? view.labels.prefStorageInterruptedAge
+                        : view.labels.prefStorageOptionalAge
+                }
+            }
         }
         SettingsHint {
             subtle: true
-            symbol: view.job.category === "interrupted" ? "alert" : "info"
+            symbol: view.job.wholeRun ? "alert" : "info"
             text: view.job.selection.hint
-            ink: view.job.category === "interrupted" ? Skin.colors.warn : Skin.colors.accent
+            ink: view.job.wholeRun ? Skin.colors.warn : Skin.colors.accent
         }
         SettingsHint {
             objectName: "storageJobReport"
@@ -220,7 +265,7 @@ ColumnLayout {
                 visible: !view.job.active
                 text: view.labels.prefStoragePreview
                 symbol: "clean"
-                enabled: view.ready
+                enabled: view.ready && view.job.validDays
                 onClicked: view.job.start("preview")
             }
             DeskButton {

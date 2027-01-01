@@ -11,7 +11,7 @@ import { CHAT_ARTIFACT_CACHE_ID, CHAT_ARTIFACT_RUN_ID, CHAT_ARTIFACT_RUNS }
   from '../../../shared/node/chatArtifactLayout.ts';
 import { sha256 } from '../../../shared/node/hash.ts';
 import { measureStorageTree, StorageTreeError } from '../../../shared/node/storageTree.ts';
-import { MAX_STORAGE_SELECTION, MIN_INTERRUPTED_AGE_MS, STORAGE_RUN_ACTIONS }
+import { MAX_STORAGE_SELECTION, MIN_INTERRUPTED_AGE_MS, STORAGE_CATEGORIES, STORAGE_RUN_ACTIONS }
   from '../../../shared/runtime/storageCleanup.ts';
 import type {
   StorageInventory, StorageLimits, StorageOperation, StoragePageView, StorageProjectChoice, StorageRow,
@@ -760,19 +760,21 @@ export class StorageCleanupService {
   }
 
   /**
-   * Окно получает номера непустых папок без передачи всего списка путей и чатов.
-   * Удаление целой папки возможно только при отдельном просмотре прерванных.
+   * Окно получает номера папок без передачи всего списка путей и чатов.
+   * Для удаления завершённых запусков целиком нужен явный срок в полных сутках.
    */
   async categoryPlan(id: string, owner: string, category: StorageCategory) {
     const preview = this.selectionPreview(id, owner);
     const interrupted = category === 'interrupted';
+    const days = (preview.folders?.olderThanMs ?? 0) / DAY;
 
     if (preview.folders?.scope !== 'runs' || !!preview.folders.interrupted !== interrupted
-      || !['temporary', 'cache', 'interrupted'].includes(category)) {
+      || !STORAGE_CATEGORIES.includes(category)
+      || category === 'completed' && (!Number.isInteger(days) || days < 1 || days > 3650)) {
       throw new StorageRequestError('invalid-selection', 400);
     }
 
-    const action = category === 'interrupted' ? 'remove' : category;
+    const action = category === 'interrupted' || category === 'completed' ? 'remove' : category;
     const ids: number[] = [];
 
     for (const { folder, entry } of preview.runs.values()) {
@@ -782,7 +784,10 @@ export class StorageCleanupService {
 
       const { row } = folder;
 
-      if (action === 'remove' ? row.outcomeAt !== undefined : row.parts[action].files > 0) {
+      const eligible = action !== 'remove' ? row.parts[action].files > 0
+        : interrupted ? row.outcomeAt !== undefined : row.finishedAt !== null;
+
+      if (eligible) {
         ids.push(row.id);
       }
     }

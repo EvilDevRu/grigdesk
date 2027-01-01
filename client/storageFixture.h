@@ -10,6 +10,7 @@ class StorageFixture final {
     const QByteArray id = "00000000-0000-4000-8000-000000000042";
     const QByteArray code = QByteArray(64, 'b');
     QByteArray kind;
+    QByteArray actionName;
 
     // Ответ на сохранение собирается из фактической формы. Тест отдельно
     // сверяет присланный набор квот и то, что остальной каталог сохранился.
@@ -62,10 +63,14 @@ class StorageFixture final {
             kind = "inventory";
         } else if (path.endsWith("/previews")) {
             ++previews;
+            preview = body;
             kind = "preview";
         } else if (path.endsWith("/plan")) {
-            return QByteArray(R"({"previewId":"%1","action":"temporary","ids":[2,4],"files":7,
-                "reclaimable":10737418240,"confirmation":"%2"})").replace("%1", id).replace("%2", code);
+            category = body["category"].toString();
+            actionName = category == "completed" ? "remove" : category.toUtf8();
+            return QByteArray(R"({"previewId":"%1","action":"%3","ids":[2,4],"files":7,
+                "reclaimable":10737418240,"confirmation":"%2"})").replace("%1", id)
+                .replace("%2", code).replace("%3", actionName);
         } else if (path.endsWith("/release")) {
             ++releases;
             return R"({"released":true})";
@@ -75,8 +80,10 @@ class StorageFixture final {
             kind = "cleanup";
         } else if (path.endsWith("/operations/" + id)) {
             return QByteArray(R"({"operation":{"id":"%1","kind":"%2","scope":"runs",
-                "action":"temporary","status":"done","processed":2,"scannedFiles":9,
-                "bytes":10737418240},"rows":[],"next":null})").replace("%1", id).replace("%2", kind);
+                "action":"%3","olderThanMs":%4,"status":"done","processed":2,"scannedFiles":9,
+                "bytes":10737418240},"rows":[],"next":null})").replace("%1", id).replace("%2", kind)
+                .replace("%3", actionName)
+                .replace("%4", QByteArray::number(preview["olderThanMs"].toInteger()));
         } else {
             return {};
         }
@@ -87,6 +94,8 @@ class StorageFixture final {
 public:
     ConnectionFixture server;
     QJsonObject edit;
+    QJsonObject preview;
+    QString category;
     QJsonObject cleanup;
     int measures = 0;
     int previews = 0;

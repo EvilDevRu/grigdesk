@@ -14,14 +14,25 @@ QtObject {
     readonly property var options: [
         {id: "temporary", label: labels.prefStorageTemp, hint: labels.prefStorageTempHint},
         {id: "cache", label: labels.prefStorageCache, hint: labels.prefStorageCacheHint},
-        {id: "interrupted", label: labels.prefStorageInterruptedRuns, hint: labels.prefStorageLoss}
+        {id: "interrupted", label: labels.prefStorageInterruptedRuns, hint: labels.prefStorageLoss},
+        {
+            id: "completed",
+            label: labels.prefStorageCompleted,
+            hint: labels.prefStorageCompletedHint
+        }
     ]
     readonly property var selection: options.find(item => item.id === category)
+    readonly property bool wholeRun: category === "completed" || category === "interrupted"
+    readonly property bool validDays: /^(0|[1-9][0-9]{0,3})$/.test(days)
+        && Number(days) <= 3650 && (days !== "0" || category !== "completed")
+    readonly property string age: days !== "0" ? labels.prefStorageOlder.replace("{days}", days)
+        : category === "interrupted" ? labels.prefStorageHour : labels.prefStorageAnyAge
     readonly property string estimate: plan ? labels.prefStorageEstimate.replace("{count}", plan.count)
         .replace("{files}", plan.files).replace("{size}", size(plan.bytes)) : ""
 
     property string project: ""
     property string category: "temporary"
+    property string days: "14"
     property string request: ""
     property string step: ""
     property string operation: ""
@@ -60,7 +71,7 @@ QtObject {
             target: category,
             step,
             action,
-            input
+            input: step === "preview" || step === "cleanup" ? Object.assign({days}, input) : input
         })
     }
 
@@ -68,6 +79,9 @@ QtObject {
     // Демо и окно при записи черновика не могут запустить уборку.
     function start(kind) {
         if (!overview || active || pane.busy || !pane.desk.port) {
+            return
+        }
+        if (kind === "preview" && !validDays) {
             return
         }
         notice = ""
@@ -85,7 +99,8 @@ QtObject {
 
         const chosen = plan
         const title = labels.prefStorageConfirm.replace("{category}", selection.label)
-        const detail = estimate + "\n\n" + selection.hint + "\n" + labels.prefStorageIrreversible
+        const detail = age + "\n" + estimate + "\n\n" + selection.hint
+            + "\n" + labels.prefStorageIrreversible
         pane.actions.ask(title, detail, labels.prefStorageClean, () => {
             if (overview && chosen === plan && !request) {
                 step = "cleanup"
@@ -122,6 +137,7 @@ QtObject {
             discard()
         }
         category = "temporary"
+        days = "14"
         project = ""
         error = ""
         notice = ""

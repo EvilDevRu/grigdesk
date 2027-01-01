@@ -60,7 +60,9 @@ export interface StorageFolderRequest {
   keepGenerations?: number;
 }
 
-export type StorageCategory = 'temporary' | 'cache' | 'interrupted';
+export const STORAGE_CATEGORIES = ['temporary', 'cache', 'interrupted', 'completed'] as const;
+
+export type StorageCategory = typeof STORAGE_CATEGORIES[number];
 
 export interface StorageFolderChoice {
   previewId: string;
