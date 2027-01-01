@@ -17,6 +17,7 @@
 #include <QLibrary>
 #include <QPointer>
 #include <QQmlComponent>
+#include <QQmlExpression>
 #include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QSet>
@@ -46,6 +47,25 @@ QByteArray mediaResultMeta(const QByteArray &request, const QString &kind, int s
             {"kind", kind}, {"size", size}, {"available", true}});
     }
     return QJsonDocument(QJsonObject{{"files", files}}).toJson();
+}
+
+/**
+ * Фиксируем отправку в тестовый разговор и завершаем тот же ход при опросе.
+ * Остальные маршруты остаются у фикстуры конкретного сценария.
+ */
+QByteArray acceptChatTurn(const QByteArray &path, const QByteArray &request, QList<QJsonObject> &posts) {
+    if (path == "/api/chat") {
+        const auto payload = request.mid(request.indexOf("\r\n\r\n") + 4);
+        posts.append(QJsonDocument::fromJson(payload).object());
+        const auto id = posts.last()["turnId"];
+        return QJsonDocument(QJsonObject{{"accepted", true}, {"turnId", id}}).toJson();
+    }
+    if (path == "/api/chat/turns" && !posts.isEmpty()) {
+        const auto id = posts.last()["turnId"].toString();
+        const QJsonObject turn{{"chatKey", "release"}, {"state", "done"}};
+        return QJsonDocument(QJsonObject{{"turns", QJsonObject{{id, turn}}}}).toJson();
+    }
+    return {};
 }
 
 }
@@ -135,10 +155,10 @@ class HistoryTest final : public WindowTest {
     }
 
     /**
-     * При входе по ключу окно загружается через оболочку подключения.
-     * Читаем карточку только после завершения входа и открытия рабочей области.
+     * При входе по ключу дожидаемся рабочей области внутри оболочки.
+     * Она доступна и на чистом профиле, когда ещё нечего выбрать в списке.
      */
-    void openServer(QQmlApplicationEngine &engine, int port, int width, bool withMedia = false) {
+    void openServerWindow(QQmlApplicationEngine &engine, int port, int width, bool withMedia = false) {
         window = nullptr;
         // У изолированного профиля может не быть звуковой карты или службы PulseAudio.
         // Ошибки разметки и управления плеером остаются ошибками теста.
@@ -150,9 +170,59 @@ class HistoryTest final : public WindowTest {
         window = root->property("workspace").value<QQuickWindow *>();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->resize(width, 960);
+    }
+
+    /**
+     * Для проверки уже существующего чата открываем первую карточку.
+     * Переходим к сценарию после получения первой страницы истории.
+     */
+    void openServer(QQmlApplicationEngine &engine, int port, int width, bool withMedia = false) {
+        openServerWindow(engine, port, width, withMedia);
+        QVERIFY(window);
         QTRY_VERIFY(item("card-0"));
         click("card-0");
         QTRY_VERIFY(window->property("ready").toBool());
+    }
+
+    /**
+     * У каждого теста свой каталог записанных чатов, чтобы создание не меняло
+     * общие карточки демо. Историю возвращаем с проектом и моделью из реального PATCH.
+     */
+    void serveNewChats(ConnectionFixture &fixture, QList<QJsonObject> &created) {
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.respond("/api/providers", R"({"providers":[{
+            "id":"custom","available":true,"models":[{"id":"Model"}]}]})");
+        fixture.respond("/api/projects", R"({"projects":[{"id":"atlas","title":"Atlas"}]})");
+        fixture.respond("/api/browser/server", R"({"target":"server","tabs":[]})");
+        fixture.extra = [&created](const QByteArray &path, const QByteArray &request) {
+            if (!path.startsWith("/api/chat/store/chat/") || path == ConnectionFixture::history) {
+                return QByteArray{};
+            }
+
+            const auto id = QString::fromUtf8(path.split('/').last());
+            if (request.startsWith("PATCH ")) {
+                const auto body = request.mid(request.indexOf("\r\n\r\n") + 4);
+                auto head = QJsonDocument::fromJson(body).object().value("patch").toObject();
+                head["id"] = id;
+                head["revision"] = 1;
+                head["updatedAt"] = QDateTime::currentMSecsSinceEpoch();
+                created.append(head);
+                return QJsonDocument(QJsonObject{{"head", head}}).toJson();
+            }
+
+            if (created.isEmpty() || created.last().value("id").toString() != id) {
+                return QByteArray{};
+            }
+            auto chat = created.last();
+            chat["messages"] = QJsonArray{};
+            return QJsonDocument(QJsonObject{
+                {"serverHistoryProtocol", 1},
+                {"chat", chat},
+                {"window", QJsonObject{{"offset", 0}, {"end", 0}, {"total", 0}}}
+            }).toJson();
+        };
     }
 
     /**
@@ -257,7 +327,9 @@ class HistoryTest final : public WindowTest {
             return false;
         }
         const auto frame = window->grabWindow();
-        const auto scale = frame.devicePixelRatio();
+        // Как и в snapshot(), берём плотность окна. У программного кадра
+        // метка масштаба может остаться равной единице даже на экране HiDPI.
+        const auto scale = window->devicePixelRatio();
         const auto area = QRectF(bounds.topLeft() * scale, bounds.size() * scale).toAlignedRect();
         const auto picture = frame.copy(area).scaled(32, 18);
         int saturated = 0;
@@ -2272,18 +2344,7 @@ private slots:
         fixture.respond("/api/browser/server", R"({"target":"server","tabs":[]})");
         QList<QJsonObject> posts;
         fixture.extra = [&posts](const QByteArray &path, const QByteArray &request) {
-            if (path == "/api/chat") {
-                const auto payload = request.mid(request.indexOf("\r\n\r\n") + 4);
-                posts.append(QJsonDocument::fromJson(payload).object());
-                const auto id = posts.last()["turnId"];
-                return QJsonDocument(QJsonObject{{"accepted", true}, {"turnId", id}}).toJson();
-            }
-            if (path == "/api/chat/turns" && !posts.empty()) {
-                const auto id = posts.last()["turnId"].toString();
-                const QJsonObject turn{{"chatKey", "release"}, {"state", "done"}};
-                return QJsonDocument(QJsonObject{{"turns", QJsonObject{{id, turn}}}}).toJson();
-            }
-            return QByteArray{};
+            return acceptChatTurn(path, request, posts);
         };
         QQmlApplicationEngine engine;
         openServer(engine, fixture.port, 1160);
@@ -2424,9 +2485,8 @@ private slots:
     }
 
     /**
-     * Первый ход остаётся активным во время создания второго чата. Второй чат
-     * открывается одним нажатием, без формы. Проверяем кольца в списке
-     * и остановку первого хода без прерывания второго.
+     * Первый ход остаётся активным, пока второе сообщение ждёт создания чата.
+     * Два нажатия Enter дают один ход. Останавливаем только первый разговор.
      */
     void independentChats() {
         const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_CHAT_PORT");
@@ -2443,16 +2503,20 @@ private slots:
         click("send");
         QTRY_VERIFY(item("stopTurn")->isVisible());
         click("newChat");
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
-        QTRY_VERIFY(window->property("chatId").toString() != first);
-        QTRY_VERIFY(window->property("ready").toBool());
-        const auto second = window->property("chatId").toString();
-        QVERIFY(!second.isEmpty());
-        QTRY_COMPARE(item("input")->property("text").toString(), "");
+        QVERIFY(!window->property("dialogOpen").toBool());
+        QVERIFY(window->property("chatId").toString().isEmpty());
+        QVERIFY(item("input")->hasActiveFocus());
+        QVERIFY(item("input")->property("text").toString().isEmpty());
         QVERIFY(!item("stopTurn")->isVisible());
         QCOMPARE(item("composer")->property("notice").toString(), "");
-        item("input")->setProperty("text", "Второй вопрос");
-        click("send");
+        QVERIFY(item("input")->setProperty("text", "Второй вопрос"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(item("composer")->property("queued").toBool());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto second = window->property("chatId").toString();
+        QVERIFY(!second.isEmpty() && second != first);
+        QTRY_COMPARE(item("input")->property("text").toString(), "");
         QTRY_VERIFY(item("stopTurn")->isVisible());
 
         const QSet<QString> both{first, second};
@@ -5061,6 +5125,525 @@ NODE
         window->resize(390, 1080);
         QTRY_VERIFY(item("chatResult-0-0")->isVisible());
         snapshot("result-cards-narrow", "conversation");
+    }
+
+    /**
+     * Все сценарии начинаются с одного и того же переключения скорости.
+     * Для каждого открываем новое окно, чтобы квитанции не влияли на соседний сценарий.
+     */
+    void responseWhileSaving_data() {
+        QTest::addColumn<QString>("choice");
+        QTest::newRow("model") << QString("model");
+        QTest::newRow("speedRejected") << QString("speedRejected");
+        QTest::newRow("modelRejected") << QString("modelRejected");
+        QTest::newRow("send") << QString("send");
+        QTest::newRow("enter") << QString("enter");
+    }
+
+    /**
+     * Удерживаем ответ именно на проверку скорости. Выбор модели, Enter и
+     * кнопка отправки должны сработать до ответа, запись — только после него.
+     */
+    void responseWhileSaving() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        QFETCH(QString, choice);
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.respond("/api/browser/server", R"({"target":"server","tabs":[]})");
+        fixture.respond("/api/providers", R"({"providers":[{
+            "id":"custom","available":true,"chatSpeed":{"modes":["standard","fast"]},
+            "modes":[{"id":"read","label":"read"}],
+            "models":[{"id":"Model","chatSpeedModes":["standard","fast"],
+                       "efforts":["low","high"],"defaultEffort":"high"},
+                      {"id":"Second","chatSpeedModes":["standard","fast"],
+                       "efforts":["low"],"defaultEffort":"high"}]}]})");
+        fixture.respond("/api/chat/workdir/preview",
+            R"({"revision":6,"transfer":"resume","workspaceKey":"sandbox"})");
+        auto chat = QJsonDocument::fromJson(R"({"id":"release","title":"Проверка скорости",
+            "model":"Model","modelRef":{"provider":"custom","model":"Model"},"messages":[],
+            "mode":"read","speed":"standard","revision":5})").object();
+        QList<QJsonObject> patches;
+        QList<QJsonObject> posts;
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) {
+            if (path != ConnectionFixture::history) {
+                return acceptChatTurn(path, request, posts);
+            }
+            if (request.startsWith("PATCH ")) {
+                const auto body = request.mid(request.indexOf("\r\n\r\n") + 4);
+                patches.append(QJsonDocument::fromJson(body).object());
+                const auto options = patches.last().value("patch").toObject();
+                for (auto entry = options.begin(); entry != options.end(); ++entry) {
+                    chat[entry.key()] = entry.value();
+                }
+                chat["revision"] = chat["revision"].toInt() + 1;
+                return QJsonDocument(QJsonObject{{"head", chat}}).toJson();
+            }
+            return QJsonDocument(QJsonObject{
+                {"serverHistoryProtocol", 1},
+                {"chat", chat},
+                {"window", QJsonObject{{"offset", 0}, {"total", 0}, {"end", 0}}}
+            }).toJson();
+        };
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QVERIFY(window);
+        auto *input = item("input");
+        QVERIFY(input);
+        input->setProperty("text", "Проверка сообщения");
+        QTRY_VERIFY(item("send")->isEnabled());
+        QTRY_COMPARE(item("tuning")->property("effortName").toString(), "Высокое");
+        if (choice == "model") {
+            snapshot("default-effort", "composer");
+        }
+        click("tuning");
+        QTRY_VERIFY(item("effort-default")->property("selected").toBool());
+        fixture.holdPath = "/api/providers";
+        click("speed-fast");
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(fixture.held.first().second.startsWith("GET /api/providers?wait=1&chatProvider=custom "));
+        QVERIFY(item("options")->isEnabled());
+        QVERIFY(item("send")->isEnabled());
+        QVERIFY(!input->property("readOnly").toBool());
+
+        const bool send = choice == "send" || choice == "enter";
+        if (!send) {
+            click("options");
+            click("pickModel-custom/Second");
+            QVERIFY(!item("options")->isEnabled());
+        } else {
+            if (choice == "enter") {
+                click("closeResponse");
+                input->forceActiveFocus();
+                QTest::keyClick(window, Qt::Key_Return);
+            } else {
+                click("send");
+            }
+            QCOMPARE(item("send")->property("symbol").toString(), "clock");
+            QVERIFY(!item("send")->isEnabled());
+            input->forceActiveFocus();
+            QTest::keyClick(window, Qt::Key_Return);
+        }
+        QVERIFY(posts.isEmpty() && patches.isEmpty());
+
+        // При отказе в смене скорости закрываем форму с устаревшим выбором.
+        // Если скорость уже сохранена, разрешаем повторить выбор другой модели.
+        if (choice == "speedRejected" || choice == "modelRejected") {
+            const bool saved = choice == "modelRejected";
+            if (saved) {
+                QCOMPARE(fixture.release(), 1);
+                QTRY_COMPARE(fixture.held.size(), 1);
+            }
+            fixture.holdPath.clear();
+            fixture.respond("/api/providers", R"({"providers":[]})");
+            QCOMPARE(fixture.release(), 1);
+            QTRY_VERIFY(item("options")->isEnabled());
+            QCOMPARE(item("options")->property("active").toBool(), saved);
+            QCOMPARE(patches.size(), saved ? 1 : 0);
+            QCOMPARE(input->property("text").toString(), "Проверка сообщения");
+            QVERIFY(posts.isEmpty());
+            return;
+        }
+
+        fixture.holdPath.clear();
+        QCOMPARE(fixture.release(), 1);
+        QTRY_VERIFY(!patches.isEmpty());
+        QCOMPARE(patches.first()["expectedRevision"].toInt(), 5);
+        QCOMPARE(patches.first()["patch"].toObject()["speed"].toString(), "fast");
+        QVERIFY(patches.first()["patch"].toObject()["effort"].toString().isEmpty());
+        if (!send) {
+            QTRY_COMPARE(window->property("selected").toMap()["model"].toString(), "Second");
+            QTRY_COMPARE(item("tuning")->property("effortName").toString(), "По умолч.");
+            QCOMPARE(patches.size(), 2);
+            QCOMPARE(patches.last()["expectedRevision"].toInt(), 6);
+            QCOMPARE(patches.last()["patch"].toObject()["speed"].toString(), "fast");
+            QCOMPARE(input->property("text").toString(), "Проверка сообщения");
+            QVERIFY(posts.isEmpty());
+        } else {
+            QTRY_VERIFY(input->property("text").toString().isEmpty());
+            QCOMPARE(item("send")->property("symbol").toString(), "up");
+            QCOMPARE(patches.size(), 1);
+            QCOMPARE(posts.size(), 1);
+            QCOMPARE(posts.first()["message"].toString(), "Проверка сообщения");
+            QCOMPARE(posts.first()["chatKey"].toString(), "release");
+        }
+    }
+
+    /**
+     * Закрепление карточки занимает сессию одновременно с обновлением моделей.
+     * Клик должен пережить оба ответа, без повторного создания и потери ошибки записи.
+     */
+    void newChatWhileBusy() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        QList<QJsonObject> created;
+        ConnectionFixture fixture;
+        serveNewChats(fixture, created);
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QVERIFY(window);
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        QTRY_VERIFY(fixture.events && !catalog->property("fetching").toBool());
+        fixture.holdPath = "/api/providers";
+        fixture.events->write("event: providers-update\ndata: {}\n\n");
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(item("newChat")->isEnabled());
+
+        fixture.holdPath = ConnectionFixture::history;
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, itemBounds("card-0").center().toPoint());
+        click("chat-menu-pin");
+        QTRY_COMPARE(fixture.held.size(), 2);
+        // click() ждёт доступности кнопки. Здесь важен именно первый клик во время записи.
+        const auto plus = itemBounds("newChat").center().toPoint();
+        QVERIFY(item("newChat")->isEnabled());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, plus);
+        QCOMPARE(item("newChat")->property("symbol").toString(), "clock");
+        QVERIFY(!item("newChat")->isEnabled());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, plus);
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QCOMPARE(fixture.release(), 1);
+        QTRY_VERIFY(!catalog->property("fetching").toBool());
+        QVERIFY(created.isEmpty());
+
+        fixture.respond(ConnectionFixture::history, "{}", "application/json", "403 Forbidden");
+        fixture.holdPath = "/api/providers";
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(fixture.held.first().second.startsWith("GET /api/providers?wait=1&chatProvider=custom "));
+        QCOMPARE(item("newChat")->property("symbol").toString(), "plus");
+        QVERIFY(item("newChat")->isEnabled() && item("input")->isVisible());
+        QVERIFY(item("input")->setProperty("text", "Пишу до проверки"));
+        const auto failure = window->property("failure").toString();
+        QVERIFY(!failure.isEmpty());
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        fixture.holdPath.clear();
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(created.size(), 1);
+        QTRY_COMPARE(window->property("chatId").toString(), created.first().value("id").toString());
+        QTRY_VERIFY(window->property("ready").toBool());
+        QCOMPARE(window->property("failure").toString(), failure);
+        QCOMPARE(item("input")->property("text").toString(), "Пишу до проверки");
+        QVERIFY(item("newChat")->isEnabled());
+        QCOMPARE(item("newChat")->property("symbol").toString(), "plus");
+        QCOMPARE(created.size(), 1);
+    }
+
+    /**
+     * В одном обработчике ответа отправка уточнения сменяется ожиданием квитанции.
+     * Команда с клавиатуры не должна попасть в этот промежуток или сменить проект.
+     */
+    void newChatAfterClarification() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        QList<QJsonObject> created;
+        ConnectionFixture fixture;
+        serveNewChats(fixture, created);
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QVERIFY(window && item("sidebar"));
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        auto *session = desk->property("session").value<QObject *>();
+        QVERIFY(session);
+        const auto before = window->property("chatId");
+        click("railAvatar-atlas");
+        const QVariantMap action{{"kind", "clarify"}, {"chatId", before}};
+        QVERIFY(session->setProperty("action", action));
+        QVERIFY(session->property("busy").toBool());
+
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QTRY_COMPARE(item("newChat")->property("symbol").toString(), "clock");
+        QCOMPARE(item("newChat")->property("description").toString(), label("chatCreationQueued"));
+        click("allProjects");
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+
+        QVERIFY(session->setProperty("action", QVariant{}));
+        QVERIFY(!session->property("busy").toBool());
+        const QVariantMap note{{"pending", action}};
+        QVERIFY(session->setProperty("notes", QVariantList{note}));
+        QVERIFY(session->property("checkingNote").toBool());
+        QCoreApplication::processEvents();
+        QCOMPARE(window->property("chatId"), before);
+        QVERIFY(!item("newChat")->isEnabled());
+        QVERIFY(created.isEmpty());
+        QVERIFY(session->setProperty("notes", QVariantList{}));
+        QTRY_COMPARE(created.size(), 1);
+        QTRY_VERIFY(window->property("chatId") != before);
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto workdir = window->property("selected").toMap().value("workdir").toMap();
+        QCOMPARE(workdir.value("projectId").toString(), "atlas");
+    }
+
+    /**
+     * При пустом каталоге сразу открывается поле ввода. Обрыв снимает и создание,
+     * и отправку. Поздний ответ каталога не открывает чат на новом подключении.
+     */
+    void newChatDisconnected() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        QVERIFY(window && item("sidebar"));
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(desk && catalog);
+        QVERIFY(QMetaObject::invokeMethod(desk, "backToList"));
+        QTRY_VERIFY(item("emptyNewChat")->isVisible());
+        const auto models = catalog->property("models");
+        QVERIFY(catalog->setProperty("models", QVariantList{}));
+        QVERIFY(catalog->setProperty("fetching", true));
+        click("emptyNewChat");
+        QVERIFY(item("newChat")->isEnabled() && !item("emptyNewChat")->isVisible());
+        QVERIFY(item("input")->isVisible() && item("input")->isEnabled());
+        QVERIFY(item("input")->setProperty("text", "Сохранить при обрыве"));
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+
+        QVERIFY(desk->setProperty("connected", false));
+        QVERIFY(!item("composer")->property("queued").toBool());
+        QCOMPARE(item("newChat")->property("symbol").toString(), "plus");
+        QVERIFY(!item("newChat")->isEnabled());
+        QCOMPARE(item("emptyNewChat")->property("text").toString(), label("offlineState"));
+        QVERIFY(desk->setProperty("connected", true));
+        QVERIFY(catalog->setProperty("models", models));
+        QVERIFY(catalog->setProperty("fetching", false));
+        QCoreApplication::processEvents();
+        QVERIFY(item("newChat")->isEnabled() && item("emptyNewChat")->isEnabled());
+        QVERIFY(window->property("chatId").toString().isEmpty());
+        click("emptyNewChat");
+        QTRY_VERIFY(window->property("ready").toBool());
+        QCOMPARE(item("input")->property("text").toString(), "Сохранить при обрыве");
+        QCOMPARE(item("thread")->property("count").toInt(), 0);
+    }
+
+    /**
+     * С предпочтением запрашиваем конкретного исполнителя. Без предпочтения
+     * сервер отдаёт первую подходящую карточку по порядку регистрации.
+     */
+    void newChatEarlyModel_data() {
+        QTest::addColumn<QString>("model");
+        QTest::addColumn<QByteArray>("path");
+        QTest::newRow("preferred") << QString("custom/Model") << QByteArray("chatProvider=custom");
+        QTest::newRow("automatic") << QString() << QByteArray("chatStart=1");
+    }
+
+    /**
+     * Ответ общего каталога остаётся у сервера до открытия разговора.
+     * Проверяем адресный выбор и первый вход без чатов и предпочтений.
+     */
+    void newChatEarlyModel() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        QFETCH(QString, model);
+        QFETCH(QByteArray, path);
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QString(R"({"preferred":"%1"})").arg(model));
+        prefs.sync();
+        QList<QJsonObject> created;
+        ConnectionFixture fixture;
+        serveNewChats(fixture, created);
+        fixture.respond("/api/providers", R"({"providers":[{
+            "id":"custom","available":true,"modes":[{"id":"read","label":"read"}],
+            "models":[{"id":"Model","efforts":["low","high"]}]}]})");
+        fixture.holdPath = "/api/providers";
+        QQmlApplicationEngine engine;
+        if (model.isEmpty()) {
+            fixture.respond("/api/chat/store/list", R"({
+                "listProtocol":2,"historyWindowProtocol":1,"serverHistoryProtocol":1,
+                "turnProtocol":1,"workdirProtocol":1,"sessions":[],"archived":[],
+                "page":{"hasMore":false},"summary":{"active":0}})");
+            openServerWindow(engine, fixture.port, 1370);
+        } else {
+            openServer(engine, fixture.port, 1370);
+        }
+        QVERIFY(window);
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(fixture.held.first().second.startsWith("GET /api/providers?wait=1 "));
+        if (model.isEmpty()) {
+            window->resize(1370, 820);
+            QTRY_VERIFY(item("emptyNewChat")->isVisible());
+            click("emptyNewChat");
+        } else {
+            QVERIFY(item("input")->setProperty("text", "Текст старого чата"));
+            click("newChat");
+        }
+        QVERIFY(item("input")->isVisible() && item("input")->isEnabled());
+        QVERIFY(item("input")->property("text").toString().isEmpty());
+        QVERIFY(item("newChat")->isEnabled());
+        QTRY_VERIFY(item("input")->hasActiveFocus());
+        QVERIFY(item("input")->setProperty("text", "Черновик нового чата"));
+        QTRY_COMPARE(fixture.held.size(), 2);
+        QVERIFY(fixture.held.last().second.startsWith("GET /api/providers?wait=1&" + path + " "));
+        if (model.isEmpty()) {
+            snapshot("empty-chat-draft");
+            click("send");
+            QVERIFY(item("composer")->property("queued").toBool());
+            snapshot("empty-chat-queued");
+            click("send");
+            QVERIFY(!item("composer")->property("queued").toBool());
+        }
+        QVERIFY(created.isEmpty());
+        fixture.holdPath.clear();
+        fixture.held.swapItemsAt(0, 1);
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(created.size(), 1);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QVERIFY(catalog->property("fetching").toBool());
+        QTRY_VERIFY(item("permissions")->isVisible() && item("permissions")->isEnabled());
+        QTRY_VERIFY(item("tuning")->isVisible() && item("tuning")->isEnabled());
+        QCOMPARE(item("tuning")->property("effortName").toString(), "По умолч.");
+        QCOMPARE(item("input")->property("text").toString(), "Черновик нового чата");
+        QCOMPARE(fixture.release(), 1);
+        QTRY_VERIFY(!catalog->property("fetching").toBool());
+        QCOMPARE(created.size(), 1);
+        if (!model.isEmpty()) {
+            clickCardById("release");
+            QTRY_COMPARE(item("input")->property("text").toString(), "Текст старого чата");
+        }
+    }
+
+    /**
+     * Проверка модели идёт на своём канале. Переход в другой разговор
+     * сразу разрешает писать в нём и отменяет отправку из нового черновика.
+     */
+    void newChatBackground() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        QList<QJsonObject> created;
+        ConnectionFixture fixture;
+        serveNewChats(fixture, created);
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QVERIFY(window);
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        QTRY_VERIFY(!catalog->property("fetching").toBool());
+        fixture.holdPath = "/api/providers";
+        click("newChat");
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(item("input")->setProperty("text", "Не отправлять после перехода"));
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+        clickCardById("release");
+        QTRY_VERIFY(window->property("ready").toBool());
+        QVERIFY(!item("composer")->property("queued").toBool());
+        QVERIFY(item("input")->setProperty("text", "Другое сообщение"));
+        QVERIFY(item("send")->isEnabled());
+        fixture.holdPath.clear();
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(created.size(), 1);
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        QTRY_VERIFY(!desk->property("startingChat").toBool());
+        QCOMPARE(window->property("chatId").toString(), "release");
+        QCOMPARE(item("input")->property("text").toString(), "Другое сообщение");
+    }
+
+    /**
+     * Предыдущий чат ещё сохраняет параметры, а новый ждёт первую историю.
+     * Отправку принимаем сразу, но отменяем при несовпадении прав в ответе.
+     */
+    void newChatOpening() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        QList<QJsonObject> created;
+        ConnectionFixture fixture;
+        serveNewChats(fixture, created);
+        const auto serve = fixture.extra;
+        fixture.extra = [serve, &fixture](const QByteArray &path, const QByteArray &request) {
+            if (request.startsWith("PATCH ")) {
+                fixture.holdPath = path;
+            }
+            return serve(path, request);
+        };
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QVERIFY(window && item("sidebar"));
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        auto *session = desk->property("session").value<QObject *>();
+        QVERIFY(session);
+        const QVariantMap action{{"kind", "options"}, {"chatId", window->property("chatId")}};
+        QVERIFY(session->setProperty("action", action));
+        click("newChat");
+        QVERIFY(item("input")->isVisible() && item("input")->isEnabled());
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QCOMPARE(created.size(), 1);
+        QVERIFY(!window->property("ready").toBool());
+        QVERIFY(item("input")->setProperty("text", "Проверить права"));
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+        created.last()["mode"] = "changed";
+        fixture.holdPath.clear();
+        QCOMPARE(fixture.release(), 1);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QVERIFY(item("composer")->property("queued").toBool());
+        QVERIFY(session->setProperty("action", QVariant{}));
+        QTRY_VERIFY(!item("composer")->property("queued").toBool());
+        QCOMPARE(window->property("failure").toString(), label("chatSendChanged"));
+        QCOMPARE(item("input")->property("text").toString(), "Проверить права");
+        QCOMPARE(item("thread")->property("count").toInt(), 0);
+    }
+
+    /**
+     * Пустой ответ отменяет отправку, сохраняя текст и файлы.
+     * Повтор после восстановления возвращает только черновик, без отправки.
+     */
+    void newChatDraftRetry() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        QVERIFY(window && item("sidebar"));
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(desk && catalog);
+        auto *drafts = desk->property("drafts").value<QObject *>();
+        QVERIFY(drafts);
+        QVERIFY(catalog->setProperty("models", QVariantList{}));
+        QVERIFY(catalog->setProperty("fetching", true));
+        click("newChat");
+        const auto temporary = desk->property("draftId");
+        QVERIFY(item("input")->setProperty("text", "Проверь вложение"));
+        const QStringList files{"file:///example.txt"};
+        QVERIFY(QMetaObject::invokeMethod(drafts, "attach",
+            Q_ARG(QVariant, temporary), Q_ARG(QVariant, files)));
+        QTRY_VERIFY(item("attachmentFile"));
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+        QVERIFY(catalog->setProperty("fetching", false));
+        QTRY_VERIFY(item("retryNewChat")->isVisible());
+        QVERIFY(!item("composer")->property("queued").toBool());
+        QVERIFY(item("input")->isEnabled());
+        click("retryNewChat");
+        QTRY_VERIFY(window->property("ready").toBool());
+        QCOMPARE(item("thread")->property("count").toInt(), 0);
+        QCOMPARE(item("input")->property("text").toString(), "Проверь вложение");
+        QTRY_VERIFY(item("attachmentFile") && item("attachmentFile")->isVisible());
+        QVERIFY(window->property("failure").toString().isEmpty());
+
+        // Если проверка уже закончилась до клика на пустом экране,
+        // можно начать писать и запустить проверку повторно.
+        QVERIFY(QMetaObject::invokeMethod(desk, "backToList"));
+        QVERIFY(catalog->setProperty("models", QVariantList{}));
+        click("emptyNewChat");
+        QTRY_VERIFY(item("retryNewChat")->isVisible());
+        QVERIFY(item("input")->isVisible() && item("input")->isEnabled());
+        QVERIFY(item("input")->setProperty("text", "Вторая попытка"));
+        click("retryNewChat");
+        QTRY_VERIFY(window->property("ready").toBool());
+        QCOMPARE(item("input")->property("text").toString(), "Вторая попытка");
     }
 
     /**

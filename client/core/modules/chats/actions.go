@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"net/url"
 	"strings"
 	"time"
 
@@ -146,18 +145,17 @@ func deleteChat(ctx context.Context, port int, id string) Page {
 // Создание и выбор модели меняют только поля карточки. До смены исполнителя
 // проверяем протокол записи, чтобы старый сервер не успел сбросить сессию.
 func edit(ctx context.Context, port int, q Query) Page {
-	// Для пустого чата достаточно свежей карточки выбранного исполнителя.
+	// Для создания и правки нужна свежая карточка только целевого исполнителя.
 	// Прежний сервер игнорирует уточнение и возвращает полный список.
-	path := "/api/providers?wait=1"
-	if q.Kind == "new" && q.Options.ModelRef.Complete() {
-		path += "&chatProvider=" + url.QueryEscape(q.Options.ModelRef.Provider)
+	if !q.Options.ModelRef.Complete() {
+		return Page{Error: "noModel"}
 	}
 
-	raw, err := transport.Get(ctx, port, path)
+	card, err := catalog.ChatModels(ctx, port, q.Options.ModelRef.Provider)
 	if err != "" {
 		return Page{Error: err}
 	}
-	if !q.Options.SupportedBy(catalog.Models(raw)) {
+	if !q.Options.SupportedBy(card.Models) {
 		return Page{Error: "noModel"}
 	}
 
@@ -248,7 +246,7 @@ func saveOptions(ctx context.Context, port int, q Query) Page {
 		return Page{Chat: &result.Head}
 	}
 
-	page := Handle(ctx, port, Query{Kind: "history", ChatID: q.ChatID, RouteProfile: q.RouteProfile})
+	page := Handle(ctx, port, q.checkWindow())
 	if q.Kind == "options" && page.Chat != nil && (page.Chat.ModelRef != q.Options.ModelRef ||
 		page.Chat.Mode != q.Options.Mode || page.Chat.Effort != q.Options.Effort ||
 		page.Chat.Speed != q.Options.Speed || !page.Chat.CanEdit(result.Head.Revision)) {

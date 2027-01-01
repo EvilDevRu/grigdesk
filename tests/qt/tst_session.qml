@@ -13,6 +13,7 @@ TestCase {
     component Reader: QtObject {
         property var last: null
         signal received(var page)
+        signal invalidated()
         function reset() {
             last = null
         }
@@ -305,7 +306,8 @@ TestCase {
         session.tune("high", "")
         session.tune("high", "fast")
         verify(session.tuning)
-        verify(!session.canPost)
+        verify(session.canPost && session.canEditOptions)
+        verify(!session.editable && !session.writable)
         compare(writerStub.last.kind, "options")
         compare(writerStub.last.options.speed, "")
         compare(session.response.speed, "fast")
@@ -332,6 +334,110 @@ TestCase {
         compare(transcript.requested, "b")
         verify(!session.busy)
         verify(!session.queuedTuning)
+    }
+
+    /**
+     * Удерживаем запись скорости. Следующее действие должно использовать
+     * последнюю подтверждённую ревизию, а не ревизию при нажатии.
+     */
+    function startTuning() {
+        directory.models = [{provider: "A", id: "one", efforts: ["high"], chatSpeedModes: ["fast"]}]
+        session.selected = {
+            id: "a",
+            revision: 5,
+            modelRef: {provider: "A", model: "one"},
+            mode: "read",
+            effort: "",
+            speed: ""
+        }
+        draftStore.put("a", "текст", ["file:///picture.jpg"])
+        session.tune("", "fast")
+        verify(session.canPost && session.canEditOptions)
+    }
+
+    /**
+     * Два изменения ответа и повторный Enter дают одну отправку после обеих
+     * квитанций. Вложение остаётся в черновике до подтверждения сообщения.
+     */
+    function test_sendAfterTuning() {
+        startTuning()
+        session.tune("high", "fast")
+        session.perform("send", draftStore.get("a"))
+        verify(session.waitingToSend && !session.canPost && !session.canEditOptions)
+        session.perform("send", {text: "повтор", files: []})
+        session.tune("", "")
+        compare(writerStub.last.kind, "options")
+        writerStub.received({chat: Object.assign({id: "a", revision: 6}, writerStub.last.options)})
+        compare(writerStub.last.kind, "options")
+        compare(writerStub.last.options.effort, "high")
+        verify(session.waitingToSend)
+        writerStub.received({chat: Object.assign({id: "a", revision: 7}, writerStub.last.options)})
+        compare(writerStub.last.kind, "send")
+        compare(writerStub.last.revision, 7)
+        compare(writerStub.last.text, "текст")
+        compare(writerStub.last.files, ["file:///picture.jpg"])
+        verify(session.posting && !session.waitingToSend)
+        compare(draftStore.get("a").text, "текст")
+        writerStub.received({})
+        compare(draftStore.get("a").text, "")
+        verify(!session.busy)
+    }
+
+    function test_cancelAfterTuning_data() {
+        return ["error", "conflict", "chat", "offline", "text", "files", "otherTurn"].map(tag => ({tag}))
+    }
+
+    /**
+     * Смена чата, разрыв связи, новая редакция и посторонний ход не должны
+     * запускать старый текст. Не превращаем сообщение в уточнение чужому ходу.
+     */
+    function test_cancelAfterTuning(data) {
+        startTuning()
+        session.perform("send", draftStore.get("a"))
+        const head = Object.assign({id: "a", revision: 6}, writerStub.last.options)
+        if (data.tag === "chat") {
+            session.open({id: "b"}, false)
+            session.open({id: "a"}, false)
+        } else if (data.tag === "offline") {
+            session.connected = false
+            session.connected = true
+        } else if (data.tag === "text") {
+            draftStore.append("a", "новый")
+        } else if (data.tag === "files") {
+            draftStore.detach("a", 0)
+        } else if (data.tag === "conflict") {
+            session.selected = Object.assign({}, head, {revision: 7})
+        } else if (data.tag === "otherTurn") {
+            session.live = {chatId: "a", busy: true, ready: true, runId: "other"}
+        }
+        writerStub.received(data.tag === "error" ? {error: "noModel"} : {chat: head})
+        compare(writerStub.last.kind, "options")
+        verify(!session.waitingToSend && !session.busy)
+        compare(draftStore.get("a").text, data.tag === "text" ? "текст новый" : "текст")
+        compare(draftStore.get("a").files.length, data.tag === "files" ? 0 : 1)
+    }
+
+    /**
+     * Подтверждение сброса относится к исходному исполнителю. Не разрешаем
+     * другой записи вклиниться между настройкой и сменой модели.
+     */
+    function test_modelAfterTuning() {
+        startTuning()
+        const source = session.selected.modelRef
+        const target = {provider: "B", model: "two"}
+        const options = {modelRef: target, mode: "read", speed: "standard", effort: ""}
+        session.perform("options", {options, resetFrom: source})
+        verify(!session.canEditOptions && !session.canPost)
+        compare(writerStub.last.options.modelRef, source)
+        writerStub.received({chat: Object.assign({id: "a", revision: 6}, writerStub.last.options)})
+        compare(writerStub.last.kind, "options")
+        compare(writerStub.last.revision, 6)
+        compare(writerStub.last.resetFrom, source)
+        compare(writerStub.last.options.modelRef, target)
+        writerStub.received({chat: Object.assign({id: "a", revision: 7}, options)})
+        verify(session.editable)
+        compare(session.selected.modelRef, target)
+        compare(draftStore.get("a").text, "текст")
     }
 
     /**

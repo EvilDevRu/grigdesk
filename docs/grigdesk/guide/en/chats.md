@@ -48,12 +48,24 @@ Review and resend messages that were still queued when the server stopped.
 
 ## Before you begin
 
-Checking executors may take time at first launch. Select New chat once.
-A clock in place of the plus sign means the chat will open when the check finishes.
+Select **New chat** and start typing. You can write and attach files while GrigDesk checks
+agents in the background. The selected model or automatic selection appears below the input.
+Selecting **+** again during the check returns you to the draft.
+
+Select **Send** once. GrigDesk sends your message after confirming the model and settings
+for the new chat. To cancel, select the cross in place of the send arrow. Editing the draft,
+switching conversations or losing the connection also cancels the pending send.
+You can send `/` commands and `$` skills once the model loads. If creation fails,
+resolve the issue and select **Retry**. Your text stays in the input. Check your draft
+and send it again.
+
+A clock in place of the plus sign means GrigDesk is finishing a previous operation,
+such as confirming delivery of a follow-up. You don't need to click again.
+
 After you connect DeepSeek on Windows, Flash may appear first. Other available models
 will appear once Harness finishes checking the catalog.
 
-If a model is already selected, the chat can open as soon as GrigDesk checks its agent.
+Once GrigDesk confirms the model and creates the chat, you can adjust the model settings.
 Checks for other agents continue in the background.
 
 If there are no models for chat, open Settings → Agents.
@@ -119,6 +131,9 @@ on a phone; the scrollbar is shown only when the text overflows.
 - **Response settings.** Select the effort and speed for future messages. Use the
   ellipsis to see additional levels when available. Once the change is saved, select
   Undo to restore the previous value. You can undo changes one at a time while the panel is open.
+  With Default selected, the indicator below the message field shows the model’s default
+  effort from the catalog, such as High. If the level is unknown, it shows Default.
+  To set a specific level, select it in the panel.
 - **Access mode.** Choose the permissions and select Change mode. If the new model has
   only one available access mode, Qt selects it automatically and switches models
   immediately within the same agent. If several modes are available, choose one and
@@ -126,17 +141,25 @@ on a phone; the scrollbar is shown only when the text overflows.
   Switching to another agent always requires confirmation. This resets the agent’s
   memory and keeps your messages in the chat.
 
-A new conversation starts immediately: use the plus button in the list, **New chat** on the
-empty screen or the keyboard shortcut. No creation dialog opens. If a project is selected
-on the left, the conversation starts in that project; otherwise it uses the project of the
-last conversation you opened or created, or no project if there is none. The model comes from
-your profile preferences, otherwise the last one you used, otherwise the first available one.
+While speed or effort settings are saving, you can choose a different model, change
+permissions, or send a message. GrigDesk keeps one action and runs it once the settings
+are saved. A clock on the Send button means your message is waiting. You only need to press Send once.
+
+To cancel a waiting message, edit the text or attachments. If you switch chats, lose
+the connection, or the settings fail to save, the message stays in your draft.
+Check the settings before sending it again.
+
+To start a conversation, select **+** in the list, **New chat** on the empty screen, or use
+the keyboard shortcut (Ctrl+N by default). No creation dialog opens. GrigDesk remembers the project
+selected on the left when you made the request. If none is selected, it uses the project of the
+last conversation you opened or created. If there is no such project, the chat starts without one.
+GrigDesk uses your preferred model, then your most recently used model, then the first available one.
 
 If you select **Choose automatically** or your saved access mode is unavailable, Qt looks for
 Read-only first. If unavailable, Qt selects the first mode that allows automatic selection.
-Check the permissions using the shield below the message field. If the agents are still loading,
-the conversation opens as soon as they are ready. If no model is available, you
-see a message and no conversation is created. Change the project, folder, and task in the
+Check the permissions using the shield below the message field. If no model is available,
+GrigDesk explains why. Your draft stays on your device until the model is confirmed.
+Change the project, folder, and task in the
 conversation header: the project, folder, and task buttons (or the line below the title on a
 narrow screen) open the corresponding tab. Changing a project or repository usually takes
 two clicks. Choosing a worktree or task and replacing a saved path each require one confirmation.

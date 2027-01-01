@@ -1,4 +1,5 @@
 import QtQuick
+import "../../services"
 import "../../state"
 
 QtObject {
@@ -19,6 +20,7 @@ QtObject {
     property var selected: null
     property var action: null
     property var queuedTuning: null
+    property var afterTuning: null
     property var turns: []
     property var notes: []
     property string sendingProvider: ""
@@ -27,7 +29,8 @@ QtObject {
     readonly property bool ready: !!selected && !history.failure && !history.loading
     readonly property var clarification: notes.find(note => note.pending?.chatId === chatId)
     readonly property bool checkingNote: !!clarification
-    readonly property bool busy: changingCards || !!action || checkingNote
+    readonly property bool blocked: changingCards || checkingNote
+    readonly property bool busy: blocked || !!action
     readonly property var runningChats: Array.from(new Set(turns.map(item => item.chatId)))
     readonly property var turn: turns.find(item => item.chatId === chatId)
     readonly property bool running: !!turn
@@ -46,13 +49,17 @@ QtObject {
         : turn
     readonly property bool canStop: running && !awaitingAck && !activeRun?.queued
         && (activeRun ? activeRun.turnId === turn.turnId : !inTurnReady && turn.state !== "queued")
-    readonly property bool writable: connected && ready && !busy && !selected.archived
+    readonly property bool available: connected && ready && !selected.archived && !blocked
+    readonly property bool writable: available && !action
     readonly property bool editable: writable && !working
     readonly property bool posting: ["send", "clarify"].includes(action?.kind) && action.chatId === chatId
     readonly property bool tuning: action?.kind === "tuning" && action.chatId === chatId
     readonly property var response: tuning ? queuedTuning || action.options : selected
-    readonly property bool canPost: writable && canSend && !awaitingAck && !activeRun?.compact
-        && (!running || !!activeRun)
+    readonly property bool waitingToSend: afterTuning?.kind === "send"
+    readonly property bool canFollowTuning: tuning && available && !working && !afterTuning
+    readonly property bool canEditOptions: editable || canFollowTuning
+    readonly property bool canPost: (writable || canFollowTuning) && canSend && !awaitingAck
+        && !activeRun?.compact && (!running || !!activeRun)
     readonly property var modelInfo: catalog.modelByKey(catalog.key(selected?.modelRef))
     // У старой беседы может быть лишь имя модели. Такое совпадение годится
     // для подписи и значка, настройки по-прежнему требуют явной пары.
@@ -74,13 +81,31 @@ QtObject {
 
     signal started()
     signal failed(string reason, bool saved)
+    signal tuningFailed()
     signal committed(string kind)
     signal clarified(string runId, string messageId)
-    signal created(var row)
     signal archived()
     signal refreshList()
     signal refreshActivity()
     signal answered()
+
+    // Нажатие действует только в открытом чате и до первого разрыва связи.
+    // После возврата пользователь сам решит, отправлять ли прежний черновик.
+    onChatIdChanged: afterTuning = null
+    onConnectedChanged: {
+        if (!connected) {
+            afterTuning = null
+            queuedTuning = null
+        }
+    }
+    property Connections draftChanges: Connections {
+        target: session.drafts
+        function onEntriesChanged() {
+            if (session.waitingToSend && !session.drafts.matches(session.afterTuning)) {
+                session.afterTuning = null
+            }
+        }
+    }
 
     /**
      * Карточка принадлежит списку, который можно обновить независимо от истории.
@@ -110,8 +135,7 @@ QtObject {
         if (!inTurnReady || !activeRun?.ready || !modelInfo?.inTurnText) {
             return false
         }
-        return !files.length || (!!modelInfo.inTurnImages
-            && files.every(path => /\.(png|jpe?g|gif|webp)$/i.test(String(path))))
+        return !files.length || (!!modelInfo.inTurnImages && files.every(Format.isChatImage))
     }
 
     /**
@@ -119,11 +143,17 @@ QtObject {
      * к исходной ревизии, даже если пользователь уже открыл другую карточку.
      */
     function perform(kind, fields) {
-        if (!connected || busy || (kind === "send" && !canPost)) {
+        if (!connected || (kind === "send" && !canPost)) {
+            return
+        }
+        // Пока сохраняется скорость или усилие, принимаем одно следующее
+        // действие. Его ревизию определит ответ последней записи.
+        if (canFollowTuning && (kind === "options" || (kind === "send" && !fields?.resume))) {
+            afterTuning = Object.assign({}, fields, {kind, chatId})
             return
         }
         const command = fields?.slashCommand || fields?.userCommand
-        if ((fields?.resume || command) && !editable) {
+        if (busy || ((fields?.resume || command) && !editable)) {
             return
         }
         if (kind === "send" && !command && canClarify(fields.files || [])) {
@@ -142,14 +172,13 @@ QtObject {
 
     /**
      * Быстрые изменения используют ту же проверку модели и ревизии, что смена прав.
-     * Текст, подготовленный для нового разговора, остаётся в клиенте.
+     * Параметры ответа передаём ядру общей командой изменения настроек.
      */
     function dispatch() {
         const query = Object.assign({}, action)
         if (query.kind === "tuning") {
             query.kind = "options"
         }
-        delete query.editorText
         if (query.kind === "send") {
             sendingProvider = selected?.modelRef?.provider || displayModel?.provider || ""
         }
@@ -161,7 +190,7 @@ QtObject {
      * Повторный запрос получит номер версии из подтверждения первого.
      */
     function tune(effort, speed) {
-        if (!connected || (!editable && !tuning) || !modelInfo) {
+        if (!canEditOptions || !modelInfo) {
             return
         }
         const options = {
@@ -187,7 +216,11 @@ QtObject {
         queuedTuning = null
         const stale = chatId === job.chatId && head?.revision < selected.revision
         if (page.error || stale || !head || head.id !== job.chatId || !(head.revision > job.revision)) {
+            afterTuning = null
             action = null
+            if (job.kind === "tuning" && chatId === job.chatId) {
+                tuningFailed()
+            }
             failed(page.error || "expired", false)
             refresh(job.chatId)
             return
@@ -210,11 +243,32 @@ QtObject {
             return
         }
 
+        const nextAction = afterTuning
+        afterTuning = null
         action = null
         if (chatId === job.chatId) {
             committed(job.kind)
+            if (nextAction) {
+                resumeAfterTuning(nextAction)
+            }
         }
         refreshList()
+    }
+
+    /**
+     * Не превращаем отложенное сообщение в уточнение чужому ходу.
+     * Перед запуском заново проверяем доступность чата и состав черновика.
+     */
+    function resumeAfterTuning(job) {
+        if (chatId !== job.chatId || !editable) {
+            failed(job.kind === "send" ? "chatSendChanged" : "expired", false)
+            return
+        }
+        if (job.kind === "send" && (!canPost || !drafts.matches(job))) {
+            failed("chatSendChanged", false)
+            return
+        }
+        perform(job.kind, job)
     }
 
     /**
@@ -251,12 +305,7 @@ QtObject {
             drafts.acknowledge(job)
         }
         committed(job.kind)
-        if (job.kind === "new") {
-            if (job.editorText && page.chat?.id) {
-                drafts.appendBlock(page.chat.id, job.editorText)
-            }
-            created(page.chat)
-        } else if (job.kind === "archive" && chatId === job.chatId) {
+        if (job.kind === "archive" && chatId === job.chatId) {
             refreshList()
             archived()
         } else {

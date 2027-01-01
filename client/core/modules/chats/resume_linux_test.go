@@ -21,6 +21,9 @@ func TestResumeInterrupted(t *testing.T) {
 			port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/api/chat/store/chat/test":
+					if r.URL.Query().Get("limit") != "1" {
+						t.Error("Продолжение требует только последнюю реплику")
+					}
 					reason := "server_shutdown"
 					if state == "manual" {
 						reason = ""
@@ -28,7 +31,7 @@ func TestResumeInterrupted(t *testing.T) {
 					fmt.Fprintf(w, `{"serverHistoryProtocol":1,"chat":{"id":"test","revision":5,
 						"modelRef":{"model":"one","provider":"test"},"sessionId":"saved",
 						"messages":[{"role":"assistant","stopped":true,"interruptedBy":%q}]},
-						"window":{"offset":0,"end":1,"total":1}}`, reason)
+						"window":{"offset":9,"end":10,"total":10,"hasOlder":true,"before":"nine"}}`, reason)
 				case "/api/chat/active":
 					switch state {
 					case "busy":

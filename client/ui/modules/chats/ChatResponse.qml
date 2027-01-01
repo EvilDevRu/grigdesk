@@ -62,7 +62,7 @@ ColumnLayout {
                 view.saved = true
             }
         }
-        function onFailed(reason, written) {
+        function onTuningFailed() {
             view.reset()
         }
     }
@@ -99,7 +99,7 @@ ColumnLayout {
 
         ColumnLayout {
             id: fields
-            enabled: view.session.editable || view.session.tuning
+            enabled: view.session.canEditOptions
             x: view.inset
             width: parent.width - x * 2
             spacing: Skin.space.xl

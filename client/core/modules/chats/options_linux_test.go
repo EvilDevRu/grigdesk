@@ -32,15 +32,20 @@ func (f *switchFixture) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/providers":
-		if r.URL.RawQuery != "wait=1" {
-			f.t.Error("Выбор модели требует готового каталога", r.URL.RawQuery)
+		if r.URL.RawQuery != "wait=1&chatProvider=test" {
+			f.t.Error("Ожидалась проверка выбранного исполнителя", r.URL.RawQuery)
 		}
 		io.WriteString(w, sampleModels)
 	case "GET /api/chat/store/chat/thread":
+		if r.URL.Query().Get("limit") != "1" || r.URL.Query().Get("window") != "1" {
+			f.t.Error("Для проверки настроек достаточно последней реплики", r.URL.RawQuery)
+		}
 		window := object{
-			"offset":   0,
-			"end":      1,
-			"total":    1,
+			"offset":   39,
+			"end":      40,
+			"total":    40,
+			"hasOlder": true,
+			"before":   "earlier",
 			"baseHash": f.record["revision"],
 		}
 		response := object{"chat": f.record, "window": window}

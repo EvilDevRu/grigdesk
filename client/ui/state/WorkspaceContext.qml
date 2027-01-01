@@ -6,5 +6,7 @@ QtObject {
     required property Catalog catalog
     required property string project
     required property bool writing
+    required property bool canStartChat
+    required property string newChatStatus
     required property var excerpts
 }

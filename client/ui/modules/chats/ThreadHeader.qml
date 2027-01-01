@@ -288,7 +288,8 @@ Item {
                                 Layout.fillWidth: true
                                 flatStyle: true
                                 alignLeft: true
-                                enabled: ["workspace","options"].includes(modelData) ? header.editable
+                                enabled: modelData === "options" ? header.desk.session.canEditOptions
+                                    : modelData === "workspace" ? header.editable
                                     : modelData === "compact" ? header.desk.contextDialog.canChange
                                     : modelData === "settings" ? true
                                     : modelData === "reload" ? !header.pages.loading

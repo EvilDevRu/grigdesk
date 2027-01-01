@@ -231,15 +231,17 @@ async function sharedConversation(t, scenario) {
   const phone = start(devices[0]);
 
   const streams = () => requests.filter(r => r.device === 'phone' && r.route === '/api/events').length;
-  let computer;
+  // При одновременной отправке сервер ждёт оба POST с одной ревизией.
+  // Запускаем окна вместе, чтобы первый запрос не ждал холодного старта второго окна.
+  let computer = scenario === 'parallel' ? start(devices[1]) : null;
 
   try {
     await waitFor(() => results.length || (streams() && requests.some(r =>
-      r.route === '/api/chat/store/chat/qt-shared')), {
+      r.device === 'phone' && r.route === '/api/chat/store/chat/qt-shared')), {
       timeoutMs: 12000,
       what: 'телефон открыл чат и подключился к событиям',
     });
-    computer = start(devices[1]);
+    computer ??= start(devices[1]);
 
     // chat-queued может опередить вход первого хода в тестовый исполнитель.
     // Дожидаемся обеих границ, иначе release в finally потеряется до создания runs[0].
@@ -404,6 +406,7 @@ test('Одно окно Qt отправляет вопросы в два чат�
     await waitFor(() => existsSync(selected), { timeoutMs: 20000, what: 'выбор второго чата окном' });
     second.release('Второй итог');
     await client;
+    assert.equal(requests.filter(r => r.method === 'POST' && r.route === '/api/chat').length, 2);
   } finally {
     for (const run of control.runs) {
       run.release();

@@ -110,10 +110,11 @@ Rectangle {
         }
         DeskButton {
             objectName: "editor-newChat"
-            symbol: "plus"
+            symbol: bar.surface.host.context.newChatStatus ? "clock" : "plus"
             flatStyle: true
-            enabled: !!bar.session.scope && !bar.surface.host.context.writing
-            description: bar.session.scope ? bar.labels.newChat : bar.labels.treeChatProjectMain
+            enabled: !!bar.session.scope && bar.surface.host.context.canStartChat
+            description: !bar.session.scope ? bar.labels.treeChatProjectMain
+                : bar.surface.host.context.newChatStatus || bar.labels.newChat
             onClicked: bar.session.compose()
         }
     }

@@ -1090,6 +1090,10 @@ private slots:
         }
 
         {
+            // Повторный запуск показывает прошлый каталог до ответа сервера.
+            // Только первый живой ответ может вернуть отметку об обновлении.
+            fixture.holdPath = "/api/providers";
+            updateAvailable = true;
             QQmlApplicationEngine engine;
             loadClient(engine, 0, "ru", false);
             QCOMPARE(engine.rootObjects().size(), 1);
@@ -1104,6 +1108,17 @@ private slots:
 
             window->resize(1200, 800);
             QTRY_COMPARE(item("mainBar")->width(), 1200);
+            QTRY_COMPARE(fixture.held.size(), 1);
+            QTRY_VERIFY(item("providerLimits") && item("providerLimits")->isVisible());
+            QVERIFY(item("providerLimits")->property("description").toString().contains("Atlas"));
+            const auto checking = QStringLiteral("Проверяем исполнителей");
+            QVERIFY(item("providerLimits")->property("description").toString().contains(checking));
+            QVERIFY(item("providerUpdate-atlas") && !item("providerUpdate-atlas")->isVisible());
+            fixture.holdPath.clear();
+            QCOMPARE(fixture.release(), 1);
+            QTRY_VERIFY(item("providerUpdate-atlas") && item("providerUpdate-atlas")->isVisible());
+            QVERIFY(!item("providerLimits")->property("description").toString().contains(checking));
+            updateAvailable = false;
             click("settings");
             settingsTab(0);
             click("theme-0");
@@ -8174,8 +8189,8 @@ private slots:
     }
 
     /**
-     * Пока каталог исполнителей грузится, новый чат ждёт его без формы.
-     * Готовый каталог задаёт модель, и отложенный чат открывается сам.
+     * Пока каталог исполнителей пуст, можно вводить текст и отменять отправку.
+     * На узком экране доступен возврат, при готовности модели текст остаётся в поле.
      */
     void modelStartup() {
         QTest::failOnWarning(QRegularExpression(".*"));
@@ -8185,26 +8200,82 @@ private slots:
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->resize(1360, 860);
         QTRY_VERIFY(window->property("ready").toBool());
-        const auto before = window->property("chatId");
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        QVERIFY(QMetaObject::invokeMethod(desk, "backToList"));
+        QTRY_VERIFY(item("emptyNewChat")->isVisible());
         auto *catalog = window->property("catalog").value<QObject *>();
         QVERIFY(catalog);
         const auto initial = catalog->property("models");
         QVERIFY(catalog->setProperty("models", QVariantList{}));
         QVERIFY(catalog->setProperty("fetching", true));
 
-        click("newChat");
-        QVERIFY(itemBounds("chatTitle").isEmpty());
-        QTest::qWait(200);
-        QCOMPARE(window->property("chatId"), before);
+        click("emptyNewChat");
+        QVERIFY(!item("emptyNewChat")->isVisible());
+        QVERIFY(item("input")->isVisible() && item("newChat")->isEnabled());
+        QTRY_VERIFY(item("input")->hasActiveFocus());
+        QVERIFY(item("input")->setProperty("text", "Проверь, почему упали тесты."));
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+        click("send");
+        QVERIFY(!item("composer")->property("queued").toBool());
+        QVERIFY(window->property("chatId").toString().isEmpty());
         QVERIFY(window->property("failure").toString().isEmpty());
         snapshot("models-loading");
+        window->resize(390, 750);
+        QTRY_VERIFY(!item("sidebar")->isVisible());
+        QVERIFY(item("input")->isVisible());
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+        QVERIFY(item("input")->setProperty("text", "Уточнённая задача"));
+        QVERIFY(!item("composer")->property("queued").toBool());
+        click("backDraft");
+        QTRY_VERIFY(item("sidebar")->isVisible());
+        click("newChat");
+        QTRY_COMPARE(item("input")->property("text").toString(), "Уточнённая задача");
+        snapshot("models-loading-phone");
 
         QVERIFY(catalog->setProperty("models", initial));
         QVERIFY(catalog->setProperty("fetching", false));
-        QTRY_VERIFY(window->property("chatId") != before);
         QTRY_VERIFY(window->property("ready").toBool());
         QTRY_VERIFY(window->property("selected").toMap().value("model").toString().contains("GPT-5.3"));
+        QCOMPARE(item("input")->property("text").toString(), "Уточнённая задача");
+        QCOMPARE(item("thread")->property("count").toInt(), 0);
         snapshot("models-loaded");
+    }
+
+    /**
+     * Пока нет каталога, Enter запоминает одно нажатие. Первое подтверждение
+     * открывает пустой чат, и только тогда сообщение попадает в его историю.
+     */
+    void modelStartupSubmit() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("models");
+        QVERIFY(catalog->setProperty("models", QVariantList{}));
+        QVERIFY(catalog->setProperty("fetching", true));
+        click("newChat");
+        QTRY_VERIFY(item("input")->hasActiveFocus());
+        QVERIFY(item("input")->setProperty("text", "Одна реплика"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(item("composer")->property("queued").toBool());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QVERIFY(item("composer")->property("queued").toBool());
+        QCOMPARE(item("thread")->property("count").toInt(), 0);
+        QVERIFY(catalog->setProperty("models", initial));
+        QVERIFY(catalog->setProperty("fetching", false));
+        QTRY_COMPARE(item("thread")->property("count").toInt(), 1);
+        QTRY_VERIFY(item("input")->property("text").toString().isEmpty());
+        QCOMPARE(item("message-0")->property("text").toString(), "Одна реплика");
+        QVERIFY(window->property("failure").toString().isEmpty());
     }
 
     /**

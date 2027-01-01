@@ -27,7 +27,7 @@ func TestRouteChannel(t *testing.T) {
 						body["purpose"] != routePurpose || body["profile"] != "atlas" {
 						t.Errorf("Неожиданные параметры разговора %v", body)
 					}
-				case "GET /api/chat/store/chat/editor?window=1":
+				case "GET /api/chat/store/chat/editor?limit=1&window=1":
 				default:
 					t.Errorf("Неожиданная запись %s", r.URL)
 					w.WriteHeader(http.StatusBadRequest)

@@ -15,6 +15,7 @@ Popup {
     property Item anchorItem: null
     property real bottom: 0
     readonly property alias selection: form
+    readonly property bool canEdit: desk.session.canEditOptions
     readonly property bool models: section === "model"
     readonly property bool tuning: section === "tuning"
     readonly property int edge: Skin.space.md
@@ -145,7 +146,7 @@ Popup {
      * Если разговор успел измениться, выбор требуется повторить.
      */
     function confirm(switching) {
-        if (!desk.session.editable || !form.valid
+        if (!canEdit || !form.valid
                 || currentKey !== desk.catalog.key(desk.selected.modelRef)) {
             return
         }
@@ -195,12 +196,20 @@ Popup {
                 pane.close()
             }
         }
+
+        // Форма могла перенять ещё не сохранённую скорость. После ошибки
+        // нельзя применять этот снимок к другой модели.
+        function onTuningFailed() {
+            if (pane.visible && !pane.tuning) {
+                pane.close()
+            }
+        }
     }
 
     ChatForm {
         id: form
         catalog: pane.desk.catalog
-        chat: pane.desk.selected || ({})
+        chat: pane.desk.session.response || ({})
     }
 
     contentItem: Item {
@@ -209,7 +218,7 @@ Popup {
             id: picker
             anchors.fill: parent
             visible: pane.models
-            enabled: !pane.desk.writing
+            enabled: pane.canEdit
             desk: pane.desk
             currentKey: pane.currentKey
             onSelected: key => pane.choose(key)

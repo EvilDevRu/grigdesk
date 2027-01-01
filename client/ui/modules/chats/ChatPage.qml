@@ -81,6 +81,16 @@ FocusScope {
     property date today: new Date()
     property bool firstLoad: true
     property var pendingChat: null
+
+    readonly property alias start: starter
+    readonly property bool hasThread: !!selected || starter.showing
+    readonly property string draftId: starter.showing ? starter.localId : chatId
+    readonly property bool startingChat: !!pendingChat || starter.creating
+    readonly property bool canStartChat: connected && !startingChat
+    readonly property bool canOpenChat: connected && !pendingChat
+    readonly property string newChatLabel: !connected ? labels.offlineState
+        : pendingChat ? labels.chatCreationQueued : labels.newChat
+
     signal showThread()
     signal answered()
     signal hideAgent()
@@ -110,6 +120,21 @@ FocusScope {
             draftStore.flush()
         }
     }
+    onConnectedChanged: {
+        if (!connected) {
+            pendingChat = null
+            starter.leave()
+        }
+    }
+
+    // При приёме уточнения сессия на мгновение свободна до проверки доставки.
+    // Запись можно начать лишь после того, как ответ обработан целиком.
+    onWritingChanged: {
+        if (!writing && pendingChat) {
+            Qt.callLater(resumePending)
+        }
+    }
+
     // Проект последнего созданного чата хранится на устройстве отдельно для каждого
     // подключения: у разных машин идентификаторы проектов не совпадают.
     property Settings projectStore: Settings {
@@ -117,12 +142,27 @@ FocusScope {
         category: "chatProjects"
         property string last: ""
     }
-    // Невизуальная форма готовит модель, права и папку чата, который создаётся
-    // одним нажатием. Поле чата пусто: параметры берутся из предпочтений профиля.
-    ChatForm {
+    ChatStart {
         id: starter
-        catalog: area.catalog
-        chat: ({})
+        desk: area
+        list: chats
+        history: transcript
+        listVerified: updates.listVerified
+        onOpened: {
+            area.showThread()
+            room.field.focusDraft()
+        }
+        onProblem: reason => area.events.problem(reason, false)
+        onCreated: (row, foreground) => {
+            updates.confirmCreation(row)
+            room.field.moveDraft(localId, row.id)
+            if (foreground) {
+                browser.afterCreation(row)
+                chatSession.open(row, false)
+            } else {
+                chats.refresh()
+            }
+        }
     }
     ChatPreview {
         id: chatPreview
@@ -135,7 +175,7 @@ FocusScope {
         id: dictation
         reader: area.readers.dictation
         microphone: area.microphone
-        chatId: area.chatId
+        chatId: area.draftId
         drafts: draftStore
         active: area.foreground && area.connected
         localMode: area.localMode
@@ -161,18 +201,19 @@ FocusScope {
             }
             area.rememberProject(selected?.workdir?.projectId)
         }
-        onStarted: area.events.problem("", false)
+        // Нажатие «+» уже убрало старую ошибку. Если предыдущая операция
+        // завершилась с ошибкой позже, при создании чата оставляем её на экране.
+        onStarted: {
+            if (!area.pendingChat) {
+                area.events.problem("", false)
+            }
+        }
         onAnswered: area.answered()
         onFailed: (reason, saved) => {
             workspacePicker.failed(reason, saved)
             area.events.problem(reason, saved)
         }
         onCommitted: kind => workspacePicker.committed(kind)
-        onCreated: row => {
-            updates.confirmCreation(row)
-            browser.afterCreation(row)
-            area.openChat(row)
-        }
         onArchived: area.backToList()
         onRefreshList: chats.refresh()
         onRefreshActivity: presence.refresh()
@@ -181,7 +222,7 @@ FocusScope {
     Operation {
         registry: area.operations
         running: selection.busy || !!chatSession.action || chatSession.notes.length > 0 || dictation.busy
-            || area.pendingChat !== null || chatSession.runningChats.length > 0 || !!chatRequests.sending
+            || starter.creating || chatSession.runningChats.length > 0 || !!chatRequests.sending
     }
     ChatRequests {
         id: chatRequests
@@ -205,7 +246,8 @@ FocusScope {
         today: area.today
         initialList: area.localMode && area.firstLoad
         onLoaded: function(continuation) {
-            if (area.firstLoad && !area.localMode && !area.compact && count && !continuation) {
+            if (area.firstLoad && !area.localMode && !area.compact
+                    && !starter.showing && count && !continuation) {
                 area.openChat(get(0))
             }
             area.firstLoad = false
@@ -238,7 +280,7 @@ FocusScope {
 
     ChatUpdates {
         id: updates
-        creating: chatSession.action?.kind === "new"
+        creating: starter.creating
         port: area.port
         active: area.connected && (Qt.platform.os !== "android" || Application.state === Qt.ApplicationActive)
         historyVisible: area.visible
@@ -356,43 +398,39 @@ FocusScope {
     }
 
     /**
-     * Новый чат создаётся одним нажатием, без формы. Явный источник задаёт
-     * проект, копию и черновик редактора. Без него берётся выбранный слева
-     * проект, а если он не выбран — проект последнего открытого чата. Модель —
-     * из предпочтений или последняя использованная, иначе первая доступная.
-     * Пока каталог исполнителей грузится, создание ждёт его: сервер не принимает
-     * ход без модели. Без доступной модели чат не создаётся, показываем причину.
+     * Запоминаем одно нажатие даже во время записи. Явный источник задаёт
+     * проект, копию и черновик редактора. Выбор слева и последний проект
+     * фиксируем сразу, пока пользователь не перешёл в другой разговор.
      */
     function newChat(source) {
-        if (!connected || chatSession.busy) {
+        if (!canOpenChat) {
             return
         }
-        const origin = source || {project: browser.project || lastProject()}
-        starter.prepare("new", origin, prefs.preferred || favorites.recent[0] || "", prefs)
-        if (!starter.valid) {
-            pendingChat = catalog.fetching ? origin : null
-            if (!catalog.fetching) {
-                events.problem(catalog.modelProblem, false)
+        if (starter.showing || starter.creating) {
+            if (!source || starter.creating) {
+                starter.reveal()
+                return
             }
-            return
+            starter.leave()
         }
-        pendingChat = null
-        chatSession.perform("new", {
-            listTurnReady: updates.listVerified && chats.turnReady && !chats.failure,
-            editorText: starter.editorText,
-            title: origin.boardTask ? origin.title : "",
-            options: starter.options()
-        })
+
+        events.problem("", false)
+        pendingChat = source || {project: browser.project || lastProject()}
+        resumePending()
     }
 
     /**
-     * Отложенный чат ждёт только готовности каталога. Повторный вызов после
-     * ответа создаёт его или показывает причину, если модели не подошли.
+     * Параметры старого разговора проверяются отдельным запросом и не мешают
+     * открыть черновик. Для остальных записей ждём обработки квитанции.
      */
     function resumePending() {
-        if (pendingChat && !catalog.fetching) {
-            newChat(pendingChat)
+        const savingOptions = ["options", "tuning"].includes(chatSession.action?.kind)
+        if (!pendingChat || !connected || (writing && !savingOptions)) {
+            return
         }
+        const origin = pendingChat
+        pendingChat = null
+        starter.begin(origin, prefs.preferred || favorites.recent[0] || "")
     }
 
     /**
@@ -419,6 +457,7 @@ FocusScope {
     }
 
     function openChat(row, requestKey = "") {
+        starter.leave()
         showThread()
         chatSession.open(row, browser.archived)
         room.requestPanel.show(requestKey)
@@ -426,6 +465,7 @@ FocusScope {
     }
 
     function backToList() {
+        starter.leave()
         workspacePicker.reset()
         chatSession.clear()
         InputMethod.hide()
@@ -463,6 +503,7 @@ FocusScope {
         function onConnectionChanged() {
             workspacePicker.reset()
             area.pendingChat = null
+            starter.reset()
             area.backToList()
             area.firstLoad = true
             chats.summary = {}
@@ -477,7 +518,6 @@ FocusScope {
         id: memory
         desk: area
     }
-    // Отложенный новый чат создаётся, как только каталог исполнителей готов.
     Connections {
         target: area.catalog
         /**
@@ -496,26 +536,6 @@ FocusScope {
                 chatSession.selected = Object.assign({}, chat, {commandCatalog: null})
             }
             transcript.refresh()
-        }
-
-        function onFetchingChanged() {
-            area.resumePending()
-        }
-        function onModelsChanged() {
-            if (area.catalog.models.length) {
-                area.resumePending()
-            }
-        }
-    }
-    // Каталог может готовиться, пока окно занято другим действием: отложенный
-    // чат не теряется, а создаётся первым свободным моментом. Иначе ожидание
-    // держало бы индикатор операции и запрет смены подключения до переподключения.
-    Connections {
-        target: chatSession
-        function onBusyChanged() {
-            if (!chatSession.busy) {
-                area.resumePending()
-            }
         }
     }
     WorkspacePicker {
@@ -545,10 +565,10 @@ FocusScope {
             font.weight: Skin.text.strong
         }
         DeskButton {
-            symbol: "plus"
+            symbol: area.startingChat ? "clock" : "plus"
             flatStyle: true
-            description: area.editorScope ? area.labels.newChat : area.labels.treeChatProjectMain
-            enabled: !!area.editorScope && !area.writing
+            description: area.editorScope ? area.newChatLabel : area.labels.treeChatProjectMain
+            enabled: !!area.editorScope && area.canStartChat
             onClicked: area.events.compose(area.editorScope)
         }
         DeskButton {
@@ -573,7 +593,7 @@ FocusScope {
             Layout.fillWidth: area.compact
             Layout.fillHeight: true
             visible: !area.focusMode
-                && (area.compact ? !area.selected || area.swiped : !area.collapsed)
+                && (area.compact ? !area.hasThread || area.swiped : !area.collapsed)
             desk: area
             pages: chats
             waitingForSync: updates.starting
@@ -595,7 +615,7 @@ FocusScope {
             objectName: "conversation"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: (!area.compact || (!!area.selected && !area.swiped))
+            visible: !area.compact || (area.hasThread && !area.swiped)
             desk: area
             pages: transcript
         }

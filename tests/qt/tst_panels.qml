@@ -95,6 +95,8 @@ Item {
         catalog: directory
         project: ""
         writing: false
+        canStartChat: true
+        newChatStatus: ""
         excerpts: () => []
     }
     Shell.Navigation {

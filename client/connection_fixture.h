@@ -85,7 +85,7 @@ class ConnectionFixture final {
         } else if (path == "/api/auth/state") {
             QVERIFY(!lower.contains("x-grigdesk-window-key:"));
             body = R"({"method":"window-key","configured":true,"authenticated":)";
-            body += authenticated ? "true}" : "false}";
+            body += authenticated ? R"(true,"clientScope":"fixture-scope"})" : "false}";
         } else {
             QVERIFY(authenticated && !lower.contains("x-grigdesk-window-key:"));
             if (path == "/api/events") {

@@ -115,6 +115,7 @@ func Configure(dir string, port int, vault func(string) (string, bool)) {
 		discover: detectLocal,
 		check:    transport.CheckLocal,
 	}
+	shared.client.selectPreview()
 }
 
 // Handle сериализует проверку, привязку и публикацию выбора. Остальные
@@ -125,7 +126,11 @@ func Handle(ctx context.Context, _ int, q Query) Reply {
 	if shared.client == nil || !filepath.IsAbs(shared.client.dir) {
 		return Reply{Error: "profilesUnavailable"}
 	}
+	previous := shared.client.activePort
 	reply := shared.client.request(ctx, q)
+	if previous != shared.client.activePort {
+		shared.client.selectPreview()
+	}
 	reply.OwnsServer = shared.client.child != nil
 	return reply
 }
@@ -263,6 +268,9 @@ func (m *manager) leave(q Query) Reply {
 		return Reply{Error: "profilesUnavailable"}
 	}
 
+	if q.Kind == "remove" {
+		m.removePreview(q.Target)
+	}
 	m.saved = saved
 	if leaving {
 		m.manualChoice = true
@@ -308,10 +316,14 @@ func (m *manager) snapshot(target, port int) Reply {
 			Name:       entry.Name,
 			Address:    entry.Address(),
 			RelayOnly:  id == port && transport.Host(id) == "",
-			StorageKey: fmt.Sprintf("%x", sha256.Sum256([]byte(entry.Pin))),
+			StorageKey: entry.storageKey(),
 		})
 	}
 	return reply
+}
+
+func (p profile) storageKey() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(p.Pin)))
 }
 
 // Одна попытка может запросить запуск ровно один раз. До готовности сервера

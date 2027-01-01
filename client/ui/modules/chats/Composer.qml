@@ -12,11 +12,14 @@ Rectangle {
     required property var desk
     required property var labels
     readonly property var chat: desk.selected || ({})
+    readonly property bool starting: desk.start.composing
+    readonly property bool queued: !!desk.start.queued
+    readonly property bool commandDraft: starting && !!commands.token
     readonly property bool small: width < Skin.limits.conversation
     readonly property bool expanded: !small && desk.profile.composerExpanded
     readonly property bool voiceShown: voice.visible
     readonly property bool slim: width < (voice.visible ? Skin.limits.voiceTools : Skin.limits.textTools)
-    readonly property bool editable: desk.session.editable
+    readonly property bool editable: desk.session.canEditOptions
     readonly property alias modelButton: modelButton
     readonly property bool immediate: desk.session.canClarify(draft.files)
     // Подсказка уточнения или очереди видна в описании кнопки отправки: строка
@@ -24,11 +27,13 @@ Rectangle {
     readonly property string actionText: immediate ? labels.chatNoteSend
         : desk.session.working ? labels.chatQueueSend : labels.send
     readonly property string notice: !desk.connected ? labels.disconnectHint
-        : !desk.session.canSend ? labels.oldServer
+        : queued ? labels.chatDraftQueued
+        : commandDraft ? labels.chatDraftCommand
+        : starting ? "" : !desk.session.canSend ? labels.oldServer
         : desk.voice.recording ? labels.recording
         : desk.voice.transcribing ? labels.transcribing
         : desk.session.checkingNote ? labels.chatNoteChecking : commands.blocked
-    readonly property string chatId: desk.chatId
+    readonly property string chatId: desk.draftId
     readonly property var draft: desk.drafts.get(chatId)
     readonly property var draftImages: draft.files.filter(Format.isChatImage)
     property int previewIndex: -1
@@ -36,7 +41,8 @@ Rectangle {
     readonly property bool posting: desk.session.posting
     readonly property bool canSend: canPost && !commands.blocked
         && (!commands.visible || commands.current >= 0)
-    readonly property bool canPost: desk.session.canPost && !desk.voice.busy
+    readonly property bool canPost: !queued && !desk.voice.busy
+        && (starting ? desk.connected && !desk.start.failure && !commandDraft : desk.session.canPost)
         && pasteTarget?.key !== desk.drafts.key(chatId)
         && (!!input.text.trim() || draft.files.length > 0)
 
@@ -93,7 +99,28 @@ Rectangle {
     }
 
     function send() {
-        commands.send()
+        if (starting) {
+            desk.start.submit()
+        } else {
+            commands.send()
+        }
+    }
+
+    function focusDraft() {
+        input.forceActiveFocus()
+    }
+
+    /**
+     * Картинка из буфера и расшифровка могут завершиться после создания.
+     * Переадресуем только начатые для данного черновика операции.
+     */
+    function moveDraft(from, to) {
+        if (pasteTarget?.key === desk.drafts.key(from)) {
+            pasteTarget = {id: to, key: desk.drafts.key(to)}
+        }
+        if (desk.voice.destination === from) {
+            desk.voice.destination = to
+        }
     }
 
     /**
@@ -364,9 +391,21 @@ Rectangle {
                 Layout.leftMargin: Skin.space.sm
                 Layout.rightMargin: Skin.space.sm
             }
+            Caption {
+                objectName: "draftModel"
+                visible: composer.starting
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                color: Skin.colors.soft
+                font.pixelSize: Skin.text.caption
+                text: composer.desk.catalog.key(composer.desk.start.options?.modelRef)
+                    || composer.desk.start.wanted || composer.labels.auto
+                elide: Text.ElideMiddle
+            }
             ChatSummary {
                 id: modelButton
                 objectName: "options"
+                visible: !composer.starting
                 kind: "model"
                 host: composer
             }
@@ -419,12 +458,20 @@ Rectangle {
                 primary: true
                 iconSize: Skin.sizes.iconAction
                 implicitHeight: Skin.sizes.sendButton
-                symbol: "up"
-                description: composer.actionText
+                symbol: composer.queued ? "close" : composer.desk.session.waitingToSend ? "clock" : "up"
+                description: composer.queued ? composer.labels.chatDraftCancel
+                    : composer.desk.session.waitingToSend ? composer.labels.chatSendAfterTuning
+                    : composer.actionText
                     + " · " + Commands.send(composer.desk.prefs.ctrl)
                     + (composer.desk.localMode ? "" : " · " + composer.labels.demoSend)
-                enabled: composer.canSend
-                onClicked: composer.send()
+                enabled: composer.queued || composer.canSend
+                onClicked: {
+                    if (composer.queued) {
+                        composer.desk.start.queued = null
+                    } else {
+                        composer.send()
+                    }
+                }
             }
         }
     }

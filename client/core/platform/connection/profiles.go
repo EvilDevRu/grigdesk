@@ -30,23 +30,16 @@ type profiles struct {
 // Помимо публичных полей допустим зашифрованный маршрут. Повреждение файла
 // не даёт молча открыть локальную машину вместо выбранного ранее сервера.
 func readProfiles(dir string) (profiles, error) {
-	file, err := openProfile(filepath.Join(dir, profileFile))
+	data, err := readPrivateFile(filepath.Join(dir, profileFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return profiles{}, nil
 	}
 	if err != nil {
 		return profiles{}, err
 	}
-	defer file.Close()
 
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || !profileMode(info) || info.Size() > profileLimit {
-		return profiles{}, os.ErrInvalid
-	}
 	var saved profiles
-	data, err := io.ReadAll(io.LimitReader(file, profileLimit+1))
-	if err != nil || len(data) > profileLimit || json.Unmarshal(data, &saved) != nil ||
-		len(saved.Remotes) > 256 {
+	if json.Unmarshal(data, &saved) != nil || len(saved.Remotes) > 256 {
 		return profiles{}, os.ErrInvalid
 	}
 
@@ -66,15 +59,45 @@ func readProfiles(dir string) (profiles, error) {
 // Сначала сохраняем новый выбор рядом с прежним. Ошибка записи оставляет
 // активным старый профиль и не обрывает уже открытые подписки.
 func saveProfiles(dir string, next profiles) error {
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
 	if len(next.Remotes) > 256 {
 		return os.ErrInvalid
 	}
 	data, err := json.Marshal(next)
-	if err != nil || len(data) > profileLimit {
+	if err != nil {
 		return os.ErrInvalid
+	}
+	return writePrivateFile(filepath.Join(dir, profileFile), data, true)
+}
+
+// Список машин и снимки интерфейса читаем с одинаковой проверкой файла.
+// Ограничение повторяется при чтении на случай изменения размера после открытия.
+func readPrivateFile(path string) ([]byte, error) {
+	file, err := openProfile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || !profileMode(info) || info.Size() > profileLimit {
+		return nil, os.ErrInvalid
+	}
+	data, err := io.ReadAll(io.LimitReader(file, profileLimit+1))
+	if err != nil || len(data) > profileLimit {
+		return nil, os.ErrInvalid
+	}
+	return data, nil
+}
+
+// Файл становится виден только после записи и успешного закрытия. Для
+// профилей ждём сброса на диск, для воспроизводимого снимка достаточно rename.
+func writePrivateFile(path string, data []byte, durable bool) error {
+	if len(data) > profileLimit {
+		return os.ErrInvalid
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
 	}
 	file, err := os.CreateTemp(dir, ".computers-*")
 	if err != nil {
@@ -83,7 +106,7 @@ func saveProfiles(dir string, next profiles) error {
 	defer os.Remove(file.Name())
 
 	_, err = file.Write(data)
-	if err == nil {
+	if err == nil && durable {
 		err = file.Sync()
 	}
 	if closing := file.Close(); err == nil {
@@ -92,5 +115,5 @@ func saveProfiles(dir string, next profiles) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(dir, profileFile))
+	return os.Rename(file.Name(), path)
 }

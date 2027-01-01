@@ -89,6 +89,88 @@ TestCase {
         compare(models.sent.length, 3)
     }
 
+    // Первая проверенная карточка открывает параметры чата до общего ответа.
+    // Сброс доступа отзывает её, а поздний ответ не подменяет готовый список.
+    function test_firstChatModel() {
+        catalog.watcher = live
+        catalog.refresh(true)
+        const first = {
+            models: [{provider: "A", id: "one", extra: true}],
+            showAllModels: true
+        }
+        catalog.showChatModels(first)
+        verify(catalog.fetching && catalog.previewing)
+        compare(catalog.choices[0].id, "A/one")
+        live.received({preview: {models: []}})
+        compare(catalog.choices[0].id, "A/one")
+        live.received({sync: true, accessChanged: "A"})
+        compare(catalog.models.length, 0)
+        catalog.showChatModels(first)
+        models.received({rows: {models: [{provider: "B", id: "two"}]}})
+        verify(!catalog.previewing && !catalog.fetching)
+        catalog.showChatModels(first)
+        compare(catalog.choices[0].id, "B/two")
+        catalog.refreshModels()
+        catalog.showChatModels(first)
+        compare(catalog.choices[0].id, "B/two")
+        models.received({rows: {models: []}})
+    }
+
+    // До входа в поток видны прошлые значки и модели. Живой ответ
+    // заменяет снимок, а поздняя подписка уже не может его восстановить.
+    function test_warmCatalog() {
+        catalog.watcher = live
+        catalog.refresh(true)
+        const preview = {
+            topbar: [{id: "worker", name: "Worker"}],
+            models: [{provider: "worker", id: "one"}]
+        }
+        live.received({preview})
+        verify(catalog.fetching)
+        verify(catalog.previewing)
+        compare(catalog.providers[0].name, "Worker")
+        compare(catalog.choices[0].id, "worker/one")
+        compare(models.sent.length, 0)
+        compare(workspace.sent.length, 1)
+
+        live.received({sync: true})
+        compare(models.sent.length, 1)
+        models.received({error: "offline"})
+        verify(catalog.previewing)
+        compare(catalog.choices[0].id, "worker/one")
+        live.received({sync: true})
+        models.received({rows: {topbar: [{id: "fresh"}], models: []}})
+        verify(!catalog.previewing)
+        verify(!catalog.fetching)
+        live.received({preview})
+        compare(catalog.providers[0].id, "fresh")
+        compare(catalog.choices.length, 0)
+        compare(models.sent.length, 2)
+    }
+
+    // Сброс доступа отзывает и видимые данные до нового ответа.
+    // Пустой успешный список также окончателен для этого входа.
+    function test_catalogPreviewReset() {
+        catalog.watcher = live
+        const preview = {
+            topbar: [{id: "worker"}],
+            models: [{provider: "worker", id: "one"}]
+        }
+        for (const change of [{accessChanged: "worker"}, {installation: true}]) {
+            catalog.refresh(true)
+            compare(catalog.providers.length, 0)
+            live.received({preview})
+            compare(catalog.providers.length, 1)
+            live.received(Object.assign({sync: true}, change))
+            verify(!catalog.previewing)
+            compare(catalog.providers.length, 0)
+            compare(catalog.models.length, 0)
+            models.received({rows: {topbar: []}})
+            live.received({preview})
+            compare(catalog.providers.length, 0)
+        }
+    }
+
     /**
      * Сверка после входа и повторная проверка не трогают проекты и квоты.
      * Ошибка связи сохраняет точку, переход на другую машину её убирает.

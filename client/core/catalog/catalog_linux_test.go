@@ -50,6 +50,38 @@ func TestLoadColdModels(t *testing.T) {
 	}
 }
 
+// Предварительное чтение нового чата не должно заменять стартовый снимок.
+// Даже у прежнего сервера берём только указанного исполнителя.
+func TestChatModelsBeforeFullCatalog(t *testing.T) {
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		if path != "/api/providers?wait=1&chatProvider=chosen" && path != "/api/providers?wait=1&chatStart=1" {
+			t.Error("Неверный запрос", path)
+		}
+		io.WriteString(w, `{"showAllModels":true,"providers":[
+			{"id":"other","available":true,"models":[{"id":"one"}]},
+			{"id":"chosen","available":true,"models":[{"id":"two"},{"id":"hidden","hidden":true}]}
+		]}`)
+	})
+	openPreview(t, t.TempDir(), port)
+	query := Query{Kind: "chatModels", Provider: "chosen"}
+	page := Load(t.Context(), port, query)
+	if page.Error != "" || !page.Rows.ShowAllModels || len(page.Rows.Models) != 1 ||
+		page.Rows.Models[0].ID != "two" || previewPacket(port) != nil ||
+		Timeout(query) != Timeout(Query{Kind: "list"}) {
+		t.Fatal("Неверная выборка для создания чата", page)
+	}
+	query.Provider = ""
+	auto := Load(t.Context(), port, query)
+	if auto.Error != "" || len(auto.Rows.Models) != 2 || auto.Rows.Models[0].ID != "one" ||
+		previewPacket(port) != nil {
+		t.Fatal("Потерян порядок моделей при автоматическом выборе", auto)
+	}
+	query.Provider = " "
+	if Load(t.Context(), port, query).Error != "invalid" {
+		t.Fatal("Запрос с неверным исполнителем должен быть отклонён")
+	}
+}
+
 // Шапка остаётся доступной при сбое обнаружения моделей и до входа в CLI.
 // Наличие знака у API-сервиса не должно включать команды или модели чата.
 func TestTopbarProviders(t *testing.T) {

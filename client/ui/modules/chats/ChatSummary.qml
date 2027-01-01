@@ -30,11 +30,13 @@ AbstractButton {
     readonly property string modelName: Format.modelLabel(displayModel, reply.modelRef?.model
         || reply.model) || labels.model
     readonly property string accessName: mode ? words.mode(mode) : reply.mode || labels.mode
-    readonly property string effortName: reply.effort ? words.effort(reply.effort) : labels.replyDefault
+    readonly property string shownEffort: reply.effort
+        || (modelInfo?.efforts?.includes(modelInfo.defaultEffort) ? modelInfo.defaultEffort : "")
+    readonly property string effortName: shownEffort ? words.effort(shownEffort) : labels.replyDefault
     readonly property string speedName: reply.speed ? words.speed(reply.speed) : labels.replyDefault
     readonly property bool brief: host.width < Skin.limits.responseLabels
-    readonly property bool iconOnly: modelChoice ? host.slim && host.voiceShown : host.small
-    readonly property bool extra: tuning && hasSpeed && hasEffort && !host.slim
+    readonly property bool iconOnly: modelChoice ? host.slim : host.small
+    readonly property bool extra: tuning && hasSpeed && hasEffort && !host.small
 
     Layout.fillWidth: true
     Layout.maximumWidth: Math.min(Math.ceil(implicitWidth), modelChoice ? Skin.sizes.modelSummary
@@ -45,12 +47,12 @@ AbstractButton {
     implicitWidth: Math.max(implicitHeight, contentItem.implicitWidth + horizontalPadding * 2)
     horizontalPadding: iconOnly ? Skin.space.xs : Skin.space.compact
     visible: modelChoice || (access ? !!modelInfo?.modes?.length : hasEffort || hasSpeed)
-    enabled: host.editable || (tuning && desk.session.tuning)
+    enabled: host.editable
     opacity: enabled ? 1 : Skin.sizes.disabled
     Accessible.name: modelChoice
         ? [labels.model, displayModel?.providerName || provider, modelName].join(" · ")
         : access ? labels.mode + " · " + accessName
-        : [hasEffort ? labels.effort + " · " + words.effort(reply.effort) : "",
+        : [hasEffort ? labels.effort + " · " + words.effort(shownEffort) : "",
             hasSpeed ? labels.speed + " · " + words.speed(reply.speed) : ""].filter(Boolean).join("\n")
     ToolTip.visible: hovered
     ToolTip.delay: Skin.motion.hint
@@ -85,7 +87,7 @@ AbstractButton {
             ResponseIcon {
                 visible: button.tuning && button.hasEffort
                 kind: "effort"
-                value: button.reply.effort || ""
+                value: button.shownEffort
                 ink: button.ink
             }
             Caption {

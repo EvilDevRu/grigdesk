@@ -14,7 +14,7 @@ import (
 // Остальные поля и события не должны попасть в сообщение об обновлении.
 func TestProviderUpdatePacket(t *testing.T) {
 	packet := func(data string) string {
-		return string(updatePacket(events.Event{Name: "providers-update", Data: []byte(data)}))
+		return string(updatePacket(0, events.Event{Name: "providers-update", Data: []byte(data)}))
 	}
 	got := packet(`{"credentials":"custom","extra":"private"}`)
 	if got != `{"sync":true,"accessChanged":"custom"}` {
@@ -25,7 +25,7 @@ func TestProviderUpdatePacket(t *testing.T) {
 			t.Fatal(raw)
 		}
 	}
-	if updatePacket(events.Event{Name: "providers-usage"}) != nil {
+	if updatePacket(0, events.Event{Name: "providers-usage"}) != nil {
 		t.Fatal("Постороннее событие запустило обновление")
 	}
 }

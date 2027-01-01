@@ -342,7 +342,8 @@ QtObject {
      * создаётся сразу, текст отправляет сам пользователь.
      */
     function compose(draft = "") {
-        if (!ready || surface.host.context.writing) {
+        const context = surface.host.context
+        if (!ready || !context.canStartChat || (draft && context.writing)) {
             return
         }
         if (!scope) {

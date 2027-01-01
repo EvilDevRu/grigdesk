@@ -572,7 +572,7 @@ component Cell: Item {
 }
 
     Column {
-        visible: !conversation.desk.chatId
+        visible: !conversation.desk.hasThread
         anchors.centerIn: parent
         spacing: Skin.space.xl
         GrigDeskMark {
@@ -589,8 +589,9 @@ component Cell: Item {
         }
         DeskButton {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: conversation.desk.pendingChat ? conversation.labels.prefAgentLoading : conversation.labels.newChat
-            enabled: conversation.desk.connected && !conversation.desk.session.busy && !conversation.desk.pendingChat
+            objectName: "emptyNewChat"
+            text: conversation.desk.newChatLabel
+            enabled: conversation.desk.canOpenChat
             symbol: conversation.desk.pendingChat ? "clock" : "plus"
             primary: true
             onClicked: conversation.desk.newChat()
@@ -606,10 +607,38 @@ component Cell: Item {
     ColumnLayout {
         id: panel
         anchors.fill: parent
-        visible: !!conversation.desk.chatId && !viewer.frame
+        visible: conversation.desk.hasThread && !viewer.frame
         spacing: 0
 
+        RowLayout {
+            visible: conversation.desk.start.showing
+            Layout.fillWidth: true
+            Layout.preferredHeight: Skin.sizes.headingRow
+            Layout.leftMargin: Skin.space.compact
+            Layout.rightMargin: Skin.space.section
+
+            DeskButton {
+                objectName: "backDraft"
+                symbol: "back"
+                flatStyle: true
+                description: conversation.labels.back
+                onClicked: conversation.desk.backToList()
+            }
+            Caption {
+                Layout.fillWidth: true
+                text: conversation.labels.newChat
+                font.pixelSize: Skin.text.title
+                font.weight: Skin.text.strong
+            }
+            Caption {
+                Layout.maximumWidth: conversation.width * 0.45
+                text: conversation.desk.projectTitle(conversation.desk.start.source?.project || "")
+                color: Skin.colors.muted
+                elide: Text.ElideMiddle
+            }
+        }
         ThreadHeader {
+            visible: !conversation.desk.start.showing
             Layout.fillWidth: true
             Layout.preferredHeight: Skin.sizes.headingRow
             Layout.leftMargin: conversation.compact ? Skin.space.compact : Skin.space.section
@@ -833,9 +862,20 @@ component Cell: Item {
                 StateMessage {
                     width: parent.width
                     labels: conversation.labels
-                    emptyText: !welcome.discussion ? conversation.labels.noMessages
+                    objectName: "chatWelcome"
+                    failure: conversation.desk.start.failure
+                    emptyText: conversation.desk.start.showing ? conversation.labels.chatDraftReady
+                        : !welcome.discussion ? conversation.labels.noMessages
                         : conversation.chat.workdir?.projectId ? conversation.labels.boardDiscussionHint
                         : conversation.labels.boardDiscussionProject
+                }
+                DeskButton {
+                    objectName: "retryNewChat"
+                    visible: conversation.desk.start.showing && !!conversation.desk.start.failure
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: conversation.labels.retry
+                    symbol: "refresh"
+                    onClicked: conversation.desk.start.retry()
                 }
             }
             // Компактный индикатор продолжения поверх ленты: не сдвигает строки,

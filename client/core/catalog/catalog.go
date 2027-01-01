@@ -6,12 +6,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"sync"
 	"time"
 
 	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/api"
+	"grigdesk.local/tools/client/core/platform/connection"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -100,7 +102,8 @@ type Catalog struct {
 }
 
 type Query struct {
-	Kind string
+	Kind     string
+	Provider string
 }
 
 type providerList struct {
@@ -198,16 +201,46 @@ func Models(data []byte) []directory.Model {
 // Полный каталог ждёт запуска локальных исполнителей. Проекты и задачи
 // запрашиваются отдельно и не должны зависеть от длительности этих проверок.
 func Timeout(query Query) time.Duration {
-	if query.Kind == "list" {
+	if query.Kind == "list" || query.Kind == "chatModels" {
 		return directory.CatalogTimeout
 	}
 
 	return 15 * time.Second
 }
 
-// Шапка и выбор модели ждут готовый снимок одной серверной проверки. Быстрый
-// ответ без wait может быть пустым даже при рабочей подписке на providers-update.
+// ChatModels получает из общей проверки выбранного исполнителя или первого
+// доступного для автоматического выбора. Старый сервер может отдать всех.
+func ChatModels(ctx context.Context, port int, provider string) (Catalog, string) {
+	if port == 0 || provider != "" && !validProviderID(provider) {
+		return Catalog{}, "invalid"
+	}
+
+	path := "/api/providers?wait=1&chatStart=1"
+	if provider != "" {
+		path = "/api/providers?wait=1&chatProvider=" + url.QueryEscape(provider)
+	}
+	var reply providerList
+	if failure := api.Read(ctx, port, path, nil, &reply); failure != "" {
+		return Catalog{}, failure
+	}
+	if provider != "" {
+		reply.Providers = slices.DeleteFunc(reply.Providers, func(row directory.Provider) bool {
+			return row.ID != provider
+		})
+	}
+	return Catalog{
+		ShowAllModels: reply.ShowAllModels,
+		Models:        directory.AvailableModels(reply.Providers),
+	}, ""
+}
+
+// Шапка и выбор модели обновляются по результату одной серверной проверки.
+// В стартовый снимок попадает только полный ответ, быстрый без wait бывает пуст.
 func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
+	if query.Kind == "chatModels" {
+		rows, failure := ChatModels(ctx, port, query.Provider)
+		return api.Page[Catalog]{Rows: rows, Error: failure}
+	}
 	if query.Kind != "list" && query.Kind != "workspace" {
 		return api.Page[Catalog]{Error: "invalid"}
 	}
@@ -230,6 +263,7 @@ func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 		return loadWorkspace(ctx, port)
 	}
 
+	savePreview := connection.BeginPreview(port)
 	var reply providerList
 	if failure := api.Read(ctx, port, "/api/providers?wait=1", nil, &reply); failure != "" {
 		return api.Page[Catalog]{Error: failure}
@@ -238,13 +272,17 @@ func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 		return api.Page[Catalog]{Error: "invalid"}
 	}
 
-	return api.Page[Catalog]{Rows: Catalog{
+	rows := Catalog{
 		ShowAllModels: reply.ShowAllModels,
 		Commands:      reply.commands(),
 		Models:        directory.AvailableModels(reply.Providers),
 		Topbar:        reply.topbar(),
 		Updates:       reply.updates(),
-	}}
+	}
+	if savePreview != nil && ctx.Err() == nil {
+		savePreview(encodePreview(rows))
+	}
+	return api.Page[Catalog]{Rows: rows}
 }
 
 // Проекты и задачи доступны независимо от запуска исполнителей. Сохраняем

@@ -10,18 +10,15 @@ export async function catalogChecks<Input, Result>(
 ): Promise<Result[]> {
   const values = [...inputs];
   const queue = [...values.entries()];
-  const priority = first ? values.findIndex(first) : -1;
-
-  // Переставляем только задания. Индексы готовых карточек остаются исходными.
-  if (priority > 0) {
-    queue.unshift(...queue.splice(priority, 1));
-  }
-
-  const pending = queue.values();
   const results: Result[] = [];
   const length = Math.min(3, values.length);
   const workers = await Promise.allSettled(Array.from({ length }, async () => {
-    for (const [index, item] of pending) {
+    // Нажатие «Новый чат» часто приходит уже после начала загрузки. Уточняем
+    // приоритет при освобождении каждого места, не вытесняя текущие проверки.
+    while (queue.length) {
+      const priority = first ? queue.findIndex(([, item]) => first(item)) : -1;
+      const [index, item] = queue.splice(Math.max(0, priority), 1)[0]!;
+
       results[index] = await check(item);
     }
   }));

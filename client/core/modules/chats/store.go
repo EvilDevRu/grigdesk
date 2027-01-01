@@ -14,15 +14,22 @@ type snapshot struct {
 	ServerHistoryProtocol int
 }
 
-// Читаем последнее окно перед правкой, сохраняя неизвестные поля, шаги и вложения.
-// Старое состояние экрана не должно менять настройки, уже изменённые другим окном.
+// Для сверки записи нужны поля чата и последняя реплика с признаком прерывания.
+// Запросы для показа и прокрутки переписки используют свой размер страницы.
+func (q Query) checkWindow() Query {
+	return Query{Kind: "history", ChatID: q.ChatID, RouteProfile: q.RouteProfile, Limit: 1}
+}
+
+// Сверяем ревизию и адресата до записи. Исходные поля запуска берём из того же
+// ответа, чтобы не подменить настройки, уже изменённые другим окном.
 func current(ctx context.Context, port int, q Query) (snapshot, chat.Head, string) {
 	var s snapshot
-	data, err := transport.Get(ctx, port, Query{Kind: "history", ChatID: q.ChatID}.path())
+	window := q.checkWindow()
+	data, err := transport.Get(ctx, port, window.path())
 	if err != "" {
 		return s, chat.Head{}, err
 	}
-	page := decodeHistory(data, q)
+	page := decodeHistory(data, window)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if page.Error != "" {

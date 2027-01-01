@@ -160,10 +160,13 @@ subject or hash among the last 200 commits. Entire branch compares the commits o
 working tree with its common ancestor with the main branch. The main checkout uses
 its upstream.
 
+To start a [new chat](chats.md) in the current working tree, select **+** next to **Agent chat**.
+If you see a clock, GrigDesk has received your request. You don't need to click again.
+
 Select code and open the context menu or the … button above the file. Add the selection
 to chat, ask for an explanation, request a refactoring suggestion or ask for tests.
-Without a selection, the current line is used. Check the directory and draft before sending.
-The client offers to create a chat for a different working tree.
+Without a selection, the current line is used. If the open conversation belongs to a different
+working tree, the editor starts a chat for the current one. Check the folder and draft before sending.
 
 In a project chat, select **Open in editor** below a reply. The number on the button
 counts distinct paths reported by the agent’s tools. The Git panel groups files by

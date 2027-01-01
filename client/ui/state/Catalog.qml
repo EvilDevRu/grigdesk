@@ -12,6 +12,8 @@ QtObject {
     property bool showAllModels: false
     property string error: ""
     property bool fetching: false
+    property bool previewPending: false
+    property bool previewing: false
 
     // Пустой каталог требует проверки установки и доступа. Ограничения
     // конкретного выбора объясняем только при наличии моделей на сервере.
@@ -124,6 +126,7 @@ QtObject {
      */
     function refresh(reset = false) {
         if (reset) {
+            previewing = false
             showAllModels = false
             upgradeTargets = new Map()
             models = []
@@ -137,6 +140,7 @@ QtObject {
 
         retry.stop()
 
+        previewPending = !!watcher && topbar === null && !models.length
         if (watcher) {
             fetching = true
             fallback.restart()
@@ -150,6 +154,21 @@ QtObject {
 
     function subscribe() {
         watcher?.fetch({module: "catalog", kind: "watch"})
+    }
+
+    /**
+     * На первом входе даём настроить уже проверенную модель нового чата.
+     * Ранний ответ заполняет только пустое меню и не завершает общий сбор.
+     */
+    function showChatModels(rows) {
+        if (!fetching || models.length || !rows.models?.length) {
+            return
+        }
+
+        previewPending = false
+        previewing = true
+        showAllModels = !!rows.showAllModels
+        models = Array.from(rows.models)
     }
 
     // Первый снимок читаем сразу после входа в поток. Медленное подключение
@@ -167,16 +186,29 @@ QtObject {
     property Connections updates: Connections {
         target: catalog.watcher
 
-        // Если первый вход не удался, сразу даём чату список моделей.
-        // При последующих разрывах сохраняем каталог до восстановления потока.
+        // Снимок ускоряет только первый показ. После переподключения,
+        // свежего ответа или смены доступа прежние данные не возвращаются.
         function onReceived(page) {
-            if (page.error || page.end) {
+            if (page.preview) {
+                if (catalog.previewPending) {
+                    catalog.previewPending = false
+                    catalog.previewing = true
+                    catalog.topbar = page.preview.topbar
+                    catalog.models = Array.from(page.preview.models || [])
+                }
+            } else if (page.error || page.end) {
                 if (catalog.fallback.running) {
                     catalog.refreshModels()
                 }
 
                 catalog.retry.restart()
             } else if (page.sync) {
+                catalog.previewPending = false
+                if (catalog.previewing && (page.accessChanged || page.installation)) {
+                    catalog.previewing = false
+                    catalog.topbar = null
+                    catalog.models = []
+                }
                 catalog.refreshModels()
                 catalog.providersInvalidated(page.accessChanged || "")
             }
@@ -197,9 +229,11 @@ QtObject {
     property Connections result: Connections {
         target: catalog.reader
         function onReceived(page) {
+            catalog.previewPending = false
             catalog.error = page.error || ""
 
             if (!page.error) {
+                catalog.previewing = false
                 catalog.showAllModels = !!page.rows.showAllModels
 
                 const changes = page.rows.updates || []

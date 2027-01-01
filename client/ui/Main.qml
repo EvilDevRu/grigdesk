@@ -95,7 +95,7 @@ ApplicationWindow {
         contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
     readonly property real zoom: Math.min(appearance.scale / 100, maximumZoom)
     readonly property bool windowBarVisible: mainChrome.integrated || !navigator.phone
-        || ((!chatId || swiped) && navigator.inChat)
+        || ((!chatArea.hasThread || swiped) && navigator.inChat)
     readonly property int logicalWidth: Math.floor(contentItem.width / zoom)
     readonly property bool showRails: !navigator.phone && !focusMode
     readonly property bool showDock: !!navigator.tool && !navigator.detached && !focusMode
@@ -158,7 +158,9 @@ ApplicationWindow {
         id: contextInfo
         catalog: directory
         project: chatArea.selected?.workdir?.projectId || ""
-        writing: chatArea.writing
+        writing: chatArea.writing || chatArea.startingChat
+        canStartChat: chatArea.canStartChat
+        newChatStatus: chatArea.startingChat ? chatArea.newChatLabel : ""
         excerpts: page => chatArea.excerpts(page)
     }
     BrowserSession {
@@ -760,7 +762,7 @@ ApplicationWindow {
         }
     }
     readonly property bool canGoBack: chatArea.imageViewer.visible || focusMode || inWorkspace
-        || chatArea.selecting || (compact && !!selected && !swiped)
+        || chatArea.selecting || (compact && chatArea.hasThread && !swiped)
     ExitDialog {
         id: exitDialog
         objectName: "exitDialog"
@@ -861,7 +863,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: Commands.newChat
-        enabled: app.connected && !app.dialogOpen && !chatArea.writing
+        enabled: !app.dialogOpen && chatArea.canOpenChat
         onActivated: bus.compose(null)
     }
     Navigation {
@@ -1147,7 +1149,7 @@ ApplicationWindow {
 
     DragHandler {
         target: null
-        enabled: navigator.phone && navigator.inChat && !!app.chatId && !app.dialogOpen
+        enabled: navigator.phone && navigator.inChat && chatArea.hasThread && !app.dialogOpen
             && !InputMethod.visible && !chatArea.imageViewer.visible
         acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
         xAxis.enabled: true

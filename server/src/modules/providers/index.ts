@@ -107,6 +107,7 @@ interface ProvidersListRoute {
     refresh?: string;
     wait?: string;
     chatProvider?: string;
+    chatStart?: string;
   };
 }
 
@@ -337,6 +338,10 @@ async function providersModule(
     const models = await modelsOf(config);
     const fileNames = await envFileNames(config.envPath);
 
+    if (context.isCurrent()) {
+      chatOrder = [...executors.values()].filter(isChatExecutor).map((executor) => executor.id);
+    }
+
     return catalogChecks(executors.values(), async (ex) => {
       const type = normalizeExecutorType(ex.type);
       const universal = type === 'universal';
@@ -529,32 +534,57 @@ async function providersModule(
 
   type ProviderCatalog = Awaited<ReturnType<typeof buildRegistry>>;
   type CatalogState = 'probe_failed' | 'not_installed' | 'access_unavailable' | 'ready' | 'no_models';
+  type ChatChoice = { id?: string; showAllModels: boolean };
 
   const waiting = new Set<{
-    id: string;
+    choice: ChatChoice;
     resolve: (rows: ProviderCatalog) => void;
   }>();
   const checked = new Map<string, ProviderCatalog>();
   let checkedGeneration = -1;
+  let chatOrder: string[] = [];
+
+  /**
+   * Для автоматического выбора сохраняем порядок регистрации. Медленная программа
+   * после первой подходящей больше не задерживает открытие нового чата.
+   */
+  function readyChatCard(choice: ChatChoice): ProviderCatalog | undefined {
+    if (choice.id) {
+      return checked.get(choice.id);
+    }
+
+    for (const id of chatOrder) {
+      const card = checked.get(id)?.[0];
+
+      if (!card) {
+        return;
+      }
+
+      if (card.available && card.models.some((model) =>
+        model.id && !model.nonChat && !model.hidden && (choice.showAllModels || !model.extra))) {
+        return [card];
+      }
+    }
+  }
 
   /**
    * Отдаём нужную карточку сразу после всех проверок исполнителя.
    * Остальные проверки продолжают наполнять единый кэш в порядке регистрации.
    */
   function offerCard(card: ProviderCatalog[number]): void {
-    const rows = [card];
-
-    checked.set(card.id, rows);
+    checked.set(card.id, [card]);
 
     for (const reader of waiting) {
-      if (reader.id === card.id) {
+      const rows = readyChatCard(reader.choice);
+
+      if (rows) {
         reader.resolve(rows);
       }
     }
   }
 
   function requestedCard(id: string): boolean {
-    return [...waiting].some((reader) => reader.id === id);
+    return [...waiting].some((reader) => reader.choice.id === id);
   }
 
   const coldCatalog: ProviderCatalog = [];
@@ -654,8 +684,8 @@ async function providersModule(
    * Клиенту нового чата нужна одна проверенная карточка из общей сборки.
    * Готовый кэш, отсутствие исполнителя и ошибки проходят через обычное строгое чтение.
    */
-  async function readChatCard(id: string): Promise<ProviderCatalog> {
-    const ready = checked.get(id);
+  async function readChatCard(choice: ChatChoice): Promise<ProviderCatalog> {
+    const ready = readyChatCard(choice);
 
     if (ready && checkedGeneration === registryCache.version()) {
       return ready;
@@ -666,14 +696,15 @@ async function providersModule(
       resolve = done;
     });
     const reader = {
-      id,
+      choice,
       resolve,
     };
 
     waiting.add(reader);
 
     try {
-      const full = registryCache.read().then((rows) => rows.filter((card) => card.id === id));
+      const full = registryCache.read().then((rows) =>
+        choice.id ? rows.filter((card) => card.id === choice.id) : rows);
 
       return await Promise.race([early, full]);
     } finally {
@@ -688,7 +719,7 @@ async function providersModule(
   async function readRegistry<Result>(
     consume: (providers: Awaited<ReturnType<typeof buildRegistry>>) => Result,
     background = false,
-    chatProvider?: string,
+    choice?: ChatChoice,
   ): Promise<Result> {
     for (;;) {
       const version = registryCache.version();
@@ -696,7 +727,7 @@ async function providersModule(
         ? registryCache.readStale(REGISTRY_READ_BUDGET_MS, coldCatalog, () => {
           fastify.sse?.broadcast?.('providers-update', {});
         })
-        : chatProvider ? readChatCard(chatProvider) : registryCache.read());
+        : choice ? readChatCard(choice) : registryCache.read());
       // Метаданные профиля читаются отдельно от долгих проб CLI и авторизации.
       // Переименование обновляет имя сразу, не запуская пересборку всех исполнителей.
       const current = await Promise.all(providers.map(async (provider) => {
@@ -1502,7 +1533,9 @@ async function providersModule(
     }
 
     const selected = request.query?.chatProvider;
-    const chatProvider = wait && !force && typeof selected === 'string' ? selected : undefined;
+    const id = typeof selected === 'string' ? selected : undefined;
+    const choice = wait && !force && (id || request.query?.chatStart === '1')
+      ? { id, showAllModels } : undefined;
 
     return readRegistry(
       (providers) => reply.send({
@@ -1510,7 +1543,7 @@ async function providersModule(
         showAllModels,
       }),
       !force && !wait,
-      chatProvider,
+      choice,
     );
   });
 

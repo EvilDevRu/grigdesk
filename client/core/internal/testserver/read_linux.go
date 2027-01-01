@@ -64,6 +64,10 @@ func AuthState(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	authorized := r.Header.Get("Cookie") == "grigdesk_sid=test"
-	fmt.Fprintf(w, `{"method":"window-key","configured":true,"authenticated":%t}`, authorized)
+	scope := ""
+	if authorized {
+		scope = `,"clientScope":"fixture-scope"`
+	}
+	fmt.Fprintf(w, `{"method":"window-key","configured":true,"authenticated":%t%s}`, authorized, scope)
 	return true
 }

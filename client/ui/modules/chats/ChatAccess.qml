@@ -15,7 +15,7 @@ ColumnLayout {
     readonly property var form: pane.selection
     readonly property var target: form.agent
     readonly property var source: pane.desk.session.modelInfo
-    readonly property var chat: pane.desk.selected || {}
+    readonly property var chat: pane.desk.session.response || {}
     readonly property bool changing: form.modelKey !== pane.currentKey
     readonly property bool switching: changing && target?.provider !== chat.modelRef?.provider
     readonly property var modes: form.selectableModes
@@ -60,7 +60,7 @@ ColumnLayout {
         DeskButton {
             objectName: "backToModels"
             visible: view.changing
-            enabled: !view.pane.desk.writing
+            enabled: view.pane.canEdit
             description: view.labels.modelBack
             symbol: "back"
             flatStyle: true
@@ -176,7 +176,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: Math.max(Skin.sizes.formRow, label.implicitHeight + padding * 2)
                     padding: Skin.space.lg
-                    enabled: view.pane.desk.session.editable
+                    enabled: view.pane.canEdit
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: title
                     Accessible.description: hint
@@ -285,11 +285,11 @@ ColumnLayout {
             Layout.minimumWidth: Skin.sizes.button
             Layout.maximumWidth: Math.ceil(implicitWidth)
             primary: true
-            text: view.pane.desk.writing ? view.labels.replySaving
+            text: view.pane.desk.writing && !view.pane.canEdit ? view.labels.replySaving
                 : view.switching ? view.labels.modelSwitch.replace("{name}",
                     () => view.target?.providerName || view.target?.provider || "")
                 : view.changing ? view.labels.modelConfirm : view.labels.modelAccessConfirm
-            enabled: view.pane.desk.session.editable && view.form.valid
+            enabled: view.pane.canEdit && view.form.valid
                 && (view.changing || view.chat.mode !== view.form.mode)
             onClicked: view.pane.confirm(view.switching)
         }

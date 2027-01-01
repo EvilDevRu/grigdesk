@@ -512,3 +512,116 @@ test('быстрый отказ без снимка сохраняет исхо�
 
   await assert.rejects(cache.readStale(1200, [], () => {}), (actual) => actual === error);
 });
+
+// Исполнитель из начала списка ещё не проверен. Быстрая карточка второго
+// не должна опередить его, а медленная третья не должна задерживать чат.
+test('первый чат без предпочтений ждёт только начало списка до доступной модели', async (t) => {
+  let unblock;
+  const first = new Promise((resolve) => {
+    unblock = resolve;
+  });
+  const own = await fixture(t, (base) => [
+    {
+      ...base,
+      id: 'unavailable',
+      async probe() {
+        await first;
+
+        return { ok: false };
+      },
+    },
+    { ...base, probe: async () => ({ ok: true }) },
+    { ...base, id: 'slow' },
+  ]);
+  const release = own.hold();
+
+  t.after(release);
+  t.after(unblock);
+  own.setModels(['wanted']);
+
+  const full = own.app.inject('/api/providers?wait=1');
+  let done = false;
+  const path = '/api/providers?wait=1&chatStart=1';
+  const chat = own.app.inject(path).then((response) => {
+    done = true;
+
+    return response.json().providers;
+  });
+
+  await sleep(80);
+  assert.equal(done, false);
+  unblock();
+
+  try {
+    const rows = await Promise.race([chat, sleep(900, null, { ref: false })]);
+
+    assert.ok(rows, 'Новый чат ждёт проверки постороннего исполнителя');
+    assert.deepEqual(rows.map((row) => row.id), ['background-fixture']);
+    assert.deepEqual((await own.app.inject(path)).json().providers, rows);
+  } finally {
+    release();
+  }
+
+  assert.equal((await full).json().providers.length, 3);
+  assert.deepEqual(own.modelReads, [false]);
+});
+
+// Клиент нажал «+» уже после начала проверок. Используем первый свободный
+// слот для выбранной программы, сохраняя предел и порядок итогового списка.
+test('поздний запрос модели получает приоритет в уже начатой проверке', async (t) => {
+  let unblock;
+  const first = new Promise((resolve) => {
+    unblock = resolve;
+  });
+  const started = [];
+  const ids = ['one', 'two', 'three', 'four', 'background-fixture'];
+  const own = await fixture(t, (base) => ids.map((id) => ({
+    ...base,
+    id,
+    /**
+     * В начале три места заняты. Отпускаем только первую проверку
+     * и следим за порядком двух оставшихся исполнителей.
+     */
+    async probe() {
+      started.push(id);
+
+      if (id === 'one') {
+        await first;
+      } else if (id !== base.id) {
+        return base.probe();
+      }
+
+      return { ok: true };
+    },
+  })));
+  const release = own.hold();
+
+  t.after(release);
+  t.after(unblock);
+  own.setModels(['wanted']);
+
+  const full = own.app.inject('/api/providers?wait=1');
+
+  try {
+    for (let i = 0; i < 100 && started.length < 3; i++) {
+      await sleep(10);
+    }
+
+    assert.deepEqual(started, ids.slice(0, 3));
+
+    const selected = own.app.inject('/api/providers?wait=1&chatProvider=background-fixture');
+
+    await setImmediate();
+    unblock();
+
+    const response = await Promise.race([selected, sleep(900, null, { ref: false })]);
+
+    assert.equal(started[3], 'background-fixture');
+    assert.equal(response?.json().providers[0]?.id, 'background-fixture');
+  } finally {
+    release();
+    unblock();
+  }
+
+  assert.deepEqual((await full).json().providers.map((row) => row.id), ids);
+});

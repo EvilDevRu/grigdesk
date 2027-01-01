@@ -222,10 +222,10 @@ Rectangle {
                 }
                 DeskButton {
                     objectName: "newChat"
-                    description: sidebar.desk.pendingChat ? sidebar.labels.prefAgentLoading : sidebar.labels.newChat
+                    description: sidebar.desk.newChatLabel
                     symbol: sidebar.desk.pendingChat ? "clock" : "plus"
                     primary: true
-                    enabled: sidebar.desk.connected && !sidebar.desk.session.busy && !sidebar.desk.pendingChat
+                    enabled: sidebar.desk.canOpenChat
                     onClicked: sidebar.desk.newChat()
                 }
             }

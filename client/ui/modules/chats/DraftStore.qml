@@ -191,17 +191,18 @@ QtObject {
     }
 
     /**
-     * Квитанция относится к тому составу сообщения, который ушёл на сервер.
-     * Текст или вложения, изменённые после отправки, сохраняются.
+     * И ожидание настройки, и квитанция относятся к конкретному сообщению.
+     * Проверяем все вложения в исходном порядке, даже если текст совпадает.
      */
-    function acknowledge(job) {
-        if (job.resume) {
-            return
-        }
+    function matches(job) {
         const draft = get(job.chatId)
         const sent = job.files || []
-        if (draft.text === job.text && draft.files.length === sent.length
-                && draft.files.every((path, i) => path === sent[i])) {
+        return draft.text === job.text && draft.files.length === sent.length
+            && draft.files.every((path, i) => path === sent[i])
+    }
+
+    function acknowledge(job) {
+        if (!job.resume && matches(job)) {
             put(job.chatId, "", [])
         }
     }

@@ -104,7 +104,15 @@ QtObject {
         editorText = creating ? source?.draft || "" : ""
         boardTask = creating ? source?.boardTask || null : null
         task = creating ? (source?.task || "") : String(chat.taskId || "")
-        if (creating) {
+        if (creating && source?.draftModel) {
+            // Адресный черновик нельзя отдать другой модели, даже если исходная
+            // исчезла, пока очередь ожидала окончания предыдущей записи.
+            const exact = catalog.choices.some(item => item.id === source.draftModel)
+            choose(exact ? source.draftModel : "")
+            if (exact && source.draftModel === preferredKey) {
+                applyPreferences(preferences)
+            }
+        } else if (creating) {
             chooseDefault(preferredKey, preferences)
         } else {
             modelKey = catalog.key(chat.modelRef)

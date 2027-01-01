@@ -70,6 +70,7 @@ type Model struct {
 	Name           string   `json:"name"`
 	Aliases        []string `json:"aliases,omitempty"`
 	Efforts        []string `json:"efforts"`
+	DefaultEffort  string   `json:"defaultEffort,omitempty"`
 	Speeds         []string `json:"chatSpeedModes"`
 	Modes          []Mode   `json:"modes"`
 	Context        int64    `json:"context"`
