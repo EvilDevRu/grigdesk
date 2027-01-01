@@ -610,41 +610,13 @@ component Cell: Item {
         visible: conversation.desk.hasThread && !viewer.frame
         spacing: 0
 
-        RowLayout {
-            visible: conversation.desk.start.showing
-            Layout.fillWidth: true
-            Layout.preferredHeight: Skin.sizes.headingRow
-            Layout.leftMargin: Skin.space.compact
-            Layout.rightMargin: Skin.space.section
-
-            DeskButton {
-                objectName: "backDraft"
-                symbol: "back"
-                flatStyle: true
-                description: conversation.labels.back
-                onClicked: conversation.desk.backToList()
-            }
-            Caption {
-                Layout.fillWidth: true
-                text: conversation.labels.newChat
-                font.pixelSize: Skin.text.title
-                font.weight: Skin.text.strong
-            }
-            Caption {
-                Layout.maximumWidth: conversation.width * 0.45
-                text: conversation.desk.projectTitle(conversation.desk.start.source?.project || "")
-                color: Skin.colors.muted
-                elide: Text.ElideMiddle
-            }
-        }
         ThreadHeader {
-            visible: !conversation.desk.start.showing
             Layout.fillWidth: true
             Layout.preferredHeight: Skin.sizes.headingRow
             Layout.leftMargin: conversation.compact ? Skin.space.compact : Skin.space.section
             Layout.rightMargin: conversation.compact ? Skin.space.compact : Skin.space.panel
             desk: conversation.desk
-            chat: conversation.chat
+            chat: conversation.desk.start.header || conversation.chat
             labels: conversation.labels
             pages: conversation.pages
             searching: conversation.searching
@@ -695,8 +667,8 @@ component Cell: Item {
         // Первое чтение и его отказ показываются над пустой лентой. Отказ
         // продолжения показывается компактно поверх строк и не меняет высоту области.
         RowLayout {
-            visible: !conversation.continuation
-                && (!!conversation.pages.failure || conversation.pages.loading)
+            visible: !conversation.continuation && (!!conversation.pages.failure
+                || (conversation.pages.loading && !conversation.desk.start.composing))
             Layout.fillWidth: true
             Layout.margins: Skin.space.lg
             StateMessage {
@@ -852,7 +824,8 @@ component Cell: Item {
             Column {
                 id: welcome
                 readonly property bool discussion: !!conversation.chat.boardTask
-                visible: !thread.count && !conversation.pages.loading && !conversation.pages.failure
+                visible: !thread.count && (!conversation.pages.loading || conversation.desk.start.composing)
+                    && !conversation.pages.failure
                     && !conversation.desk.session.working && !requestPanel.visible && height <= parent.height
                 anchors.centerIn: parent
                 width: Math.min(conversation.measure, Skin.sizes.replyWidth)
@@ -874,7 +847,7 @@ component Cell: Item {
                     labels: conversation.labels
                     objectName: "chatWelcome"
                     failure: conversation.desk.start.failure
-                    emptyText: conversation.desk.start.showing ? conversation.labels.chatDraftReady
+                    emptyText: conversation.desk.start.waiting ? conversation.labels.chatDraftReady
                         : !welcome.discussion ? conversation.labels.noMessages
                         : conversation.chat.workdir?.projectId ? conversation.labels.boardDiscussionHint
                         : conversation.labels.boardDiscussionProject

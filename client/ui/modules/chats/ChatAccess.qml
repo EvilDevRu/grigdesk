@@ -14,10 +14,11 @@ ColumnLayout {
     readonly property var words: pane.desk.words
     readonly property var form: pane.selection
     readonly property var target: form.agent
-    readonly property var source: pane.desk.session.modelInfo
-    readonly property var chat: pane.desk.session.response || {}
+    readonly property var source: pane.modelInfo
+    readonly property var chat: pane.reply
     readonly property bool changing: form.modelKey !== pane.currentKey
-    readonly property bool switching: changing && target?.provider !== chat.modelRef?.provider
+    readonly property bool switching: changing && !pane.drafting
+        && target?.provider !== chat.modelRef?.provider
     readonly property var modes: form.selectableModes
     readonly property int inset: width < Skin.limits.form ? Skin.space.lg : Skin.space.xxl
     readonly property real naturalHeight: header.implicitHeight + choices.implicitHeight

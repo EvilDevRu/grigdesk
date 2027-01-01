@@ -1788,6 +1788,7 @@
   "chatCreating": "Creating chat…",
   "chatDraftReady": "Start typing while GrigDesk checks agents in the background.",
   "chatDraftQueued": "Will send when the chat is ready. Editing cancels sending.",
+  "chatDraftOptionsUnsaved": "Could not save the new chat settings. Your text and attachments remain in the draft.",
   "chatDraftCommand": "You can send commands once the model loads.",
   "chatDraftCancel": "Cancel sending and keep the draft",
   "allProjects": "All projects",

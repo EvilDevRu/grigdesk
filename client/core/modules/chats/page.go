@@ -19,8 +19,12 @@ type Query struct {
 	SlashCommand string
 	UserCommand  string
 
-	// Первая страница текущего подключения подтвердила протоколы хода и истории.
-	ListTurnReady bool
+	// Протоколы хода, истории и проверки параметров из списка текущего подключения.
+	ListTurnReady    bool
+	ListOptionsReady bool
+
+	// Выбор при создании применяется только к ещё пустому чату без сессии.
+	DraftOptions bool
 
 	Resume    bool
 	PCM       []byte
@@ -68,6 +72,7 @@ type Page struct {
 	PreviewURL      string         `json:"previewUrl,omitempty"`
 	CompactWindow   int64          `json:"compactWindow"`
 	TurnReady       bool           `json:"turnReady"`
+	OptionsReady    bool           `json:"optionsReady,omitempty"`
 	InTurnReady     bool           `json:"inTurnReady"`
 	FiltersProtocol bool           `json:"filtersProtocol,omitempty"` // сервер подтвердил фильтры списка
 	Summary         *Summary       `json:"summary,omitempty"`
@@ -155,6 +160,7 @@ func decodeList(data []byte, q Query) Page {
 	var result struct {
 		Summary               *Summary
 		ServerHistoryProtocol int
+		ChatOptionsProtocol   int
 		TurnProtocol          int
 		InTurnProtocol        int
 		WorkdirProtocol       int
@@ -206,6 +212,7 @@ func decodeList(data []byte, q Query) Page {
 		Summary:       result.Summary,
 		CompactWindow: result.CompactWindow,
 		InTurnReady:   result.InTurnProtocol == 1 && result.ServerHistoryProtocol == 1,
+		OptionsReady:  result.ChatOptionsProtocol == 1 && result.ServerHistoryProtocol == 1,
 		TurnReady: result.ServerHistoryProtocol == 1 && result.TurnProtocol == 1 &&
 			result.WorkdirProtocol == 1,
 		FiltersProtocol: result.FiltersProtocol == 1,

@@ -55,7 +55,7 @@ Item {
         rightPadding: leftPadding
         implicitWidth: Math.max(implicitHeight, line.implicitWidth + leftPadding + rightPadding)
         description: strip.desk.labels.usageTitle + " · " + strip.providers.map(p => p.name).join(", ")
-            + (strip.desk.catalog.previewing ? "\n" + (strip.desk.catalog.fetching
+            + (strip.desk.catalog.fetching || strip.desk.catalog.error ? "\n" + (strip.desk.catalog.fetching
                 ? strip.desk.labels.prefAgentLoading : strip.desk.labels.prefAgentProbeFailed) : "")
             + (strip.updates.length ? "\n" + strip.desk.labels.providerUpdateAvailable
                 .replace("{providers}", strip.updates.join(", ")) : "")

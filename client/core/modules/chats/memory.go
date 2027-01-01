@@ -9,7 +9,7 @@ func resetSession(ctx context.Context, port int, body object) string {
 		OK    bool
 		Reset bool
 	}
-	if err := write(ctx, port, "POST", "/api/chat/session/reset", body, &reply); err != "" {
+	if err := writeJSON(ctx, port, "POST", "/api/chat/session/reset", body, &reply, optionErrors); err != "" {
 		return err
 	}
 	if !reply.OK || !reply.Reset {

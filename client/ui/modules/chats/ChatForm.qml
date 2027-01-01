@@ -152,32 +152,37 @@ QtObject {
     }
 
     /**
-     * Формируем параметры только для выбранной операции. Неизменённый выбор
-     * сохраняем целиком, а сравнение ведём по полному назначению: вид пути,
+     * Шапке нового чата место работы известно до загрузки моделей. Неизменённый
+     * выбор сохраняем целиком, а сравнение ведём по полному назначению. Вид пути,
      * явный ключ репозитория и копия отличают «Без проекта» от сохранённого path.
      */
-    function options() {
-        const options = {}
-        if (showWorkspace) {
-            options.taskId = task || null
-            if (boardTask) {
-                options.boardTask = boardTask
-            }
-            const saved = chat.workdir
-            const target = project ? {
-                kind: "project",
-                projectId: project,
-                repoKey: repo
-            } : {kind: "grigdesk"}
-            const same = !creating && saved?.kind === target.kind
-                && (!project || (project === (saved?.projectId || "")
-                    && repo === (saved?.repoKey || "")
-                    && worktree === (saved?.worktreePath || "")))
-            options.workdir = same && saved?.kind ? saved : target
-            if (!same && worktree && project && repo) {
-                options.workdir.worktreePath = worktree
-            }
+    function workspaceOptions() {
+        const options = {taskId: task || null}
+        if (boardTask) {
+            options.boardTask = boardTask
         }
+
+        const saved = chat.workdir
+        const target = project ? {
+            kind: "project",
+            projectId: project,
+            repoKey: repo
+        } : {kind: "grigdesk"}
+        const same = !creating && saved?.kind === target.kind
+            && (!project || (project === (saved?.projectId || "")
+                && repo === (saved?.repoKey || "")
+                && worktree === (saved?.worktreePath || "")))
+        options.workdir = same && saved?.kind ? saved : target
+        if (!same && worktree && project && repo) {
+            options.workdir.worktreePath = worktree
+        }
+        return options
+    }
+
+    // Изменение модели и прав не должно затрагивать папку разговора.
+    // При создании нового чата передаём оба набора параметров вместе.
+    function options() {
+        const options = showWorkspace ? workspaceOptions() : {}
         if (showAgent) {
             options.modelRef = {
                 provider: agent.provider,

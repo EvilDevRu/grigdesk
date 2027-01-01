@@ -260,12 +260,11 @@ to see tasks in that state. Select the pipeline icon to open the full queue.
 After you connect, the top bar shows installed or available chat providers. Installed
 providers stay visible before sign-in and during a temporary model catalog outage.
 Tripo appears once you configure its key, even though it has no chat models.
-When you reconnect, GrigDesk shows the last list of icons and models for this computer
-if it is less than 24 hours old. The server refreshes the list in the background.
-Hover over the icons to check progress. A temporary error leaves the previous list visible.
-GrigDesk checks the selected model for a new chat in the background. On the first connection the list appears
-after the check. If it stays empty,
-select Refresh in the model picker. To check access and models again after an outage,
+GrigDesk keeps the list of agents and models in memory only. Once loaded, the list
+is available immediately in each new chat on this computer, even during background
+updates. A temporary error leaves the previous list visible. Restarting the app or
+switching computers loads the list again. If it stays empty, select Refresh in the
+model picker. To check access and models again after an outage,
 select ↻ in **Settings → Agents → Overview**. The top bar and model picker update automatically.
 
 Select the group of provider icons next to the connection in the top bar to see

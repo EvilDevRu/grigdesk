@@ -271,6 +271,8 @@ interface ChatBody extends ChatTurnInput, ChatMeta {
   candidate?: { taskId?: unknown; workdir?: unknown; };
   operationId?: string;
   expectedRevision?: number;
+  verifyOptions?: boolean;
+  nextOptions?: unknown;
   requireIdle?: boolean;
   expectedWorkspaceKey?: string;
   transfer?: string;
@@ -2319,10 +2321,28 @@ async function registerChat(
     if (!chatKey) {
       return reply.code(400).send({ error: 'bad_chat_key' });
     }
-    if (workdirTransitions.isBusy(chatKey) || acceptedTurns.get(chatKey)
+
+    if (!await history.readMetadata(chatKey)) {
+      return reply.code(404).send({ error: 'unknown_chat' });
+    }
+
+    const busy = () => workdirTransitions.isBusy(chatKey) || acceptedTurns.get(chatKey)
       || clearingOrDeletingChats.has(chatKey) || archivingChats.has(chatKey) || turnLocks.isBusy({ chatKey })
-      || backgroundRuns.has(chatKey)) {
+      || backgroundRuns.has(chatKey);
+
+    if (busy()) {
       return reply.code(409).send({ error: 'chat_busy', message: 'Сначала дождитесь окончания хода.' });
+    }
+
+    // Проверка каталога может ждать холодного реестра. Держим её вне
+    // блокировки, затем повторно проверяем занятость перед входом в очередь.
+    if (request.body.nextOptions !== undefined) {
+      if (!await fastify.supportsChatOptions?.(request.body.nextOptions)) {
+        return reply.code(409).send({ error: 'chat_options_unavailable' });
+      }
+      if (busy()) {
+        return reply.code(409).send({ error: 'chat_busy', message: 'Сначала дождитесь окончания хода.' });
+      }
     }
 
     return turnLocks.run({ chatKey }, async () => {
@@ -2333,6 +2353,9 @@ async function registerChat(
       }
       const requestedRef = normalizeModelRef(request.body?.modelRef);
 
+      if (request.body.expectedRevision !== undefined && request.body.expectedRevision !== record.revision) {
+        return reply.code(409).send({ error: 'chat_changed' });
+      }
       if (requestedRef && !sameModelRef(record.modelRef, requestedRef)) {
         return reply.code(409).send({ error: 'stale_chat_model', message: 'Модель изменена в другом окне.' });
       }
@@ -6696,6 +6719,7 @@ async function registerChat(
       // синхронном запуске — повтор без идемпотентности там означал бы второй запуск.
       turnProtocol: 1,
       serverHistoryProtocol: 1,
+      chatOptionsProtocol: fastify.supportsChatOptions ? 1 : undefined,
       // Канал уточнений внутри хода: старый сервер поля не знает, и окно остаётся
       // на прежней отправке следом — молчаливой поломки не будет.
       inTurnProtocol: IN_TURN_PROTOCOL,
@@ -6873,6 +6897,12 @@ async function registerChat(
 
     if ('modelRef' in patch && patch.modelRef !== null && !requestedRef) {
       return reply.code(400).send({ error: 'bad_model_ref' });
+    }
+
+    // Новый клиент просит проверить параметры вместе с записью. Прежняя
+    // форма PATCH и независимые изменения карточек не ждут каталог.
+    if (request.body.verifyOptions && !await fastify.supportsChatOptions?.(patch)) {
+      return reply.code(409).send({ error: 'chat_options_unavailable' });
     }
     if (clearingOrDeletingChats.has(id)) {
       return reply.code(409).send({ error: 'chat_busy' });
@@ -7164,6 +7194,7 @@ async function registerChat(
         version: page.version,
         ...(windowed ? {
           serverHistoryProtocol: 1,
+          chatOptionsProtocol: fastify.supportsChatOptions ? 1 : undefined,
           commandCatalog: commandCatalogs.get(page.chat),
         } : {}),
       });

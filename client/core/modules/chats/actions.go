@@ -142,59 +142,104 @@ func deleteChat(ctx context.Context, port int, id string) Page {
 	return Page{ChatID: id}
 }
 
-// Создание и выбор модели меняют только поля карточки. До смены исполнителя
-// проверяем протокол записи, чтобы старый сервер не успел сбросить сессию.
+var optionErrors = map[string]string{"chat_options_unavailable": "noModel"}
+
+// На старых серверах PATCH не сверяет параметры с реестром. Для них
+// по-прежнему проверяем одну карточку до любой записи или сброса памяти.
+func checkLegacyOptions(ctx context.Context, port int, options chat.Options) string {
+	card, err := catalog.ChatModels(ctx, port, options.ModelRef.Provider)
+	if err != "" {
+		return err
+	}
+	if !options.SupportedBy(card.Models) {
+		return "noModel"
+	}
+	return ""
+}
+
+// После разрыва потока или до первой страницы подтверждаем оба протокола
+// одним коротким чтением. Признаки прошлого подключения не используем.
+func creationProtocol(ctx context.Context, port int, q Query) (bool, string) {
+	if q.ListTurnReady {
+		return q.ListOptionsReady, ""
+	}
+
+	data, err := transport.Get(ctx, port, "/api/chat/store/list?page=1&archived=0&limit=1")
+	if err != "" {
+		return false, err
+	}
+	var info snapshot
+	if json.Unmarshal(data, &info) != nil || info.ServerHistoryProtocol != 1 {
+		return false, "incompatible"
+	}
+
+	return info.ChatOptionsProtocol == 1, ""
+}
+
+// Новый сервер проверяет исполнителя при записи. Для существующего чата
+// возможность такой проверки узнаём при обязательной сверке ревизии.
 func edit(ctx context.Context, port int, q Query) Page {
-	// Для создания и правки нужна свежая карточка только целевого исполнителя.
-	// Прежний сервер игнорирует уточнение и возвращает полный список.
 	if !q.Options.ModelRef.Complete() {
 		return Page{Error: "noModel"}
 	}
 
-	card, err := catalog.ChatModels(ctx, port, q.Options.ModelRef.Provider)
-	if err != "" {
-		return Page{Error: err}
-	}
-	if !q.Options.SupportedBy(card.Models) {
-		return Page{Error: "noModel"}
-	}
-
+	var head chat.Head
+	var verify bool
 	if q.Kind == "new" {
-		// До первой страницы и при обрыве потока у окна ещё нет
-		// подтверждения serverHistoryProtocol от текущего подключения.
-		if !q.ListTurnReady {
-			data, err := transport.Get(ctx, port, "/api/chat/store/list?page=1&archived=0&limit=1")
-			if err != "" {
-				return Page{Error: err}
-			}
-			var options struct{ ServerHistoryProtocol int }
-			if json.Unmarshal(data, &options) != nil || options.ServerHistoryProtocol != 1 {
-				return Page{Error: "incompatible"}
-			}
+		ready, err := creationProtocol(ctx, port, q)
+		if err != "" {
+			return Page{Error: err}
+		}
+		verify = ready
+		q.Revision = 0
+	} else {
+		if q.DraftOptions && q.Revision < 1 {
+			return Page{Error: "expired"}
+		}
+		record, selected, failure := current(ctx, port, q)
+		if failure != "" {
+			return Page{Error: failure}
 		}
 
-		q.Revision = 0
-		return saveOptions(ctx, port, q)
+		// Решение, принятое до открытия пустой истории, нельзя перенести
+		// на чужой ход или уже начатую сессию даже при той же паре моделей.
+		if q.DraftOptions && (selected.HasSession || record.Window.Total != 0) {
+			return Page{Error: "expired"}
+		}
+		verify = record.ChatOptionsProtocol == 1
+		head = selected
 	}
 
-	_, head, failure := current(ctx, port, q)
-	if failure != "" {
-		return Page{Error: failure}
+	if !verify {
+		if failure := checkLegacyOptions(ctx, port, q.Options); failure != "" {
+			return Page{Error: failure}
+		}
 	}
-	if head.ModelRef.Provider == q.Options.ModelRef.Provider ||
+
+	if q.Kind == "new" || head.ModelRef.Provider == q.Options.ModelRef.Provider ||
 		q.RouteProfile != "" && head.ModelRef.Provider == "" && !head.HasSession {
-		return saveOptions(ctx, port, q)
+		return saveOptions(ctx, port, q, verify)
 	}
 	if q.ResetFrom == nil || *q.ResetFrom != head.ModelRef {
 		return Page{Error: "expired"}
 	}
-	return switchProvider(ctx, port, q, head)
+	if q.DraftOptions {
+		return saveOptions(ctx, port, q, verify)
+	}
+	return switchProvider(ctx, port, q, head, verify)
 }
 
 // Сброс меняет ревизию и содержимое окна. Старое окно вернуло бы память обратно.
 // При посторонней записи после сброса оставляем новую ревизию нетронутой.
-func switchProvider(ctx context.Context, port int, q Query, head chat.Head) Page {
+func switchProvider(ctx context.Context, port int, q Query, head chat.Head, verify bool) Page {
 	body := object{"chatKey": q.ChatID, "modelRef": head.ModelRef}
+	if verify {
+		next := object{}
+		setOptions(next, q.Options)
+		body["nextOptions"] = next
+		body["expectedRevision"] = head.Revision
+	}
+
 	if err := resetSession(ctx, port, body); err != "" {
 		return Page{Error: err}
 	}
@@ -205,7 +250,7 @@ func switchProvider(ctx context.Context, port int, q Query, head chat.Head) Page
 		return Page{Error: "modelAfterReset"}
 	}
 
-	page := saveOptions(ctx, port, q)
+	page := saveOptions(ctx, port, q, verify)
 	if page.Error != "" {
 		return Page{Error: "modelAfterReset"}
 	}
@@ -214,7 +259,7 @@ func switchProvider(ctx context.Context, port int, q Query, head chat.Head) Page
 
 // Подтверждение содержит ревизию после сохранения или прежнюю при совпадении
 // всех полей. Чтение сверяет именно её, чтобы заметить вмешательство другого окна.
-func saveOptions(ctx context.Context, port int, q Query) Page {
+func saveOptions(ctx context.Context, port int, q Query, verify bool) Page {
 	patch := object{}
 	if q.Kind == "new" {
 		patch = candidate(q.Options)
@@ -229,8 +274,12 @@ func saveOptions(ctx context.Context, port int, q Query) Page {
 	setOptions(patch, q.Options)
 	var result struct{ Head chat.Head }
 	body := object{"patch": patch, "expectedRevision": q.Revision}
+	if verify {
+		body["verifyOptions"] = true
+	}
+
 	path := "/api/chat/store/chat/" + q.ChatID
-	if err := write(ctx, port, "PATCH", path, body, &result); err != "" {
+	if err := writeJSON(ctx, port, "PATCH", path, body, &result, optionErrors); err != "" {
 		return Page{Error: err}
 	}
 	if result.Head.ID != q.ChatID || result.Head.Revision < 1 {

@@ -123,7 +123,7 @@ FocusScope {
     onConnectedChanged: {
         if (!connected) {
             pendingChat = null
-            starter.leave()
+            starter.connectionLost()
         }
     }
 
@@ -272,6 +272,7 @@ FocusScope {
     // Удаление подтверждается ответом или событием с другой машины.
     // Оба пути должны очищать только черновик исчезнувшего чата.
     function removeChat(id) {
+        starter.forget(id)
         draftStore.put(id, "", [])
         if (area.chatId === id) {
             area.backToList()
@@ -406,7 +407,7 @@ FocusScope {
         if (!canOpenChat) {
             return
         }
-        if (starter.showing || starter.creating) {
+        if (starter.composing || starter.creating) {
             if (!source || starter.creating) {
                 starter.reveal()
                 return
@@ -460,6 +461,7 @@ FocusScope {
         starter.leave()
         showThread()
         chatSession.open(row, browser.archived)
+        starter.resume(row.id)
         room.requestPanel.show(requestKey)
         InputMethod.hide()
     }
@@ -508,6 +510,7 @@ FocusScope {
             area.firstLoad = true
             chats.summary = {}
             chats.turnReady = false
+            chats.optionsReady = false
             chats.inTurnReady = false
             chats.compactWindow = 0
             browser.clearScope()

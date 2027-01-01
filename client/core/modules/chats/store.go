@@ -11,7 +11,9 @@ import (
 
 type snapshot struct {
 	Chat                  object
+	Window                struct{ Total int }
 	ServerHistoryProtocol int
+	ChatOptionsProtocol   int
 }
 
 // Для сверки записи нужны поля чата и последняя реплика с признаком прерывания.

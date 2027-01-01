@@ -14,9 +14,10 @@ AbstractButton {
     readonly property var desk: host.desk
     readonly property var labels: desk.labels
     readonly property var words: desk.words
-    readonly property var modelInfo: desk.session.modelInfo
-    readonly property var displayModel: modelInfo || desk.session.displayModel
-    readonly property var reply: desk.session.response || {}
+    readonly property var modelInfo: desk.controls.modelInfo
+    readonly property var displayModel: modelInfo
+        || (desk.controls.drafting ? null : desk.session.displayModel)
+    readonly property var reply: desk.controls.reply
     readonly property var mode: modelInfo?.modes?.find(m => m.id === reply.mode)
     readonly property bool access: kind === "access"
     readonly property bool modelChoice: kind === "model"
@@ -27,8 +28,9 @@ AbstractButton {
     readonly property color ink: access ? Skin.colors.pending
         : active ? Skin.colors.accent : modelChoice ? Skin.colors.ink : Skin.colors.soft
     readonly property string provider: displayModel?.provider || reply.modelRef?.provider || ""
-    readonly property string modelName: Format.modelLabel(displayModel, reply.modelRef?.model
-        || reply.model) || labels.model
+    readonly property string modelName: desk.controls.drafting && !reply.modelRef
+        ? desk.start.wanted || labels.auto
+        : Format.modelLabel(displayModel, reply.modelRef?.model || reply.model) || labels.model
     readonly property string accessName: mode ? words.mode(mode) : reply.mode || labels.mode
     readonly property string shownEffort: reply.effort
         || (modelInfo?.efforts?.includes(modelInfo.defaultEffort) ? modelInfo.defaultEffort : "")

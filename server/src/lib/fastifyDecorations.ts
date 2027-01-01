@@ -60,6 +60,7 @@ declare module 'fastify' {
     // Реестр исполнителей и разбор арбитра — их подключает сборка приложения.
     executorFor?(id: string): Promise<unknown>;
     providerRegistry?(): Promise<unknown>;
+    supportsChatOptions?(options: unknown): Promise<boolean>;
     // Перечитать лимиты исполнителей, если снимок устарел, и разослать их событием
     // `providers-usage`. Для фоновых потребителей, которым снимок нужен и без окон.
     refreshProvidersUsage?(): Promise<void>;

@@ -14,8 +14,9 @@ Item {
     required property bool searching
     readonly property bool small: width < Skin.limits.header
     readonly property bool compactEdit: small && title.editing
-    readonly property bool editable: desk.session.editable
-    readonly property bool cardReady: desk.connected && desk.ready
+    readonly property bool drafting: desk.start.composing
+    readonly property bool editable: !drafting && desk.session.editable
+    readonly property bool cardReady: !drafting && desk.connected && desk.ready
     readonly property var folder: chat.workdir
     readonly property string taskId: chat.taskId == null || chat.taskId === ""
         ? "" : String(chat.taskId)
@@ -105,8 +106,8 @@ Item {
         anchors.fill: parent
         spacing: header.small ? Skin.space.hairline : Skin.space.tool
         DeskButton {
-            objectName: "back"
-            visible: header.desk.compact
+            objectName: header.drafting ? "backDraft" : "back"
+            visible: header.desk.compact || (header.drafting && !header.desk.start.options)
             symbol: "back"
             flatStyle: true
             description: header.labels.back
@@ -241,6 +242,7 @@ Item {
         DeskButton {
             objectName: "find"
             visible: !header.compactEdit
+            enabled: !header.drafting
             description: header.labels.find
             symbol: "search"
             flatStyle: true
@@ -288,11 +290,11 @@ Item {
                                 Layout.fillWidth: true
                                 flatStyle: true
                                 alignLeft: true
-                                enabled: modelData === "options" ? header.desk.session.canEditOptions
+                                enabled: modelData === "options" ? header.desk.controls.canEdit
                                     : modelData === "workspace" ? header.editable
                                     : modelData === "compact" ? header.desk.contextDialog.canChange
                                     : modelData === "settings" ? true
-                                    : modelData === "reload" ? !header.pages.loading
+                                    : modelData === "reload" ? !header.drafting && !header.pages.loading
                                     : header.cardReady && !header.desk.session.busy
                                         && !(modelData === "archive" && header.desk.session.running)
                                 symbol: ["edit","options","folder","context","pin","unread","archive",

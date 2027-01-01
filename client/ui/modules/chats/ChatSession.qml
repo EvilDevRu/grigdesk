@@ -176,6 +176,7 @@ QtObject {
      */
     function dispatch() {
         const query = Object.assign({}, action)
+        delete query.restoredDraftOptions
         if (query.kind === "tuning") {
             query.kind = "options"
         }
@@ -221,7 +222,8 @@ QtObject {
             if (job.kind === "tuning" && chatId === job.chatId) {
                 tuningFailed()
             }
-            failed(page.error || "expired", false)
+            const reason = job.restoredDraftOptions ? "chatDraftOptionsUnsaved" : page.error || "expired"
+            failed(reason, false)
             refresh(job.chatId)
             return
         }

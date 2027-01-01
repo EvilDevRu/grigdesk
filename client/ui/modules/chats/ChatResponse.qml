@@ -10,8 +10,9 @@ ColumnLayout {
     required property var desk
     readonly property var labels: desk.labels
     readonly property var session: desk.session
-    readonly property var reply: session.response || {}
-    readonly property var agent: session.modelInfo
+    readonly property var pane: desk.controls
+    readonly property var reply: pane.reply
+    readonly property var agent: pane.modelInfo
     readonly property int inset: width < Skin.limits.form ? Skin.space.lg : Skin.space.xxl
     readonly property real naturalHeight: header.implicitHeight + fields.implicitHeight
         + Math.max(status.implicitHeight, Skin.sizes.button) + Skin.space.xxl * 3
@@ -43,14 +44,14 @@ ColumnLayout {
             speed: rate.value
         })
         saved = false
-        session.tune(level, speed)
+        pane.tune(level, speed)
     }
 
     function undo() {
         const previous = changes[changes.length - 1]
         changes = changes.slice(0, -1)
         saved = false
-        session.tune(previous.effort, previous.speed)
+        pane.tune(previous.effort, previous.speed)
         effort.expanded = effort.extra.includes(previous.effort)
     }
 
@@ -58,7 +59,7 @@ ColumnLayout {
         target: view.session
         enabled: view.visible
         function onCommitted(kind) {
-            if (kind === "tuning") {
+            if (kind === "tuning" || (kind === "options" && view.pane.drafting)) {
                 view.saved = true
             }
         }
@@ -99,7 +100,7 @@ ColumnLayout {
 
         ColumnLayout {
             id: fields
-            enabled: view.session.canEditOptions
+            enabled: view.pane.canEdit
             x: view.inset
             width: parent.width - x * 2
             spacing: Skin.space.xl
@@ -146,7 +147,7 @@ ColumnLayout {
         Caption {
             objectName: "responseStatus"
             Layout.fillWidth: true
-            text: view.session.tuning ? view.labels.replySaving
+            text: view.session.tuning || (view.pane.drafting && view.changes.length) ? view.labels.replySaving
                 : view.saved ? view.labels.replySaved : view.labels.replyHint
             color: Skin.colors.muted
             wrapMode: Text.Wrap
@@ -155,7 +156,7 @@ ColumnLayout {
         DeskButton {
             objectName: "undoResponse"
             visible: !!view.changes.length
-            enabled: view.saved && view.session.editable
+            enabled: view.pane.drafting ? view.pane.canEdit : view.saved && view.session.editable
             text: view.labels.replyUndo
             symbol: "undo"
             ink: Skin.colors.accent

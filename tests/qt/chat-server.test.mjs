@@ -10,6 +10,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 import { storedChat } from '../server/helpers/history.mts';
+import { registerChatProviders } from '../server/helpers/chat-providers.mts';
 import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
 import { createHelpService } from '../../server/src/lib/help/service.ts';
 import { createSoundService } from '../../server/src/lib/sound/service.ts';
@@ -121,15 +122,19 @@ function registerWindow(app, devices, requests, scenario) {
 
     return payload;
   });
-  app.get('/api/providers', async () => ({
-    providers: [{
-      id: 'test-provider',
-      available: true,
-      inTurn: scenario === 'queue' ? null : capability,
-      models: [{ id: 'test-model', name: 'Тест' }],
-      modes: [{ id: 'default' }],
-    }],
-  }));
+
+  if (!['createChat', 'draftOptions', 'draftBackground', 'draftConflict'].includes(scenario)) {
+    app.get('/api/providers', async () => ({
+      providers: [{
+        id: 'test-provider',
+        available: true,
+        inTurn: scenario === 'queue' ? null : capability,
+        models: [{ id: 'test-model', name: 'Тест' }],
+        modes: [{ id: 'default' }],
+      }],
+    }));
+  }
+
   app.get('/api/plugins', async () => ({
     plugins: scenario === 'studio' ? [{
       id: 'sound',
@@ -1049,6 +1054,7 @@ test('Qt добавляет новый чат без повторного чте
     },
   });
 
+  await registerChatProviders(app, root);
   await saveChat(app, 'qt-keep', { workdir: { kind: 'grigdesk' }, extra: { unread: false } });
   await app.listen({ host: '127.0.0.1', port: 0 });
   await openWindow(root, app.server.address().port, device, 'createChat', 'createChatServer');
@@ -1056,6 +1062,7 @@ test('Qt добавляет новый чат без повторного чте
   const writes = requests.filter(r => r.method === 'PATCH');
 
   assert.equal(writes.length, 1);
+  assert.equal(requests.filter(r => r.route === '/api/providers').length, 1);
   assert.ok(requests.some(r => r.route === '/api/events'));
   // При входе RunningChats отдельно читает работающие чаты того же подключения.
   const lists = requests.filter(r => r.route === '/api/chat/store/list' && !r.working);
@@ -1064,6 +1071,116 @@ test('Qt добавляет новый чат без повторного чте
   assert.ok(requests.indexOf(lists[0]) < requests.indexOf(writes[0]));
   assert.equal(requests.filter(r => r.method === 'GET' && r.route === writes[0].route).length, 1);
 });
+
+/**
+ * Держим первую квитанцию до выбора адресата. Во втором сценарии пользователь
+ * уходит до квитанции, а в третьем отдельная сессия опережает запись выбора.
+ */
+async function newChatOptions(t, scenario) {
+  const device = deviceProfile('computer');
+  const second = deviceProfile('other-window');
+  const requests = [];
+  const patches = [];
+  const patchStatuses = [];
+  const foreground = scenario === 'draftOptions';
+  const conflict = scenario === 'draftConflict';
+  const control = controlledExecutor({ id: 'other' });
+  const { app, root } = await chatAppFixture(t, {
+    executor: {
+      ...control.executor,
+      async run(options) {
+        const answer = control.executor.run(options);
+
+        control.runs.at(-1).release('Выбор подтверждён');
+
+        return answer;
+      },
+    },
+    modelsRegistry: async () => ({ other: [{ id: 'test-model', efforts: ['high'] }] }),
+    withSsePlugin: true,
+    beforeChat: (server, fixture) => {
+      registerWindow(server, [device, second], requests, scenario);
+      server.addHook('preHandler', async request => {
+        if (!conflict || request.method !== 'PATCH' || request.body?.expectedRevision !== 1
+            || request.body.patch?.modelRef?.provider !== 'other') {
+          return;
+        }
+
+        const result = await server.inject({
+          method: 'PATCH',
+          url: request.url,
+          headers: {
+            cookie: second.cookie,
+            host: request.headers.host,
+            origin: `http://${request.headers.host}`,
+          },
+          payload: { expectedRevision: 1, patch: { mode: 'default' } },
+        });
+
+        assert.equal(result.statusCode, 200);
+      });
+      server.addHook('onSend', async (request, reply, payload) => {
+        // Отметка о прочтении ответа приходит отдельной записью.
+        if (request.method === 'PATCH' && request.body.patch.modelRef) {
+          patches.push(request.body);
+          patchStatuses.push(reply.statusCode);
+
+          if (patches.length === 1) {
+            const marker = path.join(fixture.root, device.name, 'draft-ready');
+
+            await waitFor(() => existsSync(marker), { timeoutMs: 15000, what: 'выбор модели в черновике' });
+          }
+        }
+
+        return payload;
+      });
+    },
+  });
+  const state = await registerChatProviders(app, root);
+
+  await saveChat(app, 'qt-keep', { workdir: { kind: 'grigdesk' }, extra: { unread: false } });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  await openWindow(root, app.server.address().port, device, scenario, 'newChatOptionsServer');
+
+  assert.equal(requests.filter(r => r.route === '/api/providers').length, 1);
+  assert.equal(state.probes, 2);
+  assert.deepEqual(patches.map(p => p.expectedRevision), [0, 1]);
+  assert.deepEqual(patchStatuses, [200, conflict ? 409 : 200]);
+  assert.ok(patches.every(p => p.verifyOptions));
+  assert.deepEqual(patches.map(p => p.patch.modelRef.provider), ['test-provider', 'other']);
+  assert.equal(patches[1].patch.mode, 'read');
+  assert.equal(patches[1].patch.effort, 'high');
+
+  const turns = requests.filter(r => r.method === 'POST' && r.route === '/api/chat');
+
+  assert.equal(turns.length, Number(foreground));
+  assert.ok(!requests.some(r => r.route === '/api/chat/session/reset'));
+  assert.equal(control.runs.length, Number(foreground));
+
+  if (foreground) {
+    assert.ok(control.runs[0].message.startsWith('Проверь выбор исполнителя'));
+  } else {
+    const writes = requests.filter(r => r.device === device.name && r.method === 'PATCH');
+
+    assert.equal(writes.length, 2);
+    assert.equal(writes[1].route, writes[0].route);
+
+    const betweenWrites = requests.slice(requests.indexOf(writes[0]) + 1, requests.indexOf(writes[1]));
+
+    assert.ok(betweenWrites.some(r => r.method === 'GET' && r.route === writes[0].route));
+  }
+}
+
+for (const [scenario, title] of [
+  ['draftOptions', 'Qt выбирает исполнителя из памяти до ответа на создание чата'],
+  ['draftBackground', 'Qt сохраняет параметры при возвращении в созданный чат без отправки'],
+  ['draftConflict', 'Qt сохраняет черновик при конфликте ревизии восстановленных параметров'],
+]) {
+  test(title, {
+    timeout: 35000,
+    skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+  }, t => newChatOptions(t, scenario));
+}
 
 test('Qt отмечает и удаляет только выделенные чаты через общее хранилище', {
   timeout: 60000,

@@ -13,7 +13,6 @@ import (
 
 	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/api"
-	"grigdesk.local/tools/client/core/platform/connection"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -234,8 +233,8 @@ func ChatModels(ctx context.Context, port int, provider string) (Catalog, string
 	}, ""
 }
 
-// Шапка и выбор модели обновляются по результату одной серверной проверки.
-// В стартовый снимок попадает только полный ответ, быстрый без wait бывает пуст.
+// Шапка и выбор модели используют один каталог в памяти окна.
+// Только полный ответ заменяет список, быстрый без wait бывает пуст.
 func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 	if query.Kind == "chatModels" {
 		rows, failure := ChatModels(ctx, port, query.Provider)
@@ -263,7 +262,6 @@ func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 		return loadWorkspace(ctx, port)
 	}
 
-	savePreview := connection.BeginPreview(port)
 	var reply providerList
 	if failure := api.Read(ctx, port, "/api/providers?wait=1", nil, &reply); failure != "" {
 		return api.Page[Catalog]{Error: failure}
@@ -278,9 +276,6 @@ func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 		Models:        directory.AvailableModels(reply.Providers),
 		Topbar:        reply.topbar(),
 		Updates:       reply.updates(),
-	}
-	if savePreview != nil && ctx.Err() == nil {
-		savePreview(encodePreview(rows))
 	}
 	return api.Page[Catalog]{Rows: rows}
 }

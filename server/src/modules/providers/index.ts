@@ -4,6 +4,8 @@
 // ПОДКЛЮЧЕНИЕ НОВОГО ИИ — МОДУЛЬНОЕ: один файл в server/src/lib/executors/ (контракт там),
 // этот модуль ничего не знает про конкретных вендоров.
 import { resolveWorkdirCapability } from '../../lib/chat/workdir.ts';
+import { normalizeModelRef } from '../../lib/chat/modelRef.ts';
+import { chatSpeedModes, isChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import { AccessProfileService } from '../../lib/accessProfiles/service.ts';
 import { accessProfileAdapter } from '../../lib/accessProfiles/adapter.ts';
 import type { AccessConfig, AccessOptions } from '../../lib/accessProfiles/types.ts';
@@ -762,6 +764,44 @@ async function providersModule(
       providers.filter((provider) => provider.available && provider.chatEnabled)
         .map((provider) => [provider.id, provider.models]),
   )));
+
+  /**
+   * Окно выбирает из памяти. Перед записью сверяем точную пару без алиасов
+   * и те же параметры, что доступны клиенту в каталоге выбранного исполнителя.
+   */
+  fastify.decorate('supportsChatOptions', async (options: unknown) => {
+    if (!isRecord(options)) {
+      return false;
+    }
+
+    const ref = normalizeModelRef(options.modelRef);
+    const { mode, effort, speed } = options;
+
+    if (!ref || typeof mode !== 'string' || typeof effort !== 'string' || !isChatSpeed(speed)) {
+      return false;
+    }
+
+    return readRegistry((providers) => {
+      const card = providers.find((item) => item.id === ref.provider);
+
+      if (!card?.available || !card.chatEnabled || !Array.isArray(card.modes)) {
+        return false;
+      }
+
+      const model = card.models.find((item) => item.id === ref.model && !item.nonChat && !item.hidden);
+
+      if (!model || (effort && !model.efforts?.includes(effort))
+        || (speed && !chatSpeedModes(card.chatSpeed, model).includes(speed))) {
+        return false;
+      }
+
+      const modes = card.modes.filter((item) => isRecord(item) && !item.requiresExplicitSelection
+        && !card.permissionModesRequiringExplicitSelection?.includes(String(item.id)));
+
+      return modes.length ? modes.some((item) => item.id === mode) : !mode;
+    }, false, { id: ref.provider, showAllModels: true });
+  });
+
   fastify.decorate('executorFor', async (id: unknown) => {
     const executor = (await adaptersOf()).get(String(id));
 

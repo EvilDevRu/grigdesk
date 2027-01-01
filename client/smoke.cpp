@@ -1118,8 +1118,8 @@ private slots:
         }
 
         {
-            // Повторный запуск показывает прошлый каталог до ответа сервера.
-            // Только первый живой ответ может вернуть отметку об обновлении.
+            // Список хранится только в памяти окна. После перезапуска ни значки,
+            // ни отметки обновления не появляются до ответа сервера.
             fixture.holdPath = "/api/providers";
             updateAvailable = true;
             QQmlApplicationEngine engine;
@@ -1137,15 +1137,13 @@ private slots:
             window->resize(1200, 800);
             QTRY_COMPARE(item("mainBar")->width(), 1200);
             QTRY_COMPARE(fixture.held.size(), 1);
-            QTRY_VERIFY(item("providerLimits") && item("providerLimits")->isVisible());
-            QVERIFY(item("providerLimits")->property("description").toString().contains("Atlas"));
-            const auto checking = QStringLiteral("Проверяем исполнителей");
-            QVERIFY(item("providerLimits")->property("description").toString().contains(checking));
-            QVERIFY(item("providerUpdate-atlas") && !item("providerUpdate-atlas")->isVisible());
+            QVERIFY(!item("providerLimits") || !item("providerLimits")->isVisible());
+            QVERIFY(!item("providerUpdate-atlas"));
             fixture.holdPath.clear();
             QCOMPARE(fixture.release(), 1);
+            QTRY_VERIFY(item("providerLimits") && item("providerLimits")->isVisible());
+            QVERIFY(item("providerLimits")->property("description").toString().contains("Atlas"));
             QTRY_VERIFY(item("providerUpdate-atlas") && item("providerUpdate-atlas")->isVisible());
-            QVERIFY(!item("providerLimits")->property("description").toString().contains(checking));
             updateAvailable = false;
             click("settings");
             settingsTab(0);

@@ -34,6 +34,20 @@ TestCase {
     Reader { id: recognition }
     Reader { id: listReader }
 
+    Component {
+        id: newChat
+        Chats.ChatStart {
+            list: chats
+            listVerified: true
+            history: Chats.Pages { reader: Reader {} }
+            onCreated: (row, foreground) => {
+                if (foreground) {
+                    desk.session.selected = row
+                }
+            }
+        }
+    }
+
     Chats.Pages {
         id: chats
         reader: listReader
@@ -1348,6 +1362,169 @@ TestCase {
         form.prepare("new", null, "A/old")
         compare(form.modelKey, "A/old")
         directory.showAllModels = false
+    }
+
+    // Задерживаем ответ на создание, пока человек выбирает вторую модель.
+    // Квитанции создания и записи параметров тест выдаёт по отдельности.
+    function draftWithChoice() {
+        directory.models = [
+            {provider: "A", id: "one", modes: [{id: "read"}]},
+            {provider: "B", id: "one", modes: [{id: "read"}, {id: "default"}], efforts: ["high"]}
+        ]
+        const draft = createTemporaryObject(newChat, test, {desk: {
+            connected: true,
+            localMode: true,
+            prefs: {},
+            catalog: directory,
+            drafts: draftStore,
+            session: session,
+            readers: {writer: readers, registry: readers}
+        }})
+        draft.begin({}, "A/one")
+        verify(draft.canEdit && draft.creating)
+        compare(draft.lookup.last, null)
+        draftStore.put(draft.localId, "Вопрос для B", [])
+        draft.change({modelRef: {provider: "B", model: "one"}})
+        draft.submit()
+        return draft
+    }
+
+    // При открытом черновике первая история разрешает запись новой пары.
+    // Ответ на эту запись остаётся в руках сценария.
+    function changingDraft() {
+        const draft = draftWithChoice()
+        const first = draft.writer.last.options
+        compare(first.modelRef.provider, "A")
+        draft.writer.received({chat: Object.assign({id: "created", revision: 1}, first)})
+        tryCompare(draft, "applying", true)
+        compare(writerStub.last.options.modelRef.provider, "B")
+        verify(writerStub.last.draftOptions)
+        return draft
+    }
+
+    function test_returnToCreatedChat_data() {
+        return [
+            {tag: "сохранились модель и права"},
+            {tag: "другая ревизия", revision: 2},
+            {tag: "другие исходные права", originalMode: "default"},
+            {tag: "в истории уже есть сообщения", end: 1},
+            {tag: "модель исчезла", removed: true},
+            {tag: "сменилось подключение", disconnected: true}
+        ]
+    }
+
+    /**
+     * Переход снимает send ещё до ответа на создание. Сверка выбранного
+     * чата оставляет чужие настройки и сохраняет локальный черновик.
+     */
+    function test_returnToCreatedChat(data) {
+        const draft = draftWithChoice()
+        const files = ["file:///draft-fixture.txt"]
+        const notices = []
+
+        draft.problem.connect(reason => notices.push(reason))
+        draftStore.put(draft.localId, "Вопрос для B", files)
+        draft.change({mode: "default", effort: "high"})
+        draft.submit()
+        verify(!!draft.queued)
+        const initial = draft.writer.last.options
+        const created = Object.assign({id: "created", revision: 1}, initial)
+
+        draft.leave()
+        session.open({id: "another"}, false)
+        draft.writer.received({chat: created})
+        compare(session.chatId, "another")
+        verify(!draft.queued && !draft.composing)
+        compare(writerStub.last, null)
+
+        if (data.removed) {
+            directory.models = directory.models.filter(model => model.provider !== "B")
+        }
+        if (data.disconnected) {
+            draft.reset()
+        }
+
+        session.open(created, false)
+        draft.history.reset({kind: "history", chatId: created.id})
+        draft.resume(created.id)
+        compare(writerStub.last, null)
+        const head = Object.assign({}, created, {
+            revision: data.revision || created.revision,
+            mode: data.originalMode || created.mode
+        })
+        session.selected = head
+        draft.history.reader.received({
+            chat: head,
+            rows: [],
+            window: {offset: 0, end: data.end || 0}
+        })
+
+        if (data.revision || data.originalMode || data.end || data.removed || data.disconnected) {
+            tryVerify(() => !draft.composing && notices.length === 1)
+            compare(notices[0], "chatDraftOptionsUnsaved")
+            compare(writerStub.last, null)
+        } else {
+            tryVerify(() => writerStub.last?.kind === "options")
+            compare(writerStub.last.chatId, "created")
+            compare(writerStub.last.revision, 1)
+            compare(writerStub.last.options.modelRef.provider, "B")
+            compare(writerStub.last.options.mode, "default")
+            compare(writerStub.last.options.effort, "high")
+            writerStub.received({chat: Object.assign({id: "created", revision: 2}, writerStub.last.options)})
+            tryCompare(draft, "composing", false)
+            compare(writerStub.last.kind, "options")
+            compare(notices.length, 0)
+        }
+
+        verify(!draft.queued)
+        compare(draftStore.get("created").text, "Вопрос для B")
+        compare(draftStore.get("created").files, files)
+    }
+
+    // При отказе сохранить параметры второго исполнителя текст остаётся в поле.
+    // Обновление истории не должно отправить его первому исполнителю.
+    function test_draftOptionsRejected() {
+        const draft = changingDraft()
+        writerStub.received({error: "noModel"})
+        compare(problems.count, 1)
+        verify(!draft.queued && !draft.composing && !session.busy)
+        compare(session.selected.modelRef.provider, "A")
+        compare(draftStore.get("created").text, "Вопрос для B")
+        compare(writerStub.last.kind, "options")
+    }
+
+    // Следующее нажатие во время записи меняет параметры ответа.
+    // Последняя квитанция разрешает ровно одну заново подтверждённую отправку.
+    function test_draftOptionsLatest() {
+        const draft = changingDraft()
+        draft.change({effort: "high"})
+        verify(!draft.queued)
+        draft.submit()
+        writerStub.received({chat: Object.assign({id: "created", revision: 2}, writerStub.last.options)})
+        tryVerify(() => writerStub.last.revision === 2)
+        compare(writerStub.last.kind, "options")
+        compare(writerStub.last.options.effort, "high")
+        writerStub.received({chat: Object.assign({id: "created", revision: 3}, writerStub.last.options)})
+        tryVerify(() => writerStub.last.kind === "send")
+        compare(writerStub.last.revision, 3)
+        compare(writerStub.last.text, "Вопрос для B")
+        compare(session.selected.modelRef.provider, "B")
+        verify(!draft.queued && !draft.composing)
+        writerStub.received({error: "offline"})
+    }
+
+    // Возвращение исполнителя после замены профиля не подтверждает прежнее
+    // намерение отправить сообщение. Изменения соседа его не снимают.
+    function test_draftAccessChanged() {
+        const draft = changingDraft()
+        directory.providersInvalidated("", "A")
+        verify(!!draft.queued)
+        directory.providersInvalidated("B", "")
+        verify(!draft.queued)
+        writerStub.received({chat: Object.assign({id: "created", revision: 2}, writerStub.last.options)})
+        tryCompare(draft, "composing", false)
+        compare(writerStub.last.kind, "options")
+        compare(draftStore.get("created").text, "Вопрос для B")
     }
 
     // Модель и поддерживаемые параметры заполняются при создании беседы.

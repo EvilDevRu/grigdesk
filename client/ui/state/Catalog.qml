@@ -12,8 +12,7 @@ QtObject {
     property bool showAllModels: false
     property string error: ""
     property bool fetching: false
-    property bool previewPending: false
-    property bool previewing: false
+    property bool partial: false
 
     // Пустой каталог требует проверки установки и доступа. Ограничения
     // конкретного выбора объясняем только при наличии моделей на сервере.
@@ -25,7 +24,7 @@ QtObject {
     property string workspaceError: ""
     property bool workspaceFetching: false
 
-    signal providersInvalidated(string accessChanged)
+    signal providersInvalidated(string accessChanged, string installation)
 
     // В настройках плагинов выбор по-прежнему ограничен моделями чата.
     // Этот же список используется в деморежиме, где нет серверных карточек.
@@ -126,7 +125,7 @@ QtObject {
      */
     function refresh(reset = false) {
         if (reset) {
-            previewing = false
+            partial = false
             showAllModels = false
             upgradeTargets = new Map()
             models = []
@@ -140,7 +139,6 @@ QtObject {
 
         retry.stop()
 
-        previewPending = !!watcher && topbar === null && !models.length
         if (watcher) {
             fetching = true
             fallback.restart()
@@ -165,10 +163,29 @@ QtObject {
             return
         }
 
-        previewPending = false
-        previewing = true
+        partial = true
         showAllModels = !!rows.showAllModels
         models = Array.from(rows.models)
+    }
+
+    /**
+     * Доступ и установка могут поменяться в другом окне. Отзываем только его
+     * исполнителя, остальные группы и команды доступны до конца новой проверки.
+     */
+    function revoke(provider) {
+        partial = true
+        models = models.filter(model => model.provider !== provider)
+        if (topbar) {
+            topbar = topbar.filter(item => item.id !== provider)
+        }
+
+        const remaining = Object.assign({}, commands)
+        delete remaining[provider]
+        commands = remaining
+
+        const targets = new Map(upgradeTargets)
+        targets.delete(provider)
+        upgradeTargets = targets
     }
 
     // Первый снимок читаем сразу после входа в поток. Медленное подключение
@@ -186,31 +203,24 @@ QtObject {
     property Connections updates: Connections {
         target: catalog.watcher
 
-        // Снимок ускоряет только первый показ. После переподключения,
-        // свежего ответа или смены доступа прежние данные не возвращаются.
+        // Повторный вход в поток не очищает уже загруженный каталог.
+        // Данные прежней учётной записи снимаем до фоновой сверки.
         function onReceived(page) {
-            if (page.preview) {
-                if (catalog.previewPending) {
-                    catalog.previewPending = false
-                    catalog.previewing = true
-                    catalog.topbar = page.preview.topbar
-                    catalog.models = Array.from(page.preview.models || [])
-                }
-            } else if (page.error || page.end) {
+            if (page.error || page.end) {
                 if (catalog.fallback.running) {
                     catalog.refreshModels()
                 }
 
                 catalog.retry.restart()
             } else if (page.sync) {
-                catalog.previewPending = false
-                if (catalog.previewing && (page.accessChanged || page.installation)) {
-                    catalog.previewing = false
-                    catalog.topbar = null
-                    catalog.models = []
+                if (page.accessChanged) {
+                    catalog.revoke(page.accessChanged)
+                }
+                if (page.installation && page.installation !== page.accessChanged) {
+                    catalog.revoke(page.installation)
                 }
                 catalog.refreshModels()
-                catalog.providersInvalidated(page.accessChanged || "")
+                catalog.providersInvalidated(page.accessChanged || "", page.installation || "")
             }
         }
     }
@@ -229,11 +239,10 @@ QtObject {
     property Connections result: Connections {
         target: catalog.reader
         function onReceived(page) {
-            catalog.previewPending = false
             catalog.error = page.error || ""
 
             if (!page.error) {
-                catalog.previewing = false
+                catalog.partial = false
                 catalog.showAllModels = !!page.rows.showAllModels
 
                 const changes = page.rows.updates || []

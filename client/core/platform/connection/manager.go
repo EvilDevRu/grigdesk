@@ -115,7 +115,6 @@ func Configure(dir string, port int, vault func(string) (string, bool)) {
 		discover: detectLocal,
 		check:    transport.CheckLocal,
 	}
-	shared.client.selectPreview()
 }
 
 // Handle сериализует проверку, привязку и публикацию выбора. Остальные
@@ -126,11 +125,7 @@ func Handle(ctx context.Context, _ int, q Query) Reply {
 	if shared.client == nil || !filepath.IsAbs(shared.client.dir) {
 		return Reply{Error: "profilesUnavailable"}
 	}
-	previous := shared.client.activePort
 	reply := shared.client.request(ctx, q)
-	if previous != shared.client.activePort {
-		shared.client.selectPreview()
-	}
 	reply.OwnsServer = shared.client.child != nil
 	return reply
 }
@@ -206,6 +201,7 @@ func (m *manager) load() Reply {
 	if err != nil {
 		return Reply{Error: "profilesUnavailable"}
 	}
+	removeLegacyPreviews(m.dir)
 	m.saved = saved
 	m.manualChoice = false
 	m.loaded = true
@@ -268,9 +264,6 @@ func (m *manager) leave(q Query) Reply {
 		return Reply{Error: "profilesUnavailable"}
 	}
 
-	if q.Kind == "remove" {
-		m.removePreview(q.Target)
-	}
 	m.saved = saved
 	if leaving {
 		m.manualChoice = true

@@ -15,7 +15,11 @@ Popup {
     property Item anchorItem: null
     property real bottom: 0
     readonly property alias selection: form
-    readonly property bool canEdit: desk.session.canEditOptions
+    readonly property bool drafting: desk.start.composing
+    readonly property var reply: (drafting ? desk.start.options : desk.session.response) || ({})
+    readonly property var modelInfo: drafting ? desk.catalog.modelByKey(desk.catalog.key(reply.modelRef))
+        : desk.session.modelInfo
+    readonly property bool canEdit: drafting ? desk.start.canEdit : desk.session.canEditOptions
     readonly property bool models: section === "model"
     readonly property bool tuning: section === "tuning"
     readonly property int edge: Skin.space.md
@@ -105,7 +109,7 @@ Popup {
 
     /**
      * Единственный доступный режим применяем вместе с моделью.
-     * Смена исполнителя всё равно требует согласия на сброс памяти.
+     * В открытом разговоре смена исполнителя требует согласия на сброс памяти.
      */
     function choose(key) {
         if (key === currentKey) {
@@ -123,12 +127,11 @@ Popup {
 
         if (form.selectableModes.length === 1) {
             form.mode = form.selectableModes[0].id
+        }
 
-            if (!access.switching) {
-                confirm(false)
-
-                return
-            }
+        if (form.valid && !access.switching && (drafting || form.selectableModes.length === 1)) {
+            confirm(false)
+            return
         }
 
         section = "access"
@@ -147,9 +150,15 @@ Popup {
      */
     function confirm(switching) {
         if (!canEdit || !form.valid
-                || currentKey !== desk.catalog.key(desk.selected.modelRef)) {
+                || currentKey !== desk.catalog.key(reply.modelRef)) {
             return
         }
+        if (drafting) {
+            desk.start.change(form.options())
+            close()
+            return
+        }
+
         const fields = {options: form.options()}
         if (switching) {
             fields.resetFrom = desk.selected.modelRef
@@ -157,11 +166,23 @@ Popup {
         desk.session.perform("options", fields)
     }
 
+    // Быстрые изменения до первой ревизии запоминает черновик.
+    // После открытия работает обычная очередь параметров разговора.
+    function tune(effort, speed) {
+        if (drafting) {
+            desk.start.change({effort, speed})
+        } else {
+            desk.session.tune(effort, speed)
+        }
+    }
+
     Connections {
         target: pane.desk
 
         function onChatIdChanged() {
-            pane.close()
+            if (!pane.desk.start.opening || pane.desk.start.opening !== pane.desk.chatId) {
+                pane.close()
+            }
         }
 
         function onConnectedChanged() {
@@ -183,8 +204,10 @@ Popup {
             }
 
             const version = pane.desk.selected?.revision
-
-            if (pane.desk.session.tuning) {
+            const start = pane.desk.start
+            const opening = start.opening && start.opening === pane.desk.chatId
+                && (!version || version === start.expectedRevision)
+            if (opening || pane.desk.session.tuning) {
                 pane.revision = version || 0
             } else if (version !== pane.revision) {
                 pane.close()
@@ -192,7 +215,7 @@ Popup {
         }
 
         function onCommitted(kind) {
-            if (kind === "options") {
+            if (kind === "options" && !pane.drafting) {
                 pane.close()
             }
         }
@@ -209,7 +232,7 @@ Popup {
     ChatForm {
         id: form
         catalog: pane.desk.catalog
-        chat: pane.desk.session.response || ({})
+        chat: pane.reply
     }
 
     contentItem: Item {

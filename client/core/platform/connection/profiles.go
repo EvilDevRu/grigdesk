@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -66,10 +67,31 @@ func saveProfiles(dir string, next profiles) error {
 	if err != nil {
 		return os.ErrInvalid
 	}
-	return writePrivateFile(filepath.Join(dir, profileFile), data, true)
+	return writePrivateFile(filepath.Join(dir, profileFile), data)
 }
 
-// Список машин и снимки интерфейса читаем с одинаковой проверкой файла.
+var legacyPreview = regexp.MustCompile(`^preview-(local_[1-9][0-9]{0,4}|[a-f0-9]{64})\.json$`)
+
+// Прежние версии сохраняли меню моделей рядом со списком машин.
+// Убираем только файлы кэша старого формата, не загружая их содержимое.
+func removeLegacyPreviews(dir string) {
+	if !filepath.IsAbs(dir) {
+		return
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && legacyPreview.MatchString(entry.Name()) {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
+}
+
+// Список машин читаем только из обычного файла профиля.
 // Ограничение повторяется при чтении на случай изменения размера после открытия.
 func readPrivateFile(path string) ([]byte, error) {
 	file, err := openProfile(path)
@@ -89,9 +111,9 @@ func readPrivateFile(path string) ([]byte, error) {
 	return data, nil
 }
 
-// Файл становится виден только после записи и успешного закрытия. Для
-// профилей ждём сброса на диск, для воспроизводимого снимка достаточно rename.
-func writePrivateFile(path string, data []byte, durable bool) error {
+// Файл становится виден только после записи и успешного закрытия.
+// До замены списка машин дожидаемся сброса его содержимого на диск.
+func writePrivateFile(path string, data []byte) error {
 	if len(data) > profileLimit {
 		return os.ErrInvalid
 	}
@@ -106,7 +128,7 @@ func writePrivateFile(path string, data []byte, durable bool) error {
 	defer os.Remove(file.Name())
 
 	_, err = file.Write(data)
-	if err == nil && durable {
+	if err == nil {
 		err = file.Sync()
 	}
 	if closing := file.Close(); err == nil {

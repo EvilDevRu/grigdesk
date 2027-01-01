@@ -48,25 +48,30 @@ Review and resend messages that were still queued when the server stopped.
 
 ## Before you begin
 
-Select **New chat** and start typing. You can write and attach files while GrigDesk checks
-agents in the background. The selected model or automatic selection appears below the input.
-Selecting **+** again during the check returns you to the draft.
+Select **New chat** and start typing. Select the model name below the input to choose
+an agent. If the list has loaded, you can switch models, adjust response settings and
+choose permissions while the server creates the chat. On the first connection you can
+type and attach files while the models load. Select **+** again to return to the draft.
 
 Select **Send** once. GrigDesk sends your message after confirming the model and settings
 for the new chat. To cancel, select the cross in place of the send arrow. Editing the draft,
-switching conversations or losing the connection also cancels the pending send.
+changing the model, response settings or permissions, switching conversations or losing
+the connection also cancels the pending send. After making changes, select **Send** again.
 You can send `/` commands and `$` skills once the model loads. If creation fails,
 resolve the issue and select **Retry**. Your text stays in the input. Check your draft
 and send it again.
+
+If you switched conversations before the settings were saved, reopen the new chat from the list.
+Qt applies the selected model, permissions, effort and speed if the chat is still empty,
+its original settings still match, and your choices are available. If Qt shows a warning,
+confirm your choices again. Your text and attachments remain in the draft. Select **Send**
+again to send it. Unsaved settings are cleared if the connection drops or you switch machines.
 
 A clock in place of the plus sign means GrigDesk is finishing a previous operation,
 such as confirming delivery of a follow-up. You don't need to click again.
 
 After you connect DeepSeek on Windows, Flash may appear first. Other available models
 will appear once Harness finishes checking the catalog.
-
-Once GrigDesk confirms the model and creates the chat, you can adjust the model settings.
-Checks for other agents continue in the background.
 
 If there are no models for chat, open Settings → Agents.
 When the model list is empty, the Agents button in Chats → New chat opens the overview
@@ -142,8 +147,9 @@ on a phone; the scrollbar is shown only when the text overflows.
   only one available access mode, Qt selects it automatically and switches models
   immediately within the same agent. If several modes are available, choose one and
   confirm the change. Use the back arrow to return to the search results.
-  Switching to another agent always requires confirmation. This resets the agent’s
-  memory and keeps your messages in the chat.
+  In an existing chat, confirm the switch to another agent. This resets the agent’s
+  memory and keeps your messages in the chat. Before the first message, you can switch
+  agents without a reset while the draft has no session.
 
 While speed or effort settings are saving, you can choose a different model, change
 permissions, or send a message. GrigDesk keeps one action and runs it once the settings

@@ -50,7 +50,7 @@ func TestLoadColdModels(t *testing.T) {
 	}
 }
 
-// Предварительное чтение нового чата не должно заменять стартовый снимок.
+// При первом входе выбранный исполнитель может ответить до общего каталога.
 // Даже у прежнего сервера берём только указанного исполнителя.
 func TestChatModelsBeforeFullCatalog(t *testing.T) {
 	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
@@ -62,18 +62,16 @@ func TestChatModelsBeforeFullCatalog(t *testing.T) {
 			{"id":"chosen","available":true,"models":[{"id":"two"},{"id":"hidden","hidden":true}]}
 		]}`)
 	})
-	openPreview(t, t.TempDir(), port)
 	query := Query{Kind: "chatModels", Provider: "chosen"}
 	page := Load(t.Context(), port, query)
 	if page.Error != "" || !page.Rows.ShowAllModels || len(page.Rows.Models) != 1 ||
-		page.Rows.Models[0].ID != "two" || previewPacket(port) != nil ||
+		page.Rows.Models[0].ID != "two" ||
 		Timeout(query) != Timeout(Query{Kind: "list"}) {
 		t.Fatal("Неверная выборка для создания чата", page)
 	}
 	query.Provider = ""
 	auto := Load(t.Context(), port, query)
-	if auto.Error != "" || len(auto.Rows.Models) != 2 || auto.Rows.Models[0].ID != "one" ||
-		previewPacket(port) != nil {
+	if auto.Error != "" || len(auto.Rows.Models) != 2 || auto.Rows.Models[0].ID != "one" {
 		t.Fatal("Потерян порядок моделей при автоматическом выборе", auto)
 	}
 	query.Provider = " "

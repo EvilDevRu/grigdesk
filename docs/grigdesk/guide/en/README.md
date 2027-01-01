@@ -43,7 +43,7 @@ An older server that only provides Russian articles displays a language notice i
 - [First launch, agent setup and navigation](getting-started.md)
 - [Updates and rollback](updates.md)
 - [Data, SQLite, backups, automatic cleanup and manual cleanup in Qt and the terminal](data-and-backups.md)
-- [Conversations with agents: updating, clearing a chat and recovering replies](chats.md)
+- [Conversations with agents, returning to new chat settings, updating, clearing a chat and recovering replies](chats.md)
 - [Conversation memory and context](chat-context.md)
 - [Conversation working folder and worktree selection in Qt](chat-workdir.md)
 - [Chat list filters, project selection and bulk actions in Qt](chat-list-filters.md)

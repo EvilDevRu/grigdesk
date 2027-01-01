@@ -99,15 +99,13 @@ TestCase {
             showAllModels: true
         }
         catalog.showChatModels(first)
-        verify(catalog.fetching && catalog.previewing)
-        compare(catalog.choices[0].id, "A/one")
-        live.received({preview: {models: []}})
+        verify(catalog.fetching && catalog.partial)
         compare(catalog.choices[0].id, "A/one")
         live.received({sync: true, accessChanged: "A"})
         compare(catalog.models.length, 0)
         catalog.showChatModels(first)
         models.received({rows: {models: [{provider: "B", id: "two"}]}})
-        verify(!catalog.previewing && !catalog.fetching)
+        verify(!catalog.partial && !catalog.fetching)
         catalog.showChatModels(first)
         compare(catalog.choices[0].id, "B/two")
         catalog.refreshModels()
@@ -116,58 +114,57 @@ TestCase {
         models.received({rows: {models: []}})
     }
 
-    // До входа в поток видны прошлые значки и модели. Живой ответ
-    // заменяет снимок, а поздняя подписка уже не может его восстановить.
+    // В течение подключения список не пропадает при сверке и сетевой ошибке.
+    // Смена машины и успешный пустой ответ полностью заменяют прежнее меню.
     function test_warmCatalog() {
         catalog.watcher = live
         catalog.refresh(true)
-        const preview = {
-            topbar: [{id: "worker", name: "Worker"}],
-            models: [{provider: "worker", id: "one"}]
+        live.received({sync: true})
+        const rows = {
+            topbar: [{id: "A"}, {id: "B"}],
+            models: [{provider: "A", id: "one"}, {provider: "B", id: "one"}]
         }
-        live.received({preview})
+        models.received({rows})
+        live.received({sync: true})
         verify(catalog.fetching)
-        verify(catalog.previewing)
-        compare(catalog.providers[0].name, "Worker")
-        compare(catalog.choices[0].id, "worker/one")
-        compare(models.sent.length, 0)
-        compare(workspace.sent.length, 1)
-
-        live.received({sync: true})
-        compare(models.sent.length, 1)
+        compare(catalog.choices.map(item => item.id), ["A/one", "B/one"])
         models.received({error: "offline"})
-        verify(catalog.previewing)
-        compare(catalog.choices[0].id, "worker/one")
+        compare(catalog.choices.map(item => item.id), ["A/one", "B/one"])
         live.received({sync: true})
-        models.received({rows: {topbar: [{id: "fresh"}], models: []}})
-        verify(!catalog.previewing)
-        verify(!catalog.fetching)
-        live.received({preview})
-        compare(catalog.providers[0].id, "fresh")
+        models.received({rows: {topbar: [], models: []}})
         compare(catalog.choices.length, 0)
-        compare(models.sent.length, 2)
+        compare(catalog.providers.length, 0)
+        models.received({rows})
+        catalog.refresh(true)
+        compare(catalog.choices.length, 0)
+        compare(catalog.providers.length, 0)
+        compare(models.sent.length, 3)
+        live.received({sync: true})
+        models.received({rows: {}})
     }
 
-    // Сброс доступа отзывает и видимые данные до нового ответа.
-    // Пустой успешный список также окончателен для этого входа.
-    function test_catalogPreviewReset() {
+    // При смене доступа или установки другого исполнителя не забываем.
+    // Команды и действия прежнего профиля недоступны даже при ошибке сверки.
+    function test_revokeProvider() {
         catalog.watcher = live
-        const preview = {
-            topbar: [{id: "worker"}],
-            models: [{provider: "worker", id: "one"}]
+        const rows = {
+            topbar: [{id: "A"}, {id: "B"}],
+            updates: [{id: "A"}, {id: "B"}],
+            commands: {A: [{cmd: "/one"}], B: [{cmd: "/two"}]},
+            models: [{provider: "A", id: "one"}, {provider: "B", id: "one"}]
         }
-        for (const change of [{accessChanged: "worker"}, {installation: true}]) {
+        for (const change of [{accessChanged: "A"}, {installation: "A"}]) {
             catalog.refresh(true)
-            compare(catalog.providers.length, 0)
-            live.received({preview})
-            compare(catalog.providers.length, 1)
+            live.received({sync: true})
+            models.received({rows})
             live.received(Object.assign({sync: true}, change))
-            verify(!catalog.previewing)
-            compare(catalog.providers.length, 0)
-            compare(catalog.models.length, 0)
-            models.received({rows: {topbar: []}})
-            live.received({preview})
-            compare(catalog.providers.length, 0)
+            verify(catalog.partial && catalog.fetching)
+            compare(catalog.choices.map(item => item.id), ["B/one"])
+            compare(catalog.providers.map(item => item.id), ["B"])
+            compare(Object.keys(catalog.commands), ["B"])
+            verify(!catalog.upgradeTargets.has("A") && catalog.upgradeTargets.has("B"))
+            models.received({error: "offline"})
+            compare(catalog.choices.map(item => item.id), ["B/one"])
         }
     }
 

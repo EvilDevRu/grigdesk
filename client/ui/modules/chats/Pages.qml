@@ -11,6 +11,7 @@ ListModel {
     property var chat: null
     property int compactWindow: 0
     property bool turnReady: false
+    property bool optionsReady: false
     property bool inTurnReady: false
     property var summary: ({})
     property date today: new Date()
@@ -379,6 +380,7 @@ ListModel {
     function updateList(page) {
         compactWindow = page.compactWindow || 0
         turnReady = !!page.turnReady
+        optionsReady = !!page.optionsReady
         inTurnReady = !!page.inTurnReady
         if (page.summary) {
             summary = page.summary

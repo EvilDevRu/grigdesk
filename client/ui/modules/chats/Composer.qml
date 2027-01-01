@@ -19,7 +19,7 @@ Rectangle {
     readonly property bool expanded: !small && desk.profile.composerExpanded
     readonly property bool slim: width < (desk.voice.available
         ? Skin.limits.voiceTools : Skin.limits.textTools)
-    readonly property bool editable: desk.session.canEditOptions
+    readonly property bool editable: desk.controls.canEdit
     readonly property alias modelButton: modelButton
     readonly property bool immediate: desk.session.canClarify(draft.files)
     // Подсказка уточнения или очереди видна в описании кнопки отправки: строка
@@ -410,21 +410,9 @@ Rectangle {
                 Layout.leftMargin: Skin.space.sm
                 Layout.rightMargin: Skin.space.sm
             }
-            Caption {
-                objectName: "draftModel"
-                visible: composer.starting
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                color: Skin.colors.soft
-                font.pixelSize: Skin.text.caption
-                text: composer.desk.catalog.key(composer.desk.start.options?.modelRef)
-                    || composer.desk.start.wanted || composer.labels.auto
-                elide: Text.ElideMiddle
-            }
             ChatSummary {
                 id: modelButton
                 objectName: "options"
-                visible: !composer.starting
                 kind: "model"
                 host: composer
             }
@@ -446,7 +434,8 @@ Rectangle {
             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
             spacing: Skin.space.xs
             ContextButton {
-                visible: !composer.starting && (!composer.desk.voice.recording || !composer.small)
+                visible: !composer.desk.voice.recording || !composer.small
+                enabled: !composer.starting
                 desk: composer.desk
                 brief: composer.width < Skin.limits.context
                 iconOnly: composer.small && composer.desk.session.canStop

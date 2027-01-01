@@ -6189,15 +6189,138 @@ NODE
         QQmlApplicationEngine engine;
         openServer(engine, port, 1370);
         QCOMPARE(cardId(0), "qt-keep");
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        QTRY_VERIFY(!catalog->property("fetching").toBool());
         click("newChat");
+        click("options");
+        QTRY_VERIFY(item("modelSearch") && item("modelSearch")->isVisible());
+        QVERIFY(item("modelSearch")->setProperty("text", "other"));
+        QTRY_VERIFY(item("pickModel-other/test-model"));
+        QVERIFY(!window->property("ready").toBool());
         QTRY_VERIFY(window->property("chatId").toString() != "qt-keep");
         QTRY_VERIFY(window->property("ready").toBool());
+        QVERIFY(item("modelSearch") && item("modelSearch")->isVisible());
+        QCOMPARE(item("modelSearch")->property("text").toString(), "other");
+        click("closeModels");
         QTRY_COMPARE(item("list")->property("count").toInt(), 2);
         QTRY_COMPARE(cardId(0), window->property("chatId").toString());
         QTRY_COMPARE(cardId(1), "qt-keep");
         QTRY_VERIFY(item("active")->property("text").toString().endsWith("  2"));
         QTest::qWait(750);
         QCOMPARE(item("list")->property("count").toInt(), 2);
+    }
+
+    /**
+     * Сервер удерживает ответ на создание, пока окно выбирает другого исполнителя.
+     * Совпадающее имя модели не даёт перенести права и отправку предыдущего адресата.
+     */
+    void newChatOptionsServer() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_CHAT_PORT");
+        const auto scenario = qEnvironmentVariable("GRIGDESK_QT_TEST_SCENARIO");
+        const bool conflict = scenario == "draftConflict";
+        const bool background = conflict || scenario == "draftBackground";
+        if (!port || !ConnectionFixture::isolated() || (!background && scenario != "draftOptions")) {
+            QSKIP("Нужна фикстура tests/qt/chat-server.test.mjs");
+        }
+
+        QQmlApplicationEngine engine;
+        openServer(engine, port, 1370);
+        QVERIFY(window && item("sidebar"));
+        auto *catalog = window->property("catalog").value<QObject *>();
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(catalog && desk);
+        auto *start = desk->property("start").value<QObject *>();
+        QVERIFY(start);
+        QTRY_VERIFY(!catalog->property("fetching").toBool());
+        click("newChat");
+        QTRY_VERIFY(start->property("creating").toBool());
+        for (const auto &name : {"options", "tuning", "permissions"}) {
+            QVERIFY2(item(name) && item(name)->isVisible() && item(name)->isEnabled(), name);
+        }
+        QVERIFY(item("chat-project") && item("chat-project")->isVisible());
+        QVERIFY(!item("chat-project")->isEnabled());
+        QVERIFY(item("actions") && item("actions")->isVisible());
+        QTRY_VERIFY(item("chatWelcome") && item("chatWelcome")->isVisible());
+        QTRY_COMPARE(item("chatWelcome")->property("emptyText").toString(), label("noMessages"));
+        QVERIFY(item("context") && item("context")->isVisible());
+        QCOMPARE(item("options")->property("provider").toString(), "test-provider");
+        QVERIFY(item("input")->setProperty("text", "Проверь выбор исполнителя"));
+        snapshot("draft-warm", "composer");
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+        click("permissions");
+        click("chatMode-default");
+        click("confirmAccess");
+        QVERIFY(!item("composer")->property("queued").toBool());
+        QCOMPARE(start->property("options").value<QJSValue>().property("mode").toString(), "default");
+
+        click("options");
+        click("modelGroup-all");
+        QTRY_VERIFY(item("pickModel-test-provider/test-model"));
+        QTRY_VERIFY(item("pickModel-other/test-model"));
+        snapshot("draft-providers", "chatControls");
+        click("pickModel-other/test-model");
+        QTRY_COMPARE(item("options")->property("provider").toString(), "other");
+        click("tuning");
+        click("effort-high");
+        click("closeResponse");
+        QCOMPARE(item("tuning")->property("shownEffort").toString(), "high");
+        click("send");
+        QVERIFY(item("composer")->property("queued").toBool());
+        QVERIFY(start->property("creating").toBool());
+
+        if (background) {
+            auto *drafts = desk->property("drafts").value<QObject *>();
+            QVERIFY(drafts);
+            QVERIFY(QMetaObject::invokeMethod(drafts, "attach", Q_ARG(QVariant, desk->property("draftId")),
+                Q_ARG(QVariant, QStringList{"file:///draft-fixture.txt"})));
+            QTRY_VERIFY(item("attachmentFile"));
+            click("send");
+            QVERIFY(item("composer")->property("queued").toBool());
+            clickCardById("qt-keep");
+            QTRY_VERIFY(window->property("ready").toBool());
+            QVERIFY(!item("composer")->property("queued").toBool());
+            QVERIFY(item("input")->setProperty("text", "Текст соседнего чата"));
+        }
+
+        QFile marker(QDir(qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT")).filePath("draft-ready"));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        marker.close();
+        if (background) {
+            QTRY_VERIFY(!start->property("creating").toBool());
+            QTRY_COMPARE(item("list")->property("count").toInt(), 2);
+            QCOMPARE(window->property("chatId").toString(), "qt-keep");
+            QCOMPARE(item("input")->property("text").toString(), "Текст соседнего чата");
+            auto id = cardId(0);
+            if (id == "qt-keep") {
+                id = cardId(1);
+            }
+            clickCardById(id);
+            QTRY_VERIFY(window->property("ready").toBool());
+            if (conflict) {
+                QTRY_COMPARE(window->property("failure").toString(), label("chatDraftOptionsUnsaved"));
+                QTRY_COMPARE(window->property("selected").toMap().value("mode").toString(), "default");
+                QCOMPARE(item("options")->property("provider").toString(), "test-provider");
+            } else {
+                QTRY_COMPARE(window->property("selected").toMap().value("effort").toString(), "high");
+                QCOMPARE(item("options")->property("provider").toString(), "other");
+                QCOMPARE(window->property("selected").toMap().value("mode").toString(), "read");
+            }
+            QCOMPARE(item("input")->property("text").toString(), "Проверь выбор исполнителя");
+            QVERIFY(item("attachmentFile") && item("attachmentFile")->isVisible());
+            QVERIFY(!item("composer")->property("queued").toBool());
+            QCOMPARE(item("thread")->property("count").toInt(), 0);
+            return;
+        }
+
+        QTRY_VERIFY(!start->property("composing").toBool());
+        QTRY_COMPARE(item("thread")->property("count").toInt(), 2);
+        QTRY_VERIFY(item("message-1"));
+        QTRY_COMPARE(item("message-1")->property("text").toString(), "Выбор подтверждён");
+        QCOMPARE(item("options")->property("provider").toString(), "other");
+        QCOMPARE(window->property("selected").toMap().value("mode").toString(), "read");
+        QCOMPARE(window->property("selected").toMap().value("effort").toString(), "high");
     }
 
     /**

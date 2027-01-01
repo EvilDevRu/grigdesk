@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 
 	"grigdesk.local/tools/client/core/internal/directory"
-	"grigdesk.local/tools/client/core/platform/connection"
 	"grigdesk.local/tools/client/core/platform/events"
 )
 
 // Каталог и панель лимитов делят одно SSE-соединение, но у каждой
 // подписки свой срок жизни и своя проекция событий для окна.
 type ProviderFeed struct {
-	first   func() []byte
 	project func(events.Event) []byte
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -26,21 +24,15 @@ func SubscribeUsage(port int) *ProviderFeed {
 	return subscribe(port, "providers-usage", usagePacket, "plugin-event", "state-change")
 }
 
-// SubscribeUpdates сразу подключает поток. Пока сервер готовит подтверждение,
-// первым пакетом можно показать прежний список именно этой машины.
+// SubscribeUpdates сначала подтверждает подключение к потоку.
+// После этого окно загружает список для текущей машины.
 func SubscribeUpdates(port int) *ProviderFeed {
-	feed := subscribe(port, "providers-update", func(event events.Event) []byte {
-		return updatePacket(port, event)
-	})
-	feed.first = func() []byte {
-		return previewPacket(port)
-	}
-	return feed
+	return subscribe(port, "providers-update", updatePacket)
 }
 
-// Изменение доступа или установки отзывает стартовый снимок. Команды
-// открытого чата зависят только от доступа, переименование их не меняет.
-func updatePacket(port int, event events.Event) []byte {
+// Изменение доступа или установки отзывает карточку одного исполнителя.
+// Остальные модели остаются доступны на время общей проверки.
+func updatePacket(event events.Event) []byte {
 	if event.Name != "providers-update" {
 		return nil
 	}
@@ -48,19 +40,18 @@ func updatePacket(port int, event events.Event) []byte {
 	if json.Unmarshal(event.Data, &change) != nil {
 		return []byte(`{"sync":true}`)
 	}
-	access := validProviderID(change.Credentials)
-	installed := validProviderID(change.Installation)
-	if !access && !installed {
-		return []byte(`{"sync":true}`)
+	if !validProviderID(change.Credentials) {
+		change.Credentials = ""
 	}
-	connection.ClearPreview(port)
-	if !access {
-		return []byte(`{"sync":true,"installation":true}`)
+	if !validProviderID(change.Installation) {
+		change.Installation = ""
 	}
+
 	data, _ := json.Marshal(struct {
 		Sync          bool   `json:"sync"`
-		AccessChanged string `json:"accessChanged"`
-	}{true, change.Credentials})
+		AccessChanged string `json:"accessChanged,omitempty"`
+		Installation  string `json:"installation,omitempty"`
+	}{true, change.Credentials, change.Installation})
 	return data
 }
 
@@ -120,16 +111,9 @@ func usageRows(event events.Event) []byte {
 	return data
 }
 
-// Предварительные данные не поглощают подтверждение входа в поток.
 // После каждого входа окно получает sync и сверяет данные с сервером.
+// Закрытый поток не должен выдавать события после отмены.
 func (f *ProviderFeed) Next() []byte {
-	if f.first != nil && f.ctx.Err() == nil {
-		first := f.first
-		f.first = nil
-		if data := first(); data != nil && f.ctx.Err() == nil {
-			return data
-		}
-	}
 	for f.ctx.Err() == nil {
 		select {
 		case <-f.ctx.Done():

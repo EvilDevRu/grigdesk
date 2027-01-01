@@ -50,7 +50,7 @@
 - [Ручной выбор full/skip, причина, identity и запись решения в выпуске](release-test-selection.md)
 - [Выбор установщиков и APK из dev, репетиция семи целей, переход на Qt и эмулятор](release-workflow-validation.md)
 - [Stable из проверенных исходников: полный run, проверка пакетов и сверка Git-дерева](release-validation-reuse.md)
-- [Фоновый реестр исполнителей, бюджет 1,2 с, ранний ответ для нового чата, wait и refresh](providers-background-read.md)
+- [Фоновый реестр исполнителей, полный набор параметров при записи и порядок проверки сброса](providers-background-read.md)
 - [Сборка на экране меню, отмена, итог и полный журнал](cli-build-interaction.md)
 - [Пустой вызов CLI: меню или справка, открытие окна только по явному действию](cli-default-command.md)
 - [Терминальное меню CLI: группы сборки, цели дистрибутива, папка dists и уборка](cli-terminal-menu.md)
