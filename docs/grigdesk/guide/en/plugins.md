@@ -62,6 +62,13 @@ If the session has ended, choose Back to list and select another session or sign
 Catalog searches resemble chat search. An [SSH request in chat](chats.md) shows the user,
 address and port, project and tab name from the SSH panel. Repeated connections are numbered.
 
+### External panels in Qt
+
+The plugin, server and client must support the same panel API. For example,
+Studio3D with an API 1 web panel can appear in the installed plugins list,
+but that version cannot open the model editor in Qt. There is no built-in 3D editor.
+Check the version in the plugin details and the requirements in its documentation.
+
 ### Databases in GrigDesk Qt
 
 Open Databases in the right panel. Profiles and open sessions are grouped by project.

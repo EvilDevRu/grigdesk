@@ -122,17 +122,6 @@
         "order": 90,
         "label": "Эмулятор MS"
       }
-    },
-    {
-      "id": "studio3d",
-      "system": false,
-      "enabled": true,
-      "nav": {
-        "path": "/studio3d",
-        "group": "dock",
-        "order": 100,
-        "label": "3D"
-      }
     }
   ]
 }

@@ -5781,7 +5781,7 @@ private slots:
         click("rail-chats");
 
         for (const auto &name : {"shelf", "db", "docker", "ssh", "performance-audit",
-                                "s2-emulator", "studio3d", "browser"}) {
+                                "s2-emulator", "browser"}) {
             click(QString("rail-") + name);
             QTRY_COMPARE(item("toolPanel")->property("page").toString(), name);
             QTRY_COMPARE(itemBounds("dock-close"), close);
@@ -5883,7 +5883,7 @@ private slots:
         click("rail-chats");
 
         for (const auto &name : {"ssh", "db", "docker", "terminal", "performance-audit",
-                                "s2-emulator", "studio3d", "shelf"}) {
+                                "s2-emulator", "shelf"}) {
             click(QString("rail-") + name);
             QTRY_COMPARE(dock->property("page").toString(), name);
             QVERIFY(dock->isVisible() && item("conversation")->isVisible());

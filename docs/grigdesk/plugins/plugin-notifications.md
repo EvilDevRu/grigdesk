@@ -38,7 +38,7 @@ Optional `lifecycle.notifications(signal)` возвращает durable recent s
 Серверный канал `plugin-server:<encodedId>` отделён от UI `plugin:<encodedId>`.
 Последний release панели не снимает серверные тосты.
 
-## Просмотр и язык
+## Просмотр и язык в прежнем веб-клиенте
 
 Панель сообщает текущую тему через optional `context.notifications.setViewing(topic|null)`.
 Просмотр действует только при panelActive и живом context соответствующих owner/generation.

@@ -67,6 +67,9 @@
 Пути к техническим документам репозитория указывайте как код, например `docs/engine/NEW-PROJECT.md`.
 Обе редакции проверяет `bash tests/run-node-tests-safe.sh --test tests/docs/help-guide.test.mts`.
 
+Совместимость внешних панелей с Qt на примере Studio3D описана в статьях
+[Плагины](ru/plugins.md) и [Plugins](en/plugins.md).
+
 Запуск из меню приложений, первый чат без трекера, заставки Qt в Linux и Android, порядок разделов слева и поиск
 описаны в «Первом запуске» [RU](ru/getting-started.md), [EN](en/getting-started.md).
 Привязка на телефоне и планшете и действия при ошибке связи описаны

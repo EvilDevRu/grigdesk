@@ -15,8 +15,7 @@ QtObject {
         projects: "folder",
         "security-audit": "shield",
         "performance-audit": "gauge",
-        "s2-emulator": "inspect",
-        studio3d: "cube"
+        "s2-emulator": "inspect"
     })
     property string section: "chats"
     property string restore: ""
