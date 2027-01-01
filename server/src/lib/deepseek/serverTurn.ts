@@ -235,7 +235,7 @@ function assistantStreamRecords(value: unknown): Array<Record<string, unknown>> 
 
 /**
  * Штатный `assistant/message` хранит компактные серии дельт. При повторном чтении
- * достаточно `block-end` и text-chunks: id блока остаётся тем же, что у live frame.
+ * достаточно `block-end` и text-chunks. Если поток ещё не дал ответа, берём текст отсюда.
  */
 function compactText(stream: unknown): string {
   let text = '';
@@ -343,6 +343,11 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
     cleanupSteps = sink.steps;
 
+    // При возобновлении сессии новый процесс DSH снова нумерует попытки с единицы.
+    // У автопродолжений общий runId, поэтому различаем запуски в ключах реплик.
+    const messagePrefix = options.sessionId ? `${randomUUID()}-` : '';
+    const blockMessageId = (id: string) => storageMessageId(messagePrefix + id);
+
     const thoughts = createDeepSeekServerThoughtNormalizer();
     const drafts = new Map<string, string>();
     const completed = new Set<string>();
@@ -404,12 +409,16 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
         return;
       }
 
+      const assistantMessageId = blockMessageId(id);
+
       drafts.set(id, text);
+
       if (complete) {
         completed.add(id);
         reply = text;
-        replyMessageId = id;
+        replyMessageId = assistantMessageId;
       }
+
       // Живой ответ обновляется отдельным каналом; лента удерживает один шаг блока.
       // Его объект дополняется без сотен повторных шагов в истории и SSE.
       // Id шага — тот же, что у реплики в хранилище: по нему окно прячет копию
@@ -421,7 +430,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       } else {
         const created = sink.emit({
           k: 'text',
-          id: storageMessageId(id),
+          id: assistantMessageId,
           text,
         });
 
@@ -431,7 +440,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       }
 
       save({
-        assistantMessageId: storageMessageId(id),
+        assistantMessageId,
         text,
         sourceRevision: text.length,
         complete,
@@ -449,7 +458,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
         abandoned.add(id);
         save({
-          assistantMessageId: storageMessageId(id),
+          assistantMessageId: blockMessageId(id),
           text,
           sourceRevision: text.length,
           complete: false,
@@ -1118,7 +1127,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
         ...(nativeCompact ? { nativeCompact: true } : {}),
         ...(planChanged ? { note: true as const } : {}),
         reply: deliveryFailure || reply,
-        assistantMessageId: deliveryFailure || !replyMessageId ? '' : storageMessageId(replyMessageId),
+        assistantMessageId: deliveryFailure ? '' : replyMessageId,
         sessionId,
         steps: sink.steps,
         ...(scheduleSkipped ? { scheduleSkipped: true as const } : {}),

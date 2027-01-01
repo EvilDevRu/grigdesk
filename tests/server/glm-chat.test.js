@@ -21,16 +21,21 @@ const TEXT = { updates: [{ sessionUpdate: 'agent_message_chunk', content: { text
 
 /**
  * Временный Fastify с общим auth guard, карточками исполнителей и модулем чата.
- * GLM — DI-адаптер на фейковом DSH web; каждый запуск хода виден тесту.
+ * GLM работает через тестовый DSH web. Массив задаёт сценарий для каждого запуска по порядку.
  */
 async function fixture(t, scenario = TEXT, { isolatedWorkdir = false, diagnostics = false } = {}) {
-  const runtime = await createGlmFakeRuntime(t, scenario);
+  const scenarios = Array.isArray(scenario) ? scenario : [scenario];
+  const runtime = await createGlmFakeRuntime(t, scenarios[0]);
   const app = Fastify({ logger: false });
   const events = [];
   const runs = [];
   const executor = {
     ...runtime.adapter,
-    run: (input) => {
+    run: async (input) => {
+      if (runs.length && scenarios[runs.length]) {
+        await runtime.scenario(scenarios[runs.length]);
+      }
+
       runs.push(input);
 
       return runtime.adapter.run(input);
@@ -63,6 +68,7 @@ async function fixture(t, scenario = TEXT, { isolatedWorkdir = false, diagnostic
   });
   await app.register(chatModule, {
     config,
+    autoContinueDelaysMs: { rate_limited: [5, 5] },
     diagnosticLogging: { enabled: () => diagnostics },
     factoryState: { readEnv: async () => ({}) },
     prefs: { read: () => ({ providerSettings: {} }) },
@@ -204,6 +210,62 @@ test('принятый ход, SSE, pending и F5 дают одну запись
   assert.equal(status.json().turns['turn-glm-0001'].state, 'done');
   assert.equal(f.runs.length, 1);
   assert.equal(await f.prompts(), 1);
+});
+
+test('автопродолжения GLM сохраняют пояснения и ставят итог в конец истории', async (t) => {
+  const turnError = {
+    code: 'RATE_LIMIT',
+    message: '429 {"error":{"code":"1302","message":"Rate limit reached for requests"}}',
+  };
+  const attempt = (...lines) => ({
+    attemptPrefix: 'session-00000000-0000-4000-8000-000000000000',
+    updates: lines.map((text) => ({
+      sessionUpdate: 'agent_message_chunk',
+      content: { text },
+    })),
+  });
+  // Каждый процесс DSH снова нумерует попытки с единицы в той же сессии.
+  const f = await fixture(t, [
+    {
+      ...attempt('Начало', 'Проверка', 'Пояснение'),
+      turnError,
+    },
+    {
+      ...attempt('Продолжение'),
+      turnError,
+    },
+    attempt('Отчёт', 'Промпт'),
+  ], { isolatedWorkdir: true });
+  const { accepted, records } = await deliver(f, 'turn-glm-continue');
+
+  assert.equal(accepted.statusCode, 202, accepted.body);
+  assert.equal(f.runs.length, 3);
+  assert.ok(f.runs[1].sessionId);
+  assert.equal(f.runs[2].sessionId, f.runs[1].sessionId);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].autoContinued, 2);
+
+  const replies = (await f.stored()).messages.filter((row) => row.role === 'assistant');
+  const ids = replies.map((row) => row.assistantMessageId);
+  const steps = records[0].steps.filter((step) => step.k === 'text');
+  const blocks = f.events.filter(({ event, data }) => event === 'assistant-block' && data.complete);
+
+  assert.deepEqual(replies.map((row) => row.text), [
+    'Начало', 'Проверка', 'Пояснение', 'Продолжение', 'Отчёт', 'Промпт',
+  ]);
+  assert.ok(records[0].runId);
+  assert.ok(replies.every((row) => row.runId === records[0].runId));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(steps.map((step) => step.id), ids);
+  assert.deepEqual(blocks.map(({ data }) => data.assistantMessageId), ids);
+  assert.equal(records[0].assistantMessageId, ids.at(-1));
+
+  const page = await f.app.inject({
+    url: '/api/chat/store/chat/glm-chat?window=1&limit=1',
+    headers: f.headers,
+  });
+
+  assert.deepEqual(page.json().chat.messages.map((row) => row.text), ['Промпт']);
 });
 
 test('код 1311 приходит в чат как окончательный отказ в доступе к модели', async (t) => {

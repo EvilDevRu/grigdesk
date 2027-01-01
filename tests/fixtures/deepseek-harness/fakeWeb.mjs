@@ -41,6 +41,8 @@ const emit = (type, data) => {
   });
 };
 let attemptPrefix = 'attempt';
+let attemptNumber = 0;
+
 /**
  * Текстовый блок ответа как live-поток DSH: start, дельта и block-end.
  * Настоящий DSH даёт attemptId вида `<sessionId>:<номер>`; сценарий может его воспроизвести.
@@ -52,7 +54,7 @@ const streamText = (value) => {
 
   const attemptId = attemptPrefix === 'attempt'
     ? `attempt-${turn}-${seq}`
-    : `${attemptPrefix}:${turn}`;
+    : `${attemptPrefix}:${++attemptNumber}`;
 
   send(follow.socket, follow.streamId, {
     type: 'assistant-stream', frame: { type: 'start', attemptId, revision: 1 },

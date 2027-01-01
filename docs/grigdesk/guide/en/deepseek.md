@@ -169,7 +169,12 @@ even if Harness labels it a rate limit.
 If Z.ai returns code `1311`, the model is unavailable on the current Coding Plan.
 GrigDesk shows the reason and ends the turn. Select an available model in the same conversation.
 An expired subscription, an account restriction, or a key type restriction also gets a specific message.
+
 GrigDesk can resume the same turn after a delay if the request rate is temporarily limited.
+Earlier progress updates stay in place, and the final reply appears at the end of the turn.
+If an older conversation ends with a progress update, scroll up to the start of that turn.
+Earlier versions could replace one of the first updates with the final reply.
+Updating the server preserves the order of existing messages.
 
 If a background subagent receives code `1302`, GLM can give it a follow-up task in the same turn.
 The feed shows the new steps under the follow-up call and keeps the warning under the first call.

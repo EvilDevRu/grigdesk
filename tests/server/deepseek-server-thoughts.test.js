@@ -693,6 +693,41 @@ test('web: конец брошенной попытки закрывает её 
   assert.equal(cut.some((event) => event.complete), false);
 });
 
+test('web: при возобновлении сессии черновик и резервный ответ получают новые id', async (t) => {
+  const resume = () => runWire(t, [
+    attemptFrame('start', 'fixture-session:1'),
+    textDelta('Начало', 'fixture-session:1'),
+    textDelta(' ответа', 'fixture-session:1'),
+    attemptFrame('end', 'fixture-session:1', { outcome: { kind: 'abandoned' } }),
+    wireEvent('assistant/message', {
+      turn: 1,
+      step: 2,
+      stream: [{
+        type: 'text-chunks',
+        texts: ['Итог'],
+      }],
+    }),
+  ], undefined, { commandOptions: { sessionId: 'fixture-session' } });
+  const first = await resume();
+  const second = await resume();
+  const ids = new Set();
+
+  for (const { result, messages } of [first, second]) {
+    const [draft, answer] = result.steps.filter((step) => step.k === 'text');
+
+    assert.deepEqual(messages.map((event) => event.assistantMessageId), [
+      draft.id, draft.id, draft.id, answer.id,
+    ]);
+    assert.equal(messages[2].abandoned, true);
+    assert.equal(result.reply, 'Итог');
+    assert.equal(result.assistantMessageId, answer.id);
+    ids.add(draft.id);
+    ids.add(answer.id);
+  }
+
+  assert.equal(ids.size, 4);
+});
+
 test('web: новая попытка без кадра конца тоже бросает прежний черновик', async (t) => {
   const { messages } = await runWire(t, [
     attemptFrame('start', 'attempt-1'),
