@@ -20,6 +20,7 @@ Item {
     readonly property bool playing: player.playing
     readonly property alias position: player.position
     readonly property alias duration: player.duration
+    readonly property real fraction: duration > 0 ? position / duration : 0
     readonly property alias seekable: player.seekable
     readonly property alias hasVideo: player.hasVideo
     readonly property alias hasAudio: player.hasAudio

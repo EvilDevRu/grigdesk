@@ -344,7 +344,8 @@ QtObject {
     function attachments(row) {
         return Array.from(row.files || [], (name, index) => ({
             fileName: name,
-            mediaFile: row.mediaFiles?.[index] || ""
+            mediaFile: row.mediaFiles?.[index]?.path || "",
+            audioFile: row.mediaFiles?.[index]?.kind === "audio"
         }))
     }
 

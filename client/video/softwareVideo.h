@@ -12,12 +12,13 @@ class SoftwareVideo : public QQuickPaintedItem {
     Q_OBJECT
 
 public:
-    explicit SoftwareVideo(QQuickItem *parent = nullptr) : QQuickPaintedItem(parent) {
-        connect(&sink, &QVideoSink::videoFrameChanged, this, [this]() { update(); });
+    explicit SoftwareVideo(QQuickItem *parent = nullptr)
+        : QQuickPaintedItem(parent), sink(new QVideoSink(this)) {
+        connect(sink, &QVideoSink::videoFrameChanged, this, [this]() { update(); });
     }
 
     Q_INVOKABLE QVideoSink *videoSink() {
-        return &sink;
+        return sink;
     }
 
     // У потока без доступного декодера размер картинки уже известен из заголовка.
@@ -27,9 +28,12 @@ public:
     }
 
     void paint(QPainter *painter) override {
-        sink.videoFrame().paint(painter, boundingRect(), {});
+        sink->videoFrame().paint(painter, boundingRect(), {});
     }
 
 private:
-    QVideoSink sink;
+    // Sink — ребёнок в куче, как у штатного VideoOutput: медиаплагин Qt откладывает
+    // удаление связанных объектов через deleteLater. Отложенное освобождение
+    // члена-значения при разрушении поверхности даёт неверный free и краш окна.
+    QVideoSink *sink;
 };

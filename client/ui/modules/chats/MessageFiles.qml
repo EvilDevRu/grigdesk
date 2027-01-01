@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Flow {
@@ -17,30 +18,33 @@ Flow {
             id: file
             required property string fileName
             required property string mediaFile
+            required property bool audioFile
             readonly property bool playable: !!mediaFile && chips.desk.localMode
             readonly property bool playing: playable && chips.desk.media.current === mediaFile
                 && chips.desk.media.playing
 
-            width: Math.min(chips.width, contents.implicitWidth + Skin.space.xxl)
-            height: contents.implicitHeight + 2 * Skin.space.sm
+            width: player.active ? chips.width
+                : Math.min(chips.width, contents.implicitWidth + Skin.space.xxl)
+            height: contents.implicitHeight + 2 * Skin.space.sm + (player.active ? player.height : 0)
             border.color: Skin.colors.line
             radius: Skin.radius.md
             color: Skin.colors.side
             RowLayout {
                 id: contents
-                anchors.centerIn: parent
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Skin.space.sm
                 width: Math.max(0, parent.width - Skin.space.xxl)
                 spacing: Skin.space.sm
                 Glyph {
-                    visible: !file.playable
-                    name: /\.(png|jpe?g|gif|webp)$/i.test(file.fileName) ? "image"
+                    visible: !file.playable || player.active
+                    name: player.active ? "volume" : Format.isChatImage(file.fileName) ? "image"
                         : /\.(csv|xlsx?|tsv)$/i.test(file.fileName) ? "tableGrid" : "file"
                     ink: Skin.colors.accent
                     size: Skin.sizes.iconSmall
                 }
                 DeskButton {
-                    objectName: "chatAttachmentPlay"
-                    visible: file.playable
+                    objectName: player.active ? "" : "chatAttachmentPlay"
+                    visible: file.playable && !player.active
                     enabled: file.playable && chips.desk.media.available
                     flatStyle: true
                     symbol: file.playing ? "pause" : "play"
@@ -67,6 +71,20 @@ Flow {
                     symbol: "download"
                     description: chips.desk.labels.chatMediaSave + " · " + file.fileName
                     onClicked: chips.desk.media.choose(file.mediaFile, file.fileName)
+                }
+            }
+            Loader {
+                id: player
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: contents.y + contents.height
+                width: contents.width
+                active: file.playable && file.audioFile
+                sourceComponent: MessageAudio {
+                    media: chips.desk.media
+                    path: file.mediaFile
+                    name: file.fileName
+                    toggleName: "chatAttachmentPlay"
+                    trackName: "chatAttachmentSeek"
                 }
             }
         }

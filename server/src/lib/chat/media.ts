@@ -99,6 +99,8 @@ export function matchesMedia(type: string, header: Buffer): boolean {
       return data.slice(4, 12) === 'ftypqt  ';
     case 'video/3gpp':
       return data.slice(4, 11) === 'ftyp3gp';
+    case 'video/3gpp2':
+      return /^ftyp3g2[abc]/u.test(data.slice(4, 12));
     case 'video/x-msvideo':
       return data.startsWith('RIFF') && data.slice(8, 12) === 'AVI ';
     case 'video/mpeg':
@@ -106,9 +108,12 @@ export function matchesMedia(type: string, header: Buffer): boolean {
     case 'video/mp2t':
       return transportStream(header, 188) || transportStream(header, 192);
     case 'video/x-ms-wmv':
+    case 'video/x-ms-asf':
       return header.subarray(0, asf.length).equals(asf) && header.includes(asfVideo);
     case 'video/x-flv':
       return data.startsWith('FLV\x01') && (header[4] === 1 || header[4] === 5);
+    case 'video/x-f4v':
+      return data.slice(4, 12) === 'ftypf4v ';
     case 'video/ogg':
       return data.startsWith('OggS') && data.includes('\x80theora');
     default:

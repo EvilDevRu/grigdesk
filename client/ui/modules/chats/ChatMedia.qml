@@ -21,13 +21,29 @@ Rectangle {
     readonly property bool expanded: fullScreen.visible && !fullScreen.leaving
     readonly property bool video: !!player?.hasVideo && !external
     readonly property bool downloaded: saved.running
-    readonly property real videoHeight: video ? Math.round(Math.min(width * 9 / 16, maxVideoHeight)) : 0
+    readonly property real videoHeight: video
+        ? Math.round(Math.min((videoCard?.width ?? width) * 9 / 16, maxVideoHeight)) : 0
+    readonly property real contentHeight: controls.implicitHeight + (video ? videoHeight + Skin.space.sm : 0)
     readonly property bool available: !!port && !!chatId && !pending && !fileDialog.visible
+    readonly property bool loading: !!pending && !pending.save
     readonly property bool ready: !!file.toString()
     readonly property var player: engine.item
     readonly property bool external: !multimedia || !!player?.failed || engine.status === Loader.Error
     readonly property bool playing: !!player?.playing
     readonly property string title: pending?.title || currentTitle
+    readonly property string status: failure || (pending ? labels.filmDownloading
+        : downloaded ? labels.filmDownloaded
+        : player?.failed ? labels.chatMediaFallback
+        : external && ready ? labels.chatMediaExternal : "")
+
+    // У видеокарточки есть место для кадра. Если делегат исчез или у звуковой
+    // записи обнаружилась видеодорожка, та же сессия продолжает работу на панели.
+    property Item inlineControl
+    readonly property bool videoControl: inlineControl instanceof MessageVideo
+    readonly property bool inMessage: !!inlineControl?.visible && inlineControl.path === current
+        && (!video || videoControl)
+        && (!(pending?.save || downloaded) || fileDialog.name === current)
+    readonly property Item videoCard: inMessage && videoControl ? inlineControl : null
     property string current: ""
     property string currentTitle: ""
     property url file
@@ -35,8 +51,8 @@ Rectangle {
     property string failure: ""
 
     objectName: "chatMedia"
-    visible: !!current || !!pending || !!failure || saved.running
-    implicitHeight: controls.implicitHeight + 2 * Skin.space.sm + (video ? videoHeight + Skin.space.sm : 0)
+    visible: !inMessage && (!!current || !!pending || !!failure || saved.running)
+    implicitHeight: contentHeight + 2 * Skin.space.sm
     color: Skin.colors.panel
     radius: Skin.radius.card
     border.color: Skin.colors.line
@@ -62,17 +78,19 @@ Rectangle {
      * Повторное нажатие на выбранную запись меняет состояние воспроизведения.
      * Для вложения показываем исходное имя, а в запросе оставляем его идентификатор.
      */
-    function play(name, label = "") {
+    function play(name, label = "", control = null) {
         if (!available || !name) {
             return
         }
         if (current === name && ready) {
+            inlineControl = control
             toggle()
             return
         }
         reset()
         current = name
         currentTitle = label || name.split("/").pop()
+        inlineControl = control
         transfer(name, "")
     }
 
@@ -141,6 +159,7 @@ Rectangle {
         failure = ""
         file = ""
         currentTitle = ""
+        inlineControl = null
         if (pending || current) {
             pending = null
             current = ""
@@ -264,9 +283,9 @@ Rectangle {
     }
 
     ColumnLayout {
-        parent: media.expanded ? stage : media
+        parent: media.expanded ? stage : media.videoCard || media
         anchors.fill: parent
-        anchors.margins: media.expanded ? 0 : Skin.space.sm
+        anchors.margins: media.expanded || media.videoCard ? 0 : Skin.space.sm
         spacing: Skin.space.sm
 
         Rectangle {

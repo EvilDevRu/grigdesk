@@ -99,12 +99,14 @@ QString chatLink(const QString &source, const QString &label) {
         QRegularExpression::CaseInsensitiveOption);
     const bool download = save.match(label).hasMatch();
 
-    // В ответах о коде .ts обычно обозначает TypeScript. Ссылку на MPEG-TS
+    // В ответах о коде .ts и .mts обычно обозначают TypeScript. Ссылку на MPEG-TS
     // включаем только при явной подписи просмотра или скачивания.
     static const QRegularExpression video(
         QStringLiteral(R"(\b((по)?смотреть|видео|воспроизвести|watch|video|play|mpeg[ -]?ts)(?=$|[\s:]))"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
-    if (name.endsWith(".ts", Qt::CaseInsensitive) && !download && !video.match(label).hasMatch()) {
+    const bool ambiguous = name.endsWith(".ts", Qt::CaseInsensitive)
+        || name.endsWith(".mts", Qt::CaseInsensitive);
+    if (ambiguous && !download && !video.match(label).hasMatch()) {
         return {};
     }
 

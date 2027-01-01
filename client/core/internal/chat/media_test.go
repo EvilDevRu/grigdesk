@@ -16,8 +16,10 @@ func TestMediaAttachments(t *testing.T) {
 		{File: "../other.mov", Name: "film.mov"},
 	}}
 	row := m.Public()
-	if len(row.Files) != 8 || len(row.MediaFiles) != 3 || row.MediaFiles[0] != AttachmentPrefix+"first.wav" ||
-		row.MediaFiles[4] != AttachmentPrefix+"second.wav" || row.MediaFiles[5] != AttachmentPrefix+"demo.mp4" {
+	if len(row.Files) != 8 || len(row.MediaFiles) != 3 ||
+		row.MediaFiles[0] != (MediaFile{Path: AttachmentPrefix + "first.wav", Kind: "audio"}) ||
+		row.MediaFiles[4] != (MediaFile{Path: AttachmentPrefix + "second.wav", Kind: "audio"}) ||
+		row.MediaFiles[5] != (MediaFile{Path: AttachmentPrefix + "demo.mp4", Kind: "video"}) {
 		t.Fatal(row)
 	}
 }

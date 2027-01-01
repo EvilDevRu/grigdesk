@@ -1,6 +1,7 @@
 #include "recordings.h"
 #include "libgrigdesk_core.h"
 #include "../deviceHandle.h"
+#include "../selectedFile.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -14,26 +15,6 @@
 namespace {
 
 /**
- * Встречу собираем из локальных файлов. Ветка content:// оставлена на будущее.
- * Выбор записи через системный диалог Android пока не поддержан.
- */
-QString localName(const QUrl &url) {
-    if (!url.isValid() || url.hasFragment()) {
-        return {};
-    }
-#ifdef Q_OS_ANDROID
-    if (url.scheme() == "content" && !url.host().isEmpty()) {
-        return url.toString(QUrl::FullyEncoded);
-    }
-#endif
-    if (!url.isLocalFile() || !url.authority().isEmpty() || url.hasQuery()) {
-        return {};
-    }
-    const auto path = url.toLocalFile();
-    return QFileInfo(path).isAbsolute() ? path : QString();
-}
-
-/**
  * Метаданные получаем в рабочем потоке. Ссылки и специальные файлы
  * отбрасываем до открытия, в том числе при перетаскивании в окно.
  */
@@ -41,7 +22,7 @@ QVariantMap describe(const QUrl &url) {
     static const QRegularExpression media(
         R"(\.(mp4|mov|m4v|mkv|webm|avi|mpg|mpeg|ts|m2ts|3gp|wmv|flv|ogv|mp3|m4a|aac|wav|)"
         R"(ogg|oga|opus|flac|wma|amr|aiff|aif|caf)$)", QRegularExpression::CaseInsensitiveOption);
-    const auto path = localName(url);
+    const auto path = selectedFilePath(url);
     if (path.isEmpty()) {
         return {{"error", "badFile"}};
     }
@@ -89,7 +70,7 @@ QVariantMap Recordings::inspect(const QVariantList &urls) {
  * или сервера и не заменяем предыдущий текст при незавершённой записи.
  */
 bool Recordings::saveText(const QUrl &url, const QString &text) {
-    const auto path = localName(url);
+    const auto path = selectedFilePath(url);
     const QFileInfo target(path);
     if (path.isEmpty() || text.isEmpty() || target.isSymLink()
         || target.suffix().compare("txt", Qt::CaseInsensitive) != 0) {
@@ -109,7 +90,7 @@ QVariantMap Recordings::upload(quint64 request, int port, const QVariantMap &que
     const auto row = describe(url);
     auto fileName = row.value("name").toString().toUtf8();
     const auto size = row.value("bytes").toLongLong();
-    QFile file(localName(url));
+    QFile file(selectedFilePath(url));
     if (!port || row.contains("error") || size != query.value("bytes").toLongLong()
         || row.value("modified").toLongLong() != query.value("modified").toLongLong()
         || !file.open(QFile::ReadOnly) || file.handle() < 0) {

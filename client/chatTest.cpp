@@ -32,6 +32,28 @@
 
 namespace {
 
+// Восемь секунд тишины PCM, моно 8 кГц, 16 бит. Середина дорожки позволяет
+// проверить перемотку на паузе даже без звукового устройства в тестовом профиле.
+QByteArray chatWave() {
+    return QByteArray::fromHex(
+        "5249464624f4010057415645666d74201000000001000100401f0000803e0000020010006461746100f40100")
+        + QByteArray(128000, '\0');
+}
+
+/**
+ * Сервер отдаёт одни и те же байты для ссылки и карточки. Исходник можно
+ * удалить сразу после генерации, клиент получает ролик только через очередь.
+ */
+QByteArray chatVideo() {
+    QTemporaryDir directory;
+    QFile clip(directory.filePath("clip.mp4"));
+    if (!directory.isValid() || !sampleVideo(clip.fileName()) || !clip.open(QFile::ReadOnly)) {
+        return {};
+    }
+
+    return clip.readAll();
+}
+
 /**
  * Тестовая фикстура отвечает на запрос метаданных результатов теми же
  * именами и видом, что пришли в путях. Содержимое медиа здесь не читается.
@@ -47,6 +69,39 @@ QByteArray mediaResultMeta(const QByteArray &request, const QString &kind, int s
             {"kind", kind}, {"size", size}, {"available", true}});
     }
     return QJsonDocument(QJsonObject{{"files", files}}).toJson();
+}
+
+const QByteArray mediaRoute = "/api/chat/release/media";
+
+/**
+ * Метаданные доступны сразу. Запросы самого файла учитываем отдельно,
+ * чтобы заметить фоновую загрузку и повторное скачивание при сохранении.
+ */
+void serveMediaResults(ConnectionFixture &fixture, const QString &text, const QByteArray &bytes,
+                       const QByteArray &mime, QList<QByteArray> &requests) {
+    const QJsonArray rows{QJsonObject{{"role", "assistant"}, {"text", text}}};
+    const QJsonObject chat{{"id", "release"}, {"messages", rows}, {"revision", 1}};
+    const QJsonObject slice{{"offset", 0}, {"end", 1}, {"total", 1}};
+    const auto kind = QString::fromLatin1(mime.split('/').first());
+    const auto size = bytes.size();
+
+    fixture.install();
+    fixture.listen();
+    fixture.keepEvents = true;
+    fixture.respond(ConnectionFixture::history,
+                    QJsonDocument(QJsonObject{{"chat", chat}, {"window", slice}}).toJson());
+    fixture.respond(mediaRoute, bytes, mime);
+    fixture.extra = [&requests, kind, size](const QByteArray &path, const QByteArray &request) {
+        if (path == "/api/chat/release/results/meta") {
+            return mediaResultMeta(request, kind, size);
+        }
+        if (path == mediaRoute || path == "/api/chat/release/results/file"
+            || path.startsWith("/api/chat/attachment/")) {
+            requests.append(request);
+        }
+
+        return QByteArray{};
+    };
 }
 
 /**
@@ -348,11 +403,13 @@ class HistoryTest final : public WindowTest {
      * Один декодер показывает кадр в ленте и поверх всего окна.
      * Уход по Escape восстанавливает прежнее окно и позицию на паузе.
      */
-    void verifyVideoControls(QQuickItem *media) {
+    void verifyVideoControls(QQuickItem *media, const QString &host, const QString &name) {
         QTRY_VERIFY(media->property("video").toBool());
         QTRY_VERIFY(media->property("playing").toBool());
         QTRY_VERIFY(item("chatMediaSeek")->isEnabled());
+        QTRY_VERIFY(itemBounds(host).contains(itemBounds("chatVideoFrame")));
         QTRY_VERIFY(videoPainted());
+
         click("chatMediaToggle");
         QTRY_VERIFY(!media->property("playing").toBool());
         click("chatMediaSeek");
@@ -367,21 +424,31 @@ class HistoryTest final : public WindowTest {
         QVERIFY(player->property("muted").toBool());
         click("chatMediaMute");
         QVERIFY(!player->property("muted").toBool());
-        snapshot("video-chat", "conversation");
+        snapshot(name + "-paused", host);
+
         click("chatMediaFull");
         QTRY_COMPARE(window->visibility(), QWindow::FullScreen);
         QTRY_VERIFY(item("chatVideoScreen") && item("chatVideoScreen")->isVisible());
         QTRY_VERIFY(itemBounds("chatVideoFrame").width() >= window->width() - 2);
         QTRY_VERIFY(videoPainted());
-        snapshot("video-full", "chatVideoScreen");
+        snapshot(name + "-full", "chatVideoScreen");
+
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_COMPARE(window->visibility(), original);
         QTRY_VERIFY(!media->property("expanded").toBool());
+        QTRY_VERIFY(itemBounds(host).contains(itemBounds("chatVideoFrame")));
         QCOMPARE(media->property("player").value<QObject *>(), player);
         QVERIFY(!media->property("playing").toBool());
         QCOMPARE(item("chatMediaSeek")->property("value").toInt(), position);
-        snapshot("video-return", "conversation");
         QTRY_VERIFY(videoPainted());
+        snapshot(name + "-return", host);
+    }
+
+    /**
+     * На узком экране кнопки остаются внутри панели. Полноэкранный слой
+     * принимает команды перемотки и паузы, а после выхода снова доступен кадр.
+     */
+    void verifyVideoKeys(QQuickItem *media) {
         window->resize(390, 844);
         QTRY_VERIFY(itemBounds("chatMedia").contains(itemBounds("chatMediaFull")));
         QTRY_VERIFY(itemBounds("chatMedia").contains(itemBounds("chatMediaClose")));
@@ -3009,8 +3076,9 @@ private slots:
     void videoMarkup() {
         TextFormatter formatter;
         const QVariantMap style{{"size", 15}};
-        for (const auto *ext : {"mp4", "MOV", "M4V", "mkv", "avi", "webm", "mpg", "mpeg", "ts",
-                                "m2ts", "3gp", "flv", "wmv", "ogv"}) {
+        for (const auto *ext : {"mp4", "MOV", "M4V", "mpg4", "qt", "mkv", "avi", "divx", "webm",
+                                "mpg", "mpeg", "mpe", "m1v", "m2v", "vob", "ts", "m2ts", "MTS", "m2t",
+                                "3gp", "3gpp", "3g2", "3gpp2", "flv", "f4v", "wmv", "asf", "ogv"}) {
             const auto body = QString("[Смотреть](clip.%1) · [**Скачать**](clip.%1)").arg(ext);
             const auto parts = formatter.messageBlocks(body, style);
             const auto html = parts.value(0).toMap().value("html").toString();
@@ -3018,7 +3086,7 @@ private slots:
             QVERIFY(html.contains(QString("grigdesk-media:save:clip.%1").arg(ext)));
         }
         const auto input = "[Смотреть](https://example.test/clip.mp4) [x](../bad.webm) [app.ts](src/app.ts) "
-                           "[video.ts](src/video.ts) [player.ts](src/player.ts) "
+                           "[video.ts](src/video.ts) [player.ts](src/player.ts) [app.mts](src/app.mts) "
                            "[x](grigdesk-media:play:bad.mp4) [x](file://host/a.mov) "
                            "[x](data:video/mp4,abc.mp4) \x60[фильм](bad.mp4)\x60";
         const auto html = formatter.messageBlocks(input, style).value(0).toMap().value("html").toString();
@@ -3035,74 +3103,56 @@ private slots:
             QSKIP("Нужны изолированный профиль CTest и ffmpeg");
         }
         TestPlayer external;
-        QTemporaryDir directory;
-        QVERIFY(directory.isValid());
-        QFile clip(directory.filePath("clip.mp4"));
-        QVERIFY(sampleVideo(clip.fileName()));
-        QVERIFY(clip.open(QFile::ReadOnly));
-        const auto bytes = clip.readAll();
+        const auto bytes = chatVideo();
+        QVERIFY(!bytes.isEmpty());
         const QString text =
             "### Проверка видео\n"
             "Подготовил ролик для проверки цвета и движения.\n\n"
             "[Смотреть](</artifacts/Проверка цвета.mp4>) · [Скачать MP4](</artifacts/Проверка цвета.mp4>)";
-        const QJsonArray rows{QJsonObject{{"role", "assistant"}, {"text", text}}};
-        const QJsonObject chat{{"id", "release"}, {"messages", rows}, {"revision", 1}};
-        const QJsonObject slice{{"offset", 0}, {"end", 1}, {"total", 1}};
-        const QByteArray route = "/api/chat/release/media";
+
+        QList<QByteArray> requests;
         ConnectionFixture fixture;
-        fixture.install();
-        fixture.listen();
-        fixture.keepEvents = true;
-        fixture.respond("/api/chat/store/chat/release",
-                        QJsonDocument(QJsonObject{{"chat", chat}, {"window", slice}}).toJson());
-        fixture.respond(route, bytes, "video/mp4");
-        int requests = 0;
-        fixture.extra = [&](const QByteArray &path, const QByteArray &request) {
-            if (path == route) {
-                ++requests;
-            }
-            if (path == "/api/chat/release/results/meta") {
-                return mediaResultMeta(request, "video", bytes.size());
-            }
-            return QByteArray{};
-        };
+        serveMediaResults(fixture, text, bytes, "video/mp4", requests);
+
         QQmlApplicationEngine engine;
         openServer(engine, fixture.port, 620, true);
+        QVERIFY(window);
         window->resize(620, 825);
         auto *media = item("chatMedia");
         QVERIFY(media && !media->isVisible());
         auto *dialog = media->property("picker").value<QObject *>();
         QVERIFY(dialog);
         QVERIFY(QDir().mkpath(QDir::homePath() + "/Downloads"));
-        QCOMPARE(requests, 0);
+        QCOMPARE(requests.size(), 0);
         clickLink("Смотреть");
         QTRY_VERIFY(media->property("ready").toBool());
         const auto preview = media->property("file").toUrl();
         QVERIFY(QFile::exists(preview.toLocalFile()));
         QCOMPARE(media->property("title").toString(), "Проверка цвета.mp4");
         if (window->property("multimedia").toBool()) {
-            verifyVideoControls(media);
+            verifyVideoControls(media, "chatMedia", "video");
+            verifyVideoKeys(media);
             QVERIFY(external.url.isEmpty());
         } else {
             QTRY_COMPARE(external.url, preview);
         }
-        fixture.notFound(route);
+        fixture.notFound(mediaRoute);
         click("chatMediaSave");
         verifyMediaSave(dialog, "Проверка цвета.mp4", bytes);
-        QCOMPARE(requests, 1);
+        QCOMPARE(requests.size(), 1);
         click("chatMediaClose");
         QTRY_VERIFY(!QFile::exists(preview.toLocalFile()));
-        fixture.respond(route, bytes, "video/mp4");
+        fixture.respond(mediaRoute, bytes, "video/mp4");
         clickLink("Скачать MP4");
         verifyMediaSave(dialog, "Проверка цвета.mp4", bytes);
-        QCOMPARE(requests, 2);
+        QCOMPARE(requests.size(), 2);
         QVERIFY(!media->property("ready").toBool());
 
         // Заголовок MP4 проходит проверку, но декодеру не хватает данных.
         // Внешний плеер должен получать временную копию только по нажатию.
         if (window->property("multimedia").toBool()) {
             const auto incomplete = bytes.left(32);
-            fixture.respond(route, incomplete, "video/mp4");
+            fixture.respond(mediaRoute, incomplete, "video/mp4");
             clickLink("Смотреть");
             QTRY_VERIFY(media->property("ready").toBool());
             QTRY_VERIFY(media->property("external").toBool());
@@ -3113,7 +3163,7 @@ private slots:
             QTRY_COMPARE(external.url, media->property("file").toUrl());
             click("chatMediaSave");
             verifyMediaSave(dialog, "Проверка цвета.mp4", incomplete);
-            QCOMPARE(requests, 3);
+            QCOMPARE(requests.size(), 3);
             click("chatMediaClose");
             QTRY_VERIFY(!QFile::exists(external.url.toLocalFile()));
         }
@@ -3128,16 +3178,9 @@ private slots:
             QSKIP("Нужен изолированный профиль CTest");
         }
         TestPlayer external;
-        ConnectionFixture fixture;
-        fixture.install();
-        fixture.listen();
-        fixture.keepEvents = true;
         QVERIFY(QDir().mkpath(QDir::homePath() + "/Downloads"));
 
-        // Восемь секунд тишины PCM, моно 8 кГц, 16 бит.
-        const auto bytes = QByteArray::fromHex(
-            "5249464624f4010057415645666d74201000000001000100401f0000803e0000020010006461746100f40100")
-            + QByteArray(128000, '\0');
+        const auto bytes = chatWave();
         const QString text =
             "### Вариант А — «Тиски»\n"
             "[Прослушать «Тиски»](</artifacts/Тиски (1).wav>)\n"
@@ -3145,23 +3188,12 @@ private slots:
             "### Вариант Б — «Привод»\n"
             "[Прослушать «Привод»](/api/chat/attachment/second.wav)\n"
             "[Скачать FLAC](/artifacts/b.flac) · [Скачать OGG](./sounds/other.ogg)";
-        const QJsonArray rows{QJsonObject{{"role", "assistant"}, {"text", text}}};
-        const QJsonObject chat{{"id", "release"}, {"messages", rows}, {"revision", 1}};
-        const QJsonObject slice{{"offset", 0}, {"end", 1}, {"total", 1}};
-        fixture.respond("/api/chat/store/chat/release",
-                        QJsonDocument(QJsonObject{{"chat", chat}, {"window", slice}}).toJson());
-        fixture.respond("/api/chat/release/media", bytes, "audio/wav");
-        fixture.respond("/api/chat/attachment/second.wav", bytes, "application/octet-stream");
+
         QList<QByteArray> requests;
-        fixture.extra = [&](const QByteArray &path, const QByteArray &request) {
-            if (path == "/api/chat/release/media" || path == "/api/chat/attachment/second.wav") {
-                requests.append(request);
-            }
-            if (path == "/api/chat/release/results/meta") {
-                return mediaResultMeta(request, "audio", bytes.size());
-            }
-            return QByteArray{};
-        };
+        ConnectionFixture fixture;
+        serveMediaResults(fixture, text, bytes, "audio/wav", requests);
+        fixture.respond("/api/chat/attachment/second.wav", bytes, "application/octet-stream");
+
         QQmlApplicationEngine engine;
         openServer(engine, fixture.port, 1370, true);
         QTRY_VERIFY(item("message-0"));
@@ -3200,7 +3232,7 @@ private slots:
         snapshot("audio", "conversation");
         window->resize(520, 645);
         snapshot("audio-example", "conversation");
-        fixture.notFound("/api/chat/release/media");
+        fixture.notFound(mediaRoute);
         click("chatMediaSave");
         verifyMediaSave(dialog, "Тиски (1).wav", bytes);
         QCOMPARE(requests.size(), 1);
@@ -3214,6 +3246,8 @@ private slots:
         QTRY_VERIFY(itemBounds("chatMedia").contains(itemBounds("chatMediaSave")));
         snapshot("audio-mobile", "chatMedia");
         click("chatMediaClose");
+        // На телефоне карточки с плеерами занимают больше одного экрана.
+        QVERIFY(QMetaObject::invokeMethod(item("thread"), "positionViewAtBeginning"));
         clickLink("Скачать WAV");
         QTRY_VERIFY(dialog->property("visible").toBool());
         QCOMPARE(dialog->property("selectedFile").toUrl().fileName(), "Тиски (1).wav");
@@ -3229,9 +3263,11 @@ private slots:
         verifyMediaSave(dialog, "b.flac", flac);
         QCOMPARE(requests.size(), 4);
         QVERIFY(!audio->property("ready").toBool());
+        QVERIFY(QMetaObject::invokeMethod(item("thread"), "positionViewAtEnd"));
         click("copyMessage-0");
         QCOMPARE(QGuiApplication::clipboard()->text(), text);
 
+        QVERIFY(QMetaObject::invokeMethod(item("thread"), "positionViewAtBeginning"));
         clickLink("Прослушать «Привод»");
         QTRY_VERIFY(audio->property("ready").toBool());
         const auto second = audio->property("file").toUrl().toLocalFile();
@@ -3312,7 +3348,11 @@ private slots:
         QVERIFY(dialog);
         const QString filename = video ? "Ролик (2).mp4" : "Запись (2).wav";
         const QString attachment = video ? "Оригинал видео.mp4" : "Оригинал звук.wav";
-        clickLink(video ? "Смотреть" : "Прослушать");
+        QTRY_VERIFY(item("chatResultPlay-0-0") && item("chatResultPlay-0-0")->isVisible());
+        if (!video) {
+            QTRY_VERIFY(item("chatAttachmentSeek"));
+        }
+        click("chatResultPlay-0-0");
         QTRY_VERIFY(media->property("ready").toBool());
         QCOMPARE(media->property("title").toString(), filename);
         const auto first = media->property("file").toUrl().toLocalFile();
@@ -3320,6 +3360,7 @@ private slots:
         if (window->property("multimedia").toBool()) {
             QTRY_VERIFY(media->property("playing").toBool());
             if (video) {
+                QTRY_VERIFY(itemBounds("chatResult-0-0").contains(itemBounds("chatVideoFrame")));
                 QTRY_VERIFY(videoPainted());
             }
         } else {
@@ -3331,6 +3372,13 @@ private slots:
         QTRY_VERIFY(!QFile::exists(first));
         if (video && window->property("multimedia").toBool()) {
             QTRY_VERIFY(videoPainted());
+        } else if (!video) {
+            QTRY_VERIFY(media->property("inMessage").toBool());
+            QVERIFY(!media->isVisible());
+            QVERIFY(!item("chatResultSeek-0-0")->isEnabled());
+            if (window->property("multimedia").toBool()) {
+                QTRY_VERIFY(item("chatAttachmentSeek")->isEnabled());
+            }
         }
         snapshot(scenario + "-attachment", "conversation");
         click("chatAttachmentSave");
@@ -3339,7 +3387,7 @@ private slots:
         QCOMPARE(destination, QDir::homePath() + "/Downloads/" + attachment);
         QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
         QTRY_VERIFY(QFile::exists(destination));
-        click("chatMediaClose");
+        click(video ? "chatMediaClose" : "chatAudioClose");
     }
 
     /**
@@ -4843,6 +4891,201 @@ NODE
         QVERIFY(saved.open(QFile::ReadOnly));
         QVERIFY(saved.readAll().startsWith("%PDF-1.7"));
         QTRY_VERIFY(findCaption(item("chatResult-0-1"), "Файл сохранён"));
+    }
+
+    /**
+     * Даже единственная ссылка «Скачать» без разметки даёт плеер в карточке.
+     * Кадр, пауза и загруженные байты сохраняются при переходах между слоями.
+     */
+    void resultVideo() {
+        if (!ConnectionFixture::isolated() || QStandardPaths::findExecutable("ffmpeg").isEmpty()) {
+            QSKIP("Нужны изолированный профиль CTest и ffmpeg");
+        }
+        TestPlayer external;
+        const auto bytes = chatVideo();
+        QVERIFY(!bytes.isEmpty());
+        const auto text = QString("Подготовил ролик для проверки.\n").repeated(36)
+            + "\n[Скачать](/run/Ролик%2050%25.MP4)";
+
+        QList<QByteArray> requests;
+        ConnectionFixture fixture;
+        serveMediaResults(fixture, text, bytes, "video/mp4", requests);
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 620, true);
+        QVERIFY(window);
+        window->resize(620, 900);
+        auto *profile = window->property("profile").value<QObject *>();
+        QVERIFY(profile);
+        auto prefs = profile->property("prefs").toMap();
+        prefs["markdown"] = false;
+        QVERIFY(profile->setProperty("prefs", prefs));
+        QTRY_VERIFY(item("chatResultPlay-0-0") && item("chatResultPlay-0-0")->isVisible());
+        auto *media = item("chatMedia");
+        QVERIFY(media && !media->isVisible());
+        QTRY_VERIFY(item("chatResultSeek-0-0"));
+        QVERIFY(!item("chatResultSeek-0-0")->isEnabled());
+        QVERIFY(item("chatResultDownload-0-0")->isVisible());
+        QVERIFY(item("chatResultCopyPath-0-0")->isVisible());
+        snapshot("result-video-idle", "chatResult-0-0");
+        QVERIFY(requests.isEmpty());
+
+        fixture.holdPath = mediaRoute;
+        click("chatResultPlay-0-0");
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(!item("chatResultDownload-0-0")->isEnabled());
+        QTRY_VERIFY(itemBounds("chatResult-0-0").contains(itemBounds("chatMediaClose")));
+        fixture.holdPath.clear();
+        fixture.notFound(mediaRoute);
+        QCOMPARE(fixture.release(), 1);
+        QTRY_VERIFY(!media->property("failure").toString().isEmpty());
+        QTRY_COMPARE(item("chatMediaToggle")->property("symbol").toString(), "refresh");
+        QTRY_VERIFY(itemBounds("chatResult-0-0").contains(itemBounds("chatMediaToggle")));
+        fixture.respond(mediaRoute, bytes, "video/mp4");
+        click("chatMediaToggle");
+        QTRY_VERIFY(media->property("ready").toBool());
+        QCOMPARE(requests.size(), 2);
+        QVERIFY(requests.first().endsWith(QString("{\"path\":\"/run/Ролик 50%.MP4\"}").toUtf8()));
+        QVERIFY(media->property("inMessage").toBool());
+        const auto preview = media->property("file").toUrl();
+        fixture.notFound(mediaRoute);
+        if (window->property("multimedia").toBool()) {
+            verifyVideoControls(media, "chatResult-0-0", "result-video");
+            window->resize(320, 844);
+            QTRY_VERIFY(itemBounds("chatResult-0-0").contains(itemBounds("chatMediaFull")));
+            QTRY_VERIFY(itemBounds("chatResult-0-0").contains(itemBounds("chatMediaClose")));
+            snapshot("result-video-narrow", "chatResult-0-0");
+        } else {
+            QTRY_COMPARE(external.url, preview);
+        }
+
+        QVERIFY(QDir().mkpath(QDir::homePath() + "/Downloads"));
+        click("chatResultDownload-0-0");
+        verifyMediaSave(media->property("picker").value<QObject *>(), "Ролик 50%.MP4", bytes);
+        const auto *player = media->property("player").value<QObject *>();
+        const auto position = player ? player->property("position").toInt() : 0;
+        QVERIFY(QMetaObject::invokeMethod(item("thread"), "positionViewAtBeginning"));
+        QTRY_VERIFY(media->isVisible());
+        if (window->property("multimedia").toBool()) {
+            QCOMPARE(media->property("player").value<QObject *>(), player);
+            QTRY_VERIFY(itemBounds("chatMedia").contains(itemBounds("chatVideoFrame")));
+            QTRY_VERIFY(videoPainted());
+            QCOMPARE(item("chatMediaSeek")->property("value").toInt(), position);
+            QVERIFY(!media->property("playing").toBool());
+
+            // Возвращаем кадр в карточку, затем пересоздаём её как при сверке истории.
+            // Выход плеера должен пережить удаление своего визуального родителя.
+            QVERIFY(QMetaObject::invokeMethod(item("thread"), "positionViewAtEnd"));
+            QTRY_VERIFY(itemBounds("thread").contains(itemBounds("chatResultPlay-0-0").center()));
+            click("chatResultPlay-0-0");
+            QTRY_VERIFY(media->property("playing").toBool());
+            QTRY_VERIFY(itemBounds("chatResult-0-0").contains(itemBounds("chatVideoFrame")));
+            click("chatMediaToggle");
+            QTRY_VERIFY(!media->property("playing").toBool());
+            QVERIFY(QMetaObject::invokeMethod(item("chatResults-0"), "sync", Q_ARG(QVariant, true)));
+            QTRY_VERIFY(itemBounds("chatMedia").contains(itemBounds("chatVideoFrame")));
+            QTRY_VERIFY(videoPainted());
+            QCOMPARE(media->property("player").value<QObject *>(), player);
+        }
+        QCOMPARE(requests.size(), 2);
+        QCOMPARE(media->property("file").toUrl(), preview);
+        click("chatMediaClose");
+        QTRY_VERIFY(!QFile::exists(preview.toLocalFile()));
+        QTRY_VERIFY(item("chatResultPlay-0-0") && item("chatResultPlay-0-0")->isVisible());
+    }
+
+    /**
+     * У двух файлов сразу видны разные шкалы, но временная копия только одна.
+     * Проверяем управление без Markdown и скачивание уже прослушанных байтов.
+     */
+    void resultAudio() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        TestPlayer external;
+        QVERIFY(QDir().mkpath(QDir::homePath() + "/Downloads"));
+
+        const auto bytes = chatWave();
+        const QString text = "Два варианта озвучки.\n\n"
+            "[Скачать WAV](/run/Голос%201.wav) · [Прослушать](/run/Голос%201.wav) · "
+            "[Второй дубль](/run/Голос%202.wav)";
+
+        QList<QByteArray> requests;
+        ConnectionFixture fixture;
+        serveMediaResults(fixture, text, bytes, "audio/wav", requests);
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370, true);
+        QVERIFY(window);
+        QTRY_VERIFY(item("chatResultPlay-0-0") && item("chatResultPlay-0-1"));
+        QVERIFY(!item("chatResult-0-2"));
+        auto *media = item("chatMedia");
+        QVERIFY(media && !media->isVisible());
+        QTRY_VERIFY(itemBounds("chatResult-0-0").contains(itemBounds("chatResultSeek-0-0")));
+        QVERIFY(!item("chatResultSeek-0-0")->isEnabled());
+        QVERIFY(item("chatResultDownload-0-0")->isVisible());
+        QVERIFY(item("chatResultCopyPath-0-0")->isVisible());
+        snapshot("result-audio-idle", "chatResult-0-0");
+        QCOMPARE(requests.size(), 0);
+
+        click("chatResultPlay-0-0");
+        QTRY_VERIFY(media->property("ready").toBool());
+        QVERIFY(!media->isVisible());
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(requests.first().endsWith(QString("{\"path\":\"/run/Голос 1.wav\"}").toUtf8()));
+        const auto preview = media->property("file").toUrl();
+        if (window->property("multimedia").toBool()) {
+            QTRY_VERIFY(media->property("playing").toBool());
+            QTRY_COMPARE(item("chatResultPlay-0-0")->property("symbol").toString(), "pause");
+            QCOMPARE(item("chatResultPlay-0-1")->property("symbol").toString(), "play");
+            QVERIFY(!item("chatResultSeek-0-1")->isEnabled());
+            click("chatResultPlay-0-0");
+            QTRY_VERIFY(!media->property("playing").toBool());
+            click("chatResultSeek-0-0");
+            QTRY_VERIFY(item("chatResultSeek-0-0")->property("value").toInt() > 3000);
+            QVERIFY(!media->property("playing").toBool());
+            snapshot("result-audio-paused", "chatResult-0-0");
+            click("chatResultPlay-0-0");
+            QTRY_VERIFY(media->property("playing").toBool());
+            snapshot("result-audio-playing", "chatResult-0-0");
+        } else {
+            QTRY_COMPARE(external.url, preview);
+        }
+
+        fixture.notFound(mediaRoute);
+        click("chatResultDownload-0-0");
+        verifyMediaSave(media->property("picker").value<QObject *>(), "Голос 1.wav", bytes);
+        QCOMPARE(requests.size(), 1);
+        auto *profile = window->property("profile").value<QObject *>();
+        QVERIFY(profile);
+        auto prefs = profile->property("prefs").toMap();
+        prefs["markdown"] = false;
+        QVERIFY(profile->setProperty("prefs", prefs));
+        window->resize(320, 900);
+        QTRY_VERIFY(itemBounds("thread").contains(itemBounds("chatResultPlay-0-1").center()));
+        click("chatResultPlay-0-1");
+        QTRY_VERIFY(!media->property("failure").toString().isEmpty());
+        QTRY_VERIFY(!QFile::exists(preview.toLocalFile()));
+        QCOMPARE(item("chatResultPlay-0-1")->property("symbol").toString(), "refresh");
+        fixture.respond(mediaRoute, bytes, "audio/wav");
+        click("chatResultPlay-0-1");
+        QTRY_VERIFY(media->property("ready").toBool());
+        QCOMPARE(media->property("title").toString(), "Голос 2.wav");
+        QCOMPARE(requests.size(), 3);
+        QVERIFY(!item("chatResultSeek-0-0")->isEnabled());
+        QTRY_VERIFY(itemBounds("chatResult-0-1").contains(itemBounds("chatAudioClose")));
+        snapshot("result-audio-narrow", "chatResult-0-1");
+        const auto second = media->property("file").toUrl();
+        window->resize(320, 390);
+        QTRY_VERIFY(item("thread")->height() < item("message-0")->height());
+        QVERIFY(QMetaObject::invokeMethod(item("thread"), "positionViewAtBeginning"));
+        QTRY_VERIFY(media->isVisible());
+        QCOMPARE(media->property("file").toUrl(), second);
+        QCOMPARE(requests.size(), 3);
+        snapshot("result-audio-scrolled", "chatMedia");
+        click("chatMediaClose");
+        QTRY_VERIFY(!media->property("ready").toBool());
+        QVERIFY(!media->isVisible());
     }
 
     /**

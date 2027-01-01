@@ -55,20 +55,34 @@ func TestVideoDownload(t *testing.T) {
 	const packet = "\x47\x40\x11\x10\x00"
 	packets := strings.Repeat(packet+strings.Repeat("\x00", 183), 4)
 	samples := map[string]string{
-		"clip.mp4":  "\x00\x00\x00\x20ftypisom",
-		"clip.m4v":  "\x00\x00\x00\x20ftypM4V ",
-		"clip.MOV":  "\x00\x00\x00\x14ftypqt  ",
-		"clip.3gp":  "\x00\x00\x00\x1cftyp3gp4",
-		"clip.mkv":  "\x1a\x45\xdf\xa3...matroska...V_MPEG4/ISO/AVC",
-		"clip.webm": vp9,
-		"clip.avi":  "RIFF....AVI LIST",
-		"clip.mpeg": "\x00\x00\x01\xba",
-		"clip.mpg":  "\x00\x00\x01\xb3",
-		"clip.ts":   packets,
-		"clip.m2ts": strings.Repeat("...."+packets[:188], 4),
-		"clip.wmv":  asfHeader + asfVideo,
-		"clip.flv":  "FLV\x01\x05",
-		"clip.ogv":  "OggS...\x80theora",
+		"clip.mp4":   "\x00\x00\x00\x20ftypisom",
+		"clip.mpg4":  "\x00\x00\x00\x20ftypmp42",
+		"clip.m4v":   "\x00\x00\x00\x20ftypM4V ",
+		"clip.MOV":   "\x00\x00\x00\x14ftypqt  ",
+		"clip.qt":    "\x00\x00\x00\x14ftypqt  ",
+		"clip.3gp":   "\x00\x00\x00\x1cftyp3gp4",
+		"clip.3gpp":  "\x00\x00\x00\x1cftyp3gp6",
+		"clip.3g2":   "\x00\x00\x00\x1cftyp3g2a",
+		"clip.3gpp2": "\x00\x00\x00\x1cftyp3g2b",
+		"clip.mkv":   "\x1a\x45\xdf\xa3...matroska...V_MPEG4/ISO/AVC",
+		"clip.webm":  vp9,
+		"clip.avi":   "RIFF....AVI LIST",
+		"clip.divx":  "RIFF....AVI LIST",
+		"clip.mpeg":  "\x00\x00\x01\xba",
+		"clip.mpg":   "\x00\x00\x01\xb3",
+		"clip.mpe":   "\x00\x00\x01\xba",
+		"clip.m1v":   "\x00\x00\x01\xb3",
+		"clip.m2v":   "\x00\x00\x01\xb3",
+		"clip.vob":   "\x00\x00\x01\xba",
+		"clip.ts":    packets,
+		"clip.m2t":   packets,
+		"clip.m2ts":  strings.Repeat("...."+packets[:188], 4),
+		"clip.MTS":   strings.Repeat("...."+packets[:188], 4),
+		"clip.wmv":   asfHeader + asfVideo,
+		"clip.asf":   asfHeader + asfVideo,
+		"clip.flv":   "FLV\x01\x05",
+		"clip.f4v":   "\x00\x00\x00\x20ftypf4v ",
+		"clip.ogv":   "OggS...\x80theora",
 	}
 	suffix := strings.Repeat("\x00", 8192)
 	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
@@ -90,8 +104,12 @@ func TestVideoDownload(t *testing.T) {
 		data := samples[name]
 		kind := shared.VideoMIME(name)
 		switch name {
-		case "source.ts":
+		case "source.ts", "source.mts":
 			data = "export const message = 'hello'"
+		case "wrong.3g2", "wrong.f4v":
+			data = samples["clip.mp4"]
+		case "wrong.asf":
+			data = asfHeader + asfAudio
 		case "wrong.mp4":
 			data = samples["clip.avi"]
 		case "wrong.webm", "wrong.weba":
@@ -120,7 +138,8 @@ func TestVideoDownload(t *testing.T) {
 	if reason := DownloadMedia(t.Context(), port, "first", token, &out); reason != "" || out.String() != vp9 {
 		t.Errorf("Видеовложение: %s", reason)
 	}
-	for _, file := range []string{"wrong.mp4", "wrong.webm", "wrong.weba", "source.ts", "big.mkv"} {
+	for _, file := range []string{"wrong.mp4", "wrong.webm", "wrong.weba", "source.ts", "source.mts",
+		"wrong.3g2", "wrong.f4v", "wrong.asf", "big.mkv"} {
 		out.Reset()
 		if reason := DownloadMedia(t.Context(), port, "first", file, &out); reason != "invalid" || out.Len() != 0 {
 			t.Errorf("Не отклонён %q: %s", file, reason)

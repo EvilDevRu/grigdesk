@@ -113,6 +113,8 @@ test('Макет доступен как данные только своему 
 });
 
 const authHeaders = { cookie: SESSION_COOKIE + '=test' };
+const asfVideo = '\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c'
+  + '\xc0\xef\x19\xbc\x4d\x5b\xcf\x11\xa8\xfd\x00\x80\x5f\x5c\x44\x2b';
 const mediaHeaders = {
   'audio/wav': 'RIFF....WAVEfmt ',
   'audio/mpeg': 'ID3\x04\0\0\0\0\0\0\xff\xfb\x90\x64',
@@ -129,13 +131,15 @@ const mediaHeaders = {
   'video/mp4': '\x00\x00\x00\x20ftypisom',
   'video/quicktime': '\x00\x00\x00\x14ftypqt  ',
   'video/3gpp': '\x00\x00\x00\x1cftyp3gp4',
+  'video/3gpp2': '\x00\x00\x00\x1cftyp3g2a',
   'video/x-msvideo': 'RIFF....AVI LIST',
   'video/mpeg': '\x00\x00\x01\xba',
   'video/mp2t': ('\x47\x40\x11\x10' + '\x00'.repeat(184)).repeat(4),
   'video/ogg': 'OggS...\x80theora',
   'video/x-flv': 'FLV\x01\x05',
-  'video/x-ms-wmv': '\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c'
-    + '\xc0\xef\x19\xbc\x4d\x5b\xcf\x11\xa8\xfd\x00\x80\x5f\x5c\x44\x2b',
+  'video/x-f4v': '\x00\x00\x00\x20ftypf4v ',
+  'video/x-ms-wmv': asfVideo,
+  'video/x-ms-asf': asfVideo,
   'video/webm': '\x1a\x45\xdf\xa3...webm...V_VP9...A_OPUS',
   'video/x-matroska': '\x1a\x45\xdf\xa3...matroska...V_MPEG4/ISO/AVC',
 };
@@ -223,6 +227,7 @@ async function mediaFixture(t) {
   });
 
   return {
+    app,
     root,
     work,
     extra,
@@ -298,6 +303,51 @@ test('Аудио и видео из рабочих папок сохраняют
   assert.equal((await read(path.join(work, 'first.wav'), 'project')).statusCode, 404);
 });
 
+test('Карточка, плеер и скачивание распознают одни и те же видео запуска', linux, async (t) => {
+  const { app, runs, read } = await mediaFixture(t);
+  const run = await runs.begin('first', runId(), 'sample');
+  const samples = new Map();
+
+  for (const [ext, type] of Object.entries(videoFormats)) {
+    const name = path.join(run.directory, 'Ролик.' + ext.toUpperCase());
+    const bytes = mediaSample(type);
+
+    await fs.writeFile(name, bytes);
+    samples.set(name, { type, bytes });
+  }
+
+  await run.finish();
+
+  const meta = await app.inject({
+    method: 'POST',
+    url: '/api/chat/first/results/meta',
+    headers: authHeaders,
+    payload: { paths: Array.from(samples.keys()) },
+  });
+
+  assert.equal(meta.statusCode, 200);
+
+  const { files } = meta.json();
+
+  assert.equal(files.length, samples.size);
+
+  for (const item of files) {
+    const { type, bytes } = samples.get(item.path);
+
+    assert.equal(item.available, true, item.name);
+    assert.equal(item.kind, 'video', item.name);
+    assert.equal(item.size, bytes.length, item.name);
+
+    for (const route of ['media', 'results/file']) {
+      const reply = await read(item.path, 'first', authHeaders, route);
+
+      assert.equal(reply.statusCode, 200, item.name);
+      assert.equal(reply.headers['content-type'], type, item.name);
+      assert.ok(reply.rawPayload.equals(bytes), item.name);
+    }
+  }
+});
+
 test('Видео проверяет владельца, тип и размер. Старый маршрут отдаёт только звук', linux, async (t) => {
   const { runs, read, work } = await mediaFixture(t);
   const run = await runs.begin('first', runId(), 'sample');
@@ -320,12 +370,17 @@ test('Видео проверяет владельца, тип и размер. 
 
   await fs.writeFile(path.join(work, 'audio.weba'), bytes);
   await fs.writeFile(path.join(work, 'source.ts'), 'export const id = "test"');
+  await fs.writeFile(path.join(work, 'source.mts'), 'export const id = "test"');
   await fs.writeFile(path.join(work, 'bad.mp4'), mediaSample('video/x-msvideo'));
+  await fs.writeFile(path.join(work, 'bad.asf'), mediaSample('audio/x-ms-wma'));
+  await fs.writeFile(path.join(work, 'bad.3g2'), mediaSample('video/3gpp'));
+  await fs.writeFile(path.join(work, 'bad.f4v'), mediaSample('video/mp4'));
   await fs.writeFile(path.join(work, 'large.mp4'), mediaSample('video/mp4'));
   await fs.truncate(path.join(work, 'large.mp4'), CHAT_VIDEO_LIMIT + 1);
   await fs.symlink(file, path.join(work, 'link.webm'));
 
-  for (const name of ['audio.weba', 'source.ts', 'bad.mp4', 'large.mp4', 'link.webm']) {
+  for (const name of ['audio.weba', 'source.ts', 'source.mts', 'bad.mp4', 'bad.asf', 'bad.3g2',
+    'bad.f4v', 'large.mp4', 'link.webm']) {
     const result = await read(name, 'project');
 
     assert.equal(result.statusCode, 404, name);

@@ -57,7 +57,7 @@ type HistoryRow struct {
 	Actions      []Action     `json:"actions"`
 	Results      []ResultLink `json:"results"`
 
-	MediaFiles map[int]string `json:"mediaFiles,omitempty"`
+	MediaFiles map[int]MediaFile `json:"mediaFiles,omitempty"`
 }
 
 // Public передаёт автора этой реплики независимо от текущих настроек чата.
@@ -76,9 +76,9 @@ func (m Message) Public() HistoryRow {
 	}
 	for _, file := range m.Attachments {
 		if name := strings.TrimSpace(file.Name); name != "" {
-			if source := mediaAttachment(file.File, name); source != "" {
+			if source := mediaAttachment(file.File, name); source.Path != "" {
 				if row.MediaFiles == nil {
-					row.MediaFiles = make(map[int]string)
+					row.MediaFiles = make(map[int]MediaFile)
 				}
 				row.MediaFiles[len(row.Files)] = source
 			}

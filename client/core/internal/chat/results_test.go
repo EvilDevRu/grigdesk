@@ -21,8 +21,9 @@ func TestResultKinds(t *testing.T) {
 		"image":    {"png", "jpg", "jpeg", "gif", "webp"},
 		"audio": {"wav", "wave", "mp3", "flac", "ogg", "oga", "opus", "aac", "m4a",
 			"m4b", "aif", "aiff", "aifc", "amr", "caf", "wma", "weba"},
-		"video": {"mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "ts",
-			"m2ts", "3gp", "wmv", "flv", "ogv"},
+		"video": {"mp4", "m4v", "mpg4", "mov", "qt", "mkv", "webm", "avi", "divx", "mpg",
+			"mpeg", "mpe", "m1v", "m2v", "vob", "ts", "m2ts", "m2t", "mts", "3gp", "3gpp",
+			"3g2", "3gpp2", "wmv", "asf", "flv", "f4v", "ogv"},
 		"": {"exe", "html"},
 	}
 	for kind, extensions := range cases {
@@ -84,13 +85,16 @@ func TestResultPath(t *testing.T) {
 			t.Errorf("ожидался результат для %q", source)
 		}
 	}
-	for _, label := range []string{"app.ts", "video.ts", "player.ts"} {
+	for _, label := range []string{"app.ts", "video.ts", "player.ts", "app.mts", "video.MTS"} {
 		if ResultPath("src/"+label, label) != "" {
 			t.Errorf("исходник TypeScript %q получил адрес результата", label)
 		}
 	}
-	if ResultPath("/run/clip.ts", "Смотреть") == "" {
-		t.Error("видео с явной подписью не получило адрес результата")
+	for _, ext := range []string{"ts", "MTS"} {
+		name := "/run/clip." + ext
+		if ResultPath(name, "Смотреть") != name || ResultPath(name, "Download") != name {
+			t.Errorf("%s с явной подписью не получил адрес результата", name)
+		}
 	}
 	for _, source := range []string{"https://example.test/a.md", "/run/a.exe", "javascript:alert(1)",
 		"/api/chat/attachment/a.wav", ""} {

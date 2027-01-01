@@ -22,6 +22,7 @@ Column {
     required property int rowIndex
     required property string chatId
     readonly property var labels: desk.labels
+    readonly property var media: desk.media
     readonly property int port: desk.port
     readonly property bool connected: desk.connected
     property var own: null
@@ -263,6 +264,10 @@ Column {
         return kind === "markdown" || kind === "text"
     }
 
+    function isMedia(kind) {
+        return kind === "audio" || kind === "video"
+    }
+
     function kindLabel(kind) {
         switch (kind) {
         case "markdown":
@@ -343,7 +348,7 @@ Column {
 
     /**
      * Открывает карточку из кликабельной ссылки в тексте ответа.
-     * Текст открывается встроенно, остальные файлы предлагают сохранение.
+     * Записи открываем в той же очереди, что и ссылки «Смотреть» и «Прослушать».
      */
     function openPath(path) {
         const index = results.indexOfPath(path)
@@ -356,6 +361,8 @@ Column {
         }
         if (results.isText(card.kind)) {
             results.openCard(index)
+        } else if (results.isMedia(card.kind)) {
+            results.media.play(card.path, card.name)
         } else {
             results.chooseDownload(index)
         }
@@ -557,6 +564,13 @@ Column {
 
     Repeater {
         model: cards
+        // Переносим видеовыход до отсоединения карточки от окна. Иначе OpenGL
+        // освобождает текстуру, а на паузе новый кадр от декодера не поступит.
+        onItemRemoved: (index, item) => {
+            if (item?.control && results.media?.videoCard === item.control) {
+                results.media.inlineControl = null
+            }
+        }
         delegate: Rectangle {
             id: card
             required property int index
@@ -576,6 +590,7 @@ Column {
             required property bool downloading
             required property string downloadError
             required property bool saved
+            readonly property alias control: playback.item
             readonly property bool textFile: results.isText(kind)
             readonly property int natural: contents.implicitWidth
 
@@ -639,6 +654,34 @@ Column {
                     font.pixelSize: Skin.text.caption
                 }
                 Loader {
+                    id: playback
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    active: card.available && results.isMedia(card.kind)
+                    visible: active
+                    sourceComponent: card.kind === "video" ? videoPlayer : audioPlayer
+                    Component {
+                        id: videoPlayer
+                        MessageVideo {
+                            media: results.media
+                            path: card.path
+                            name: card.name
+                            toggleName: "chatResultPlay-" + results.rowIndex + "-" + card.index
+                            trackName: "chatResultSeek-" + results.rowIndex + "-" + card.index
+                        }
+                    }
+                    Component {
+                        id: audioPlayer
+                        MessageAudio {
+                            media: results.media
+                            path: card.path
+                            name: card.name
+                            toggleName: "chatResultPlay-" + results.rowIndex + "-" + card.index
+                            trackName: "chatResultSeek-" + results.rowIndex + "-" + card.index
+                        }
+                    }
+                }
+                Loader {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     active: !!results.previews[card.index]
@@ -671,12 +714,15 @@ Column {
                     }
                     DeskButton {
                         objectName: "chatResultDownload-" + results.rowIndex + "-" + card.index
+                        readonly property bool current: results.isMedia(card.kind)
+                            && results.media.current === card.path
                         flatStyle: true
                         symbol: "download"
                         text: results.labels.chatMediaSave
                         font.pixelSize: Skin.text.caption
-                        enabled: !card.downloading
-                        onClicked: results.chooseDownload(card.index)
+                        enabled: !card.downloading && (!current || results.media.available)
+                        onClicked: current && results.media.ready ? results.media.choose(card.path, card.name)
+                            : results.chooseDownload(card.index)
                     }
                     DeskButton {
                         objectName: "chatResultCopyContent-" + results.rowIndex + "-" + card.index

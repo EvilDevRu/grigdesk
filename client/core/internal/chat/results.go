@@ -16,7 +16,7 @@ const (
 	maxLinkLabel = 200
 )
 
-// У .ts два смысла: исходник TypeScript и видеопоток. Видео распознаётся
+// У .ts и .mts два смысла: исходник TypeScript и видеопоток. Видео распознаётся
 // только по явной подписи просмотра или скачивания, как в разборе медиа.
 var (
 	tsVideoLabel = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])` +
@@ -25,7 +25,8 @@ var (
 )
 
 func tsResultAllowed(value, label string) bool {
-	if !strings.EqualFold(path.Ext(value), ".ts") {
+	ext := path.Ext(value)
+	if !strings.EqualFold(ext, ".ts") && !strings.EqualFold(ext, ".mts") {
 		return true
 	}
 	return tsVideoLabel.MatchString(label) || tsSaveLabel.MatchString(label)

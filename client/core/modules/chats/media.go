@@ -116,16 +116,20 @@ func matchesMedia(kind string, header []byte) bool {
 		return data[4:12] == "ftypqt  "
 	case "video/3gpp":
 		return data[4:11] == "ftyp3gp"
+	case "video/3gpp2":
+		return data[4:11] == "ftyp3g2" && data[11] >= 'a' && data[11] <= 'c'
 	case "video/x-msvideo":
 		return data[:4] == "RIFF" && data[8:12] == "AVI "
 	case "video/mpeg":
 		return data[:4] == "\x00\x00\x01\xba" || data[:4] == "\x00\x00\x01\xb3"
 	case "video/mp2t":
 		return transportStream(header, 188) || transportStream(header, 192)
-	case "video/x-ms-wmv":
+	case "video/x-ms-wmv", "video/x-ms-asf":
 		return strings.HasPrefix(data, asfHeader) && strings.Contains(data, asfVideo)
 	case "video/x-flv":
 		return data[:4] == "FLV\x01" && (header[4] == 1 || header[4] == 5)
+	case "video/x-f4v":
+		return data[4:12] == "ftypf4v "
 	case "video/ogg":
 		return data[:4] == "OggS" && strings.Contains(data, "\x80theora")
 	}

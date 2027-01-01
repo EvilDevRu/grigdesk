@@ -105,6 +105,13 @@ QtObject {
         return (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0")
     }
 
+    // Сравниваем короткие дубли до десятых секунды. Для студии и вложенной
+    // записи сцены используем одинаковое округление и разделитель языка окна.
+    function audioTime(seconds, language) {
+        const ticks = Math.round(Math.max(0, seconds) * 10)
+        return mediaTime(ticks / 10) + Qt.locale(language).decimalPoint + ticks % 10
+    }
+
     // У обращения и переписки один формат ссылки. Кнопка с названием
     // канала открывает только известный адрес сообщения или задачи GitHub.
     function incomingLink(item) {

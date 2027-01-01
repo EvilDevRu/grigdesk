@@ -766,6 +766,16 @@ component Cell: Item {
                 // Движение вверх проверяет границу только при живом намерении;
                 // клампинг к концу и программные координаты чтение не запускают.
                 onContentYChanged: {
+                    // Длинная реплика остаётся в ListView даже после прокрутки
+                    // мимо записи. При развороте видео меняется размер окна,
+                    // но после выхода кадр должен вернуться в исходную карточку.
+                    if (player.inMessage && !player.expanded) {
+                        const bar = player.inlineControl
+                        const top = bar.mapToItem(thread, 0, 0).y
+                        if (top + bar.height <= 0 || top >= height) {
+                            player.inlineControl = null
+                        }
+                    }
                     if (conversation.programmatic) {
                         conversation.lastY = contentY
                         return

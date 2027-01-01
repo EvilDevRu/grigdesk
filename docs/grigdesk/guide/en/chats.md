@@ -406,33 +406,39 @@ size. Duplicate links are combined. If the agent links to an image, the card sho
 a preview even with Markdown turned off. Select the preview to enlarge it. If the
 image already appears in the reply, the card shows only file details and controls.
 
-A Markdown or TXT document can be opened in the chat
-with **Open** and copied in full with **Copy content**. Other files are saved with
-**Download** through the device’s save dialog; **Copy path** copies the path on the
-server. A link in the reply text opens the same card. Cards remain after reopening the
-chat and work even when Markdown is disabled; older replies with Markdown links also get
-them. Only files explicitly linked by the agent are shown, never a folder listing. If a
-file was deleted or its retention expired, the card says “File is no longer available”.
-Nothing is opened by the operating system automatically: saving writes only to the place
-you choose.
+Select **Open** to read a Markdown or TXT document in the chat and **Copy content**
+to copy it in full. To save a file, select **Download** and choose a location on your
+device. **Copy path** copies its server path. Cards remain when you reopen the chat
+and work even with Markdown turned off. Older replies with links also get cards.
+Only files explicitly linked by the agent appear. If a file was deleted or its retention
+expired, the card says “File is no longer available”.
 
-In GrigDesk Qt, select **Watch**, **Listen** or the linked file name in any agent’s reply.
-Once the file loads, a player opens above the message box. You can pause, seek and
-select **Download** to save the recording. To save it without playing it, select
-**Download** in the message and choose a folder. Uploaded attachments have both
-buttons next to the file name.
+**To watch a video or listen to audio**, select ▶ in the file card. This works even
+if the reply only includes a **Download** link or Markdown is turned off.
+The recording loads on demand and video opens inside the card. The player shows
+the elapsed time and duration. Use the same button to pause and resume, or drag
+the slider to seek. If you scroll past the player, it moves above the message box.
+Starting another recording stops the previous one.
+
+Selecting **Watch**, **Listen** or the linked recording name in a reply opens the player
+above the message box. Video attachments have play and download buttons beside the file
+name. Audio attachments show the player below the name. You can select **Download**
+without starting playback. If the recording is already open in the player, GrigDesk
+saves the loaded copy without fetching it again.
 
 Select **Full screen** to expand a video. Press Space to pause or resume and the left or
 right arrow key to skip back or forward 10 seconds. To return to the chat at the same
 playback position, select **Exit full screen** or press Esc. The close button stops
 playback or cancels a download in progress.
 
-The client supports video files up to 1 GiB, including MP4, MOV, MKV, AVI and WebM, and audio
-files up to 256 MiB, including MP3, WAV, FLAC, OGG, Opus, AAC, M4A and AIFF. If the built-in
-player cannot decode a recording, open it in your system player or download it.
+Chat supports video files up to 1 GiB in MP4, M4V, MPG4, MOV, QT, MKV, WebM, AVI, DivX,
+MPG, MPEG, MPE, M1V, M2V, VOB, TS, M2T, M2TS, MTS, 3GP, 3GPP, 3G2, 3GPP2, WMV, ASF,
+FLV, F4V and OGV. Audio files can be up to 256 MiB. Supported audio formats include MP3,
+WAV, FLAC, OGG, Opus, AAC, M4A and AIFF. If the built-in player cannot decode a recording,
+open it in your system player or download it.
 Files in a working folder or run folder require a server with chat media support.
 If you see only a plain text label, check your Markdown setting and ask the agent to
-link to a file saved on the selected machine. For a `.ts` video, ask the agent to label
+link to a file saved on the selected machine. For a `.ts` or `.mts` video, ask the agent to label
 the link **Watch**. Web links open in your browser.
 
 If the agent shared an interactive HTML preview, select **Open preview** beside its file name.
