@@ -3063,6 +3063,8 @@ private slots:
         QCOMPARE(item("turnIndicator")->property("stepCount").toInt(), 0);
         QVERIFY(shown("turn-estimate"));
         QTRY_COMPARE(item("turnCurrent")->property("text").toString(), "Готовит ответ · 19 ток.");
+        const auto statusLeft = itemBounds("turnBrain").left();
+        QCOMPARE(itemBounds("progress--1").top() - itemBounds("turnIndicator").top(), 8);
         QVERIFY(shown("turn-measured"));
         QTRY_COMPARE(item("turnCurrent")->property("text").toString(), "Выполняет команду npm test");
         QTRY_VERIFY(!item("turnClock")->property("text").toString().isEmpty());
@@ -3157,6 +3159,9 @@ private slots:
         QVERIFY2(done.startsWith("Ход работы") && done.contains("3 действия") && done.contains("00:"),
                  qPrintable(done));
         QCOMPARE(itemBounds("progress-1").left(), indicator.left());
+        auto *body = item("message-1")->property("readingAnchor").value<QQuickItem *>();
+        QVERIFY(body);
+        QCOMPARE(statusLeft, body->mapToScene({}).x());
         QCOMPARE(item("composer")->height(), composerHeight);
         snapshot("turn-done", "conversation");
         click("progress-1");

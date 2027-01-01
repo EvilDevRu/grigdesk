@@ -44,7 +44,7 @@ Column {
     // Счётчики хронологии нужны проверкам окна и описанию строки для доступности.
     readonly property int stepCount: live.progress.count
     readonly property int actionCount: live.actionCount
-    spacing: Skin.space.sm
+    topPadding: Skin.space.md
 
     signal interacted()
     signal reveal(Item target)

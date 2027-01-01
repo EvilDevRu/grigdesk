@@ -163,7 +163,10 @@ Column {
         objectName: "progress-" + activity.message.index
         implicitHeight: Skin.touch ? Skin.sizes.button : Skin.sizes.avatarSmall
         implicitWidth: summaryRow.implicitWidth + leftPadding + rightPadding
-        width: Math.min(implicitWidth, activity.width)
+        // У живой строки по краю текста ответа стоит сам значок.
+        // Поле кнопки для наведения остаётся слева от него.
+        x: activity.live ? -leftPadding : 0
+        width: Math.min(implicitWidth, activity.width - x)
         leftPadding: Skin.space.xs
         verticalPadding: 0
         flatStyle: true
