@@ -144,6 +144,75 @@ test('GLM продолжает сохранённого фонового реб�
     JSON.stringify(resumed.steps));
 });
 
+test('GLM продолжает фонового субагента после 1302 в том же ходе родителя', { timeout: 120_000 },
+  async (t) => {
+    const { glmToolCall, glmTextReply } = await import('../helpers/glmProductionFixture.mts');
+    const limited = Promise.withResolvers();
+    let rootRequests = 0;
+    let childRequests = 0;
+    const f = await fixture(t, 'background', {
+      /**
+       * Отправляем второе поручение после наблюдаемого отказа первого.
+       * Так Harness возобновляет сессию в том же запуске без ожидания по таймеру.
+       */
+      async respond(payload) {
+        const users = JSON.stringify(payload.messages.filter((message) => message.role === 'user'));
+
+        if (users.includes('CHILD_FIRST') || users.includes('CHILD_MORE')) {
+          childRequests += 1;
+
+          if (users.includes('CHILD_MORE')) {
+            return glmTextReply('Продолжение ребёнка');
+          }
+
+          return {
+            kind: 'http-error',
+            status: 429,
+            code: '1302',
+            message: 'Временное ограничение',
+          };
+        }
+
+        rootRequests += 1;
+
+        if (rootRequests === 1) {
+          return glmToolCall('subagent', {
+            name: 'probe',
+            description: 'Проверка продолжения',
+            prompt: 'CHILD_FIRST',
+            run_in_background: true,
+          }, 'start-child');
+        }
+        if (rootRequests === 2) {
+          await limited.promise;
+
+          return glmToolCall('send_message', {
+            agent: 'probe',
+            message: 'CHILD_MORE',
+          }, 'resume-child');
+        }
+
+        return glmTextReply('Итог родителя');
+      },
+    });
+    const result = await f.run({
+      onStep(step) {
+        if (step.parent === 'start-child' && step.k === 'note' && step.text.includes('1302')) {
+          limited.resolve();
+        }
+      },
+    });
+
+    assert.equal(result.reply, 'Итог родителя');
+    assert.equal(childRequests, 2);
+    assert.equal(rootRequests, 3);
+    assert.equal(result.steps.filter((step) => step.parent === 'start-child' && step.k === 'note').length, 1);
+
+    const replies = result.steps.filter((step) => step.text === 'Продолжение ребёнка');
+
+    assert.deepEqual(replies.map((step) => step.parent), ['resume-child']);
+  });
+
 test('GLM перечисляет модели и детей, останавливает своего ребёнка и отклоняет неизвестное вложенное имя', {
   timeout: 120_000,
 }, async (t) => {

@@ -259,7 +259,7 @@
 - [Кредитные окна GLM: поддержка CREDIT_LIMIT, живые поля и отсутствие данных Extra Usage](glm-credit-windows.md)
 - [Тариф Coding Plan GLM: местные окна, оба поколения расходов и сторож документации Z.ai](glm-tariff.md)
 - [Кеш GLM: категории токенов, стоимость хода и границы сверки](glm-cache-cost.md)
-- [Native gate и делегирование GLM](glm-native-gate.md) — proof до эффекта, связь после приёма поручения, вопросы, итоги Bash и сверка журнала.
+- [Native gate и делегирование GLM](glm-native-gate.md) — проверка до действия, продолжение фоновой сессии в том же ходе, вопросы, итоги Bash и сверка журнала.
 - [Политика инструментов GLM: native gate чата и прежний hook Factory/ACP](glm-tool-policy.md)
 - [Доступ в чате GLM, «Спрашивать» и «Авто», папки, поиск, проектные MCP и расписание](glm-chat-access.md)
 - [Навыки GLM: каталог пользователя и разрешённый загрузчик skill типом read](glm-skill-policy.md)

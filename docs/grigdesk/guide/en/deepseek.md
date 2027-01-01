@@ -152,6 +152,12 @@ GrigDesk shows the reason and ends the turn. Select an available model in the sa
 An expired subscription, an account restriction, or a key type restriction also gets a specific message.
 GrigDesk can resume the same turn after a delay if the request rate is temporarily limited.
 
+If a background subagent receives code `1302`, GLM can give it a follow-up task in the same turn.
+The feed shows the new steps under the follow-up call and keeps the warning under the first call.
+Earlier GrigDesk versions could stop the entire turn and report a lost connection after sending
+the request. After updating the server, check which actions completed and ask GLM to continue
+from the first unfinished step in the same chat.
+
 If GLM reports that its mandatory policy check failed while writing a long document,
 an older GrigDesk version may have mishandled non-ASCII text. After installing a version
 with the fix, send a new message in the same conversation: "Continue where you stopped;

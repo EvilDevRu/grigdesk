@@ -16,6 +16,14 @@ interface ObservedJob {
   directBash: boolean;
 }
 
+interface ChildLink {
+  parentSessionId: string;
+  childAgentId: string;
+  mode: 'continuable' | 'one-shot';
+  pendingParents: string[];
+  streamError?: Error;
+}
+
 interface SessionState {
   id: string;
   address: Record<string, unknown>;
@@ -53,7 +61,7 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
 }) {
   const guard = createGlmNativeGuard({ ...options, rootSessionId: options.sessionId });
   const states = new Map<string, SessionState>();
-  const links = new Map<string, Record<string, unknown>>();
+  const links = new Map<string, ChildLink>();
   const catalog = new Map<string, string>();
   let closed = false;
   let tokens = 0;
@@ -80,6 +88,50 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
     failure = error instanceof Error ? error : new Error(String(error));
     options.onFailure(failure);
   }
+
+  /**
+   * Для нового поручения той же сессии сохраняем подписку, cursor и уже учтённые шаги.
+   * Сменить родителя, режим или агента под видом продолжения нельзя.
+   */
+  function delegate(parent: SessionState, data: Record<string, unknown>): void {
+    const { childSessionId, childAgentId, parentCallId, parentTurn, mode } = data;
+
+    if (data.version !== 1 || data.parentSessionId !== parent.id
+      || typeof childSessionId !== 'string' || !childSessionId || childSessionId === root.id
+      || typeof childAgentId !== 'string' || !childAgentId
+      || typeof parentCallId !== 'string' || !Number.isSafeInteger(parentTurn)
+      || (mode !== 'one-shot' && mode !== 'continuable')) {
+      throw glmAccessError('glm_policy_gate_failed', 'Повреждён дескриптор делегирования GLM');
+    }
+
+    const link = links.get(childSessionId);
+
+    if (link && (mode !== 'continuable' || link.mode !== mode || link.childAgentId !== childAgentId
+      || link.parentSessionId !== parent.id || catalog.get(childSessionId) !== parent.id
+      || !states.has(childSessionId))) {
+      throw glmAccessError('glm_policy_gate_failed', 'Владелец дескриптора GLM не совпал.');
+    }
+    if (!guard.claimDelegation(parent.id, Number(parentTurn), parentCallId, Boolean(link))) {
+      throw glmAccessError('glm_policy_gate_failed', 'Дескриптор GLM не связан с текущим вызовом.');
+    }
+    if (link?.streamError) {
+      throw link.streamError;
+    }
+
+    const parentCall = parent === root ? parentCallId : childStepId(parent.id, parentTurn, parentCallId);
+
+    if (link) {
+      link.pendingParents.push(parentCall);
+    } else {
+      links.set(childSessionId, {
+        parentSessionId: parent.id,
+        childAgentId,
+        mode,
+        pendingParents: [parentCall],
+      });
+    }
+  }
+
   /**
    * Открывает follow лишь после совпадения native ссылки с каталогом родителя.
    * Дети прошлого launch остаются историей и не получают новую подписку исполнения.
@@ -90,23 +142,14 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
         continue;
       }
 
-      const parent = states.get(String(link.parentSessionId));
-
-      if (!parent || childId === root.id || !['one-shot', 'continuable'].includes(String(link.mode))) {
-        throw new Error('Повреждена родительская связь GLM');
-      }
-
-      const parentCall = parent.id === root.id ? String(link.parentCallId)
-        : childStepId(parent.id, link.parentTurn, link.parentCallId);
       const state: SessionState = {
         id: childId,
         address: {
           kind: 'subagent',
-          parentSessionId: parent.id,
+          parentSessionId: link.parentSessionId,
           childSessionId: childId,
           mode: link.mode,
         },
-        parent: parentCall,
         cursor: -1,
         terminal: false,
         jobs: new Map(),
@@ -116,7 +159,7 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
       states.set(childId, state);
       state.presentation = createGlmChildPresentation({
         id: (turn, id) => childStepId(childId, turn, id),
-        emit: (step) => options.onStep({ ...step, parent: parentCall }),
+        emit: (step) => options.onStep({ ...step, parent: state.parent }),
         usage: (value) => {
           tokens += value;
           options.onProgress(tokens);
@@ -130,7 +173,9 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
         args: { request: { address: state.address, assistantStream: true } },
         onItem: (item) => enqueue(state, item),
         onClose: (error) => {
-          if (!state.terminal) {
+          link.streamError = error;
+
+          if (!state.terminal || link.pendingParents.length) {
             fail(error);
           }
         },
@@ -140,11 +185,35 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
       void stream.ready.catch(fail);
     }
   }
+
+  /**
+   * После повторного ready дочерний turn/start может обогнать связь в потоке родителя.
+   * Ждём только в очереди ребёнка, не мешая проверке send_message у родителя.
+   */
+  async function bindParent(state: SessionState, link: ChildLink): Promise<void> {
+    const deadline = Date.now() + 10_000;
+
+    while (!link.pendingParents.length && !failure && !closed && !options.signal.aborted
+      && Date.now() < deadline) {
+      await pause(20, undefined, { signal: options.signal }).catch(() => { });
+    }
+
+    if (options.signal.aborted) {
+      throw Object.assign(new Error('GLM остановлен'), { stopped: true });
+    }
+
+    state.parent = link.pendingParents.shift();
+
+    if (!state.parent) {
+      throw glmAccessError('glm_tree_incomplete', 'Не подтверждено завершение дерева GLM.');
+    }
+  }
+
   /**
    * Дочерняя лента получает только события после native ready текущего launch.
    * Каждая session ведёт cursor; унаследованный seed не публикуется вторично.
    */
-  function event(state: SessionState, raw: Record<string, unknown>): void | false {
+  async function event(state: SessionState, raw: Record<string, unknown>): Promise<void | false> {
     const seq = Number(raw.seq);
 
     if (!Number.isSafeInteger(seq) || seq <= state.cursor) {
@@ -168,16 +237,7 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
 
     if (raw.type === 'grigdesk/glm-delegation' && data.launchId === options.launchId
       && guard.isReady(state.id)) {
-      if (data.parentSessionId !== state.id || typeof data.childSessionId !== 'string'
-        || typeof data.parentCallId !== 'string' || !Number.isSafeInteger(data.parentTurn)
-        || data.version !== 1 || !['one-shot', 'continuable'].includes(String(data.mode))
-        || links.has(data.childSessionId)
-        || states.has(data.childSessionId)
-        || !guard.isDelegation(state.id, Number(data.parentTurn), data.parentCallId)) {
-        throw new Error('Повреждён дескриптор делегирования GLM');
-      }
-
-      links.set(data.childSessionId, data);
+      delegate(state, data);
     }
     if (raw.type === 'subagent/catalog' && guard.isReady(state.id)) {
       catalog.set(String(data.childId), state.id);
@@ -214,15 +274,29 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
       }
     }
 
-    if (!guard.isReady(state.id) || state.id === root.id) {
+    const link = links.get(state.id);
+
+    if (!guard.isReady(state.id) || !link) {
       return;
     }
 
     const emit = (step: ChatStep) => options.onStep({ ...step, parent: state.parent });
     const stepId = (id: unknown) => childStepId(state.id, data.turn, id);
 
+    if (raw.type === 'grigdesk/glm-ready' && data.launchId === options.launchId
+      && data.sessionId === state.id) {
+      if (link.childAgentId !== data.agentId) {
+        throw glmAccessError('glm_policy_gate_failed', 'Владелец дескриптора GLM не совпал.');
+      }
+
+      state.parent = undefined;
+    }
     if (raw.type === 'turn/start') {
       state.terminal = false;
+
+      if (!state.parent) {
+        await bindParent(state, link);
+      }
     }
     if (raw.type === 'tool/call') {
       emit(deepSeekToolStep(String(data.name), JSON.parse(String(data.arguments)), stepId(data.callId)));
@@ -287,7 +361,7 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
         more = page.hasMore === true;
       }
       for (const record of records) {
-        event(state, recordOrEmpty(record.event));
+        await event(state, recordOrEmpty(record.event));
       }
 
       if (!Number.isSafeInteger(cursor) || cursor !== state.cursor) {
@@ -357,7 +431,13 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
 
     while (!failure && !options.signal.aborted) {
       await Promise.all([...states.values()].map((state) => state.queue));
-      const undiscovered = [...links.keys()].some((id) => !states.has(id));
+
+      if (failure || options.signal.aborted) {
+        break;
+      }
+
+      // Прежний turn/end не завершает новое поручение, даже если его turn/start ещё в пути.
+      const undiscovered = [...links.values()].some((link) => link.pendingParents.length > 0);
 
       if ([...states.values()].every((state) => !state.jobs.size && (state === root || state.terminal))
         && !undiscovered) {

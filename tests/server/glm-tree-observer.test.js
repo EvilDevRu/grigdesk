@@ -54,49 +54,74 @@ function fixture() {
       return { ready: Promise.resolve(), close() { } };
     },
   });
+  let nextSeq = 2;
+
   /**
-   * Подписка на ребёнка возникает только после proof, каталога и точной связи.
-   * Порядок совпадает с native событиями первого делегирования.
+   * В том же ходе родителя каждое поручение получает отдельный вызов и proof.
+   * В каталог ребёнок попадает один раз, даже при повторной активации.
    */
-  const begin = async () => {
-    await observer.observe(ready(0, 'root'));
-    await observer.observe(record(1, 'turn/start', { turn: 1 }));
-    await observer.observe(record(2, 'tool/call', {
+  const delegate = async ({ callId, name, mode, decision = 'allow', link = {} }) => {
+    const call = {
       turn: 1,
-      callId: 'delegate',
-      name: 'subagent',
-      arguments: '{}',
-    }));
-    await observer.observe(record(3, 'grigdesk/glm-policy', {
+      callId,
+      name,
+    };
+
+    await observer.observe(record(nextSeq++, 'tool/call', { ...call, arguments: '{}' }));
+    await observer.observe(record(nextSeq++, 'grigdesk/glm-policy', {
       ...identity,
+      ...call,
       format: 1,
       consumer: 'chat',
       sessionId: 'root',
       agentId: 'root',
-      turn: 1,
-      callId: 'delegate',
-      name: 'subagent',
       sha256: glmGateHash({}),
-      decision: 'allow',
+      decision,
       kind: 'other',
       reason: '',
     }));
-    await observer.observe(record(4, 'subagent/catalog', { childId: 'child', mode: 'one-shot' }));
-    await observer.observe(record(5, 'grigdesk/glm-delegation', {
+
+    const descriptor = {
       ...identity,
       version: 1,
       parentSessionId: 'root',
       parentTurn: 1,
-      parentCallId: 'delegate',
+      parentCallId: callId,
       childSessionId: 'child',
       childAgentId: 'child',
-      mode: 'one-shot',
-    }));
+      mode,
+      ...link,
+    };
+
+    if (callId === 'delegate') {
+      await observer.observe(record(nextSeq++, 'subagent/catalog', { childId: 'child', mode }));
+    }
+
+    await observer.observe(record(nextSeq++, 'grigdesk/glm-delegation', descriptor));
+
+    return descriptor;
   };
+  const begin = async (mode = 'one-shot') => {
+    await observer.observe(ready(0, 'root'));
+    await observer.observe(record(1, 'turn/start', { turn: 1 }));
+    await delegate({
+      callId: 'delegate',
+      name: 'subagent',
+      mode,
+    });
+  };
+  const resume = ({ name = 'send_message', link, decision } = {}) => delegate({
+    callId: 'resume',
+    name,
+    mode: 'continuable',
+    decision,
+    link,
+  });
 
   return {
     observer,
     begin,
+    resume,
     steps,
     usage,
     failures,
@@ -159,4 +184,138 @@ test('tree: пропуск seq и связь с неизвестным call за
   await assert.rejects(f.observer.drain(), /пропущено событие/u);
   assert.equal(f.failures.length, 1);
   f.observer.close();
+});
+
+for (const first of ['родитель', 'субагент']) {
+  test(`tree: продолжение в том же ходе, первым отвечает ${first}`, { timeout: 3000 }, async (t) => {
+    const f = fixture();
+
+    t.after(() => f.observer.close());
+    await f.begin('continuable');
+
+    const follow = f.streams[0];
+
+    await follow.onItem(ready(0, 'child'));
+    await follow.onItem(record(1, 'turn/start', { turn: 1 }));
+    await follow.onItem(record(2, 'turn/end', { turn: 1, reason: { kind: 'error' } }));
+
+    if (first === 'родитель') {
+      await f.resume();
+      assert.deepEqual(f.failures, []);
+    }
+
+    let drained = false;
+    const drain = first === 'родитель' ? f.observer.drain().then(() => {
+      drained = true;
+    }) : undefined;
+
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(drained, false);
+
+    follow.onItem(record(3, 'session/end-seed'));
+    follow.onItem(ready(4, 'child'));
+    follow.onItem(record(5, 'turn/start', { turn: 2 }));
+    follow.onItem(record(6, 'assistant/message', {
+      turn: 2,
+      step: 1,
+      message: { content: [{ type: 'text', text: 'Продолжение' }] },
+      usage: { outputTokens: 7 },
+    }));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    if (first === 'субагент') {
+      assert.equal(f.steps.length, 1);
+      await f.resume();
+    }
+
+    await follow.onItem(record(7, 'turn/end', { turn: 2, reason: { kind: 'completed' } }));
+    await (drain ?? f.observer.drain());
+
+    assert.deepEqual(f.failures, []);
+    assert.equal(f.streams.length, 1);
+    assert.deepEqual(f.steps.map((step) => step.parent), ['delegate', 'resume']);
+    assert.equal(f.steps[1].text, 'Продолжение');
+    assert.deepEqual(f.usage, [7]);
+  });
+}
+
+for (const [label, change] of [
+  ['одноразовая сессия', { mode: 'one-shot' }],
+  ['смена владельца', { link: { parentSessionId: 'other' } }],
+  ['смена агента', { link: { childAgentId: 'other' } }],
+  ['смена режима', { link: { mode: 'one-shot' } }],
+  ['чужой вызов', { link: { parentCallId: 'unknown' } }],
+  ['новый запуск вместо продолжения', { name: 'subagent' }],
+  ['отказ проверки', { decision: 'deny' }],
+]) {
+  test(`tree: отклонено повторное делегирование — ${label}`, async () => {
+    const f = fixture();
+
+    await f.begin(change.mode ?? 'continuable');
+    await f.resume(change);
+    assert.equal(f.failures.length, 1);
+    assert.equal(f.failures[0].code, 'glm_policy_gate_failed');
+    assert.equal(f.streams.length, 1);
+    f.observer.close();
+  });
+}
+
+test('tree: один send_message не подтверждает два продолжения', async () => {
+  const f = fixture();
+
+  await f.begin('continuable');
+
+  const link = await f.resume();
+
+  assert.deepEqual(f.failures, []);
+  await f.observer.observe(record(9, 'grigdesk/glm-delegation', link));
+  assert.equal(f.failures.length, 1);
+  f.observer.close();
+});
+
+for (const first of ['закрытие потока', 'новое поручение']) {
+  test(`tree: обрыв между поручениями не теряется, первым приходит ${first}`, async (t) => {
+    const f = fixture();
+
+    t.after(() => f.observer.close());
+    await f.begin('continuable');
+
+    const follow = f.streams[0];
+    const error = new Error('Поток закрыт');
+
+    await follow.onItem(ready(0, 'child'));
+    await follow.onItem(record(1, 'turn/start', { turn: 1 }));
+    await follow.onItem(record(2, 'turn/end', { turn: 1 }));
+
+    if (first === 'закрытие потока') {
+      follow.onClose(error);
+      assert.deepEqual(f.failures, []);
+      await f.resume();
+    } else {
+      await f.resume();
+      follow.onClose(error);
+    }
+
+    assert.deepEqual(f.failures, [error]);
+    await assert.rejects(f.observer.drain(), (failure) => failure === error);
+    assert.equal(f.streams.length, 1);
+  });
+}
+
+test('tree: остановка прерывает ожидание родительского вызова', { timeout: 1000 }, async (t) => {
+  const f = fixture();
+
+  t.after(() => f.observer.close());
+  await f.begin('continuable');
+
+  const follow = f.streams[0];
+
+  await follow.onItem(ready(0, 'child'));
+  await follow.onItem(record(1, 'turn/start', { turn: 1 }));
+  await follow.onItem(record(2, 'turn/end', { turn: 1 }));
+  await follow.onItem(ready(3, 'child'));
+  follow.onItem(record(4, 'turn/start', { turn: 2 }));
+  await new Promise((resolve) => setImmediate(resolve));
+  f.controller.abort();
+  await assert.rejects(f.observer.drain(), { stopped: true });
 });

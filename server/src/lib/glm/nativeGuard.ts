@@ -15,6 +15,7 @@ interface Call {
   input: Record<string, unknown>;
   hash: string;
   done: boolean;
+  linked?: boolean;
 }
 
 interface JournalToolResult {
@@ -294,15 +295,34 @@ export function createGlmNativeGuard(options: NativeGateIdentity & {
     };
   }
 
+  /**
+   * Продолжить уже известную сессию может только новый подтверждённый send_message.
+   * Один такой вызов доставляет одно поручение, тогда как workflow может создать несколько детей.
+   */
+  function claimDelegation(sessionId: string, turn: number, callId: string, resume: boolean): boolean {
+    const callKey = key(sessionId, turn, callId);
+    const proof = proofs.get(callKey);
+    const call = calls.get(callKey);
+
+    if (!call || proof?.decision !== 'allow') {
+      return false;
+    }
+    if (proof.name !== 'send_message') {
+      return !resume && ['subagent', 'subagent_fork', 'workflow', 'ralph'].includes(proof.name);
+    }
+    if (call.linked || call.done || turns.get(sessionId) !== turn) {
+      return false;
+    }
+
+    call.linked = true;
+
+    return true;
+  }
+
   return {
     inspect,
     approve,
-    isDelegation(sessionId: string, turn: number, callId: string) {
-      const proof = proofs.get(key(sessionId, turn, callId));
-
-      return proof?.decision === 'allow'
-        && ['subagent', 'subagent_fork', 'send_message', 'workflow', 'ralph'].includes(proof.name);
-    },
+    claimDelegation,
     isReady: (sessionId: string) => sessions.has(sessionId),
   };
 }
