@@ -371,9 +371,10 @@ in a project chat. The button counts distinct paths. The [editor](qt-editor.md) 
 files by working tree and shows the first available file’s changes. If there are
 no changes, it opens the file itself.
 
-In **GrigDesk Qt**, right-click or press and hold the text of a message. With the
-keyboard, press the Menu key or Shift+F10. Use the arrow keys to choose an action
-and press Enter. Press Esc to close the menu.
+In **GrigDesk Qt**, right-click or press and hold text in a message or draft.
+The context menu opens without dimming the window. To open it from the keyboard,
+press the Menu key or Shift+F10. Use the arrow keys to choose an action and press
+Enter. Press Esc or click outside the menu to close it.
 
 - Select a passage and choose **Copy selection** or **Quote selection**. A quote
   goes into your draft and keeps your existing text and attachments.

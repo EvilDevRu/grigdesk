@@ -32,6 +32,7 @@ Popup {
     margins: Skin.space.md
     padding: Skin.space.xs
     modal: true
+    dim: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -85,9 +86,6 @@ Popup {
         scroll.contentY = Math.max(0, Math.min(action.y, Math.max(scroll.contentY, bottom)))
     }
 
-    Overlay.modal: Rectangle {
-        color: Qt.alpha(Skin.colors.menuShade, 0.16)
-    }
     background: Item {
         // Мягкая тень без шейдера нужна и при программной отрисовке Qt.
         Repeater {

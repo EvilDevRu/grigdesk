@@ -51,6 +51,8 @@ TestCase {
             Skin.zoom = 1.5
             menu.openAt(source, Qt.point(source.width - 1, source.height - 1), true)
             tryCompare(menu, "opened", true)
+            compare(menu.modal, true)
+            compare(menu.dim, false)
             tryCompare(first, "activeFocus", true)
             verify(first.height >= Skin.sizes.menuItem)
             verify(menu.x >= 0 && menu.y >= 0)
