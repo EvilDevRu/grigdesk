@@ -185,7 +185,9 @@ Open **Pipeline** in the sections menu to see existing attempts.
    Select **List** to see full paths again. The app remembers your choice on this device.
 
    Select a file to compare lines. On a phone, use the back arrow above the comparison to return
-   to the files. **Log** shows recent events and current activity. When timing data
+   to the files. On the **Result** tab, **In progress** shows up to three recent
+   actions. Hover over a shortened line to read it, or select **Log** next to the
+   heading to see recent events and full action descriptions. When timing data
    is available, **Stage time** includes the current run. Waiting time is shown separately.
    In **Result**, select and copy report text or open a link in your browser.
    An underline marks the selected tab.
@@ -193,7 +195,13 @@ Open **Pipeline** in the sections menu to see existing attempts.
    screen, look for the sliders icon. If a check or a gate is selected, pick an agent stage
    from the list. You can also configure a stage that has never run.
 
-The queue refreshes automatically. A task created without starting it offers **Start**
+The queue refreshes automatically and keeps your place. Changing a filter or the sort
+order takes you back to the top. You can keep reading the open log or file comparison
+as the same attempt moves to another stage. The log keeps the event you are reading
+in place while it is among the 12 most recent events. The file list keeps your place even if
+you have scrolled past the selected file.
+
+A task created without starting it offers **Start**
 once preparation is complete. Stopping and resuming require confirmation. Archived attempts
 are read-only. See [Human decisions and stops](gates.md) for acceptance and failure analysis.
 

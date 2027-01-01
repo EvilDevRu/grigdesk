@@ -49,7 +49,8 @@ RowLayout {
             required property var modelData
             required property int index
             readonly property bool selected: tabs.view.role === modelData.id
-            readonly property int titleWidth: Math.ceil(label.implicitWidth) + 2 * tabs.inset
+            readonly property int titleWidth: Math.ceil(label.implicitWidth)
+                + 2 * (tabs.small ? leftPadding : tabs.inset)
 
             objectName: "board-role-" + modelData.id
             Layout.fillWidth: tabs.small
@@ -57,7 +58,7 @@ RowLayout {
             Layout.preferredWidth: tabs.showCounts ? implicitWidth : titleWidth
             Layout.minimumWidth: 0
             implicitHeight: Skin.sizes.button
-            implicitWidth: titleWidth + line.spacing + Math.ceil(badge.implicitWidth)
+            implicitWidth: titleWidth + line.spacing + badge.reservedWidth
             leftPadding: tabs.small ? Skin.space.tiny : Skin.space.xs
             rightPadding: leftPadding
             Accessible.name: modelData.label
@@ -92,6 +93,8 @@ RowLayout {
                 TaskCount {
                     id: badge
                     visible: tabs.showCounts
+                    digits: 4
+                    compact: tabs.small
                     count: tabs.view.counts[role.modelData.id]
                     selected: role.selected
                 }
@@ -105,7 +108,13 @@ RowLayout {
         // Выбранная дополнительная роль заменяет «Ещё». Оставляем кнопке
         // одно место, чтобы её название не расталкивало основные вкладки.
         Layout.fillWidth: true
-        Layout.preferredWidth: tabs.small ? 2 * Skin.sizes.button + Skin.space.md : Skin.sizes.narrowField
+        Layout.preferredWidth: tabs.small ? Math.max(Skin.sizes.button, Math.ceil(moreSize.advanceWidth)
+            + leftPadding + rightPadding + Skin.sizes.iconArrow + Skin.space.sm) : Skin.sizes.narrowField
+        TextMetrics {
+            id: moreSize
+            text: tabs.labels.boardMore
+            font: other.labelFont
+        }
         Layout.maximumWidth: Skin.sizes.narrowField
         Layout.minimumWidth: 0
         alignLeft: !tabs.small

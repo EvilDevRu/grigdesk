@@ -56,27 +56,27 @@ ColumnLayout {
         Layout.leftMargin: table.inset
         Layout.rightMargin: table.inset
     }
-    ListView {
+    SnapshotList {
         id: tasks
         objectName: "section-list"
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.leftMargin: table.inset
         Layout.rightMargin: table.inset
-        model: table.board.view.rows
-        clip: true
-        currentIndex: -1
+        rows: table.board.view.rows
+        keyFor: task => task.uid
+        partial: table.board.feed.busy
+        filterKey: table.board.view.filterKey
         cacheBuffer: 0
-        boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
         delegate: TaskRow {
-            required property var modelData
+            required property var rowData
             required property int index
             objectName: "section-row-" + index
             width: tasks.width
             board: table.board
             compact: table.compact
-            task: modelData
+            task: rowData
         }
     }
 }

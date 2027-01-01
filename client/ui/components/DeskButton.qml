@@ -9,6 +9,9 @@ Button {
     property real cornerRadius: Skin.radius.button
     property bool selected: false
     property bool primary: false
+    // При фоновой перепроверке видимой команды сохраняем её яркость.
+    // Обработку мыши и клавиатуры по-прежнему определяет enabled.
+    property bool refreshing: false
     property bool flatStyle: false
     property color hoverColor: Skin.colors.hover
     property bool dropdown: false
@@ -20,6 +23,7 @@ Button {
     property url thumbnail: ""
     property int iconSize: Skin.sizes.iconButton
     property int labelWeight: tabStyle ? Skin.text.tab : Skin.text.regular
+    readonly property alias labelFont: caption.font
     property string description: text
     property color ink: primary ? Skin.colors.accentInk : selected ? Skin.colors.accent
         : hovered ? Skin.colors.ink : flatStyle ? Skin.colors.muted : Skin.colors.soft
@@ -28,7 +32,7 @@ Button {
     implicitWidth: text ? contentItem.implicitWidth + leftPadding + rightPadding : implicitHeight
     leftPadding: text ? (flatStyle ? Skin.space.compact : Skin.space.lg) : 0
     rightPadding: leftPadding
-    opacity: enabled ? 1 : primary ? Skin.sizes.disabledPrimary : Skin.sizes.disabled
+    opacity: enabled || refreshing ? 1 : primary ? Skin.sizes.disabledPrimary : Skin.sizes.disabled
     Accessible.name: description
     ToolTip.visible: hovered && description !== text && !!description
     ToolTip.text: Format.tooltip(description)
@@ -36,6 +40,7 @@ Button {
 
     background: ActionSurface {
         control: button
+        refreshing: button.refreshing
         primary: button.primary
         selected: button.selected && !button.tabStyle
         hoverColor: button.hoverColor
@@ -83,6 +88,7 @@ Button {
                 ink: button.ink
             }
             Caption {
+                id: caption
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 visible: !!button.text

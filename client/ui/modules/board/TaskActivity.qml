@@ -14,11 +14,12 @@ RowLayout {
     required property var board
     required property var run
     required property bool showTimer
+    property bool narrow: false
     readonly property string description: [
         showTimer ? board.labels.boardTimer + " " + elapsed.text : "",
         run ? board.labels.pipeline + " · " + run.detail : ""
     ].filter(Boolean).join(" · ")
-    spacing: Skin.space.lg
+    spacing: narrow ? Skin.space.sm : Skin.space.lg
 
     HoverHandler { id: hover }
     ToolTip.visible: hover.hovered && hover.point.position.x <= implicitWidth

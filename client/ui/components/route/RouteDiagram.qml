@@ -103,11 +103,14 @@ Flickable {
         width: diagram.contentWidth
         height: diagram.drawing.height
         Repeater {
-            model: diagram.nodes
+            model: SnapshotModel {
+                rows: diagram.nodes
+                keyFor: node => node.id
+            }
             StageButton {
-                required property var modelData
+                required property var rowData
                 graph: diagram
-                stage: modelData
+                stage: rowData
                 onClicked: diagram.picked(stage.id)
             }
         }

@@ -36,13 +36,14 @@ Rectangle {
         + Math.min(Skin.sizes.timerReference, Math.ceil(key.implicitWidth))
         + (paused ? edges + actionWidth : Skin.space.sm + timeWidth)
     readonly property int countWidth: iconSpan + Math.ceil(counter.implicitWidth)
+    readonly property int badgeWidth: Math.max(countWidth, iconSpan + Math.ceil(reserve.advanceWidth))
     readonly property bool full: controls && room >= taskWidth
     readonly property bool timeOnly: controls && !paused && !full && room >= timeWidth
     readonly property bool showCount: present && !task && room >= countWidth + 2 * Skin.space.xs
 
     visible: width > 0
     width: !present || room < Skin.sizes.button ? 0
-        : showCount ? Math.max(Skin.sizes.button, Math.min(room, countWidth + edges))
+        : showCount ? Math.max(Skin.sizes.button, Math.min(room, badgeWidth + edges))
         : full ? taskWidth : timeOnly ? timeWidth
         : controls ? actionWidth + Skin.sizes.button : Skin.sizes.button
     implicitHeight: Skin.sizes.button
@@ -60,6 +61,13 @@ Rectangle {
         return pattern.replace("{count}", n)
     }
 
+    // У нескольких таймеров резервируем место до трёх разрядов. В тесном
+    // окне показываем число, пока хватает места на само значение.
+    TextMetrics {
+        id: reserve
+        font: counter.font
+        text: "888"
+    }
     Timer {
         interval: 1000
         repeat: true
@@ -78,7 +86,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumWidth: Skin.sizes.button
             flatStyle: true
-            leftPadding: strip.showCount ? (strip.width - strip.countWidth) / 2 : Skin.space.md
+            leftPadding: strip.showCount ? Math.min(Skin.space.md, (strip.width - strip.countWidth) / 2)
+                : Skin.space.md
             rightPadding: leftPadding
             implicitWidth: Math.max(implicitHeight, contentItem.implicitWidth + leftPadding + rightPadding)
             description: strip.timers.pending ? strip.progress + " · " + strip.hint : strip.hint
@@ -112,6 +121,9 @@ Rectangle {
                     id: counter
                     objectName: "timer-count"
                     visible: strip.showCount
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    font.features: ({ "tnum": 1 })
                     text: strip.partial ? strip.labels.boardCheckTimers : String(strip.count)
                     color: strip.ink
                 }
@@ -126,6 +138,7 @@ Rectangle {
             objectName: "timer-toggle"
             visible: strip.controls
             enabled: strip.timers.writable
+            refreshing: strip.timers.refreshing
             flatStyle: true
             ink: strip.paused ? Skin.colors.ok : Skin.colors.pending
             symbol: strip.timers.pending ? "more" : strip.paused ? "play" : "pause"

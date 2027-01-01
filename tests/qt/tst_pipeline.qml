@@ -18,9 +18,25 @@ Item {
             pipeAll: "Все",
             pipeStatuses: "Все статусы",
             pipeSearch: "Поиск",
+            pipeResult: "Результат",
+            pipeChanges: "Изменения",
+            pipeJournal: "Журнал",
+            pipeRoute: "Маршрут",
+            pipeWork: "Работа этапов",
+            pipeWaitTime: "Время ожидания",
+            pipeLive: "Действия",
+            pipeLogTail: "События",
+            pipeNoEvents: "Нет событий",
+            pipeRunnerTab: "Настроить исполнителей",
+            pipeRunners: "Исполнители",
+            loading: "Загрузка",
+            noMatch: "Не найдено",
+            pipeEmpty: "Очередь пуста",
+            pipeSeconds: "{n} с",
             pipeOlder: "Сначала старые",
             pipeNewer: "Сначала недавние",
             pipeHideQueue: "Свернуть очередь",
+            boardReset: "Сбросить фильтры",
             pipeModelPlanned: "Запланированная модель",
             pipeModelUsed: "Модель запуска",
             pipeMoreStages: "Ещё {count}",
@@ -63,6 +79,14 @@ Item {
     }
 
     Component {
+        id: queueView
+        Pipeline.PipelineQueue {
+            width: 360
+            height: 480
+        }
+    }
+
+    Component {
         id: runDiagram
         Pipeline.RunDiagram {
             // Снимок экрана в Qt Test ограничен его размером в физических
@@ -78,7 +102,37 @@ Item {
         ResultPane {}
     }
 
-    component ResultPane: QtObject {
+    Component {
+        id: runTabs
+        Pipeline.RunTabs {
+            width: 580
+            height: 48
+        }
+    }
+
+    Component {
+        id: runJournal
+        Pipeline.RunJournal {
+            width: 330
+            height: 185
+        }
+    }
+
+    Component {
+        id: fullRoute
+        Route.RouteDiagram {
+            width: 420
+            height: 190
+            style: fmt
+            focusID: "one"
+            prefix: "map-"
+            expanded: true
+        }
+    }
+
+    component ResultPane: Item {
+        width: screen.width
+        height: screen.height
         property var feed
         property var panel
         property var labels
@@ -86,11 +140,16 @@ Item {
         property var row
         property real headingInset: 0
         property real inset: 0
-    }
-
-    Component {
-        id: stageResult
-        Pipeline.StageResult {}
+        property bool retryAuto: false
+        property bool reviewDelayed: false
+        property bool rebind: false
+        property var retry: null
+        readonly property alias page: result
+        Pipeline.StageResult {
+            id: result
+            anchors.fill: parent
+            pane: parent
+        }
     }
 
     component Channel: QtObject {
@@ -223,6 +282,22 @@ Item {
             ]
         }
 
+        function readingPane() {
+            return {
+                feed,
+                panel: {
+                    labels: fmt.labels,
+                    writer
+                },
+                fmt,
+                labels: fmt.labels,
+                headingInset: 15,
+                readingInset: 15,
+                inset: 10,
+                small: false
+            }
+        }
+
         function stage(id, document = "") {
             return {
                 id,
@@ -303,6 +378,7 @@ Item {
         // срок скрыт, пока задача остановлена человеком, и возвращается
         // после возврата в обычный режим.
         function test_resultStopNotice() {
+            failOnWarning(/.*/)
             const until = fmt.now + 86400000
             const stall = {
                 outcome: "failed",
@@ -320,34 +396,131 @@ Item {
                     stall
                 }
             })
-            // Словарь результата не относится к сценарию: пустые значения
-            // только заглушают надписи, которых нет в тестовом fmt.labels.
-            const labels = Object.assign({}, fmt.labels, {
-                editorFiles: "", found: "{current} из {total}", loading: "", more: "",
-                pipeArbiter: "", pipeBlocking: "", pipeChecks: "", pipeCurrentAction: "",
-                pipeDeferred: "", pipeDenied: "", pipeDuration: "", pipeEmptyResult: "",
-                pipeFindings: "", pipeHistory: "", pipeJournal: "", pipeMaterials: "",
-                pipeMissingRepo: "{repo}", pipeMoreFindings: "{n}", pipeNoChanges: "",
-                pipeNoDocument: "", pipeReviewed: "", pipeRunDetails: "", pipeRunnerTab: "",
-                pipeStartedAt: "", pipeSummary: "", pipeTokens: "", usageProvider: ""
-            })
-            const pane = createTemporaryObject(resultPane, screen, {
-                feed,
-                panel: { feed, style: fmt, labels, writer: { reason() {} }, ask() {} },
-                labels,
-                fmt,
-                row: { manual: true }
-            })
-            const page = createTemporaryObject(stageResult, screen, { pane })
+            const pane = openResult(true)
+            const page = pane.page
             const notice = findChild(page, "pipeline-stop-notice")
             const local = Qt.formatDateTime(new Date(stall.since), "dd.MM.yyyy hh:mm:ss")
 
             verify(notice)
             compare(page.retryVisible, false)
             compare(notice.text, "Остановка " + local)
-            pane.row = { manual: false }
+            pane.row = {manual: false}
             compare(page.retryVisible, true)
             verify(notice.text.includes("Повтор с"))
+        }
+
+        // Результат показываем с настоящими каналами карточки. Пустые значения
+        // заглушают надписи, которых нет в тестовом fmt.labels.
+        function openResult(manual) {
+            const labels = Object.assign({}, fmt.labels, {
+                editorFiles: "",
+                found: "{current} из {total}",
+                offline: "Нет ответа от сервера.",
+                more: "",
+                pipeArbiter: "",
+                pipeBlocking: "",
+                pipeChecks: "Проверки",
+                pipeCurrentAction: "Сейчас в работе",
+                pipeDeferred: "",
+                pipeDenied: "",
+                pipeDuration: "",
+                pipeEmptyResult: "",
+                pipeFindings: "",
+                pipeHistory: "",
+                pipeMaterials: "",
+                pipeMissingRepo: "{repo}",
+                pipeMoreFindings: "{n}",
+                pipeNoChanges: "",
+                pipeNoDocument: "",
+                pipeReviewed: "",
+                pipeRunDetails: "Сведения об этапе",
+                pipeStartedAt: "",
+                pipeSummary: "",
+                pipeTokens: "",
+                usageProvider: "",
+                pipePublicationPending: "",
+                pipeAutoRetryNow: "",
+                pipeRebind: ""
+            })
+            const panel = {
+                feed,
+                style: fmt,
+                labels,
+                writer
+            }
+            return createTemporaryObject(resultPane, screen, {
+                feed,
+                panel,
+                labels,
+                fmt,
+                row: {manual}
+            })
+        }
+
+        // Читаем сведения под текущими действиями. От первого ожидания до
+        // восстановления сети и смены числа строк ни одна кнопка не уезжает.
+        function test_liveResult() {
+            failOnWarning(/.*/)
+            feed.loadCard(feed.owner)
+            card.received({card: {
+                revision: "running",
+                current: "build",
+                live: true,
+                command: "stop",
+                nodes: [
+                    {
+                        id: "build",
+                        kind: "agent",
+                        label: "Разработка",
+                        status: "run"
+                    },
+                    {
+                        id: "check",
+                        kind: "code",
+                        label: "Проверки",
+                        status: "pending"
+                    }
+                ]
+            }})
+            const pane = openResult(false)
+            pane.width = 280
+            const page = pane.page
+            const journal = findChild(page, "pipeline-show-journal")
+            const checks = findChild(page, "pipeline-check-check")
+            const problem = findChild(page, "pipeline-activity-problem")
+            const coordinates = () => [journal, checks].map(item => item.mapToItem(page, 0, 0).y)
+            const receive = actions => activity.received({journal: {live: {actions}}})
+            const wide = {desc: "Подготовка приложения к проверке ".repeat(10)}
+            tryVerify(() => problem.visible && feed.activity.busy && checks.width > 0)
+            waitForRendering(page)
+            const expected = coordinates()
+
+            for (const actions of [[], [wide], [wide, wide], [wide, wide, wide], [{name: "Готово"}]]) {
+                feed.loadExtras()
+                receive(actions)
+                waitForRendering(page)
+                compare(coordinates(), expected)
+                if (actions.length) {
+                    const last = findChild(page, "pipeline-activity-" + (actions.length - 1))
+                    verify(last.visible)
+                    compare(last.maximumLineCount, 4 - actions.length)
+                    verify(last.y + last.height <= last.parent.parent.height)
+                }
+            }
+
+            feed.loadExtras()
+            activity.received({error: "offline"})
+            waitForRendering(page)
+            verify(problem.visible)
+            compare(coordinates(), expected)
+            problem.again()
+            verify(feed.activity.busy)
+            receive([{name: "Чтение"}])
+            waitForRendering(page)
+            verify(!problem.visible)
+            compare(coordinates(), expected)
+            journal.clicked()
+            compare(feed.tab, "journal")
         }
 
         // Первая запись узла иногда повторяет ошибку с другой разбивкой
@@ -452,6 +625,269 @@ Item {
             tryVerify(() => !statuses.contentItem.truncated)
             view.reset()
             compare(statuses.value, "all")
+        }
+
+        function queueRows(waiting = 0) {
+            return Array.from({length: 40}, (_, i) => Object.assign(
+                run(String(i + 1), i < waiting ? "waiting" : "running", "Задача " + i, fmt.now - i * 1000), {
+                    since: "",
+                    state: "running",
+                    stage: ""
+                }))
+        }
+
+        // Очередь получает настоящий снимок, затем ждём, пока ListView
+        // разложит строки. Граф при первом открытии уже загружен.
+        function openQueue(rows) {
+            failOnWarning(/.*/)
+            feed.refresh()
+            queue.received({rows})
+            card.received(gate())
+            const panel = {
+                labels: fmt.labels,
+                width: 360,
+                style: fmt,
+                view,
+                feed,
+                writer,
+                split: false,
+                showing: false,
+                host: {context: {catalog: view.catalog}}
+            }
+            const pane = createTemporaryObject(queueView, screen, {panel})
+            const list = findChild(pane, "section-list")
+            tryVerify(() => list.height > 0 && list.count === rows.length)
+            return list
+        }
+
+        // Строка должна остаться в том же месте уже при обновлении очереди,
+        // пока граф ещё в пути. Следим и за промежуточными сбросами contentY.
+        function test_queueRefresh() {
+            const rows = queueRows()
+            const list = openQueue(rows)
+            list.positionViewAtIndex(12, ListView.Beginning)
+            list.contentY += 11
+            waitForRendering(list)
+            const first = list.itemAtIndex(12)
+            const offsets = []
+            list.contentYChanged.connect(() => offsets.push(list.contentY - list.originY))
+            const changed = rows.slice()
+            changed[12] = Object.assign({}, rows[12], {title: "Уточнение"})
+
+            feed.refresh()
+            queue.received({rows: changed})
+            waitForRendering(list)
+            compare(list.itemAtIndex(12), first)
+            compare(first.rowData.title, "Уточнение")
+            compare(offsets, [])
+            verify(feed.graph.busy)
+            card.received(gate())
+
+            changed[31] = Object.assign({}, rows[31], {group: "waiting"})
+            feed.refresh()
+            queue.received({rows: changed.slice()})
+            waitForRendering(list)
+            compare(list.itemAtIndex(13), first)
+            fuzzyCompare(list.contentY - first.y, 11, 1)
+            card.received(gate())
+
+            changed[31] = Object.assign({}, rows[31], {group: "finished"})
+            feed.refresh()
+            queue.received({rows: changed.slice()})
+            waitForRendering(list)
+            compare(list.itemAtIndex(12), first)
+            fuzzyCompare(list.contentY - first.y, 11, 1)
+
+            view.search = "Уточнение"
+            tryCompare(list, "count", 1)
+            verify(list.atYBeginning)
+        }
+
+        // Если перед первой видимой задачей появилась ещё одна, подпись
+        // группы переходит к ней. Верхняя задача остаётся на тех же пикселях.
+        function test_queueHeader() {
+            const rows = queueRows(10)
+            const list = openQueue(rows)
+            list.positionViewAtIndex(10, ListView.Beginning)
+            waitForRendering(list)
+            const row = list.itemAtIndex(10)
+            const extra = Object.assign({}, rows[10], {
+                id: "100",
+                updated: fmt.now
+            })
+
+            for (const offset of [7, -12]) {
+                list.contentY = row.y + offset
+                for (const batch of [[extra].concat(rows), rows]) {
+                    feed.refresh()
+                    queue.received({rows: batch})
+                    waitForRendering(list)
+                    compare(row.rowData.id, rows[10].id)
+                    fuzzyCompare(list.contentY - row.y, offset, 1)
+                    card.received(gate())
+                }
+            }
+        }
+
+        // Если у карточки с длинным названием виден только нижний край,
+        // укороченное название не должно затянуть под него следующую задачу.
+        function test_queueShorterTitle() {
+            const rows = queueRows()
+            const initial = rows.slice()
+            initial[10] = Object.assign({}, rows[10], {title: "Длинное название ".repeat(9)})
+            const list = openQueue(initial)
+            list.positionViewAtIndex(10, ListView.Beginning)
+            waitForRendering(list)
+            const first = list.itemAtIndex(10)
+            const height = first.height
+            list.contentY = first.y + height - 10
+            const second = list.itemAtIndex(11)
+            fuzzyCompare(second.y - list.contentY, 10, 1)
+
+            feed.refresh()
+            queue.received({rows})
+            waitForRendering(list)
+            verify(first.height < height - 10)
+            compare(list.itemAtIndex(10), first)
+            fuzzyCompare(second.y - list.contentY, 10, 1)
+        }
+
+        // В пустой выборке во время ожидания списка пользователь может
+        // нажать сброс фильтра, не дожидаясь завершения чтения.
+        function test_emptyRefresh() {
+            const rows = queueRows()
+            const list = openQueue(rows)
+            view.search = "Нет такой задачи"
+            const clear = findChild(screen, "pipeline-empty-action")
+            tryVerify(() => clear.visible && clear.height > 0)
+            verify(waitForPolish(screen.Window.window))
+            const before = clear.mapToItem(screen, 0, 0)
+            feed.refresh()
+            verify(waitForPolish(screen.Window.window))
+            verify(clear.visible)
+            compare(clear.mapToItem(screen, 0, 0), before)
+            mouseClick(clear)
+            compare(view.search, "")
+            queue.received({rows})
+            compare(list.count, rows.length)
+        }
+
+        // После ухода из очереди строка перешла ниже. Позиция хранит
+        // номер попытки, поэтому соседний запуск той же задачи её не заменяет.
+        function test_queueReturn() {
+            const rows = queueRows()
+            const list = openQueue(rows)
+            list.positionViewAtIndex(15, ListView.Beginning)
+            list.contentY += 8
+            waitForRendering(list)
+            const saved = list.rememberPosition()
+            list.resetPosition()
+
+            const extra = Object.assign({}, rows[15], {
+                attempt: "second",
+                updated: fmt.now + 1
+            })
+            feed.refresh()
+            queue.received({rows: [extra].concat(rows)})
+            list.savedPosition = saved
+            list.restorePosition()
+            waitForRendering(list)
+            const restored = list.itemAtIndex(16)
+            compare(view.key(restored.rowData), view.key(rows[15]))
+            fuzzyCompare(list.contentY - restored.y, 8, 1)
+            compare(list.savedPosition, null)
+        }
+
+        // Пока загружается состав изменений, соседняя вкладка может
+        // находиться под указателем. Её координата должна остаться прежней.
+        function test_fileCount() {
+            failOnWarning(/.*/)
+            const tabs = createTemporaryObject(runTabs, screen, {pane: readingPane()})
+            const log = findChild(tabs, "pipeline-tab-journal")
+            tryVerify(() => log.x > 0)
+            const x = log.x
+            const files = Array.from({length: 1024}, (_, i) => ({path: String(i)}))
+            diff.received({changes: {files}})
+            waitForRendering(tabs)
+            compare(findChild(tabs, "pipeline-tab-journal"), log)
+            compare(log.x, x)
+            verify(findChild(tabs, "pipeline-tab-changes").text.endsWith("1024"))
+        }
+
+        // У хвоста событий постоянный размер. Появление нового события
+        // вытесняет самое старое, оставляя читаемую строку в том же месте.
+        function test_journalTail() {
+            failOnWarning(/.*/)
+            feed.show("journal")
+            const tail = Array.from({length: 12}, (_, i) => ({
+                ts: "00:00:" + (i + 10),
+                event: "Этап №" + i
+            }))
+            const action = {
+                name: "Проверка",
+                status: "running",
+                ts: "00:01:00"
+            }
+            const live = {actions: [action, action]}
+            const journal = {
+                tail,
+                live
+            }
+            activity.received({journal})
+            const log = createTemporaryObject(runJournal, screen, {pane: readingPane()})
+            tryCompare(log, "count", 14)
+            log.positionViewAtIndex(5, ListView.Beginning)
+            waitForRendering(log)
+            const line = log.itemAtIndex(5)
+            log.contentY = line.y + 7
+            const next = tail.slice(1).concat({
+                ts: "00:00:25",
+                event: "Следующий этап"
+            })
+            feed.activity.load(feed.address("journal"), true)
+            activity.received({journal: Object.assign({}, journal, {tail: next})})
+            waitForRendering(log)
+            compare(log.itemAtIndex(4), line)
+            compare(line.entry.event, tail[5].event)
+            fuzzyCompare(log.contentY - line.y, 7, 1)
+
+            log.positionViewAtBeginning()
+            feed.activity.load(feed.address("journal"), true)
+            activity.received({journal})
+            waitForRendering(log)
+            verify(log.atYBeginning)
+            fuzzyCompare(log.headerItem.y - log.contentY, log.topMargin, 1)
+        }
+
+        // Статусы могут поменяться, пока человек выбирает этап на полной
+        // схеме с клавиатуры. Сама кнопка вместе с фокусом остаётся на месте.
+        function test_mapFocus() {
+            failOnWarning(/.*/)
+            const graph = {
+                current: "one",
+                nodes: ["one", "two"].map((id, i) => ({
+                    id,
+                    label: "Этап " + i,
+                    point: [i, 0],
+                    kind: "code",
+                    status: i ? "pending" : "run"
+                })),
+                edges: [{
+                    from: "one",
+                    to: "two"
+                }]
+            }
+            const map = createTemporaryObject(fullRoute, screen, {card: graph})
+            const first = findChild(map, "map-one")
+            first.forceActiveFocus()
+            tryVerify(() => first.activeFocus)
+            const changed = JSON.parse(JSON.stringify(graph))
+            changed.nodes[0].status = "done"
+            changed.nodes[1].status = "run"
+            map.card = changed
+            waitForRendering(map)
+            compare(findChild(map, "map-one"), first)
+            verify(first.done && first.activeFocus)
         }
 
         // Фильтры и сортировка сохраняют номер строкой. Профиль,
@@ -699,6 +1135,21 @@ Item {
             verify(feed.following)
             first.forceActiveFocus(Qt.BacktabFocusReason)
             tryCompare(graph, "contentX", 0)
+            const changed = nodes.slice()
+            changed[10] = Object.assign({}, nodes[10], {status: "done"})
+            feed.loadCard(feed.owner)
+            card.received({card: {
+                current: "n5",
+                nodes: changed,
+                edges: [],
+                live: false
+            }})
+            waitForRendering(graph)
+            compare(findChild(graph, "pipeline-step-n5"), current)
+            compare(findChild(graph, "pipeline-step-n10"), selected)
+            verify(selected.done)
+            verify(first.activeFocus)
+            compare(graph.contentX, 0)
             current.forceActiveFocus(Qt.TabFocusReason)
             tryVerify(() => graph.contentX > 0)
             graph.width = screen.width / Screen.devicePixelRatio
@@ -872,6 +1323,76 @@ Item {
             compare(document.last, null)
             compare(activity.last, null)
             compare(diff.last, null)
+        }
+
+        // На время перечитывания оставляем текст того же этапа. Старое
+        // основание недоступно для решения даже при неизменном имени отчёта.
+        function test_reportRefresh() {
+            failOnWarning(/.*/)
+            document.received({
+                text: "Первый",
+                basis: "old",
+                snapshotId: "doc"
+            })
+            diff.received({
+                changes: {files: [{path: "a"}]},
+                snapshotId: "files"
+            })
+            const report = feed.doc
+            const files = feed.diff
+            feed.refresh()
+            queue.received({rows: jobsList()})
+            card.received(gate("second"))
+            verify(!feed.doc)
+            compare(feed.document.display, report)
+            compare(feed.diff, files)
+            verify(!feed.changes.reply)
+            compare(document.last.previousSnapshot, "doc")
+            compare(diff.last.previousSnapshot, "files")
+            document.received({unchanged: true})
+            diff.received({unchanged: true})
+            compare(feed.doc, report)
+            compare(feed.diff, files)
+
+            feed.refresh()
+            queue.received({rows: jobsList()})
+            card.received(gate("third"))
+            document.received({error: "access"})
+            verify(!feed.doc && !feed.document.display)
+            feed.choose("scout")
+            compare(document.last.previousSnapshot, "")
+            verify(!feed.document.display)
+        }
+
+        // Журнал и файлы относятся к попытке целиком. Новый этап не
+        // переключает вкладку, а новая попытка не наследует их содержимое.
+        function test_readingAcrossStages() {
+            failOnWarning(/.*/)
+            feed.show("journal")
+            activity.received({journal: {tail: [{event: "Первое"}]}})
+            const before = feed.journal
+            const other = gate("new")
+            other.card.current = "scout"
+            feed.refresh()
+            queue.received({rows: jobsList()})
+            card.received(other)
+            compare(feed.tab, "journal")
+            compare(feed.journal, before)
+            verify(feed.activity.busy && !feed.activity.reply)
+            activity.received({journal: {tail: [{event: "Второе"}]}})
+            compare(feed.journal.tail[0].event, "Второе")
+
+            feed.show("changes")
+            diff.received({changes: {files: [{path: "a"}]}})
+            feed.refresh()
+            queue.received({rows: jobsList()})
+            card.received(gate("next"))
+            compare(feed.tab, "changes")
+            compare(feed.diff.files[0].path, "a")
+            verify(feed.changes.busy && !feed.changes.reply)
+            feed.select(view.visible[2])
+            verify(!feed.diff && !feed.journal && !feed.document.display)
+            compare(feed.tab, "result")
         }
 
         // Несколько сигналов SSE во время запроса дают одно повторное

@@ -1,8 +1,10 @@
 # GitHub Issues
 
-V1 подключает один repository `github.com` и принимает только `issues/opened`. Один issue —
-одно сообщение/item, `settleMs=0`; pull requests, comments, edits и attachments не входят
-в v1. Allowlist содержит exact repository owner и выбранный B24 project.
+Канал принимает новые Issues (`issues/opened`) из одного репозитория на `github.com`.
+Каждое обращение сразу образует отдельную карточку (`settleMs=0`). Запросы на слияние,
+комментарии, правки и вложения не обрабатываются.
+Правило связывает идентификатор репозитория с проектом GrigDesk.
+Параметры задачи на доске задаются отдельно и необязательны.
 
 У rule есть отдельный additive opt-in `agentSearch`.
 
@@ -40,10 +42,40 @@ disconnect повторяет cleanup. Operator-only `POST /api/github/force-for
 `{"confirmOrphanHook":true}` и допускает оставшийся remote orphan hook. Account data purge
 в v1 отсутствует.
 
-Своего публичного адреса у GrigDesk нет: без `GRIGDESK_GITHUB_WEBHOOK_BASE_URL`
-connect невозможен, запасного варианта нет.
+Для подключения задайте в `GRIGDESK_GITHUB_WEBHOOK_BASE_URL` публичный HTTPS-адрес
+без параметров и фрагмента, например `https://example.org/hooks/github`.
+Сервер добавляет к нему только `/<ingressRef>`. Адреса по умолчанию нет.
+Для одного репозитория нужен fine-grained PAT с правами Metadata read, Issues read
+и Webhooks write. Установка и тесты не создают вебхук на GitHub.
 
-До реального connect оператор задаёт `GRIGDESK_GITHUB_WEBHOOK_BASE_URL` как публичный HTTPS
-base без query/fragment, создаёт fine-grained PAT для одного repository с Metadata read,
-Issues read и Webhooks write, затем выбирает B24 project в rules и явно активирует GitHub
-на `/inbox`. Код, тесты и установка сами remote webhook не создают.
+## Проверка приёма
+
+В разделе «Настройки → Интеграции → GitHub» клиент Qt позволяет подключить, проверить
+и отключить репозиторий (`client/core/modules/settings/channels.go`). Формы правила
+и переключателя приёма GitHub в Qt нет. Переключение приёма в `client/core/incoming/read.go`
+доступно только для Telegram.
+
+Проверить настройки можно тремя запросами к API сервера с авторизацией.
+
+1. В `GET /api/github/status` проверьте `fullName` и `connection`. После подписанного
+   подтверждения ожидается `connected`. Без сохранённого подключения фоновая сверка
+   пропускает запуск (`GitHubConnection.tick` в `server/src/lib/github/connection.ts`).
+2. В `GET /api/github/rules` должно быть правило для этого репозитория с действующим
+   проектом. При пустом массиве `rules` архив не попадает в очередь. Правило задаётся через
+   `PUT /api/github/rules`.
+3. В `GET /api/inbox/status` найдите канал `github`. Для новых обращений нужны
+   `plugin: enabled`, `connection: connected` и `participation: active`.
+   Приём включается отдельно через `POST /api/inbox/channels/github/activate`
+   с текущей `activationVersion`. Обращения, открытые до первого включения,
+   [остаются за границей приёма](activation-and-decisions.md).
+
+До первого подключения статус очереди может показать `degraded` с ошибкой
+`channel_disconnected`. Сверьте его со статусом GitHub. Если там `configured: false`
+и `connection: disconnected`, серверу ещё неоткуда получать Issues.
+
+Отсутствие вебхука у репозитория исключает немедленную доставку. Если подключение
+уже было подтверждено и сохранено, сверка через REST может продолжать получать Issues.
+Проверять доставку следует по новому issue, созданному после включения приёма.
+Условия отбора проверяют `tests/server/github-inbox-channel.test.js`,
+подключение и сверку — `tests/server/github-connection.test.js` и
+`tests/server/github-reconciler.test.js`.

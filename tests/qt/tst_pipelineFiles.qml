@@ -22,6 +22,24 @@ Item {
     }
 
     Component {
+        id: comparison
+        ListView {
+            id: lines
+            width: screen.width
+            height: screen.height
+            reuseItems: true
+            readonly property Ui.ListAnchor readingPosition: Ui.ListAnchor {
+                view: lines
+            }
+            delegate: Item {
+                required property int index
+                width: lines.width
+                height: index % 4 === 0 ? 44 : 22
+            }
+        }
+    }
+
+    Component {
         id: files
         Pipeline.RunFiles {
             property var snapshot: ({add: 48, del: 12})
@@ -52,6 +70,26 @@ Item {
         name: "PipelineFiles"
         when: windowShown
 
+        // В сравнении число строк виртуальное, отдельные строки переносятся.
+        // Проверяем добавление, сокращение и исчезновение читаемого фрагмента.
+        function test_lineCount() {
+            const lines = createTemporaryObject(comparison, screen)
+            lines.readingPosition.resize(140)
+            lines.positionViewAtIndex(75, ListView.Beginning)
+            lines.contentY += 7
+            waitForRendering(lines)
+            for (const count of [145, 128]) {
+                lines.readingPosition.resize(count)
+                waitForRendering(lines)
+                compare(lines.indexAt(0, lines.contentY), 75)
+                fuzzyCompare(lines.contentY - lines.itemAtIndex(75).y, 7, 1)
+            }
+            lines.readingPosition.resize(55)
+            tryVerify(() => lines.atYEnd)
+            lines.readingPosition.resize(0)
+            compare(lines.count, 0)
+        }
+
         function change(repo, path) {
             return {
                 repo,
@@ -73,6 +111,29 @@ Item {
                 change("app", "src/ui/Item.qml"),
                 change("app", "src/ui/Menu.qml")
             ]
+        }
+
+        // Если путь встречается в двух записях, появление и удаление
+        // повтора не должно задвоить соседний файл или оставить старый счётчик.
+        function test_repeatedPath() {
+            const view = createTemporaryObject(files, screen)
+            const list = findChild(view, "pipeline-file-rows")
+            const original = group.files
+            const extra = Object.assign({}, original[0], {add: 37})
+            tryVerify(() => !!list.itemAtIndex(1))
+            const next = list.itemAtIndex(1)
+
+            group.files = [original[0], extra].concat(original.slice(1))
+            waitForRendering(list)
+            compare(list.count, original.length + 1)
+            compare(list.itemAtIndex(1).rowData.file.add, 37)
+            compare(list.itemAtIndex(2), next)
+
+            group.files = original
+            waitForRendering(list)
+            compare(list.count, original.length)
+            compare(list.itemAtIndex(0).rowData.file.add, 12)
+            compare(list.itemAtIndex(1), next)
         }
 
         // Переключение меняет порядок строк. В обоих видах сравниваем
@@ -156,6 +217,7 @@ Item {
             const view = createTemporaryObject(files, screen)
             const list = findChild(view, "pipeline-file-rows")
             tryCompare(list, "count", 10)
+            tryCompare(list, "currentIndex", 0)
             list.forceActiveFocus(Qt.TabFocusReason)
             keyClick(Qt.Key_Right)
             compare(list.currentIndex, 1)
@@ -175,6 +237,30 @@ Item {
             keyClick(Qt.Key_Space)
             tryCompare(list, "count", 8)
             compare(view.selectedPath, "app/src/ui/Item.qml")
+        }
+
+        // Просмотр сравнения не должен перетягивать список за собой,
+        // если человек прокрутил его и читает имена совсем других файлов.
+        function test_readingAwayFromSelection() {
+            const changes = Array.from({length: 130}, (_, i) => change("app", "src/" + i + ".qml"))
+            group.files = changes
+            const view = createTemporaryObject(files, screen, {selectedPath: "app/src/2.qml"})
+            const list = findChild(view, "pipeline-file-rows")
+            tryCompare(list, "currentIndex", 2)
+            list.positionViewAtIndex(60, ListView.Beginning)
+            waitForRendering(list)
+            const row = list.itemAtIndex(60)
+            const offset = list.contentY - row.y
+            const positions = []
+            list.contentYChanged.connect(() => positions.push(list.contentY))
+
+            group.files = [change("web", "a.qml")].concat(changes)
+            waitForRendering(list)
+            compare(list.itemAtIndex(61), row)
+            fuzzyCompare(list.contentY - row.y, offset, 1)
+            compare(list.currentIndex, 3)
+            compare(view.selectedPath, "app/src/2.qml")
+            verify(!positions.includes(0))
         }
 
         // При смене вида и обновлении снимка сохраняем выбранную строку в окне.

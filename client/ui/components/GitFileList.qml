@@ -21,8 +21,8 @@ ListView {
      * После смены вида ищем открытое сравнение среди видимых файлов.
      * Свёрнутые вручную папки остаются закрытыми и для выбранного файла.
      */
-    function revealFile(matches) {
-        const index = model.findIndex(row => row.file && matches(row))
+    function revealFile(matches, rows = model) {
+        const index = rows.findIndex(row => row.file && matches(row))
 
         if (index < 0) {
             return

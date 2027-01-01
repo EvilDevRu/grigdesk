@@ -361,7 +361,7 @@ ApplicationWindow {
                     search: target.fromStand ? "#" + target.id : target.attempt ? "" : target.id,
                     fromStand: !!target.fromStand,
                     group: "all",
-                    offset: 0,
+                    anchor: null,
                     opened: !!target.attempt
                 }))
             }

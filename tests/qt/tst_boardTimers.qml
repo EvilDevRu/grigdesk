@@ -111,6 +111,30 @@ Item {
             verify(!counter.truncated)
         }
 
+        // Соседние кнопки шапки сохраняют место при смене разряда.
+        // Если до края окна осталось меньше места, число всё ещё видно целиком.
+        function test_counterRefresh() {
+            const counter = findChild(strip, "timer-count")
+            const rows = n => Array.from({length: n}, (_, i) => ({id: String(i + 1)}))
+            reader.received({rows: rows(2)})
+            tryVerify(() => counter.visible && strip.width > 0)
+            verify(waitForPolish(strip.Window.window))
+            const initial = strip.width
+
+            for (const count of [10, 101, 9]) {
+                watcher.received({})
+                reader.received({rows: rows(count)})
+                verify(waitForPolish(strip.Window.window))
+                compare(counter.text, String(count))
+                compare(strip.width, initial)
+                verify(counter.visible && !counter.truncated)
+            }
+            strip.room = strip.countWidth + 2 * Skin.space.xs
+            verify(waitForPolish(strip.Window.window))
+            verify(counter.visible && !counter.truncated)
+            verify(strip.width < initial)
+        }
+
         // Запущенный ранее фоновый ответ не отменяет принятую паузу.
         // Отложенное действие исчезает без запроса и без второго POST.
         function test_timeout() {

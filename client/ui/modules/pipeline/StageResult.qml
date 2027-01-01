@@ -87,10 +87,10 @@ RunScroll {
                 objectName: "pipeline-report"
                 visible: page.hasDoc && !!source
                 panel: page.panel
-                source: page.feed.doc?.text || ""
+                source: page.feed.document.display?.text || ""
             }
             RunText {
-                visible: page.hasDoc && !!page.feed.doc && !page.feed.doc.text
+                visible: page.hasDoc && !!page.feed.document.display && !page.feed.document.display.text
                 text: page.labels.pipeNoDocument
                 color: Skin.colors.muted
             }
@@ -211,35 +211,10 @@ RunScroll {
                     onClicked: page.feed.show("changes")
                 }
             }
-            Column {
+            StageActivity {
                 visible: page.feed.following && !!page.card?.live
                 width: parent.width
-                spacing: Skin.space.sm
-                RunText {
-                    text: page.labels.pipeCurrentAction
-                    heading: true
-                }
-                ReadProblem {
-                    panel: page.panel
-                    channel: page.feed.activity
-                    onAgain: page.feed.loadExtras()
-                }
-                Repeater {
-                    model: (page.feed.journal?.live?.actions || []).slice(-3)
-                    RunText {
-                        required property var modelData
-                        text: [modelData.name, modelData.desc || modelData.text].filter(Boolean).join(" · ")
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
-                        compact: true
-                    }
-                }
-                DeskButton {
-                    objectName: "pipeline-show-journal"
-                    text: page.labels.pipeJournal
-                    symbol: "history"
-                    onClicked: page.feed.show("journal")
-                }
+                panel: page.panel
             }
             Repeater {
                 model: page.records

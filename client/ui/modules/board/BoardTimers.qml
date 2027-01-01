@@ -24,6 +24,8 @@ QtObject {
         && ["pause", "start"].includes(writer.pending.kind)
     readonly property bool writable: !!task && !writer.running && !checking && active
         && (!board || currentOwner())
+    readonly property bool refreshing: !!task && active && !checking && !!board
+        && board.feed.checking(task.driver) && board.feed.matches(board.feed.source(task.driver), task)
     signal openRequested(var address)
 
     function affectsTimers(query) {

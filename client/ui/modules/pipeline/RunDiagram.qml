@@ -10,6 +10,7 @@ Flickable {
     required property var panel
     required property var pane
     property bool compact: false
+    property Item keyboardStep: null
     readonly property var feed: panel.feed
     readonly property var labels: panel.style.labels
     readonly property var card: orderedCard(feed.card)
@@ -109,9 +110,10 @@ Flickable {
         }
     }
 
-    // При навигации с клавиатуры показываем этап в фокусе, сохраняя выбор.
-    // После изменения ширины или выбора возвращаем видимость результата.
-    function reveal(index = focusIndex) {
+    // Отложенная раскладка может завершиться уже после перехода по Tab.
+    // Сохраняем видимость кнопки под фокусом до ухода с ленты.
+    function reveal() {
+        const index = keyboardStep?.visualFocus ? keyboardStep.position : focusIndex
         if (range.first || range.end < nodes.length || contentWidth <= width) {
             contentX = 0
             return
@@ -138,10 +140,16 @@ Flickable {
         anchors.verticalCenter: parent.verticalCenter
 
         Repeater {
-            model: view.nodes
+            // Пока состав ленты тот же, меняем данные кнопок на месте.
+            // Иначе каждое событие сбрасывает фокус и обводку активного этапа.
+            model: SnapshotModel {
+                rows: view.nodes
+                keyFor: node => node.id
+            }
             RunCheckpoint {
-                required property var modelData
+                id: checkpoint
                 required property int index
+                required property var rowData
                 graph: view
                 readonly property bool leftFold: index === 0 && view.range.first > 0
                 readonly property bool rightFold: index === view.nodes.length - 1
@@ -152,12 +160,13 @@ Flickable {
 
                 visible: leftFold || rightFold || index >= view.range.first && index < view.range.end
                 folded: leftFold ? view.range.first : rightFold ? view.nodes.length - view.range.end : 0
-                stage: currentHidden ? view.nodes[view.currentIndex] || modelData : modelData
+                stage: currentHidden ? view.nodes[view.currentIndex] : rowData
                 position: index
-                width: (folded ? view.foldWidth : view.widths[index]) + view.range.extra
+                width: (folded ? view.foldWidth : view.widths[index] || 0) + view.range.extra
                 onVisualFocusChanged: {
                     if (visualFocus) {
-                        view.reveal(index)
+                        view.keyboardStep = checkpoint
+                        view.reveal()
                     }
                 }
                 onClicked: {

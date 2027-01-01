@@ -31,11 +31,17 @@ Row {
         labels: strip.labels
     }
 
-    FontMetrics {
-        id: metrics
+    TextMetrics {
+        id: reserve
         font.family: Skin.text.family
         font.pixelSize: Skin.text.caption
         font.weight: Skin.text.strong
+        font.features: ({ "tnum": 1 })
+        text: "888"
+    }
+    FontMetrics {
+        id: metrics
+        font: reserve.font
     }
 
     function number(name) {
@@ -46,14 +52,17 @@ Row {
         return status.names[name] + " · " + (counts ? number(name) : labels.pipeNoInfo)
     }
 
-    // В строке значок и число занимают одну кнопку. Под длинные числа
-    // расширяем только их кнопку, подпись группы всегда остаётся в подсказке.
+    // Прочерк, первое значение и следующие разряды занимают одно место.
+    // Для больших чисел расширяем только соответствующую группу.
+    function numberWidth(name) {
+        return Math.ceil(Math.max(reserve.advanceWidth, metrics.advanceWidth(number(name))))
+    }
+
     function buttonWidth(name, column) {
         const minimum = column && !Skin.touch ? Skin.space.section : Skin.sizes.button
         const icon = column ? 0 : Skin.sizes.iconSmall + Skin.space.micro
-        const value = Math.ceil(metrics.advanceWidth(number(name)))
 
-        return Math.max(minimum, icon + value + 2 * Skin.space.xs)
+        return Math.max(minimum, icon + numberWidth(name) + Skin.space.tiny)
     }
 
     DeskButton {
@@ -97,6 +106,8 @@ Row {
                     }
                     Caption {
                         Layout.alignment: Qt.AlignCenter
+                        Layout.preferredWidth: strip.numberWidth(counter.modelData)
+                        horizontalAlignment: strip.stacked ? Text.AlignHCenter : Text.AlignLeft
                         text: counter.value
                         font: metrics.font
                         color: counter.tone

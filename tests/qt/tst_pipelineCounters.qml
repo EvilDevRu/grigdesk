@@ -214,6 +214,34 @@ Item {
             strip.labels = labels
         }
 
+        // Если места хватает ровно на строку, ответ вместо прочерков
+        // не должен переключать раскладку или сдвигать соседние группы.
+        function test_counterRefresh() {
+            const buttons = strip.groups.map(group => findChild(strip, "pipeline-count-" + group))
+            const positions = () => buttons.map(button => button.mapToItem(strip, 0, 0).x)
+            strip.room = strip.rowWidth
+            tryCompare(strip, "width", strip.room)
+            verify(waitForPolish(strip.Window.window))
+            const start = positions()
+
+            for (const value of [0, 9, 10, 99, 100, 999, 1]) {
+                if (!runs.reading) {
+                    watcher.received({})
+                }
+                reader.received({counts: {
+                    waiting: value,
+                    running: value,
+                    stopped: value,
+                    finished: value
+                }})
+                verify(waitForPolish(strip.Window.window))
+                verify(!strip.stacked)
+                compare(strip.width, strip.room)
+                compare(positions(), start)
+                verify(buttons.every(button => button.visible && button.value === String(value)))
+            }
+        }
+
         // На каждом пороге либо помещается вся группа, либо остаётся
         // одна кнопка с доступным именем, включая нули и длинные числа.
         function test_width() {

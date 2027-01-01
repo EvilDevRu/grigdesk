@@ -16,6 +16,7 @@ QtObject {
     property bool deferred: false
     property var counts: null
     property var byTask: ({})
+    property string snapshotId: ""
     readonly property string kind: !mounted || !active || pipeline ? "" : bySource ? "activity" : "counts"
 
     // PageReader отбрасывает ответ, если ему уже передали новый запрос.
@@ -33,7 +34,8 @@ QtObject {
         reading = true
         reader.fetch({
             module: "pipeline",
-            kind
+            kind,
+            previousSnapshot: snapshotId
         })
     }
 
@@ -43,6 +45,7 @@ QtObject {
         reader.reset()
         reading = false
         deferred = false
+        snapshotId = ""
         byTask = {}
         refresh()
     }
@@ -94,8 +97,11 @@ QtObject {
             }
 
             runs.reading = false
-            runs.counts = !reply.error && reply.counts || null
-            runs.byTask = runs.bySource && !reply.error && reply.activity || {}
+            if (!reply.unchanged) {
+                runs.snapshotId = reply.snapshotId || ""
+                runs.counts = !reply.error && reply.counts || null
+                runs.byTask = runs.bySource && !reply.error && reply.activity || {}
+            }
             if (runs.deferred) {
                 runs.refresh()
             }

@@ -13,41 +13,32 @@ Rectangle {
     readonly property var feed: panel.feed
     readonly property var labels: panel.labels
     readonly property alias dialog: header.dialog
+    property alias savedPosition: list.savedPosition
     color: Skin.colors.side
 
     function focusSearch() {
         header.focusSearch()
     }
 
-    // После замены выдачи возвращаем прежнее положение очереди.
-    // Длину сверяем после раскладки, включая заголовки непустых групп.
+    // Смещение из памяти нужно только при повторном входе в раздел.
+    // Обновление живой очереди обрабатывает сам список на текущей позиции.
     function restore() {
-        if (!visible || !feed.active) {
-            return
+        if (visible && feed.active) {
+            list.restorePosition()
         }
-        list.forceLayout()
-        const last = Math.max(0, list.contentHeight - list.height)
-        list.contentY = list.originY + Math.min(panel.savedY, last)
+    }
+
+    function position() {
+        return list.rememberPosition()
     }
 
     function first() {
-        panel.savedY = 0
-        list.positionViewAtBeginning()
+        list.resetPosition()
     }
 
-    Connections {
-        target: queue.view
-        function onSearchChanged() {
-            queue.first()
-        }
-        function onProjectChanged() {
-            queue.first()
-        }
-        function onGroupChanged() {
-            queue.first()
-        }
-        function onRecentChanged() {
-            queue.first()
+    onVisibleChanged: {
+        if (visible && savedPosition && feed.queue.reply) {
+            Qt.callLater(restore)
         }
     }
     ColumnLayout {
@@ -59,38 +50,39 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
         }
-        ListView {
+        SnapshotList {
             id: list
             objectName: "section-list"
             Layout.fillHeight: true
             Layout.fillWidth: true
             Layout.minimumHeight: 0
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: queue.view.visible
+            rows: queue.view.visible
+            keyFor: row => queue.view.key(row)
+            filterKey: JSON.stringify([queue.view.search, queue.view.project,
+                queue.view.group, queue.view.recent])
             reuseItems: true
             ScrollBar.vertical: ScrollBar {}
-            onMovementEnded: queue.panel.savedY = Math.max(0, contentY - originY)
-            delegate: Column {
+            section.property: "group"
+            section.delegate: Caption {
+                required property string section
+                x: Skin.space.xxl
+                height: Skin.sizes.group
+                text: queue.panel.style.names[section] + "  " + queue.view.count(section)
+                font.pixelSize: Skin.text.body
+                color: Skin.colors.muted
+            }
+            delegate: Item {
                 id: entry
-                required property var modelData
+                required property var rowData
                 required property int index
-                readonly property string group: modelData.group
+                readonly property Item anchorLayout: task.contentItem
                 width: list.width
-
-                Caption {
-                    visible: entry.index === 0 || queue.view.visible[entry.index - 1]?.group !== entry.group
-                    x: Skin.space.xxl
-                    height: Skin.sizes.group
-                    text: queue.panel.style.names[entry.group]
-                        + "  " + queue.view.count(entry.group)
-                    font.pixelSize: Skin.text.body
-                    color: Skin.colors.muted
-                }
+                height: task.height
                 PipelineRow {
+                    id: task
                     objectName: "section-row-" + entry.index
                     panel: queue.panel
-                    row: entry.modelData
+                    row: entry.rowData
                     x: Skin.space.row
                     width: entry.width - x * 2
                     onClicked: queue.panel.select(row)
@@ -105,9 +97,10 @@ Rectangle {
         visible: !list.count
         spacing: Skin.space.lg
         StateMessage {
+            id: message
             Layout.fillWidth: true
             labels: queue.labels
-            busy: queue.feed.queue.busy
+            busy: queue.feed.queue.busy && !queue.feed.queue.reply
             failure: queue.panel.writer.reason(queue.feed.queue.error)
             filtered: queue.view.filtered
             emptyText: queue.labels.pipeEmpty
@@ -116,7 +109,7 @@ Rectangle {
             objectName: "pipeline-empty-action"
             Layout.alignment: Qt.AlignHCenter
             readonly property bool clear: queue.view.filtered && !queue.feed.queue.error
-            visible: !queue.feed.queue.busy
+            visible: !message.busy
             text: clear ? queue.labels.boardReset : queue.labels.reload
             onClicked: clear ? queue.view.reset() : queue.feed.refresh(true)
         }

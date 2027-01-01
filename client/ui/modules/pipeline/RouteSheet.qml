@@ -64,25 +64,25 @@ Sheet {
             Layout.fillHeight: true
             Layout.minimumHeight: 0
             spacing: Skin.space.lg
-            ListView {
+            SnapshotList {
                 id: stages
                 objectName: "pipeline-stage-list"
                 Layout.fillWidth: sheet.listOnly
                 Layout.preferredWidth: Skin.sizes.taskColumn
                 Layout.fillHeight: true
-                clip: true
-                model: sheet.visible ? sheet.nodes : []
+                rows: sheet.visible ? sheet.nodes : []
+                keyFor: node => node.id
                 ScrollBar.vertical: ScrollBar {}
                 delegate: AbstractButton {
                     id: stage
-                    required property var modelData
-                    readonly property bool current: sheet.feed.node?.id === modelData.id
-                    objectName: "pipeline-pick-" + modelData.id
+                    required property var rowData
+                    readonly property bool current: sheet.feed.node?.id === rowData.id
+                    objectName: "pipeline-pick-" + rowData.id
                     width: stages.width
                     height: Math.max(Skin.sizes.pipelineRow, contentItem.implicitHeight + Skin.space.md)
                     leftPadding: Skin.space.md
                     rightPadding: leftPadding
-                    Accessible.name: [modelData.label, state.text, executor.description].join(" · ")
+                    Accessible.name: [rowData.label, state.text, executor.description].join(" · ")
                     ToolTip.visible: hovered || visualFocus
                     ToolTip.delay: Skin.motion.hint
                     ToolTip.text: Format.tooltip(Accessible.name)
@@ -94,8 +94,8 @@ Sheet {
                     contentItem: RowLayout {
                         spacing: Skin.space.lg
                         Glyph {
-                            name: sheet.fmt.symbol(stage.modelData)
-                            ink: sheet.fmt.stepTone(stage.modelData.status)
+                            name: sheet.fmt.symbol(stage.rowData)
+                            ink: sheet.fmt.stepTone(stage.rowData.status)
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -104,7 +104,7 @@ Sheet {
                             Caption {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: stage.modelData.label
+                                text: stage.rowData.label
                                 wrapMode: Text.Wrap
                                 elide: Text.ElideNone
                                 font.weight: stage.current ? Skin.text.strong : Skin.text.medium
@@ -114,8 +114,8 @@ Sheet {
                                 Layout.minimumWidth: 0
                                 id: state
                                 font.pixelSize: Skin.text.caption
-                                color: sheet.fmt.stepTone(stage.modelData.status)
-                                text: sheet.fmt.statuses[stage.modelData.status] || stage.modelData.status
+                                color: sheet.fmt.stepTone(stage.rowData.status)
+                                text: sheet.fmt.statuses[stage.rowData.status] || stage.rowData.status
                             }
                             StageRunner {
                                 id: executor
@@ -125,13 +125,13 @@ Sheet {
                                 Layout.minimumWidth: 0
                                 multiline: true
                                 prefix: stage.objectName
-                                stage: stage.modelData
+                                stage: stage.rowData
                                 fmt: sheet.fmt
                             }
                         }
                     }
                     onClicked: {
-                        sheet.feed.choose(modelData.id)
+                        sheet.feed.choose(rowData.id)
                         sheet.close()
                     }
                 }

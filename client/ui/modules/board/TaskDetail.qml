@@ -17,24 +17,29 @@ Rectangle {
     readonly property var reader: feed.readers.boardDetail
     readonly property var extra: feed.readers.boardExtra
     readonly property string uid: task.uid
-    readonly property var caps: detailCaps || driver.caps
+    readonly property var detail: snapshot?.task || null
+    readonly property var caps: snapshot?.capabilities || driver.caps
+    readonly property var comments: discussion ? Array.from(discussion.rows || []) : null
     readonly property var item: detail || task
     readonly property bool readonlyMode: !!driver.error || !driver.source || !!feed.error
     readonly property bool writable: !!detail && !loading && !failure && board.writable(task)
+    readonly property bool refreshing: !!detail && !failure && feed.checking(driver.id, loading)
+    readonly property bool refreshingComments: !!detail && !!discussion && !failure && !extraError
+        && feed.checking(driver.id, loading || waiting)
     readonly property string stateKind: item.kind || task.kind
-    readonly property bool review: stateKind === "my_review" && caps.review
+    readonly property bool review: stateKind === "my_review" && !!caps.review
     readonly property bool done: stateKind === "done"
     readonly property var studio: board.host.nav.desk.showcase
     readonly property bool canPresent: done && !!studio?.available && !readonlyMode
-    readonly property bool complete: !done && !review && stateKind !== "await_acceptance" && caps.complete
+    readonly property bool complete: !done && !review && stateKind !== "await_acceptance" && !!caps.complete
+    readonly property bool canTransition: review || complete || (done && !!caps.renew)
     readonly property var tabs: [
         {key: "overview", label: labels.boardOverview},
         {key: "comments", label: labels.boardDiscussion}
-    ].filter(option => option.key !== "comments" || caps.comments)
+    ]
     property string tab: "overview"
-    property var detail: null
-    property var detailCaps: null
-    property var comments: null
+    property var snapshot: null
+    property var discussion: null
     property string failure: ""
     property string extraError: ""
     property bool loading: false
@@ -53,9 +58,8 @@ Rectangle {
         loading = false
         waiting = false
         seenSent = false
-        detail = null
-        detailCaps = null
-        comments = null
+        snapshot = null
+        discussion = null
         failure = ""
         extraError = ""
         copied = false
@@ -74,8 +78,9 @@ Rectangle {
             return
         }
         loading = true
-        failure = ""
-        reader.fetch(feed.address(driver, "detail", task.id))
+        const request = feed.address(driver, "detail", task.id)
+        request.previousSnapshot = snapshot?.snapshotId || ""
+        reader.fetch(request)
         if (tab !== "overview") {
             loadTab(tab)
         }
@@ -87,9 +92,10 @@ Rectangle {
         tab = key
         extra.reset()
         waiting = key !== "overview" && !readonlyMode
-        extraError = ""
         if (waiting) {
-            extra.fetch(feed.address(driver, key, task.id))
+            const request = feed.address(driver, key, task.id)
+            request.previousSnapshot = discussion?.snapshotId || ""
+            extra.fetch(request)
         }
     }
 
@@ -149,16 +155,16 @@ Rectangle {
             if (!pane.loading || pane.readonlyMode) {
                 return
             }
+            const valid = reply.unchanged ? !!pane.detail : reply.task?.id === pane.task.id
+            if (valid && !reply.error && !reply.unchanged) {
+                pane.snapshot = reply
+            }
+            // Снимаем предупреждение только после подтверждения данных.
+            // Иначе во время каждого повтора успевают появиться прежние команды.
+            pane.failure = reply.error || (valid ? "" : "invalid")
             pane.loading = false
-            pane.failure = reply.error || ""
-            if (reply.task?.id === pane.task.id) {
-                pane.detail = reply.task
-                pane.detailCaps = reply.capabilities
-                if (pane.task.fresh && !pane.seenSent) {
-                    pane.seenSent = pane.board.act(pane.task, "seen")
-                }
-            } else if (!pane.failure) {
-                pane.failure = "invalid"
+            if (!pane.failure && pane.task.fresh && !pane.seenSent) {
+                pane.seenSent = pane.board.act(pane.task, "seen")
             }
         }
     }
@@ -170,8 +176,8 @@ Rectangle {
             }
             pane.waiting = false
             pane.extraError = reply.error || ""
-            if (pane.tab === "comments") {
-                pane.comments = Array.from(reply.rows || [])
+            if (pane.tab === "comments" && !reply.unchanged && pane.extraError !== "offline") {
+                pane.discussion = pane.extraError ? null : reply
             }
         }
     }
@@ -225,34 +231,6 @@ Rectangle {
                 onClicked: pane.board.goBack()
             }
         }
-        RowLayout {
-            visible: pane.readonlyMode || !!pane.failure
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.xl
-            Layout.rightMargin: Skin.space.md
-            spacing: Skin.space.sm
-            Glyph {
-                name: "info"
-                size: Skin.sizes.iconDetail
-                ink: Skin.colors.pending
-            }
-            Caption {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: pane.failure ? pane.board.message(pane.failure) : !pane.driver.source
-                    ? pane.labels.boardReadOnly : pane.driver.name + " · " + pane.labels.boardLocked
-                font.pixelSize: Skin.text.caption
-                color: Skin.colors.pending
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-            }
-            DeskButton {
-                symbol: "refresh"
-                description: pane.labels.retry
-                flatStyle: true
-                onClicked: pane.feed.retry(pane.driver.id)
-            }
-        }
         Caption {
             objectName: "board-detail-title"
             Layout.fillWidth: true
@@ -275,6 +253,7 @@ Rectangle {
                 delegate: DeskButton {
                     required property var modelData
                     objectName: "board-tab-" + modelData.key
+                    visible: modelData.key !== "comments" || !!pane.caps.comments
                     Layout.minimumWidth: 0
                     text: modelData.label + (modelData.key === "comments" && pane.comments?.length
                         ? "  " + pane.comments.length : "")
@@ -307,23 +286,50 @@ Rectangle {
             sourceComponent: TaskExtra { detail: pane }
         }
         Separator { Layout.fillWidth: true }
+        // Во время сбоя занимаем место заблокированных команд внизу.
+        // Начало описания остаётся на месте и после восстановления связи.
+        RowLayout {
+            id: warning
+            visible: pane.readonlyMode || !!pane.failure
+            Layout.fillWidth: true
+            Layout.margins: Skin.space.lg
+            spacing: Skin.space.sm
+            Glyph {
+                name: "info"
+                size: Skin.sizes.iconDetail
+                ink: Skin.colors.pending
+            }
+            Caption {
+                objectName: "board-detail-error"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: pane.failure ? pane.board.message(pane.failure) : !pane.driver.source
+                    ? pane.labels.boardReadOnly : pane.labels.boardLocked + "\n"
+                        + pane.board.view.sourceHint(pane.feed.source(pane.driver.id) || pane.driver)
+                font.pixelSize: Skin.text.caption
+                color: Skin.colors.pending
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+            }
+            DeskButton {
+                objectName: "board-detail-retry"
+                enabled: !pane.loading && !pane.feed.reading && !pane.feed.source(pane.driver.id)?.loading
+                symbol: "refresh"
+                description: pane.labels.retry
+                flatStyle: true
+                onClicked: pane.feed.retry(pane.driver.id)
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: Skin.space.lg
             spacing: Skin.space.sm
-            visible: pane.readonlyMode || pane.driver.hasShelf || pane.review || pane.complete
-                || (pane.done && pane.caps.renew) || pane.canPresent
-            Caption {
-                visible: pane.readonlyMode
-                Layout.fillWidth: true
-                text: pane.board.view.sourceHint(pane.driver)
-                color: Skin.colors.muted
-                font.pixelSize: Skin.text.caption
-            }
+            visible: !warning.visible && (pane.driver.hasShelf || pane.canTransition || pane.canPresent)
             DeskButton {
                 objectName: "board-shelf"
-                visible: !pane.readonlyMode && pane.driver.hasShelf
+                visible: pane.driver.hasShelf
                 enabled: pane.writable
+                refreshing: pane.refreshing
                 symbol: "shelf"
                 flatStyle: false
                 selected: pane.task.shelved
@@ -338,17 +344,18 @@ Rectangle {
             Item { Layout.fillWidth: true }
             DeskButton {
                 objectName: "board-disapprove"
-                visible: !pane.readonlyMode && pane.review
+                visible: pane.review
                 enabled: pane.writable
+                refreshing: pane.refreshing
                 Layout.minimumWidth: 0
                 text: pane.labels.boardDisapprove
                 onClicked: pane.board.ask(pane.task, "disapprove", text)
             }
             DeskButton {
                 objectName: "board-transition"
-                visible: !pane.readonlyMode
-                    && (pane.review || pane.complete || (pane.done && pane.caps.renew))
+                visible: pane.canTransition
                 enabled: pane.writable
+                refreshing: pane.refreshing
                 primary: !pane.canPresent
                 symbol: pane.done ? "refresh" : "check"
                 text: pane.canPresent && pane.width < Skin.limits.form ? "" : actionLabel
@@ -362,7 +369,9 @@ Rectangle {
             DeskButton {
                 objectName: "board-present"
                 visible: pane.canPresent
-                enabled: pane.writable && !!pane.studio?.writable && !pane.studio.failed
+                readonly property bool available: !!pane.studio?.writable && !pane.studio.failed
+                enabled: pane.writable && available
+                refreshing: pane.refreshing && available
                 Layout.minimumWidth: 0
                 primary: true
                 symbol: "showcase"

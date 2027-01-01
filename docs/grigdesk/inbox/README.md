@@ -18,7 +18,8 @@
 - [Разбиение карточки на несколько задач](task-splitting.md)
 - [Три независимых состояния](independent-states.md)
 - [Activation и решения](activation-and-decisions.md)
-- [GitHub Issues](github-issues.md)
+- [GitHub Issues](github-issues.md) —
+  [проверка подключения, правила и приёма в очереди](github-issues.md#проверка-приёма)
 - [HTTP, сводка по решениям и real-time](http-and-realtime.md), включая
   [выборку по источнику](http-and-realtime.md#выборка-по-источнику) для клиента Qt
 - [Identity, leases и stores](identity-leases-and-stores.md)

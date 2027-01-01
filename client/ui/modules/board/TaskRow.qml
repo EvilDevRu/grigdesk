@@ -10,11 +10,14 @@ AbstractButton {
     required property var board
     required property var task
     required property bool compact
+    readonly property Item anchorLayout: body
     property bool card: false
     readonly property bool narrow: compact || card
     readonly property bool timing: board.view.timersOnly
     readonly property bool showTimer: !timing && board.view.tracking(task)
     readonly property var run: board.view.runFor(task)
+    readonly property bool footerFree: card && !timing && !due.text
+    readonly property bool hasActivity: showTimer || !!run
     readonly property bool current: board.view.selectedKey === task.uid
     readonly property var lane: board.view.lanes[task.lane]
     readonly property var due: board.view.due(task, board.today)
@@ -28,8 +31,23 @@ AbstractButton {
         : compact ? Math.max(Skin.sizes.taskPhone, body.implicitHeight + Skin.space.xl) : Skin.sizes.taskRow
     padding: 0
     Accessible.name: [task.driver.name, task.ref, task.title, task.status, due.text,
-        activity.indicators?.description].filter(Boolean).join(" ")
+        activity.indicators?.description || footer.indicators?.description].filter(Boolean).join(" ")
     onClicked: board.openTask(task)
+
+    component Indicators: Loader {
+        readonly property TaskActivity indicators: item as TaskActivity
+        visible: active
+        Layout.fillWidth: true
+        Layout.minimumWidth: indicators?.Layout.minimumWidth || 0
+        Layout.preferredWidth: tile.narrow ? Layout.minimumWidth : implicitWidth
+        sourceComponent: TaskActivity {
+            board: tile.board
+            task: tile.task
+            showTimer: tile.showTimer
+            run: tile.run
+            narrow: tile.narrow
+        }
+    }
 
     background: ActionSurface {
         control: tile
@@ -93,13 +111,20 @@ AbstractButton {
                     maximumLineCount: tile.card ? 3 : tile.compact ? 2 : 1
                 }
             }
+            TaskLine {
+                visible: tile.card && !!tile.task.project
+                Layout.fillWidth: true
+                symbol: "folder"
+                label: tile.task.project || ""
+            }
+            // Сводка конвейера может прийти уже после задач. На карточке без
+            // срока используем место возле аватара, иначе делим строку со статусом.
             RowLayout {
-                visible: !tile.narrow || activity.active
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.leftMargin: tile.narrow ? 0 : tile.starWidth
                 Layout.rightMargin: tile.narrow ? 0 : tile.trailing
-                spacing: Skin.space.lg
+                spacing: tile.narrow ? Skin.space.md : Skin.space.lg
                 TaskIdentity {
                     visible: !tile.narrow
                     Layout.fillWidth: true
@@ -108,60 +133,48 @@ AbstractButton {
                     task: tile.task
                     project: true
                 }
-                Loader {
-                    id: activity
-                    readonly property TaskActivity indicators: item as TaskActivity
-                    active: tile.showTimer || !!tile.run
-                    visible: active
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: indicators?.Layout.minimumWidth || 0
-                    sourceComponent: TaskActivity {
-                        board: tile.board
-                        task: tile.task
-                        showTimer: tile.showTimer
-                        run: tile.run
-                    }
-                }
-            }
-            TaskLine {
-                visible: tile.card && !!tile.task.project
-                Layout.fillWidth: true
-                symbol: "folder"
-                label: tile.task.project || ""
-            }
-            TaskLine {
-                visible: tile.card
-                Layout.fillWidth: true
-                symbol: tile.lane.symbol
-                label: tile.task.status || tile.lane.label
-                ink: tile.lane.color
-            }
-            RowLayout {
-                visible: tile.narrow && !(tile.card && tile.timing)
-                Layout.fillWidth: true
-                spacing: Skin.space.md
                 TaskLine {
-                    visible: !tile.card
+                    visible: tile.narrow
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
+                    Layout.maximumWidth: activity.active ? implicitWidth : Infinity
                     symbol: tile.lane.symbol
                     label: tile.task.status || tile.lane.label
                     ink: tile.lane.color
                 }
+                Indicators {
+                    id: activity
+                    active: tile.hasActivity && !tile.footerFree
+                }
                 TaskLine {
-                    visible: !tile.timing && !!tile.due.text
-                    Layout.fillWidth: tile.card
+                    visible: tile.compact && !tile.timing && !!tile.due.text
                     Layout.minimumWidth: 0
                     symbol: "calendar"
                     label: tile.due.text
                     ink: tile.due.color
                 }
+            }
+            RowLayout {
+                visible: tile.card && !tile.timing
+                Layout.fillWidth: true
+                spacing: Skin.space.md
+                TaskLine {
+                    visible: !!tile.due.text
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    symbol: "calendar"
+                    label: tile.due.text
+                    ink: tile.due.color
+                }
+                Indicators {
+                    id: footer
+                    active: tile.hasActivity && tile.footerFree
+                }
                 Item {
-                    visible: tile.card && !tile.due.text
+                    visible: !tile.due.text && !footer.active
                     Layout.fillWidth: true
                 }
                 TaskPerson {
-                    visible: tile.card
                     task: tile.task
                     labels: tile.board.labels
                 }
@@ -240,6 +253,7 @@ AbstractButton {
                 text: tile.board.labels.boardPause
                 description: [text, tile.task.driver.name, tile.task.ref, tile.task.title].join(" · ")
                 enabled: tile.board.writable(tile.task)
+                refreshing: tile.board.feed.checking(tile.task.driver.id)
                 onClicked: tile.board.act(tile.task, "pause")
             }
         }

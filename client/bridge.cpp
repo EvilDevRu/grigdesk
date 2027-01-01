@@ -15,6 +15,7 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
@@ -98,10 +99,32 @@ static QUrl draftLocation() {
 }
 
 /**
+ * Сравниваем только по запросу экрана, уже после всех проверок в Go.
+ * При точном повторе не строим заново тысячи словарей для потока интерфейса.
+ * Ошибки всегда доставляются целиком, отметка остаётся локальной для Qt.
+ */
+static QVariantMap decodePage(const char *data, const QVariant &previous) {
+    QString snapshot;
+    if (previous.isValid()) {
+        const auto digest = QCryptographicHash::hash(QByteArrayView(data), QCryptographicHash::Sha256);
+        snapshot = QString::fromLatin1(digest.toHex());
+        if (snapshot == previous.toString()) {
+            return {{"unchanged", true}};
+        }
+    }
+
+    auto page = QJsonDocument::fromJson(data).object().toVariantMap();
+    if (!snapshot.isEmpty() && !page.contains("error")) {
+        page.insert("snapshotId", snapshot);
+    }
+    return page;
+}
+
+/**
  * Страница считывается целиком в рабочем потоке. Go возвращает UTF-8 в буфере
  * C.CString, его можно освободить сразу после разбора независимо от жизни модели.
  */
-static QVariantMap readPage(quint64 request, int port, const QVariantMap &query) {
+static QVariantMap readPage(quint64 request, int port, QVariantMap query) {
     if (port == 0 && query.value("module") == "guide") {
         GrigdeskCancel(request);
         return demoGuide(query.value("locale").toString());
@@ -118,9 +141,10 @@ static QVariantMap readPage(quint64 request, int port, const QVariantMap &query)
         const auto url = query.value("url").toUrl();
         return {{"saved", Recordings::saveText(url, query.value("text").toString())}};
     }
+    const auto previous = query.contains("previousSnapshot") ? query.take("previousSnapshot") : QVariant();
     auto body = QJsonDocument::fromVariant(query).toJson(QJsonDocument::Compact);
     char *data = GrigdeskRead(request, port, body.data());
-    auto page = QJsonDocument::fromJson(data).object().toVariantMap();
+    auto page = decodePage(data, previous);
     free(data);
     return page;
 }

@@ -10,7 +10,16 @@ RowLayout {
     required property var pane
     readonly property var feed: pane.feed
     readonly property var labels: pane.labels
+    readonly property var names: feed.available.filter(name => name !== "runners")
     spacing: pane.small ? Skin.space.xs : Skin.space.md
+
+    TextMetrics {
+        id: changesLabel
+        font.family: Skin.text.family
+        font.pixelSize: bar.pane.small ? Skin.text.body : Skin.text.label
+        font.weight: Skin.text.tab
+        text: bar.pane.fmt.tabs.changes + "  8888"
+    }
 
     Flickable {
         id: holder
@@ -31,23 +40,29 @@ RowLayout {
             height: parent.height
             spacing: bar.pane.small ? Skin.space.micro : Skin.space.lg
             Repeater {
-                model: bar.feed.available.filter(name => name !== "runners")
+                model: SnapshotModel {
+                    rows: bar.names
+                    keyFor: name => name
+                }
                 DeskButton {
                     id: tab
-                    required property string modelData
+                    required property string rowData
+                    readonly property bool changes: rowData === "changes"
                     readonly property int count: bar.feed.diff?.files?.length || 0
-                    objectName: "pipeline-tab-" + modelData
+                    objectName: "pipeline-tab-" + rowData
                     height: tabs.height
+                    width: changes ? Math.max(implicitWidth,
+                        Math.ceil(changesLabel.advanceWidth) + leftPadding + rightPadding) : implicitWidth
                     leftPadding: bar.pane.small ? Skin.space.xs : Skin.space.compact
-                    text: bar.pane.fmt.tabs[modelData]
-                        + (modelData === "changes" && count ? "  " + count : "")
+                    alignLeft: changes
+                    text: bar.pane.fmt.tabs[rowData] + (changes && count ? "  " + count : "")
                     flatStyle: true
                     hoverColor: "transparent"
                     tabStyle: true
-                    selected: bar.feed.tab === modelData
-                    symbol: modelData === "arbiter" ? "scales" : ""
+                    selected: bar.feed.tab === rowData
+                    symbol: rowData === "arbiter" ? "scales" : ""
                     font.pixelSize: bar.pane.small ? Skin.text.body : Skin.text.label
-                    onClicked: bar.feed.show(modelData)
+                    onClicked: bar.feed.show(rowData)
                     onSelectedChanged: Qt.callLater(reveal)
                     Component.onCompleted: Qt.callLater(reveal)
 

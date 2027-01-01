@@ -7,9 +7,20 @@ Rectangle {
     property bool selected: false
     property bool primary: false
     property bool highlighted: control.hovered || control.down
-    property bool focused: control.visualFocus
+    property bool refreshing: false
+    property bool focused: control.visualFocus || (keyboardFocus && (refreshing || control.activeFocus))
     property color hoverColor: Skin.colors.hover
     property color idle: "transparent"
+
+    // При временном запрете Qt сохраняет focus, но стирает причину его получения.
+    // Удерживаем только рамку. Переход пользователя на другой элемент отменяет её.
+    property bool keyboardFocus: false
+    readonly property int focusOrigin: control.focus ? control.focusReason : -1
+    onFocusOriginChanged: {
+        if (focusOrigin !== Qt.OtherFocusReason || control.enabled) {
+            keyboardFocus = control.focus && control.visualFocus
+        }
+    }
 
     radius: Skin.radius.button
     color: primary ? Skin.colors.accent : selected ? Skin.colors.active

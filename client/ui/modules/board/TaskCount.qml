@@ -7,10 +7,19 @@ Rectangle {
     id: badge
     required property int count
     property bool selected: false
+    property int digits: 1
+    property bool compact: false
+    readonly property int padding: compact ? Skin.space.xs : Skin.space.row
+    readonly property int reservedWidth: Math.max(implicitHeight, Math.ceil(reserve.advanceWidth) + padding)
     implicitHeight: Skin.sizes.taskBadge
-    implicitWidth: Math.max(implicitHeight, label.implicitWidth + Skin.space.row)
+    implicitWidth: Math.max(reservedWidth, label.implicitWidth + padding)
     radius: Skin.radius.sm
     color: selected ? Skin.colors.active : Skin.colors.hover
+    TextMetrics {
+        id: reserve
+        font: label.font
+        text: "8".repeat(badge.digits)
+    }
     Caption {
         id: label
         anchors.centerIn: parent

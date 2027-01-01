@@ -113,7 +113,7 @@ GridLayout {
             symbol: "refresh"
             ink: bar.view.timersIncomplete ? Skin.colors.pending : Skin.colors.muted
             description: bar.view.timersIncomplete ? bar.labels.boardTimerPartial : bar.labels.reload
-            enabled: !bar.feed.busy && !bar.feed.writer.running
+            enabled: !bar.feed.showLoading && !bar.feed.writer.running
             onClicked: bar.feed.refresh()
         }
     }
@@ -197,7 +197,7 @@ GridLayout {
             id: pick
             objectName: "board-sources"
             Layout.preferredHeight: Skin.sizes.field
-            Layout.preferredWidth: bar.phone ? icons.implicitWidth + Skin.space.xl
+            Layout.preferredWidth: bar.phone ? Skin.sizes.icon * 3 + icons.spacing * 2 + Skin.space.xl
                 : Skin.sizes.choiceWidth
             leftPadding: Skin.space.md
             rightPadding: leftPadding
@@ -216,10 +216,10 @@ GridLayout {
                     id: icons
                     spacing: -Skin.space.micro
                     Repeater {
-                        model: bar.selected.slice(0, 3)
+                        model: Math.min(bar.selected.length, 3)
                         delegate: SourceMark {
-                            required property var modelData
-                            sourceInfo: modelData
+                            required property int index
+                            sourceInfo: bar.selected[index]
                             size: Skin.sizes.icon
                         }
                     }
@@ -272,11 +272,19 @@ GridLayout {
             onClicked: bar.view.favorites = !bar.view.favorites
         }
         DeskButton {
+            id: freshButton
             objectName: "board-fresh"
             visible: bar.full
+            Layout.preferredWidth: Math.ceil(freshSize.advanceWidth) + leftPadding + rightPadding
+            TextMetrics {
+                id: freshSize
+                font: freshButton.labelFont
+                text: bar.labels.boardFresh + "  88888"
+            }
             readonly property int count: bar.view.tasks.filter(item =>
                 item.fresh && bar.view.includes(item.driver.id)).length
             text: bar.labels.boardFresh + (count ? "  " + count : "")
+            alignLeft: true
             flatStyle: true
             leftPadding: Skin.space.xl
             enabled: bar.view.canFilterFresh
@@ -298,8 +306,15 @@ GridLayout {
             onClicked: filters.show(filterButton)
         }
         DeskButton {
+            id: updateButton
             visible: bar.wide
-            Layout.maximumWidth: Skin.sizes.narrowField
+            Layout.preferredWidth: Math.min(Skin.sizes.narrowField,
+                Math.max(implicitWidth, updateSize.advanceWidth + 2 * Skin.space.xl))
+            TextMetrics {
+                id: updateSize
+                font: updateButton.labelFont
+                text: bar.labels.loading
+            }
             flatStyle: true
             symbol: bar.feed.errors.length ? "info" : ""
             ink: bar.feed.errors.length ? Skin.colors.pending : Skin.colors.muted
@@ -307,10 +322,10 @@ GridLayout {
             leftPadding: bar.feed.errors.length ? Skin.space.md : Skin.space.xl
             text: bar.feed.errors.length ? bar.labels.boardAvailable + " "
                 + (bar.feed.sources.length - bar.feed.errors.length) + "/" + bar.feed.sources.length
-                : bar.feed.busy ? bar.labels.loading : bar.board.lastTime
+                : bar.feed.showLoading ? bar.labels.loading : bar.board.lastTime
             onClicked: sources.show(pick)
             Dot {
-                visible: !bar.feed.errors.length && !bar.feed.busy
+                visible: !bar.feed.errors.length && !bar.feed.showLoading
                 anchors.verticalCenter: parent.verticalCenter
                 x: Skin.space.xs
                 color: Skin.colors.ok
@@ -322,7 +337,7 @@ GridLayout {
             symbol: "refresh"
             flatStyle: true
             description: bar.labels.reload
-            enabled: !bar.feed.busy && !bar.feed.writer.running
+            enabled: !bar.feed.showLoading && !bar.feed.writer.running
             onClicked: bar.feed.refresh()
         }
     }

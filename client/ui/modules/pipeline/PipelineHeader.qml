@@ -47,7 +47,8 @@ ColumnLayout {
         }
         DeskButton {
             objectName: "pipeline-hide-queue"
-            visible: !!bar.panel.split && !!bar.panel.detail
+            visible: !!bar.panel.split && !!bar.panel.showing
+            enabled: !!bar.panel.detail
             symbol: "panel"
             flatStyle: true
             description: bar.labels.pipeHideQueue

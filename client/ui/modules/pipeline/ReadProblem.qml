@@ -10,7 +10,7 @@ RowLayout {
     required property var channel
     signal again()
     width: parent.width
-    visible: !!channel.error || channel.busy && !channel.reply
+    visible: !!channel.error || channel.busy && !channel.display
     spacing: Skin.space.md
     Caption {
         Layout.fillWidth: true

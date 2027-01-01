@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
-import "../../services"
 import "../../theme"
 
 Flickable {
@@ -15,6 +14,7 @@ Flickable {
     readonly property var labels: pane.labels
     readonly property var item: pane.item
     readonly property var task: pane.task
+    readonly property bool shortView: pane.height < Skin.limits.shortSheet
     readonly property var lane: view.lanes[view.lane(pane.stateKind)]
     readonly property var due: view.due(item.deadline ? item : task, board.today)
     readonly property var run: view.runFor(task)
@@ -48,17 +48,11 @@ Flickable {
             value: due.text,
             ink: due.color
         }
-    ].concat(run ? [{
-        key: "pipeline",
-        title: labels.pipeline,
-        symbol: "pipeline",
-        value: run.detail,
-        ink: run.ink
-    }] : [])
+    ]
 
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    contentHeight: body.implicitHeight + 2 * Skin.space.xl
+    contentHeight: body.implicitHeight + 2 * body.y
     ScrollBar.vertical: ScrollBar {}
     Connections {
         target: info.pane
@@ -71,20 +65,29 @@ Flickable {
         id: body
         width: parent.width - 2 * Skin.space.xl
         x: Skin.space.xl
-        y: Skin.space.xl
-        spacing: Skin.space.lg
+        y: info.shortView ? Skin.space.md : Skin.space.xl
+        spacing: info.shortView ? Skin.space.sm : Skin.space.lg
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: Skin.space.sm
+            spacing: info.shortView ? Skin.space.xs : Skin.space.sm
             Repeater {
-                model: info.properties
+                model: info.properties.length
                 delegate: RowLayout {
                     id: field
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: info.properties[index]
                     Layout.fillWidth: true
-                    Layout.minimumHeight: Skin.sizes.avatarSmall
+                    // При паузе трекер может дописать пояснение к статусу.
+                    // Резервируем вторую строку до первого ответа таймера.
+                    Layout.minimumHeight: modelData.key === "status" && info.pane.caps.timer
+                        ? Math.max(Skin.sizes.avatarSmall, Math.ceil(metrics.height) * 2)
+                        : Skin.sizes.avatarSmall
                     spacing: Skin.space.md
+                    FontMetrics {
+                        id: metrics
+                        font: value.font
+                    }
                     TaskLine {
                         Layout.fillWidth: false
                         Layout.preferredWidth: Math.min(body.width * 0.39, Skin.sizes.taskDue)
@@ -103,6 +106,7 @@ Flickable {
                         labels: info.labels
                     }
                     Caption {
+                        id: value
                         objectName: "board-field-" + field.modelData.key
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -117,81 +121,14 @@ Flickable {
 
         TaskRoute {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: 0
             pane: info.pane
+            run: info.run
         }
-        Rectangle {
-            visible: !!info.pane.caps.timer && (!info.pane.done || !!info.item.running)
+        TaskTimer {
             Layout.fillWidth: true
-            implicitHeight: Math.max(Skin.sizes.heading, timerGrid.implicitHeight + 2 * Skin.space.sm)
-            color: Skin.colors.base
-            border.color: Skin.colors.line
-            radius: Skin.radius.card
-            GridLayout {
-                id: timerGrid
-                anchors.fill: parent
-                anchors.leftMargin: Skin.space.lg
-                anchors.rightMargin: Skin.space.sm
-                columns: clock.implicitWidth + actions.implicitWidth + columnSpacing <= width ? 2 : 1
-                columnSpacing: Skin.space.sm
-                rowSpacing: Skin.space.xs
-                RowLayout {
-                    id: clock
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: Skin.space.sm
-                    Glyph {
-                        name: "clock"
-                        size: Skin.sizes.iconSmall
-                        ink: info.item.running ? Skin.colors.ok : Skin.colors.muted
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: Skin.space.micro
-                        Caption {
-                            objectName: "board-time-label"
-                            visible: !!info.item.timerKnown
-                            text: !info.item.running ? info.labels.boardTracked
-                                : info.item.started ? info.labels.boardSession : info.labels.boardTimer
-                            color: Skin.colors.muted
-                            font.pixelSize: Skin.text.caption
-                        }
-                        Caption {
-                            objectName: "board-time-value"
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: info.item.timerKnown ? Format.elapsed(info.item, info.board.now)
-                                : info.labels.boardTimerUnknown
-                            font.pixelSize: info.item.timerKnown ? Skin.text.compactTitle : Skin.text.caption
-                            font.weight: Skin.text.strong
-                            color: info.item.running ? Skin.colors.ok : Skin.colors.soft
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
-                RowLayout {
-                    id: actions
-                    visible: !!info.item.timerKnown && !info.pane.readonlyMode
-                    Layout.alignment: Qt.AlignRight
-                    spacing: Skin.space.sm
-                    DeskButton {
-                        objectName: "board-timer"
-                        enabled: info.pane.writable
-                        symbol: info.item.running ? "pause" : "play"
-                        text: info.item.running ? info.labels.boardPause : info.labels.boardStart
-                        onClicked: info.board.act(info.task, info.item.running ? "pause" : "start")
-                    }
-                    DeskButton {
-                        objectName: "board-stop"
-                        visible: !!info.item.running
-                        enabled: info.pane.writable
-                        symbol: "stop"
-                        flatStyle: true
-                        description: info.labels.boardStop
-                        onClicked: info.board.act(info.task, "stop")
-                    }
-                }
-            }
+            pane: info.pane
         }
         StateMessage {
             visible: info.pane.loading && !info.pane.detail
@@ -200,6 +137,7 @@ Flickable {
             busy: true
         }
         ColumnLayout {
+            objectName: "board-description"
             visible: !!info.item.description
             Layout.fillWidth: true
             spacing: Skin.space.md
@@ -260,7 +198,10 @@ Flickable {
                     Accessible.name: modelData.title
                     Accessible.checked: checked
                     onClicked: info.board.act(info.task, "check", {item: modelData.id, value: !checked})
-                    background: ActionSurface { control: point }
+                    background: ActionSurface {
+                        control: point
+                        refreshing: point.focus && info.pane.refreshing && !!info.pane.caps.checklist
+                    }
                     contentItem: RowLayout {
                         spacing: Skin.space.md
                         Rectangle {

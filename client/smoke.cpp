@@ -17,6 +17,7 @@
 #include <QQmlExpression>
 #include <QScreen>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QtMath>
 #include <QtTest/qtestwheel.h>
@@ -4407,6 +4408,29 @@ private slots:
         QCOMPARE(lines->property("count").toInt(), 7);
         QCOMPARE(diffReads, 1);
         window->resize(1680, 1050);
+
+        // Пока человек читает середину сравнения, в обе версии файла
+        // добавляются строки. Сверяем номер и видимую часть прежней строки.
+        QTRY_VERIFY(item("pipeline-refresh") && item("pipeline-refresh")->isVisible());
+        const QByteArray end = "];\\n";
+        reads[base + "diff"].replace(end, QByteArray("    0,\\n").repeated(140) + end);
+        click("pipeline-refresh");
+        QTRY_COMPARE(lines->property("count").toInt(), 147);
+        QQmlExpression scroll(qmlContext(lines), lines, "positionViewAtIndex(70, ListView.Beginning)");
+        scroll.evaluate();
+        QVERIFY2(!scroll.hasError(), qPrintable(scroll.error().toString()));
+        QVERIFY(lines->setProperty("contentY", lines->property("contentY").toReal() + 7));
+        QQmlExpression number(qmlContext(lines), lines, "indexAt(width / 2, contentY)");
+        QQmlExpression offset(qmlContext(lines), lines, "contentY - itemAtIndex(70).y");
+        QTRY_COMPARE(number.evaluate().toInt(), 70);
+        QCOMPARE(offset.evaluate().toReal(), 7.);
+
+        reads[base + "diff"].replace(end, QByteArray("    1,\\n").repeated(12) + end);
+        click("pipeline-refresh");
+        QTRY_COMPARE(lines->property("count").toInt(), 159);
+        QTRY_COMPARE(number.evaluate().toInt(), 70);
+        QCOMPARE(offset.evaluate().toReal(), 7.);
+
         click("pipeline-tab-result");
         click("pipeline-more");
         click("pipeline-action-down");
@@ -4430,6 +4454,52 @@ private slots:
         QTRY_VERIFY(!item("pipeline-detail"));
         QCOMPARE(removals, 1);
         QCOMPARE(saves, 1);
+    }
+
+    /**
+     * Только повтор прочитанного снимка возвращается без строк. Другая доска,
+     * ошибка и чтение без отметки сохраняют обычный контракт PageReader.
+     */
+    void boardSnapshot() {
+        PageReader reader(0, this);
+        QSignalSpy replies(&reader, &PageReader::received);
+        QVariantMap query{{"module", "board"}, {"kind", "catalog"}};
+        reader.fetch(query);
+        QTRY_COMPARE(replies.size(), 1);
+        const auto catalog = replies.takeFirst().first().toMap();
+        QVERIFY(!catalog.contains("snapshotId"));
+        const auto drivers = catalog.value("rows").toList();
+        QVERIFY(drivers.size() >= 2);
+
+        query["kind"] = "list";
+        query["driver"] = drivers.first().toMap().value("id");
+        query["generation"] = drivers.first().toMap().value("generation");
+        query["previousSnapshot"] = QStringLiteral("");
+        reader.fetch(query);
+        QTRY_COMPARE(replies.size(), 1);
+        const auto first = replies.takeFirst().first().toMap();
+        QVERIFY(!first.value("rows").toList().isEmpty());
+        QVERIFY(!first.value("snapshotId").toString().isEmpty());
+
+        query["previousSnapshot"] = first.value("snapshotId");
+        reader.fetch(query);
+        QTRY_COMPARE(replies.size(), 1);
+        QCOMPARE(replies.takeFirst().first().toMap(), QVariantMap({{"unchanged", true}}));
+
+        query["driver"] = drivers.last().toMap().value("id");
+        query["generation"] = drivers.last().toMap().value("generation");
+        reader.fetch(query);
+        QTRY_COMPARE(replies.size(), 1);
+        const auto other = replies.takeFirst().first().toMap();
+        QVERIFY(!other.value("rows").toList().isEmpty());
+        QVERIFY(first.value("snapshotId") != other.value("snapshotId"));
+
+        query["generation"] = -1;
+        reader.fetch(query);
+        QTRY_COMPARE(replies.size(), 1);
+        const auto failure = replies.takeFirst().first().toMap();
+        QVERIFY(failure.contains("error"));
+        QVERIFY(!failure.contains("snapshotId"));
     }
 
     /**
@@ -4769,6 +4839,7 @@ private slots:
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
         click("section-row-0");
         QTRY_VERIFY(item("board-timer") && item("board-timer")->isEnabled());
+        QTRY_VERIFY(itemBounds("board-overview").contains(itemBounds("board-timer")));
         click("board-timer");
         QTRY_COMPARE(strip->property("count").toInt(), 2);
         QTRY_VERIFY(item("timer-count") && item("timer-count")->isVisible());
@@ -9552,8 +9623,8 @@ private slots:
         QTRY_VERIFY(item("board-check-3") && item("board-check-3")->isEnabled());
         QTRY_VERIFY(item("task-route-preview") && item("task-route-preview")->isVisible());
 
-        // У подсказки маршрута переменная высота. Прокручиваем содержимое
-        // карточки до последнего пункта и проверяем клик в видимой области.
+        // В коротком окне конец чек-листа может быть за пределами обзора.
+        // Прокручиваем до последнего пункта и проверяем клик в видимой области.
         auto *overview = item("board-overview");
 
         QVERIFY(overview);

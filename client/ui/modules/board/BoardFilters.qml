@@ -106,7 +106,7 @@ BoardPopup {
             DeskButton {
                 symbol: "refresh"
                 flatStyle: true
-                enabled: !pane.view.feed.busy
+                enabled: !pane.view.feed.showLoading
                 text: pane.labels.reload
                 onClicked: pane.view.feed.refresh()
             }

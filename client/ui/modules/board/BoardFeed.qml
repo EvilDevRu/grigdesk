@@ -7,6 +7,7 @@ QtObject {
     readonly property var readers: desk.readers
     readonly property var writer: desk.boardWriter
     readonly property bool busy: reading || queue.length > 0 || !!first.driver || !!second.driver
+    readonly property bool showLoading: busy && !background
     readonly property var errors: sources.filter(item => item.error || (!item.loading && !item.source))
     // Форму можно открыть по известному адресу во время фонового чтения.
     // Допуск к отправке проверяется отдельно через writable.
@@ -31,6 +32,14 @@ QtObject {
 
     function writable(item) {
         return !!item?.source && !error && !item.error && !item.loading && !reading
+    }
+
+    // После ветки могут ещё читаться подробности выбранной задачи.
+    // Ошибку, ручное обновление и запись не маскируем под фоновую проверку.
+    function checking(id, pending = false) {
+        const item = source(id)
+        return background && !writer.running && !error && !!item?.source && !item.error
+            && (reading || item.loading || pending)
     }
 
     function address(item, kind, id = "") {
@@ -203,12 +212,15 @@ QtObject {
         }
         const failed = reply.error || ""
         const stale = failed === "offline" && !!old.source
-        const owner = reply.source || ""
+        const owner = reply.unchanged ? old.source : reply.source || ""
         if (!stale && old.source && old.source !== owner) {
             invalidated(id)
         }
         const changes = {loading: false, error: failed}
-        if (!stale) {
+        if (reply.unchanged) {
+            changes.updated = Date.now()
+        } else if (!stale) {
+            changes.snapshotId = reply.snapshotId || ""
             changes.source = owner
             changes.rows = Array.from(reply.rows || [])
             changes.caps = reply.capabilities || {}
@@ -228,7 +240,10 @@ QtObject {
         }
         const current = source(query.driver)
         if (reply.personal && matches(current, query)) {
-            update(current.id, {personal: merge(current.personal, reply.personal, true)})
+            update(current.id, {
+                personal: merge(current.personal, reply.personal, true),
+                snapshotId: ""
+            })
         }
         if (deferred || reply.error === "expired" || reply.error === "access") {
             refresh()

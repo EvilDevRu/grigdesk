@@ -20,26 +20,19 @@ ColumnLayout {
 
     function reveal() {
         if (visible && selectedPath) {
-            paths.revealFile(row => group.pathFor(row.file) === selectedPath)
+            paths.revealFile(row => group.pathFor(row.file) === selectedPath, group.rows)
         }
     }
 
     function changeView(tree) {
         if (tree !== group.tree) {
             pane.feed.desk.profile.pipelineTree = tree
-            reveal()
+            Qt.callLater(view.reveal)
         }
     }
 
     onVisibleChanged: Qt.callLater(reveal)
     Component.onCompleted: Qt.callLater(reveal)
-
-    Connections {
-        target: view.group
-        function onFilesChanged() {
-            Qt.callLater(view.reveal)
-        }
-    }
 
     component ModeButton: DeskButton {
         required property bool tree
@@ -107,7 +100,22 @@ ColumnLayout {
         Layout.rightMargin: Skin.space.lg
         Layout.topMargin: Skin.space.xs
         Layout.bottomMargin: Skin.space.md
-        model: view.group.rows
+        // Содержимое файлов и блоки сравнения остаются в одном экземпляре
+        // в группе. В дереве нужны только путь, отступ и счётчики.
+        readonly property var group: view.group
+        model: SnapshotModel {
+            view: paths
+            rows: paths.group.rows.map(row => row.dir ? row : ({
+                depth: row.depth,
+                file: {
+                    repo: row.file.repo,
+                    path: row.file.path,
+                    add: row.file.add,
+                    del: row.file.del
+                }
+            }))
+            keyFor: row => row.dir ? "dir:" + row.path : "file:" + paths.group.pathFor(row.file)
+        }
         activeFocusOnTab: true
         Accessible.name: view.labels.editorFiles
         Accessible.role: view.group.tree ? Accessible.Tree : Accessible.List
@@ -115,7 +123,7 @@ ColumnLayout {
         // Раскрытие меняет только строки ниже папки. Оставляем на ней
         // курсор клавиатуры, не меняя выбранный для сравнения файл.
         function activate(index) {
-            const row = model[index]
+            const row = group.rows[index]
             if (!row) {
                 return
             }
@@ -132,7 +140,7 @@ ColumnLayout {
         // Влево закрывает ветвь или переводит фокус к родителю.
         // Вправо раскрывает папку либо переходит к её первой строке.
         function navigate(right) {
-            const row = model[currentIndex]
+            const row = group.rows[currentIndex]
             if (!view.group.tree || !row) {
                 return
             }
@@ -143,7 +151,7 @@ ColumnLayout {
                 incrementCurrentIndex()
             } else if (!right && row.depth) {
                 let index = currentIndex - 1
-                while (index > 0 && model[index].depth >= row.depth) {
+                while (index > 0 && group.rows[index].depth >= row.depth) {
                     index--
                 }
                 currentIndex = index
@@ -157,16 +165,16 @@ ColumnLayout {
 
         delegate: Loader {
             id: row
-            required property var modelData
+            required property var rowData
             required property int index
-            readonly property real indent: Math.min(modelData.depth * Skin.space.xl, width / 4)
+            readonly property real indent: Math.min(rowData.depth * Skin.space.xl, width / 4)
             width: paths.width
-            sourceComponent: modelData.dir ? folder : change
+            sourceComponent: rowData.dir ? folder : change
 
             Component {
                 id: folder
                 FileTreeRow {
-                    entry: row.modelData
+                    entry: row.rowData
                     objectName: "pipeline-folder-" + entry.path
                     indent: row.indent
                     mark: String(entry.count)
@@ -183,7 +191,7 @@ ColumnLayout {
             Component {
                 id: change
                 FileDelta {
-                    entry: row.modelData.file
+                    entry: row.rowData.file
                     readonly property string key: view.group.pathFor(entry)
                     objectName: "pipeline-file-" + (tree ? key : row.index)
                     showRepo: true

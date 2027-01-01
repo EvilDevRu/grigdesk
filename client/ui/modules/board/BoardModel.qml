@@ -22,9 +22,11 @@ QtObject {
     property string column: memory.column || "todo"
     readonly property var selected: allTasks.find(item => item.uid === selectedKey) || null
     readonly property var chosen: feed.sources.filter(item => includes(item.id))
+    readonly property bool multiple: chosen.length > 1
     readonly property bool canFilterFavorites: favorites || chosen.some(item => !!item.personal.favorites)
     readonly property bool canFilterFresh: fresh || chosen.some(item => !!item.personal.seen)
-    readonly property var allTasks: collect(feed.sources)
+    property var batches: []
+    readonly property var allTasks: [].concat(...batches.map(batch => batch.tasks))
     readonly property var tasks: allTasks.filter(item => item.roles.length)
     readonly property var choices: projects()
     readonly property string exactNumber: /^#[1-9]\d{0,18}$/.test(search.trim()) ? search.trim().slice(1) : ""
@@ -61,6 +63,9 @@ QtObject {
     readonly property int activeFilters: [!!status, favorites, fresh, overdue, !!project]
         .filter(Boolean).length
     readonly property bool filtered: !!search || role !== "all" || activeFilters > 0 || selection !== null
+    readonly property string filterKey: JSON.stringify([
+        search, role, project, status, sort, favorites, fresh, overdue, selection, timersOnly
+    ])
 
     // У строки и выборки из шапки один допуск. Сам по себе статус
     // «В работе» не означает, что трекер подтвердил запущенный таймер.
@@ -134,7 +139,7 @@ QtObject {
         const groups = new Map()
         for (const row of tasks) {
             if (includes(row.driver.id) && row.projectKey && !groups.has(row.projectKey)) {
-                const suffix = chosen.length > 1 ? " · " + row.driver.name : ""
+                const suffix = multiple ? " · " + row.driver.name : ""
                 groups.set(row.projectKey, {id: row.projectKey, label: row.project + suffix})
             }
         }
@@ -173,14 +178,13 @@ QtObject {
     function descriptor(item) {
         return {
             id: item.id,
+            index: item.index,
             name: item.name,
             generation: item.generation,
             dataRevision: item.dataRevision,
             source: item.source,
             caps: item.caps,
             error: item.error,
-            loading: item.loading,
-            updated: item.updated,
             hasFavorites: !!item.personal.favorites,
             hasShelf: !!item.personal.shelf
         }
@@ -188,36 +192,61 @@ QtObject {
 
     // Фильтры и выбранная задача общие у таблицы, канбана и телефона.
     // Ключ каждого проекта и каждой задачи включает владельца снимка.
-    function collect(sources) {
-        const result = []
-        for (const item of sources) {
-            const driver = descriptor(item)
-            const owner = driver.source || driver.id
-            const flags = item.personal
+    function collect(item) {
+        const driver = descriptor(item)
+        const owner = driver.source || driver.id
+        const flags = item.personal
 
-            for (const row of item.rows) {
-                const group = row.groupId || row.project
-                const fields = [
-                    row.id, row.key, row.title, row.status, row.project, row.responsible, driver.name
-                ]
-                result.push(Object.assign({}, row, {
-                    driver,
-                    roles: row.roles || [],
-                    uid: owner + ":" + row.id,
-                    ref: row.key || "#" + row.id,
-                    order: result.length,
-                    projectKey: row.project ? JSON.stringify([owner, group]) : "",
-                    lane: lane(row.kind),
-                    haystack: normalize(fields.join(" ")),
-                    createdStamp: timestamp(row.created, 0),
-                    dueStamp: timestamp(row.deadline, Infinity),
-                    favorite: !!flags.favorites?.ids[row.id],
-                    fresh: !!flags.seen && !flags.seen.ids[row.id],
-                    shelved: !!flags.shelf?.ids[row.id]
-                }))
+        return item.rows.map((row, order) => {
+            const group = row.groupId || row.project
+            const fields = [
+                row.id, row.key, row.title, row.status, row.project, row.responsible, driver.name
+            ]
+            return Object.assign({}, row, {
+                driver,
+                roles: row.roles || [],
+                uid: owner + ":" + row.id,
+                ref: row.key || "#" + row.id,
+                order,
+                projectKey: row.project ? JSON.stringify([owner, group]) : "",
+                lane: lane(row.kind),
+                haystack: normalize(fields.join(" ")),
+                createdStamp: timestamp(row.created, 0),
+                dueStamp: timestamp(row.deadline, Infinity),
+                favorite: !!flags.favorites?.ids[row.id],
+                fresh: !!flags.seen && !flags.seen.ids[row.id],
+                shelved: !!flags.shelf?.ids[row.id]
+            })
+        })
+    }
+
+    // Метки загрузки и время проверки меняются независимо от данных.
+    // Повторно разбираем даты, роли и поисковый текст только у новой ветки.
+    function projectSources() {
+        const fields = ["id", "name", "generation", "dataRevision", "source", "error", "caps",
+            "rows", "personal"]
+        const next = feed.sources.map((item, index) => {
+            const cached = batches[index]
+            if (cached && fields.every(key => item[key] === cached.source[key])) {
+                return cached
             }
+            return {
+                source: item,
+                tasks: collect(item)
+            }
+        })
+
+        if (next.length !== batches.length || next.some((batch, index) => batch !== batches[index])) {
+            batches = next
         }
-        return result
+    }
+
+    Component.onCompleted: projectSources()
+    property Connections listener: Connections {
+        target: view.feed
+        function onSourcesChanged() {
+            view.projectSources()
+        }
     }
 
     // Фильтры применяются до подсчёта ролей для обеих форм доски.
@@ -234,12 +263,12 @@ QtObject {
     // значений используем исходную позицию в объединённом каталоге.
     function compare(a, b) {
         if (sort === "title") {
-            return a.title.localeCompare(b.title) || a.order - b.order
+            return a.title.localeCompare(b.title) || a.driver.index - b.driver.index || a.order - b.order
         }
         if (sort === "deadline" && a.dueStamp !== b.dueStamp) {
             return a.dueStamp - b.dueStamp
         }
-        return b.createdStamp - a.createdStamp || a.order - b.order
+        return b.createdStamp - a.createdStamp || a.driver.index - b.driver.index || a.order - b.order
     }
 
     // Счётчики относятся ко всей отфильтрованной выдаче до выбора
@@ -257,7 +286,7 @@ QtObject {
     // Время последней удачной загрузки относится к одному источнику.
     // Не выдаём старый снимок отключённого пакета за свежие данные.
     function sourceHint(item) {
-        if (item.loading) {
+        if (item.loading && (!feed.background || !item.updated)) {
             return labels.loading
         }
         if (item.error) {

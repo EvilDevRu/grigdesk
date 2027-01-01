@@ -21,7 +21,10 @@ AbstractButton {
     ToolTip.visible: hovered
     ToolTip.text: Accessible.name
     ToolTip.delay: Skin.motion.hint
-    background: ActionSurface { control: star }
+    background: ActionSurface {
+        control: star
+        refreshing: star.focus && !!star.task && star.board.feed.checking(star.task.driver.id)
+    }
     contentItem: Item {
         Glyph {
             anchors.centerIn: parent

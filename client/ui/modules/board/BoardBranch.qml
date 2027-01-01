@@ -17,6 +17,7 @@ QtObject {
             kind: "list",
             driver,
             generation: item.generation,
+            previousSnapshot: item.snapshotId || "",
             background
         })
     }

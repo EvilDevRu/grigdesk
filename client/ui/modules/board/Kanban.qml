@@ -13,8 +13,11 @@ ColumnLayout {
     readonly property int gap: Skin.space.row
     readonly property int inset: phone ? Skin.space.md : Skin.space.panel
     readonly property var lanes: view.columns
+    // Поздняя колонка «Прочие» добавляется справа, не сжимая остальные.
+    // Пересчитываем число помещающихся колонок при выборе фильтра и ширины.
+    property int fitted: 0
     readonly property real cardWidth: Math.max(Skin.sizes.taskColumn,
-        (width - inset * 2 - gap * (lanes.length - 1)) / lanes.length)
+        (width - inset * 2 + gap) / (fitted || lanes.length) - gap)
     spacing: 0
 
     // На телефоне после фильтра переносим экран к первой колонке с задачами.
@@ -49,7 +52,7 @@ ColumnLayout {
         }
         const x = columns.contentX + (phone ? columns.width / 2 : gap)
         const index = columns.indexAt(x, Skin.space.md)
-        if (index >= 0) {
+        if (index >= 0 && index < lanes.length) {
             view.column = lanes[index].id
         }
     }
@@ -64,8 +67,17 @@ ColumnLayout {
 
     Connections {
         target: kanban.view
+        function onFilterKeyChanged() {
+            kanban.fitted = kanban.lanes.length
+        }
+        function onColumnsChanged() {
+            if (!kanban.phone && !kanban.lanes.some(item => item.id === kanban.view.column)) {
+                kanban.view.column = kanban.lanes[kanban.lanes.length - 1].id
+            }
+        }
         function onRowsChanged() {
-            if (kanban.phone) {
+            if (kanban.phone && !columns.moving && !kanban.view.rows.some(row =>
+                    kanban.view.lanes[row.lane].id === kanban.view.column)) {
                 positioning.restart()
             }
         }
@@ -103,26 +115,36 @@ ColumnLayout {
         Layout.topMargin: kanban.phone ? 0 : kanban.inset
         orientation: ListView.Horizontal
         clip: true
-        model: kanban.lanes
+        model: SnapshotModel {
+            rows: kanban.lanes
+            keyFor: lane => lane.id
+        }
         cacheBuffer: 0
         spacing: kanban.gap
         boundsBehavior: Flickable.StopAtBounds
         snapMode: kanban.phone ? ListView.SnapOneItem : ListView.NoSnap
         ScrollBar.horizontal: ScrollBar {
-            policy: kanban.phone ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
+            policy: kanban.phone ? ScrollBar.AlwaysOff : kanban.fitted < kanban.lanes.length
+                ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
             onPressedChanged: {
                 if (!pressed) {
                     kanban.rememberColumn()
                 }
             }
         }
-        onModelChanged: positioning.restart()
         onMovementEnded: kanban.rememberColumn()
-        onWidthChanged: positioning.restart()
+        onWidthChanged: {
+            kanban.fitted = kanban.lanes.length
+            positioning.restart()
+        }
+        Component.onCompleted: {
+            kanban.fitted = kanban.lanes.length
+            positioning.restart()
+        }
         delegate: Rectangle {
             id: lane
             required property int index
-            required property var modelData
+            required property var rowData
             readonly property var items: kanban.view.rows.filter(row => row.lane === index)
             width: kanban.phone ? columns.width : kanban.cardWidth
             height: columns.height
@@ -144,59 +166,35 @@ ColumnLayout {
                     spacing: Skin.space.md
                     Glyph {
                         size: Skin.sizes.iconSmall
-                        name: lane.modelData.symbol
-                        ink: lane.modelData.color
+                        name: lane.rowData.symbol
+                        ink: lane.rowData.color
                     }
                     Caption {
-                        text: lane.modelData.label
+                        text: lane.rowData.label
                         font.weight: Skin.text.strong
                         font.pixelSize: Skin.text.label
                     }
                     TaskCount { count: lane.items.length }
                     Item { Layout.fillWidth: true }
                 }
-                ListView {
+                SnapshotList {
                     id: cards
-                    objectName: "board-cards-" + lane.modelData.id
-                    property real savedY: -1
+                    objectName: "board-cards-" + lane.rowData.id
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
                     cacheBuffer: 0
                     spacing: kanban.gap
                     bottomMargin: kanban.gap
-                    boundsBehavior: Flickable.StopAtBounds
+                    rows: lane.items
+                    keyFor: task => task.uid
+                    filterKey: kanban.view.filterKey
                     ScrollBar.vertical: ScrollBar {}
 
-                    // Снимаем смещение до сброса модели. Если за один проход
-                    // пришло несколько ответов, восстанавливаем после последнего.
-                    function replaceRows() {
-                        if (savedY < 0) {
-                            savedY = Math.max(0, contentY - originY)
-                        }
-                        model = lane.items
-                        Qt.callLater(restoreRows)
-                    }
-
-                    function restoreRows() {
-                        forceLayout()
-                        const limit = Math.max(0, contentHeight + bottomMargin - height)
-                        contentY = originY + Math.min(savedY, limit)
-                        savedY = -1
-                    }
-
-                    Component.onCompleted: model = lane.items
-                    Connections {
-                        target: lane
-                        function onItemsChanged() {
-                            cards.replaceRows()
-                        }
-                    }
                     delegate: TaskRow {
-                        required property var modelData
-                        objectName: "board-card-" + modelData.driver.id + "-" + modelData.id
+                        required property var rowData
+                        objectName: "board-card-" + task.driver.id + "-" + task.id
                         width: cards.width
-                        task: modelData
+                        task: rowData
                         board: kanban.board
                         compact: false
                         card: true

@@ -6,6 +6,7 @@ import "../../client/ui/shell" as Shell
 import "../../client/ui/modules/board" as Board
 import "../../client/ui/modules/routes" as Routes
 import "../../client/ui/modules/sandboxes" as Sandboxes
+import "../../client/ui/theme"
 
 Item {
     id: screen
@@ -112,8 +113,20 @@ Item {
                 clear: "x", reload: "refresh", close: "close", searchRows: "search",
                 detach: "detach", expandDock: "expand", panelBack: "back",
                 boardStart: "Запустить таймер",
+                boardPause: "Пауза",
+                boardTimerUnknown: "Состояние таймера неизвестно",
                 boardTracked: "Учтено",
                 boardSession: "Сессия",
+                boardDiscuss: "Обсудить с агентом",
+                boardLaunch: "На конвейер",
+                routeToPipeline: "Открыть конвейер",
+                routeToCatalog: "Открыть маршруты",
+                routeUnavailable: "Не удалось получить данные маршрута",
+                boardAll: "Все роли",
+                boardShortMine: "Мои",
+                boardControl: "Контроль",
+                boardMore: "Ещё",
+                boardFresh: "Новые",
                 noRows: "empty", copy: "copy", loading: "loading", project: "project",
                 noMatch: "none", board: "board", sandboxes: "sandboxes"
             }, {get: (values, key) => values[key] || String(key)})
@@ -189,7 +202,10 @@ Item {
         // Ожидающие чтения старого подключения не должны влиять на следующий тест.
         function cleanup() {
             screen.width = 800
+            screen.height = 480
             navigation.home()
+            Skin.appearance = Skin.options.defaults
+            Skin.touch = Qt.platform.os === "android"
             navigation.desk.localMode = false
             navigation.desk.canRefresh = true
             bus.connectionChanged()
@@ -420,6 +436,7 @@ Item {
             branch.received(snapshot)
 
             if (data.width > 1000) {
+                tryVerify(() => !!findChild(page, "board-row-status"))
                 const status = findChild(page, "board-row-status")
 
                 tryVerify(() => !!status && status.visible && !status.truncated)
@@ -494,6 +511,7 @@ Item {
                 "b@2:7": running
             }})
 
+            tryVerify(() => !!findChild(page, "section-row-0"))
             const row = findChild(page, "section-row-0")
             const elapsed = () => findChild(page, "board-elapsed-a-7")
             const stage = () => findChild(page, "board-run-a-7")
@@ -1064,27 +1082,814 @@ Item {
             screen.width = 800
         }
 
-        // Замена массива задач пересоздаёт карточки. В той же колонке
-        // после фоновой загрузки сохраняется смещение до видимых карточек.
-        function test_kanbanLaneOffset() {
+        // Пока три источника отвечают по очереди, отслеживаем каждый кадр
+        // и прокручиваем дальше. Итоговый ответ не должен вернуть старое место.
+        function test_boardRefreshDuringScroll() {
+            failOnWarning(/.*/)
+            screen.width = 1460
+            navigation.section = "board"
+            const page = panel.board
+            const list = findChild(page, "section-list")
+            const search = findChild(page, "section-search")
+            const data = dataFor("a")
+            const task = data.rows[0]
+            data.rows = Array.from({length: 80}, (_, i) => Object.assign({}, task, {id: String(i + 10)}))
+
+            drivers()
+            branch.received(data)
+            second.received(dataFor("b"))
+            branch.received(dataFor("c"))
+            tryVerify(() => list.height > 0 && list.count === 82)
+            list.positionViewAtIndex(12, ListView.Beginning)
+            waitForRendering(list)
+            const first = list.itemAtIndex(12)
+            const width = search.width
+            const offsets = []
+            list.contentYChanged.connect(() => offsets.push(list.contentY - list.originY))
+
+            page.feed.refresh(true)
+            waitForRendering(page)
+            compare(search.width, width)
+            drivers()
+            waitForRendering(list)
+            compare(list.itemAtIndex(12), first)
+            verify(!page.writable(first.task))
+            second.received(dataFor("b"))
+            waitForRendering(list)
+            compare(offsets, [])
+
+            list.positionViewAtIndex(20, ListView.Beginning)
+            const next = list.itemAtIndex(20)
+            const at = list.contentY
+            offsets.length = 0
+            const rows = data.rows.slice()
+            rows[20] = Object.assign({}, rows[20], {title: "Уточнение"})
+            branch.received(Object.assign({}, data, {rows}))
+            waitForRendering(list)
+            compare(list.itemAtIndex(20), next)
+            compare(next.task.title, "Уточнение")
+            second.received(dataFor("c"))
+            waitForRendering(list)
+            compare(offsets, [])
+            compare(list.contentY, at)
+            compare(search.width, width)
+            verify(page.writable(next.task))
+        }
+
+        // Номера на двух досках совпадают. Даже после добавления задач
+        // выше экрана сохраняем тот же источник и часть видимой строки.
+        function test_boardInsertAbove() {
             failOnWarning(/.*/)
             navigation.section = "board"
+            const page = panel.board
+            const list = findChild(page, "section-list")
+            const task = dataFor("a").rows[0]
+            const rows = Array.from({length: 60}, (_, i) => Object.assign({}, task, {id: String(i + 1)}))
+            drivers()
+            branch.received(dataFor("a"))
+            second.received(Object.assign({}, dataFor("b"), {rows}))
+            branch.received(dataFor("c"))
+            tryVerify(() => list.height > 0 && list.count === 62)
+            list.positionViewAtIndex(7, ListView.Beginning)
+            list.contentY += 13
+            waitForRendering(list)
+            const first = list.itemAtIndex(7)
+            compare(first.task.uid, "b@1:7")
+
+            page.feed.retry("a")
+            branch.received(Object.assign({}, dataFor("a"), {rows}))
+            tryCompare(list, "count", 121)
+            waitForRendering(list)
+            compare(list.itemAtIndex(66), first)
+            compare(first.task.uid, "b@1:7")
+            fuzzyCompare(list.contentY - first.y, 13, 1)
+
+            page.feed.retry("a")
+            branch.received(dataFor("a"))
+            tryCompare(list, "count", 62)
+            waitForRendering(list)
+            compare(list.itemAtIndex(7), first)
+            fuzzyCompare(list.contentY - first.y, 13, 1)
+        }
+
+        function catalogWithOneBoard() {
+            channel.received({rows: [{
+                id: "a",
+                name: "Alpha",
+                generation: 1
+            }]})
+        }
+
+        function test_largeCounters_data() {
+            return [
+                {
+                    tag: "phone",
+                    width: 390
+                },
+                {
+                    tag: "wide",
+                    width: 1240
+                }
+            ]
+        }
+
+        // Первая тысяча задач меняет сразу три числа в шапке. При этом
+        // соседняя роль и граница поля поиска должны оставаться на месте.
+        function test_largeCounters(profile) {
+            failOnWarning(/.*/)
+            screen.width = profile.width
+            navigation.section = "board"
+            const page = panel.board
+            const role = findChild(page, "board-role-review")
+            const search = findChild(page, "section-search")
+            const data = dataFor("a")
+            const first = data.rows[0]
+            data.personal.seen = {
+                revision: 1,
+                ids: {}
+            }
+            data.rows = Array.from({length: 1000}, (_, i) => Object.assign({}, first, {id: String(i + 1)}))
+            catalogWithOneBoard()
+            waitForRendering(page)
+            const x = role.mapToItem(page, 0, 0).x
+            const width = search.width
+
+            branch.received(data)
+            waitForRendering(page)
+            compare(page.view.counts.mine, 1000)
+            compare(role.mapToItem(page, 0, 0).x, x)
+            compare(search.width, width)
+        }
+
+        function test_taskDetailsLayout_data() {
+            return [300, 320, 390, 1240].map(width => ({
+                tag: String(width),
+                width
+            }))
+        }
+
+        // Проект, роль и запуск приходят по разным каналам. Проверяем место
+        // кнопок и читаемой строки, включая переносы этапа и отказ подсказки.
+        function test_taskDetailsLayout(profile) {
+            failOnWarning(/.*/)
+            screen.width = profile.width
+            navigation.desk.localMode = true
+            navigation.section = "board"
+            const page = panel.board
+            const role = findChild(page, "board-role-review")
+            const data = dataFor("a", "running")
+            const first = data.rows[0]
+            data.capabilities.timer = true
+            data.rows = Array.from({length: 110}, (_, i) => Object.assign({}, first, {id: String(i + 7)}))
+            catalogWithOneBoard()
+            waitForRendering(page)
+            const x = role.mapToItem(page, 0, 0).x
+            branch.received(data)
+            waitForRendering(page)
+            compare(role.mapToItem(page, 0, 0).x, x)
+            page.openTask(page.view.rows[0])
+            const overview = findChild(page, "board-overview")
+            const timer = findChild(page, "board-timer")
+            const discuss = findChild(page, "board-discuss")
+            const launch = findChild(page, "task-route-preview")
+            const description = findChild(page, "board-description")
+            const stage = findChild(overview, "board-field-pipeline")
+            const position = () => timer.mapToItem(overview.contentItem, 0, 0).y
+            tryVerify(() => timer.visible && timer.height > 0)
+            waitForRendering(overview)
+            const before = position()
+            const width = discuss.width
+            const task = Object.assign({}, first, {description: "Строка\n".repeat(160)})
+
+            detail.received({
+                task,
+                capabilities: data.capabilities
+            })
+            waitForRendering(overview)
+            compare(position(), before)
+            overview.contentY = 500
+            const line = () => description.mapToItem(page, 0, 0).y
+            const top = line()
+            routeOptions.received({options: {
+                task: "7",
+                source: "a@1",
+                defaultRoute: "main"
+            }})
+            waitForRendering(overview)
+            compare(position(), before)
+            compare(discuss.width, width)
+            const launchWidth = launch.width
+            const running = {
+                group: "running",
+                state: "running",
+                stage: "TESTS"
+            }
+            runs.received({activity: {"a@1:7": running}})
+            waitForRendering(overview)
+            compare(position(), before)
+            compare(overview.contentY, 500)
+            verify(stage.visible)
+            const left = stage.x
+            runWatch.received({})
+            running.stage = "Тестирование сценариев работы в мобильном приложении"
+            runs.received({activity: {"a@1:7": running}})
+            waitForRendering(overview)
+            verify(stage.lineCount > 1)
+            compare(stage.x, left)
+            compare(position(), before)
+            compare(line(), top)
+            compare(launch.width, launchWidth)
+
+            runWatch.received({})
+            runs.received({activity: {}})
+            routeOptions.received({error: "offline"})
+            waitForRendering(overview)
+            verify(!launch.visible)
+            compare(findChild(page, "task-route-title").text, page.labels.routeUnavailable)
+            compare(discuss.width, width)
+            compare(line(), top)
+            const retry = findChild(page, "task-route-retry")
+            verify(retry.visible && retry.enabled)
+            routeOptions.reset()
+            retry.clicked()
+            verify(!retry.enabled)
+            compare(routeOptions.last.task.source, "a@1")
+            routeOptions.received({options: {
+                task: "7",
+                source: "a@1",
+                error: "no_catalog"
+            }})
+            waitForRendering(overview)
+            verify(launch.visible && launch.enabled)
+            compare(launch.text, page.labels.routeToCatalog)
+            compare(launch.width, launchWidth)
+            compare(discuss.width, width)
+            compare(line(), top)
+            compare(write.last, null)
+        }
+
+        // Трекер может закрыть задачу раньше конвейера. Поздний ответ об этапе
+        // сохраняет место чтения и не открывает запуск для завершённой задачи.
+        function test_closedTaskActivity() {
+            failOnWarning(/.*/)
+            screen.width = 320
+            navigation.desk.localMode = true
+            navigation.section = "board"
+            const page = panel.board
+            const data = dataFor("a", "done")
+            catalogWithOneBoard()
+            branch.received(data)
+            page.openTask(page.view.rows[0])
+            detail.received({
+                task: Object.assign({}, data.rows[0], {description: "Строка\n".repeat(90)}),
+                capabilities: data.capabilities
+            })
+            const overview = findChild(page, "board-overview")
+            const description = findChild(overview, "board-description")
+            waitForRendering(overview)
+            overview.contentY = 500
+            const top = description.mapToItem(page, 0, 0).y
+
+            runs.received({activity: {"a@1:7": {
+                group: "waiting",
+                state: "waiting",
+                stage: "GATE_ACCEPT"
+            }}})
+            waitForRendering(overview)
+            verify(findChild(overview, "board-field-pipeline").visible)
+            verify(!findChild(overview, "task-route-preview").visible)
+            compare(routeOptions.last, null)
+            compare(description.mapToItem(page, 0, 0).y, top)
+        }
+
+        // Запущенный таймер без отметки старта показывает число из трекера.
+        // Такой кадр можно сравнить целиком, не подменяя часы приложения.
+        function timedCard(width) {
+            screen.width = width
+            screen.height = 824
+            navigation.desk.localMode = true
+            navigation.section = "board"
+            const page = panel.board
+            const data = dataFor("a", "in_progress")
+            data.snapshotId = "tasks"
+            data.capabilities.timer = true
+            data.capabilities.checklist = true
+            const row = data.rows[0]
+            row.status = "В работе"
+            row.running = true
+            row.elapsed = 45
+            catalogWithOneBoard()
+            branch.received(data)
+            page.openTask(page.view.rows[0])
+
+            const card = {
+                task: Object.assign({}, row, {
+                    description: "Строка\n".repeat(90),
+                    checks: [{
+                        id: "1",
+                        title: "Сверить данные",
+                        depth: 1,
+                        complete: false
+                    }]
+                }),
+                capabilities: data.capabilities,
+                snapshotId: "card"
+            }
+            detail.received(card)
+            runs.received({
+                snapshotId: "runs",
+                activity: {"a@1:7": {
+                    group: "running",
+                    state: "running",
+                    stage: "TESTS"
+                }}
+            })
+            waitForRendering(page)
+            return card
+        }
+
+        // Оба ожидания окна срабатывают одновременно. Изображение остаётся
+        // прежним, хотя кнопки до ответа на последний запрос не принимают нажатия.
+        function test_openTaskRefresh() {
+            failOnWarning(/.*/)
+            timedCard(390)
+            const pane = findChild(panel.board, "board-detail")
+            const pause = findChild(pane, "board-timer")
+            const launch = findChild(pane, "task-route-preview")
+            const actions = [pause, findChild(pane, "board-stop"), findChild(pane, "board-discuss"),
+                launch, findChild(pane, "board-transition")]
+            tryVerify(() => actions.every(button => button.visible && button.enabled))
+            verify(timers.writable)
+            launch.forceActiveFocus(Qt.TabFocusReason)
+            waitForRendering(pane)
+            verify(launch.background.focused)
+            const before = grabImage(pane)
+
+            watcher.received({})
+            runWatch.received({})
+            compare(runs.last.previousSnapshot, "runs")
+            verify(!timers.writable && timers.refreshing)
+            verify(!timers.toggle())
+            verify(actions.every(button => !button.enabled && button.opacity === 1))
+            catalogWithOneBoard()
+            compare(branch.last.previousSnapshot, "tasks")
+            verify(branch.last.background)
+            waitForRendering(pane, 250)
+            verify(grabImage(pane).equals(before))
+            runs.received({unchanged: true})
+            branch.received({unchanged: true})
+            compare(detail.last.previousSnapshot, "card")
+            waitForRendering(pane, 250)
+            verify(grabImage(pane).equals(before))
+            verify(actions.every(button => !button.enabled && button.opacity === 1))
+            mouseClick(pause)
+            compare(write.last, null)
+            detail.received({unchanged: true})
+            verify(actions.every(button => button.enabled))
+            verify(timers.writable && !timers.refreshing)
+            verify(!pane.refreshing)
+            verify(launch.activeFocus && launch.background.focused)
+
+            watcher.received({})
+            const copy = findChild(pane, "board-copy")
+            copy.forceActiveFocus(Qt.TabFocusReason)
+            catalogWithOneBoard()
+            branch.received({unchanged: true})
+            detail.received({unchanged: true})
+            verify(copy.activeFocus && !launch.background.focused)
+
+            panel.board.feed.refresh()
+            verify(!pause.enabled && pause.opacity < 1)
+            verify(!timers.writable && !timers.refreshing)
+        }
+
+        // Звезда и чек-лист используют собственные кнопки. Проверяем рамку
+        // на время блокировки и после ответа, в том числе при прокрутке.
+        function test_openTaskFocus() {
+            failOnWarning(/.*/)
+            timedCard(390)
+            const pane = findChild(panel.board, "board-detail")
+            const overview = findChild(pane, "board-overview")
+            const copy = findChild(pane, "board-copy")
+            for (const name of ["board-detail-star", "board-check-1"]) {
+                if (name === "board-check-1") {
+                    overview.contentY = overview.contentHeight - overview.height
+                }
+                const button = findChild(pane, name)
+                verify(button.visible && button.enabled)
+                button.forceActiveFocus(Qt.TabFocusReason)
+                verify(button.activeFocus && button.background.focused)
+                watcher.received({})
+                catalogWithOneBoard()
+                verify(!button.enabled && button.background.focused)
+                branch.received({unchanged: true})
+                detail.received({unchanged: true})
+                verify(button.enabled && button.activeFocus && button.background.focused)
+
+                copy.forceActiveFocus(Qt.TabFocusReason)
+                verify(copy.activeFocus && !button.background.focused)
+                button.forceActiveFocus(Qt.MouseFocusReason)
+                verify(button.activeFocus && !button.background.focused)
+            }
+        }
+
+        // У сенсорных кнопок увеличенная высота, а у жирного шрифта больше
+        // ширина надписи. Ни время, ни статус не должны сдвинуть текст.
+        function test_openTaskTimer() {
+            failOnWarning(/.*/)
+            Skin.touch = true
+            Skin.appearance = Object.assign({}, Skin.options.defaults, {
+                density: 0,
+                weight: 2
+            })
+            const card = timedCard(320)
+            const pane = findChild(panel.board, "board-detail")
+            const overview = findChild(pane, "board-overview")
+            const value = findChild(pane, "board-time-value")
+            const check = findChild(pane, "board-check-1")
+            const description = findChild(pane, "board-description")
+            const line = () => description.mapToItem(pane, 0, 0).y
+            verify(check && check.enabled)
+            overview.contentY = 500
+            const top = line()
+
+            for (const fields of [
+                {
+                    running: false,
+                    elapsed: 10000000,
+                    status: "В работе (таймер не идёт)"
+                },
+                {
+                    running: false,
+                    timerKnown: false
+                },
+                {
+                    running: true,
+                    started: Math.floor(panel.board.now / 1000) - 60
+                }
+            ]) {
+                watcher.received({})
+                catalogWithOneBoard()
+                branch.received({unchanged: true})
+                detail.received({
+                    task: Object.assign({}, card.task, fields, {
+                        checks: card.task.checks.map(item => Object.assign({}, item))
+                    }),
+                    capabilities: card.capabilities
+                })
+                waitForRendering(pane)
+                verify(!value.truncated)
+                compare(line(), top)
+                compare(overview.contentY, 500)
+                verify(findChild(pane, "board-check-1") === check)
+            }
+        }
+
+        // Чтение обсуждения может закончиться позже, чем проверка карточки.
+        // Кнопка с черновиком сохраняет вид, но ожидает оба ответа.
+        function test_openTaskDraft() {
+            failOnWarning(/.*/)
+            timedCard(390)
+            const pane = findChild(panel.board, "board-detail")
+            pane.loadTab("comments")
+            extra.received({
+                rows: [],
+                snapshotId: "discussion"
+            })
+            const editor = findChild(pane, "board-comment-text")
+            const send = findChild(pane, "board-send-comment")
+            verify(!send.enabled && send.opacity < 1)
+            editor.text = "Ответ"
+            verify(send.enabled)
+            watcher.received({})
+            catalogWithOneBoard()
+            branch.received({unchanged: true})
+            compare(extra.last.previousSnapshot, "discussion")
+            verify(!send.enabled && send.opacity === 1)
+            detail.received({unchanged: true})
+            verify(!send.enabled && send.opacity === 1)
+            extra.received({unchanged: true})
+            verify(send.enabled && !send.refreshing)
+            compare(editor.text, "Ответ")
+            compare(write.last, null)
+            editor.text = ""
+        }
+
+        // Обрыв связи во время чтения оставляет прежнюю строку на экране.
+        // Повторная проверка не снимает ошибку до успешного ответа карточки.
+        function test_openTaskOffline() {
+            failOnWarning(/.*/)
+            const card = timedCard(320)
+            const pane = findChild(panel.board, "board-detail")
+            const overview = findChild(pane, "board-overview")
+            const description = findChild(pane, "board-description")
+            const error = findChild(pane, "board-detail-error")
+            const retry = findChild(pane, "board-detail-retry")
+            const line = () => description.mapToItem(pane, 0, 0).y
+            overview.contentY = 500
+            const top = line()
+
+            watcher.received({})
+            catalogWithOneBoard()
+            branch.received({unchanged: true})
+            detail.received({error: "offline"})
+            waitForRendering(pane)
+            verify(error.visible && retry.visible)
+            verify(!pane.writable && !pane.refreshing)
+            compare(line(), top)
+            retry.clicked()
+            branch.received({unchanged: true})
+            verify(error.visible)
+            verify(!pane.writable && !pane.refreshing)
+            detail.received({unchanged: true})
+            waitForRendering(pane)
+            verify(!error.visible && pane.writable)
+            compare(line(), top)
+
+            watcher.received({})
+            catalogWithOneBoard()
+            branch.received({error: "offline"})
+            waitForRendering(pane)
+            verify(error.visible && !pane.writable)
+            verify(!findChild(pane, "task-route-preview").visible)
+            verify(!timers.toggle())
+            compare(line(), top)
+            retry.clicked()
+            branch.received({unchanged: true})
+            detail.received(card)
+            waitForRendering(pane)
+            compare(line(), top)
+            verify(!error.visible && pane.writable)
+            compare(write.last, null)
+        }
+
+        // Точное совпадение подтверждает адрес и обновляет время проверки.
+        // После смены поколения старую отметку в следующий запрос не переносим.
+        function test_unmodifiedBranch() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = panel.board
+            const data = dataFor("a")
+            data.snapshotId = "tasks"
+            drivers()
+            branch.received(data)
+            second.received(dataFor("b"))
+            branch.received(dataFor("c"))
+            const rows = page.view.rows
+            const task = rows[0]
+            page.feed.retry("a")
+            compare(branch.last.previousSnapshot, "tasks")
+            verify(!page.writable(task))
+            branch.received({unchanged: true})
+            verify(page.writable(task))
+            verify(rows === page.view.rows)
+            page.feed.retry("b")
+            branch.received(dataFor("b", "done"))
+            verify(page.view.rows[0] === task)
+            compare(page.view.rows[1].lane, 3)
+            page.feed.refresh(true)
+            drivers(2)
+            compare(branch.last.previousSnapshot, "")
+            verify(!page.writable(task))
+        }
+
+        // Пока тихое чтение подтверждает пустую выдачу, кнопка сброса
+        // остаётся доступной по прежним координатам.
+        function test_emptyRefresh() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = panel.board
+            const rows = dataFor("a").rows
+            deliver(rows)
+            page.view.search = "Нет такой задачи"
+            const clear = findChild(page, "board-empty-action")
+            tryVerify(() => clear.visible && clear.height > 0)
+            verify(waitForPolish(screen.Window.window))
+            const before = clear.mapToItem(page, 0, 0)
+            page.feed.refresh(true)
+            verify(waitForPolish(screen.Window.window))
+            verify(clear.visible)
+            compare(clear.mapToItem(page, 0, 0), before)
+            mouseClick(clear)
+            compare(page.view.search, "")
+            deliver(rows)
+            compare(page.view.rows.length, rows.length)
+        }
+
+        // Проверяем обе компактные раскладки с разными ограничениями ширины.
+        // На телефоне нет отдельного подвала с аватаром.
+        function test_activityHeight_data() {
+            return [
+                {
+                    tag: "phone",
+                    kanban: false
+                },
+                {
+                    tag: "kanban",
+                    kanban: true
+                }
+            ]
+        }
+
+        // Отметка попытки приходит после самих задач. В узком списке
+        // и канбане она не должна сдвигать следующую карточку даже при сбое.
+        function test_activityHeight(data) {
+            failOnWarning(/.*/)
+            screen.width = data.kanban ? 1180 : 350
+            navigation.desk.localMode = true
+            navigation.section = "board"
+            const page = panel.board
             const row = dataFor("a").rows[0]
+            page.view.kanban = data.kanban
+            deliver([row, Object.assign({}, row, {id: "8"})])
+            const name = data.kanban ? "board-cards-todo" : "section-list"
+            tryVerify(() => !!findChild(page, name)?.itemAtIndex(1))
+            const list = findChild(page, name)
+            waitForRendering(list)
+            const first = list.itemAtIndex(0)
+            const next = list.itemAtIndex(1)
+            const top = next.y
+            const running = {
+                group: "running",
+                state: "running",
+                stage: "TESTS"
+            }
+
+            runs.received({activity: {"a@1:7": running}})
+            tryVerify(() => !!findChild(first, "board-run-a-7")?.visible)
+            waitForRendering(list)
+            compare(next.y, top)
+            runWatch.received({})
+            runs.received({error: "offline"})
+            waitForRendering(list)
+            compare(next.y, top)
+            verify(!findChild(first, "board-run-a-7")?.visible)
+        }
+
+        // Комментарии дописываются внизу. Ушедший вверх читатель остаётся
+        // на исходном сообщении, а у конца видно последнее поступление.
+        function test_commentScroll() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = panel.board
+            const data = dataFor("a")
+            catalogWithOneBoard()
+            branch.received(data)
+            page.openTask(page.view.rows[0])
+            detail.received({
+                task: data.rows[0],
+                capabilities: data.capabilities
+            })
+            const pane = findChild(page, "board-detail")
+            pane.loadTab("comments")
+            const list = findChild(pane, "board-comments")
+            const rows = Array.from({length: 40}, (_, i) => ({
+                author: "А",
+                text: "Ответ " + i
+            }))
+            extra.received({rows})
+            tryVerify(() => list.height > 0 && list.atYEnd && !list.atYBeginning)
+            list.positionViewAtIndex(9, ListView.Beginning)
+            waitForRendering(list)
+            const offset = list.contentY
+            const previous = list.itemAtIndex(9)
+            const line = () => previous.mapToItem(pane, 0, 0).y
+            const top = line()
+            pane.reload()
+            extra.received({rows: rows.concat({
+                author: "Б",
+                text: "Новый ответ"
+            })})
+            waitForRendering(list)
+            compare(list.itemAtIndex(9), previous)
+            compare(list.contentY, offset)
+
+            pane.reload()
+            extra.received({error: "offline"})
+            waitForRendering(list)
+            compare(list.count, 41)
+            compare(list.contentY, offset)
+            compare(line(), top)
+            const retry = findChild(pane, "board-comments-retry")
+            retry.clicked()
+            verify(retry.visible && !retry.enabled)
+            compare(line(), top)
+            list.positionViewAtEnd()
+            pane.reload()
+            extra.received({rows: rows.concat(rows)})
+            tryVerify(() => list.count === 80 && list.atYEnd)
+        }
+
+        function test_kanbanLaneOffset_data() {
+            return [
+                {
+                    tag: "narrow",
+                    width: 800
+                },
+                {
+                    tag: "wide",
+                    width: 1540
+                }
+            ]
+        }
+
+        // Пятая колонка не меняет ширину соседей и переносы в заголовке.
+        // Проверяем также смещение до карточки и сам экземпляр строки.
+        function test_kanbanLaneOffset(data) {
+            failOnWarning(/.*/)
+            screen.width = data.width
+            navigation.section = "board"
+            const row = dataFor("a").rows[0]
+            row.title = "Длинное название задачи для проверки переносов в канбане"
             const rows = Array.from({length: 30}, (_, i) => Object.assign({}, row, {id: String(i + 1)}))
             deliver(rows)
             const page = findChild(panel, "boardPage")
             page.view.kanban = true
+            tryVerify(() => !!findChild(panel, "board-cards-todo"))
             const cards = findChild(panel, "board-cards-todo")
             tryCompare(cards, "count", rows.length)
             waitForRendering(cards)
             cards.positionViewAtIndex(12, ListView.Beginning)
             const offset = cards.contentY - cards.originY
+            const tile = cards.itemAtIndex(12)
+            const width = cards.width
+            const height = tile.height
             verify(offset > 0)
 
             page.feed.refresh(true)
             deliver(rows)
             waitForRendering(cards)
             fuzzyCompare(cards.contentY - cards.originY, offset, 1)
+            compare(cards.itemAtIndex(12), tile)
+
+            const extra = Object.assign({}, row, {
+                kind: "unknown",
+                id: "50"
+            })
+            page.feed.refresh(true)
+            deliver(rows.concat(extra))
+            waitForRendering(cards)
+            compare(page.view.columns.length, 5)
+            compare(findChild(panel, "board-cards-todo"), cards)
+            compare(cards.width, width)
+            compare(tile.height, height)
+            fuzzyCompare(cards.contentY - cards.originY, offset, 1)
+            page.feed.refresh(true)
+            deliver(rows)
+            waitForRendering(cards)
+            compare(page.view.columns.length, 4)
+            compare(cards.itemAtIndex(12), tile)
+            compare(cards.width, width)
+        }
+
+        // Первая ветка успевает раньше раскладки списка и остальных досок.
+        // За время отсутствия сверху появилась строка. Восстанавливаем прежнюю
+        // задачу с точностью до пикселя уже при получении её владельца.
+        function test_returnDuringLoad() {
+            failOnWarning(/.*/)
+            screen.width = 1400
+            navigation.section = "board"
+            const batch = dataFor("a")
+            batch.rows = Array.from({length: 85}, (_, i) =>
+                Object.assign({}, batch.rows[0], {id: String(i + 10)}))
+            drivers()
+            branch.received(batch)
+            second.received(dataFor("b"))
+            branch.received(dataFor("c"))
+            const list = findChild(panel, "section-list")
+            tryVerify(() => list.height > 0 && list.count === 87)
+            list.positionViewAtIndex(34, ListView.Beginning)
+            list.contentY += 7
+            waitForRendering(list)
+            const key = list.itemAtIndex(34).task.uid
+            navigation.section = "sandboxes"
+            navigation.section = "board"
+
+            const next = findChild(panel, "section-list")
+            const added = Object.assign({}, batch.rows[0], {id: "369"})
+            drivers()
+            branch.received(Object.assign({}, batch, {rows: [added].concat(batch.rows)}))
+            tryVerify(() => next.indexAt(0, next.contentY) === 35)
+            const first = next.itemAtIndex(35)
+            compare(first.task.uid, key)
+            fuzzyCompare(next.contentY - first.y, 7, 1)
+            verify(panel.board.feed.busy)
+            second.received(dataFor("b"))
+            branch.received(dataFor("c"))
+            waitForRendering(next)
+            compare(next.itemAtIndex(35), first)
+            fuzzyCompare(next.contentY - first.y, 7, 1)
+
+            next.flick(0, -1500)
+            tryVerify(() => next.moving)
+            const start = next.contentY
+            panel.board.feed.refresh(true)
+            drivers()
+            branch.received(batch)
+            second.received(dataFor("b"))
+            branch.received(dataFor("c"))
+            verify(next.moving)
+            tryVerify(() => next.contentY > start)
         }
 
         /**

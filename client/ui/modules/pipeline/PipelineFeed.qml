@@ -17,18 +17,21 @@ QtObject {
     readonly property var agents: card?.nodes.filter(item => item.kind === "agent") || []
     readonly property bool following: !chosen || chosen === current?.id
     readonly property var doc: document.reply
-    readonly property var diff: changes.reply?.changes
-    readonly property var journal: activity.reply?.journal
+    readonly property var diff: changes.display?.changes
+    readonly property var journal: activity.display?.journal
     readonly property var discussion: conversation.reply?.discussion
     readonly property bool arbiter: card?.command === "arbiter"
     readonly property bool gate: card?.command === "gate"
-    readonly property bool verified: active && online && !writer.running && !rechecking
+    readonly property bool consistent: active && online && !writer.running
         && !queue.error && !graph.error
         && !!card && !card.blocked && !card.readOnly && !card.preparing
         && !!owner && !owner.readOnly && !owner.preparing
         && owner.manual !== "stopping" && owner.live === card.live
+    readonly property bool verified: consistent && !rechecking
     readonly property bool ready: verified && !owner.arbitrating
-    readonly property bool writable: ready && !!card.command && !card.terminal && !owner.terminal
+    readonly property bool canChange: consistent && !owner.arbitrating
+        && !!card.command && !card.terminal && !owner.terminal
+    readonly property bool writable: canChange && !rechecking
     readonly property bool canStopArbiter: verified && !card.terminal && !owner.terminal
         && arbiter && following && !history && tab === "arbiter" && !conversation.error
         && discussion?.state === "analyzing" && !!discussion.id && !!discussion.readingId
@@ -48,6 +51,8 @@ QtObject {
     readonly property bool pending: !following
         && ["pending", "idle", "skip", "skipped"].includes(node?.status)
     readonly property string docName: pending ? "" : node?.document || ""
+    readonly property string docKey: JSON.stringify([node?.id, node?.key, docName])
+    readonly property bool needsChanges: tab === "changes" || tab === "result" && node?.id === "gate_accept"
     readonly property string revision: card?.revision || ""
     readonly property var available: {
         const names = ["result"]
@@ -70,6 +75,7 @@ QtObject {
     property string selectedTab: ""
     property string history: ""
     property string proposalId: ""
+    property string loadedDoc: ""
     signal listed()
     signal written(var query, var result)
 
@@ -94,12 +100,13 @@ QtObject {
         }
     }
 
-    // Материалы, история и выбор предложения принадлежат одному
-    // визиту. Их нельзя использовать после замены головы журнала.
-    function clearExtras() {
-        for (const channel of [document, changes, activity, conversation]) {
-            channel.reset()
-        }
+    // При новой ревизии той же попытки оставляем только видимый текст.
+    // Подтверждение, обсуждение и выбор предложения принадлежат одному визиту.
+    function clearExtras(keep = false) {
+        document.reset(keep && tab === "result" && !!docName && docKey === loadedDoc)
+        changes.reset(keep && needsChanges)
+        activity.reset(keep && (tab === "journal" || tab === "result" && card.live && following))
+        conversation.reset()
         history = ""
         proposalId = ""
     }
@@ -165,11 +172,13 @@ QtObject {
             return
         }
         if (revision !== previous) {
-            clearExtras()
-            if (!chosen || !card.nodes.some(item => item.id === chosen)) {
+            if (chosen && !card.nodes.some(item => item.id === chosen)) {
                 chosen = ""
+            }
+            if (history) {
                 selectedTab = ""
             }
+            clearExtras(!!previous && !!revision && !card.readOnly && !card.blocked)
         }
         if (!available.includes(selectedTab)) {
             selectedTab = ""
@@ -189,15 +198,16 @@ QtObject {
             if (force || !document.reply || document.error || card.live) {
                 const request = address("document")
                 request.document = docName
+                loadedDoc = docKey
                 document.load(request, true)
             }
         }
-        if (tab === "changes" || tab === "result" && node?.id === "gate_accept") {
+        if (needsChanges) {
             if (force || !changes.reply || changes.error || card.live) {
                 changes.load(address("changes"), true)
             }
         }
-        if (tab === "journal" && (force || !journal || card.live || activity.error)
+        if (tab === "journal" && (force || !activity.reply || card.live || activity.error)
                 || card.live && tab === "result" && following) {
             activity.load(address("journal"), true)
         }
@@ -222,11 +232,11 @@ QtObject {
     // Переход на активный узел возобновляет слежение за курсором.
     // Если материал другой, отзыв старого запроса предшествует загрузке.
     function choose(id, settings = tab === "runners") {
-        const old = docName
+        const old = docKey
         const keepEditor = settings && agents.some(item => item.id === id)
         chosen = !keepEditor && current?.id === id ? "" : id
         selectedTab = keepEditor ? "runners" : ""
-        if (old !== docName) {
+        if (old !== docKey) {
             document.reset()
         }
         if (history) {

@@ -27,7 +27,6 @@ Rectangle {
     property double today: Date.now()
     property string failure: ""
     property string notice: ""
-    property real savedY: memory.offset || 0
     property var drafts: memory.drafts || new Map()
     property var pendingTask: null
     property var beforeTimers: null
@@ -43,6 +42,9 @@ Rectangle {
         id: dataFeed
         host: root.host
         onLoaded: id => {
+            if (table.list.savedPosition) {
+                Qt.callLater(root.restore)
+            }
             if (root.pendingTask?.driver === id) {
                 const query = root.pendingTask
                 const row = projection.allTasks.find(item => item.id === query.id
@@ -84,23 +86,18 @@ Rectangle {
                     && !projection.choices.some(item => item.id === projection.project)) {
                 projection.project = ""
             }
-            Qt.callLater(root.restore)
+            if (table.list.savedPosition) {
+                Qt.callLater(root.restore)
+            }
         }
     }
 
-    // Запоминаем положение до замены делегатов. Укороченная выдача
-    // ограничивает его после раскладки последней загруженной ветки.
+    // Смещение из памяти применяем один раз при возврате в раздел или
+    // из таймеров. Дальше человек может прокручивать даже между ответами.
     function restore() {
-        if (!feed.active || feed.busy) {
-            return
+        if (feed.active) {
+            table.list.restorePosition()
         }
-        const list = table.list
-        list.forceLayout()
-        list.contentY = list.originY + Math.min(savedY, Math.max(0, list.contentHeight - list.height))
-    }
-
-    function position() {
-        return Math.max(0, table.list.contentY - table.list.originY)
     }
 
     /**
@@ -113,8 +110,7 @@ Rectangle {
         view.resetFilters()
         view.kanban = false
         view.search = "#" + number
-        savedY = 0
-        Qt.callLater(restore)
+        table.list.resetPosition()
     }
 
     // Номер открывает только задачу исходного подключения, даже если
@@ -137,7 +133,7 @@ Rectangle {
         if (!view.timersOnly) {
             beforeTimers = {
                 selectedKey: view.selectedKey,
-                offset: feed.busy || feed.deferred ? savedY : position(),
+                anchor: table.list.rememberPosition(),
                 kanban: view.kanban,
                 column: view.column
             }
@@ -145,11 +141,10 @@ Rectangle {
             view.timersOnly = true
         }
         closeTask()
-        savedY = 0
+        table.list.resetPosition()
         if (view.timersIncomplete && !feed.busy) {
             feed.refresh()
         }
-        Qt.callLater(restore)
     }
 
     // Временная выборка не пишет свои настройки в память раздела.
@@ -167,7 +162,7 @@ Rectangle {
         }
         view.column = beforeTimers.column
         view.kanban = beforeTimers.kanban
-        savedY = beforeTimers.offset
+        table.list.savedPosition = beforeTimers.anchor
         beforeTimers = null
         Qt.callLater(restore)
     }
@@ -265,22 +260,18 @@ Rectangle {
         if (view.selected?.id === query.id && feed.matches(view.selected.driver, query)) {
             detail.item?.finished(query, result)
         }
-        savedY = position()
         feed.written(query, result)
-        if (result.personal) {
-            Qt.callLater(root.restore)
-        }
     }
 
-    Component.onCompleted: feed.start()
+    Component.onCompleted: {
+        table.list.savedPosition = memory.anchor || null
+        feed.start()
+    }
     Connections {
         target: root.host
         function onLeaving() {
-            if (!root.feed.busy) {
-                root.savedY = root.position()
-            }
             root.view.remember()
-            root.memory.offset = root.savedY
+            root.memory.anchor = table.list.rememberPosition()
             if (root.beforeTimers) {
                 Object.assign(root.memory, root.beforeTimers)
             }
@@ -293,14 +284,6 @@ Rectangle {
         target: root.writer
         function onFinished(query, result) {
             root.finished(query, result)
-        }
-    }
-    Connections {
-        target: root.feed
-        function onReadingChanged() {
-            if (root.feed.reading && table.list.count) {
-                root.savedY = root.position()
-            }
         }
     }
     Shortcut {
@@ -388,7 +371,7 @@ Rectangle {
                         && !root.feed.error
                     labels: root.labels
                     symbol: root.feed.error || root.feed.errors.length ? "info" : "board"
-                    busy: root.feed.busy
+                    busy: root.feed.showLoading
                     failure: root.writer.reason(root.feed.error || (!projection.tasks.length
                         ? root.feed.errors[0]?.error : "") || "")
                     emptyText: projection.timersOnly ? (projection.timersIncomplete

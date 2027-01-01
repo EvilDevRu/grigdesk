@@ -28,23 +28,26 @@ BoardPopup {
                 onClicked: picker.view.selection = null
             }
         }
-        ListView {
+        SnapshotList {
             id: items
             Layout.fillWidth: true
             Layout.fillHeight: true
             implicitHeight: Math.min(count * Skin.sizes.row, Skin.sizes.choicePopupMaxHeight)
-            clip: true
-            model: picker.feed.sources
+            // Список источников не должен копировать все задачи и личные
+            // отметки при каждом изменении времени последней проверки.
+            rows: picker.feed.sources.map(item => ({id: item.id}))
+            keyFor: item => item.id
             ScrollBar.vertical: ScrollBar {}
             delegate: AbstractButton {
                 id: row
-                required property var modelData
+                required property var rowData
+                readonly property var modelData: picker.feed.source(rowData.id) || rowData
                 objectName: "board-source-" + modelData.id
                 width: items.width
                 height: Skin.sizes.row
                 checked: picker.view.includes(modelData.id)
                 Accessible.role: Accessible.CheckBox
-                Accessible.name: modelData.name
+                Accessible.name: modelData.name || ""
                 Accessible.checked: checked
                 onClicked: picker.view.toggleSource(modelData.id)
                 background: ActionSurface { control: row }
@@ -78,7 +81,7 @@ BoardPopup {
                             Caption {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: row.modelData.name
+                                text: row.modelData.name || ""
                             }
                             Caption {
                                 visible: row.modelData.id === picker.feed.primary
@@ -95,7 +98,7 @@ BoardPopup {
                             font.pixelSize: Skin.text.meta
                         }
                     }
-                    TaskCount { count: row.modelData.rows.length }
+                    TaskCount { count: row.modelData.rows?.length || 0 }
                     DeskButton {
                         objectName: "board-retry-" + row.modelData.id
                         visible: !!row.modelData.error || (!row.modelData.loading && !row.modelData.source)
@@ -113,7 +116,7 @@ BoardPopup {
             DeskButton {
                 symbol: "refresh"
                 flatStyle: true
-                enabled: !picker.feed.busy
+                enabled: !picker.feed.showLoading
                 text: picker.labels.reload
                 onClicked: picker.feed.refresh()
             }

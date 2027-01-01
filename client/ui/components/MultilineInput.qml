@@ -8,6 +8,7 @@ ScrollView {
     required property string label
     required property string fieldName
     property alias text: field.text
+    readonly property alias editor: field
 
     function focusEditor() {
         field.forceActiveFocus()

@@ -142,6 +142,10 @@ ColumnLayout {
                 data: view.file || null
                 columns: false
             }
+            ListAnchor {
+                id: readingPosition
+                view: code
+            }
             ListView {
                 id: code
                 objectName: "pipeline-lines"
@@ -150,7 +154,8 @@ ColumnLayout {
                 Layout.minimumHeight: 0
                 clip: true
                 reuseItems: true
-                model: mapping.count
+                readonly property int total: mapping.count
+                onTotalChanged: readingPosition.resize(total)
                 ScrollBar.vertical: ScrollBar {}
                 property int piece: 0
 
@@ -169,7 +174,16 @@ ColumnLayout {
                         Qt.callLater(code.jump, 0)
                     }
                 }
-                Component.onCompleted: Qt.callLater(jump, 0)
+                Connections {
+                    target: mapping
+                    function onMappingChanged() {
+                        code.piece = Math.max(0, Math.min(code.piece, mapping.mapping.offsets.length - 1))
+                    }
+                }
+                Component.onCompleted: {
+                    readingPosition.resize(total)
+                    Qt.callLater(jump, 0)
+                }
                 delegate: Rectangle {
                     id: line
                     required property int index

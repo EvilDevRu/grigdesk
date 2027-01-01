@@ -19,18 +19,22 @@ Rectangle {
     readonly property alias style: presentation
     readonly property alias writer: dataFeed.writer
     readonly property bool split: width >= Skin.limits.pipelineSplit
-    readonly property bool showing: split ? !!view.selected : view.opened && !!view.preferred
+    // До первого ответа сохраняем раскладку, в которой откроется попытка.
+    // Поиск не растягивается на всё окно и не сжимается при приходе графа.
+    readonly property bool opening: !feed.queue.reply && !feed.queue.error && !view.fromStand
+    readonly property bool showing: split ? !!view.selected || opening
+        : view.opened && (!!view.preferred || opening)
     readonly property bool detailOnly: showing && !split
     readonly property string wanted: showing ? view.key(view.selected) : ""
     readonly property bool matched: !!wanted && wanted === view.key(feed.owner)
-    readonly property bool queueHidden: split && showing && view.hideQueue && matched && !!feed.card
+    readonly property bool queueHidden: split && showing && view.hideQueue
+        && (!feed.graph.error || !!feed.card)
     readonly property var dialog: [confirm, map, queue.dialog, detail?.dialog]
         .find(item => item?.visible) || null
     property string notice: ""
     property string queuedReview: ""
     property bool warning: false
     property string selectedFile: ""
-    property real savedY: memory.offset || 0
     property bool mounted: false
     color: Skin.colors.base
 
@@ -89,7 +93,7 @@ Rectangle {
         if (item && !view.preferred) {
             view.choice = wanted
         }
-        if (refresh) {
+        if (refresh && queue.savedPosition) {
             Qt.callLater(queue.restore)
         }
     }
@@ -173,6 +177,7 @@ Rectangle {
     onWantedChanged: Qt.callLater(root.sync)
     Component.onCompleted: {
         mounted = true
+        queue.savedPosition = memory.anchor || null
         feed.start()
     }
     Connections {
@@ -183,7 +188,7 @@ Rectangle {
         function onLeaving() {
             root.mounted = false
             root.view.remember()
-            root.memory.offset = root.savedY
+            root.memory.anchor = queue.position()
             root.feed.stop()
         }
     }
@@ -198,6 +203,7 @@ Rectangle {
                 map.close()
                 root.feed.stop()
                 root.notice = ""
+                queue.savedPosition = null
                 root.view.choice = ""
                 root.view.opened = false
                 root.view.reset()
@@ -278,7 +284,7 @@ Rectangle {
                 ColumnLayout {
                     anchors.centerIn: parent
                     width: Math.min(parent.width - Skin.space.section, Skin.sizes.taskDetail)
-                    visible: !pane.active
+                    visible: !pane.active && (!root.opening || !queue.visible)
                     spacing: Skin.space.lg
                     StateMessage {
                         Layout.fillWidth: true
@@ -288,7 +294,7 @@ Rectangle {
                     }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        visible: !dataFeed.graph.busy || root.detailOnly
+                        visible: !root.opening && (!dataFeed.graph.busy || root.detailOnly)
                         DeskButton {
                             text: root.labels.pipeBack
                             visible: root.detailOnly

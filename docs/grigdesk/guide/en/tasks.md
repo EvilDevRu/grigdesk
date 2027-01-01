@@ -66,9 +66,17 @@ Close that card and choose the current external task.
 For a transient network failure, the Discript CRM driver retries the failed board request once
 within the current refresh.
 Reading resumes automatically after recovery. Use Retry on the board, in the timer panel or
-in the card's error message for a manual refresh; it is unavailable while reading.
+in the card's error message for a manual refresh. You can refresh the board manually
+even while a background check is in progress.
 Background refresh can reuse a board snapshot for up to 20 seconds. A manual refresh
 or a confirmed action requests fresh data.
+
+When tasks appear above the one you are reading, the list and each Kanban column keep
+your place as long as the top visible task stays in that view. At the top of the list,
+you see new tasks as they arrive. When you return to the board, the list shows the
+same task as soon as its tracker responds. If another tracker adds the **Other**
+column, scroll the Kanban board to the right. If you scroll up in a discussion, you can
+keep reading earlier replies as new comments arrive at the bottom.
 
 An open card keeps its description, comments, tags and subtasks. If comments fail to load,
 retry the read. Your draft survives a retry. When the connection
@@ -146,8 +154,9 @@ If the project has no routes yet, select **Open routes**. In the empty catalog o
 suggested diagram, select [**New route**](routes.md) and describe your process. After publication,
 Qt returns to the preview for this task. You confirm the launch separately.
 
-An active attempt offers **Open pipeline**. If launch is unavailable, check your connection
-and the project routes.
+An active attempt offers **Open pipeline**. If Qt cannot load the route details, select
+**Retry** in the Pipeline section. Qt checks the setup again and still asks you to confirm
+before starting the task. If launch is unavailable, check your connection and the project routes.
 
 Before [starting a task](pipelines.md), you can ask Qt to suggest your choice for similar tasks.
 The preference applies in this window to the same tracker account, task group, project, catalog
@@ -162,6 +171,11 @@ The seconds update in place. Pausing the timer hides the clock on that task.
 A task can stay “In progress” while its timer is stopped. In Overview, “Time logged”
 shows the time the tracker has already recorded for the task. Select **Start timer**
 to begin tracking. “Session” shows the time since the last start.
+
+In Overview, you can keep reading the description while the timer and pipeline stage
+update. The buttons stay in place. Changes to the task are temporarily unavailable
+while Qt checks the tracker data. If the connection drops, select the **Retry** arrow
+next to the warning at the bottom of the card to reload the task.
 
 The [pipeline](pipelines.md) icon shows the current stage or a status such as
 “Awaiting you” or “Stopped”. Hover over the indicator or open Overview for details.
