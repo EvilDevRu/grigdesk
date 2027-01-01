@@ -24,7 +24,11 @@ conversation. It stays open or closed as you switch tabs within the section. In 
 window, the preview starts collapsed.
 
 **Device.** Under Appearance, preview a theme, accent, density and scale throughout the
-window. The swift and its glow in the title bar use the new accent immediately.
+window. For more space between settings, set **Density** to **Spacious**.
+Choose **Compact** to fit more rows on screen. On a phone, descriptions use the
+full width below each switch.
+
+The swift and its glow in the title bar use the new accent immediately.
 When no chat is selected, the logo above **New chat** changes too. Cancel restores the
 previous color. The next time you open the Qt client on Android, the swift, waves,
 indicator and primary connection button use your saved accent. Turning off animations keeps

@@ -29,7 +29,7 @@ ColumnLayout {
         objectName: "section-" + key
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        implicitHeight: Skin.touch ? Skin.sizes.menuItem : Skin.sizes.button + Skin.space.xs
+        implicitHeight: Skin.sizes.settingsEntry
         Accessible.name: side.book.title(key)
         Accessible.checked: selected
         onClicked: side.pane.go(key)
@@ -125,8 +125,9 @@ ColumnLayout {
         id: viewport
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.bottomMargin: Skin.space.md
         contentWidth: width
-        contentHeight: list.implicitHeight + Skin.space.md
+        contentHeight: list.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}

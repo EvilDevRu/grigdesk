@@ -21,6 +21,7 @@ ColumnLayout {
         model: page.boards
         ColumnLayout {
             id: board
+            required property int index
             required property var modelData
             readonly property string key: "driver/" + modelData.id
             // Доступную доску без формы можно включить сразу. Для остальных
@@ -31,9 +32,10 @@ ColumnLayout {
                 || modelData.status === "available" && ready
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: Skin.space.md
+            spacing: 0
             SettingRow {
                 pane: page.pane
+                divider: false
                 field: ({
                     resource: "trackers",
                     section: "integrations",
@@ -52,7 +54,13 @@ ColumnLayout {
                 text: page.labels.prefTrackerSetup + " · " + board.modelData.name
                 symbol: "settings"
                 Layout.maximumWidth: page.width
+                Layout.bottomMargin: Skin.space.settingsInset
                 onClicked: wizard.start()
+            }
+            Separator {
+                visible: board.index + 1 < page.boards.length
+                Layout.fillWidth: true
+                color: Skin.colors.settingsDivider
             }
             TrackerForm {
                 id: wizard

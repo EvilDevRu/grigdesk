@@ -28,12 +28,8 @@ ColumnLayout {
             resource: modelData
         }
     }
-    Repeater {
-        model: rows.fields
-        SettingRow {
-            required property var modelData
-            field: modelData
-            pane: rows.pane
-        }
+    SettingsFields {
+        pane: rows.pane
+        fields: rows.fields
     }
 }

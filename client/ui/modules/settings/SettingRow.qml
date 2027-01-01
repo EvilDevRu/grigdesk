@@ -52,16 +52,16 @@ Item {
     readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
         ? Skin.sizes.editorMin : Math.min(width * 0.49, inputWidth)
     readonly property real captionWidth: stacked ? width : Math.max(0, width - controlWidth - Skin.space.xl)
-    readonly property bool fullHint: (plugin || resource === "storage") && toggle
-        && width < Skin.limits.boardCompact
-    readonly property real captionHeight: title.height + (note.visible ? note.height + Skin.space.xs : 0)
-    readonly property int textInset: plugin ? Skin.space.pluginInset : Skin.space.xs
+    readonly property bool fullHint: toggle && width < Skin.limits.boardCompact
+    readonly property int hintGap: stacked ? Skin.space.sm : Skin.space.tiny
+    readonly property real captionHeight: title.height + (note.visible ? note.height + hintGap : 0)
+    readonly property real contentHeight: stacked ? captionHeight + control.height + Skin.space.md
+        : Math.max(captionHeight, toggle ? Skin.sizes.switchHeight : control.height)
 
-    // В схеме плагина пояснения могут занять несколько строк. Оставляем
-    // место до разделителя даже в самой плотной раскладке.
-    implicitHeight: stacked ? captionHeight + control.height + 2 * Skin.space.lg + Skin.space.md
-        : Math.max(Skin.sizes.settingsLine, captionHeight + 2 * textInset,
-            control.height + Skin.space.lg)
+    // Отступ до линии остаётся с обеих сторон даже при переносе пояснения.
+    // Под саму линию резервируем тот же пиксель и в последней строке списка.
+    implicitHeight: Math.max(Skin.sizes.settingsLine,
+        Math.ceil(contentHeight) + 2 * Skin.space.settingsInset + Skin.sizes.border)
     Layout.fillWidth: true
     Layout.minimumWidth: 0
     visible: (resource === "device" || session.ready(resource)) && hasOptions()
@@ -185,10 +185,11 @@ Item {
         id: title
         width: Math.max(0, row.captionWidth - Skin.space.xl)
         height: row.fullHint ? Math.max(implicitHeight, Skin.sizes.switchHeight) : implicitHeight
-        y: row.stacked ? Skin.space.lg : Math.round((row.height - row.captionHeight) / 2)
+        y: row.stacked ? Skin.space.settingsInset
+            : Math.floor((row.height - Skin.sizes.border - row.captionHeight) / 2)
         text: row.field.title
         font.pixelSize: row.heading ? Skin.text.title : Skin.text.label
-        font.weight: row.heading ? Skin.text.strong : row.plugin ? Skin.text.medium : Skin.text.regular
+        font.weight: row.heading ? Skin.text.strong : Skin.text.medium
         color: row.allowed ? Skin.colors.ink : Skin.colors.muted
         elide: Text.ElideNone
         wrapMode: Text.Wrap
@@ -210,7 +211,6 @@ Item {
         y: row.stacked ? title.y + title.height + Skin.space.md
             : (row.plugin || row.fullHint) && row.toggle
                 ? Math.max(0, title.y + Math.round((title.height - height) / 2))
-            : row.resource === "storage" ? Math.round((row.height - height) / 2)
             : Math.round((Skin.sizes.settingsLine - height) / 2)
         sourceComponent: {
             if (row.toggle) {
@@ -233,11 +233,10 @@ Item {
         objectName: "prefHint-" + row.key
         width: row.fullHint ? row.width : row.plugin
             ? Math.min(row.captionWidth, Skin.sizes.settingsHint) : row.captionWidth
-        y: (row.stacked ? control.y + control.height : title.y + title.height) + Skin.space.xs
+        y: (row.stacked ? control.y + control.height : title.y + title.height) + row.hintGap
         visible: !!row.hint
         text: row.hint
         color: row.invalid || row.unavailableSpeed ? Skin.colors.warn : Skin.colors.muted
-        lineHeight: Skin.text.reading
         elide: Text.ElideNone
         wrapMode: Text.Wrap
     }
@@ -245,6 +244,7 @@ Item {
         visible: row.divider
         anchors.bottom: parent.bottom
         width: parent.width
+        color: Skin.colors.settingsDivider
     }
 
     Component {

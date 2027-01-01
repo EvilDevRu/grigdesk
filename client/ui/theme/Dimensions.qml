@@ -4,9 +4,10 @@ QtObject {
     readonly property int settingsWidth: 1144
     readonly property int settingsHeight: 840
     readonly property int settingsMenu: 252
+    readonly property int settingsEntry: touch ? menuItem : 36
     readonly property int settingsTab: 46
     readonly property int settingsFooter: touch ? 68 : 64
-    readonly property int settingsLine: touch ? 70 : 62 + step * 6
+    readonly property int settingsLine: touch ? 70 : 70 + step * 4
     readonly property int agentVersion: 130
     readonly property int agentModels: 112
     readonly property int agentAccess: 86

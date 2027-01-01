@@ -80,8 +80,9 @@ ColumnLayout {
             }
 
             SettingsCard {
+                id: card
                 inset: Skin.space.md
-                spacing: Skin.space.xs
+                spacing: Skin.space.settingsInset - inset
                 Repeater {
                     model: group.entries
 
@@ -95,10 +96,11 @@ ColumnLayout {
 
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        spacing: Skin.space.xs
+                        spacing: card.spacing
                         Separator {
                             visible: result.index > 0
                             Layout.fillWidth: true
+                            color: Skin.colors.settingsDivider
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -111,7 +113,7 @@ ColumnLayout {
                                 Layout.minimumWidth: 0
                                 implicitWidth: 0
                                 implicitHeight: contentItem.implicitHeight + 2 * padding
-                                padding: Skin.space.md
+                                padding: card.inset
                                 Accessible.name: result.entry.title + " · "
                                     + view.book.displayPath(result.entry)
                                 background: ActionSurface { control: link }

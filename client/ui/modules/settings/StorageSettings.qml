@@ -18,7 +18,7 @@ ColumnLayout {
     readonly property var usage: inventory?.projects?.find(p => p.id === selected?.id)
     readonly property var fields: pane.fields.filter(field => field.resource === "storage")
 
-    spacing: Skin.space.lg
+    spacing: tab === 1 ? 0 : Skin.space.lg
 
     // Проект меняет только адрес строк. Квоты ранее выбранных проектов
     // остаются в общем черновике до применения или явной отмены.
@@ -62,20 +62,11 @@ ColumnLayout {
         subtle: true
         text: view.labels.prefStorageSchedule
     }
-    ColumnLayout {
+    SettingsFields {
         visible: settings.ready && view.tab !== 0
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        spacing: 0
-        Repeater {
-            model: view.fields
-            SettingRow {
-                required property var modelData
-                field: modelData
-                pane: view.pane
-                inputWidth: Skin.sizes.narrowField
-            }
-        }
+        pane: view.pane
+        fields: view.fields
+        compactNumbers: true
     }
     SettingsHint {
         visible: settings.ready && view.tab === 2 && !view.projects.length
@@ -113,16 +104,10 @@ ColumnLayout {
             title: view.labels.prefStorageUsed
             value: view.job.size(view.usage?.bytes)
         }
-        Repeater {
-            model: view.tab === 2 ? view.quotaFields() : []
-            SettingRow {
-                required property var modelData
-                required property int index
-                field: modelData
-                pane: view.pane
-                divider: index === 0
-                inputWidth: Skin.sizes.narrowField
-            }
+        SettingsFields {
+            pane: view.pane
+            fields: view.tab === 2 ? view.quotaFields() : []
+            compactNumbers: true
         }
     }
 }

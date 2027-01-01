@@ -110,10 +110,19 @@ TestCase {
     }
 
     Component {
-        id: boardToggle
+        id: settingRow
         SettingsUI.SettingRow {
             width: 720
             pane: suite.pluginPane
+        }
+    }
+
+    Component {
+        id: fieldList
+        SettingsUI.SettingsFields {
+            width: 827
+            pane: suite.pluginPane
+            compactNumbers: true
         }
     }
 
@@ -141,6 +150,7 @@ TestCase {
     }
 
     function cleanup() {
+        Skin.appearance = Skin.options.defaults
         form.clear()
     }
 
@@ -337,9 +347,69 @@ TestCase {
         verify(!form.valid)
     }
 
+    // У длинного пояснения остаётся место с обеих сторон даже при плотной раскладке.
+    // На узкой форме под названием сначала идёт поле, затем пояснение.
+    function test_settingRowSpacing() {
+        read("storage", {temporaryHours: 24})
+        const field = Object.assign({}, book.field("temporaryHours", "storage"), {
+            title: "Временные файлы и кэш, ч",
+            hint: "При нехватке места очистка возможна раньше. ".repeat(4)
+        })
+        const row = createTemporaryObject(settingRow, suite.Window.window.contentItem, {field})
+        const input = findChild(row, "pref-temporaryHours")
+        const hint = findChild(row, "prefHint-temporaryHours")
+
+        verify(input && hint)
+        for (const density of [0, 1, 2]) {
+            Skin.appearance = Object.assign({}, Skin.options.defaults, {density})
+            row.width = 827
+            verify(hint.lineCount > 1)
+
+            const bottom = hint.y + hint.height
+            const inset = [Skin.space.lg, Skin.space.panel, Skin.space.xl][density]
+
+            verify(row.height - bottom - Skin.sizes.border >= inset)
+            verify(bottom - row.captionHeight >= inset)
+
+            const inputTop = input.mapToItem(row, 0, 0).y
+
+            form.put(field, "-", true)
+            verify(input.invalid)
+            compare(input.mapToItem(row, 0, 0).y, inputTop)
+            form.undo(form.edit("storage", field.key))
+
+            row.width = 292
+            compare(input.width, row.width)
+            verify(hint.y > input.mapToItem(row, 0, input.height).y)
+            verify(row.height - hint.y - hint.height - Skin.sizes.border >= inset)
+        }
+    }
+
+    // Скрытая последняя настройка не должна оставлять линию под предыдущей.
+    // Проверяем перестроение колонки в обе стороны без пересоздания её полей.
+    function test_visibleDividers() {
+        read("storage", {enabled: true, temporaryHours: 24})
+        const fields = [book.field("enabled", "storage"), book.field("temporaryHours", "storage")]
+        const list = createTemporaryObject(fieldList, suite.Window.window.contentItem, {fields})
+        const hint = findChild(list, "prefHint-enabled")
+        const first = hint.parent
+        const last = findChild(list, "prefHint-temporaryHours").parent
+
+        tryCompare(last, "divider", false)
+        verify(first.divider)
+        last.visible = false
+        tryCompare(first, "divider", false)
+
+        list.width = 292
+        last.visible = true
+        tryCompare(first, "divider", true)
+        verify(!last.divider)
+        compare(hint.width, list.width)
+    }
+
     function board(id) {
         const field = {resource: "trackers", type: "toggle", key: "driver/" + id, title: id}
-        return createTemporaryObject(boardToggle, suite, {field})
+        return createTemporaryObject(settingRow, suite, {field})
     }
 
     // Отмена первого включения не должна оставлять в черновике
@@ -603,7 +673,7 @@ TestCase {
                 }
             }
         })
-        const row = createTemporaryObject(boardToggle, suite, {pane, field})
+        const row = createTemporaryObject(settingRow, suite, {pane, field})
         verify(row)
         row.put(false)
         compare(seen, "Confirm action")
@@ -769,11 +839,12 @@ TestCase {
         verify(toggle && description && note && input)
         compare(toggle.label, book.labels.prefDockerPlugin)
         compare(description.text, card.description)
+        verify(description.parent.divider)
         compare(toggle.Accessible.description, card.description)
         tryCompare(input, "width", Skin.sizes.narrowField)
         waitForPolish(editor)
         verify(note.lineCount > 1)
-        verify(note.parent.height - note.y - note.height >= Skin.space.pluginInset)
+        verify(note.parent.height - note.y - note.height >= Skin.space.settingsInset)
 
         const top = input.mapToItem(editor, 0, 0).y
 
@@ -786,6 +857,9 @@ TestCase {
         tryCompare(input, "width", editor.width)
         compare(note.width, editor.width)
         compare(input.text, "-")
+
+        editor.card = Object.assign({}, card, {settings: []})
+        verify(!description.parent.divider)
     }
 
     // Отмена новой модели восстанавливает усилие и скорость прежней модели.

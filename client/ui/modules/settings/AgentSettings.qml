@@ -195,13 +195,10 @@ ColumnLayout {
             visible: !view.agent?.settings?.length
             text: view.labels.prefNotSupported
         }
-        Repeater {
-            model: view.tab === 5 ? view.agent?.settings || [] : []
-            SettingRow {
-                required property var modelData
-                pane: view.pane
-                field: view.pane.book.dynamic(view.agent, modelData, "providers")
-            }
+        SettingsFields {
+            pane: view.pane
+            fields: view.tab === 5 ? (view.agent?.settings || []).map(field =>
+                view.pane.book.dynamic(view.agent, field, "providers")) : []
         }
     }
     SettingsResource {

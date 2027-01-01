@@ -18,6 +18,7 @@ QtObject {
     readonly property color panel: light ? "#f9faff" : oled ? "#101013" : "#1b1f27"
     readonly property color hover: light ? "#e6eaf2" : oled ? "#202026" : "#252a34"
     readonly property color line: light ? "#dce1ec" : oled ? "#29292d" : "#292f3b"
+    readonly property color settingsDivider: Qt.alpha(line, 0.65)
     readonly property color ink: light ? "#192133" : "#edf0f6"
     readonly property color soft: light ? "#47566f" : "#c4ccdc"
     readonly property color muted: light ? "#586782" : "#9aa6ba"

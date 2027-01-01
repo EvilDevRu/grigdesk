@@ -106,5 +106,6 @@ ColumnLayout {
     }
     Separator {
         Layout.fillWidth: true
+        color: Skin.colors.settingsDivider
     }
 }

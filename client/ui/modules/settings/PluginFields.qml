@@ -28,6 +28,7 @@ ColumnLayout {
         visible: !!editor.card
         pane: editor.pane
         heading: true
+        divider: editor.pane.section === "plugins" || editor.rows.length > 0
         field: editor.placed(editor.book.pluginToggle(editor.card || {id: "", name: ""}))
     }
     SettingsHint {
@@ -117,17 +118,10 @@ ColumnLayout {
                     text: (fieldGroup.modelData.title || "").toUpperCase()
                     wrapMode: Text.Wrap
                 }
-                Repeater {
-                    model: fieldGroup.modelData.rows
-                    SettingRow {
-                        required property int index
-                        required property var modelData
-                        pane: editor.pane
-                        field: modelData
-                        divider: index + 1 < fieldGroup.modelData.rows.length
-                        inputWidth: fieldGroup.modelData.compact && number
-                            ? Skin.sizes.narrowField : Skin.sizes.settingsChoice
-                    }
+                SettingsFields {
+                    pane: editor.pane
+                    fields: fieldGroup.modelData.rows
+                    compactNumbers: !!fieldGroup.modelData.compact
                 }
             }
         }

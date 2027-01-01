@@ -160,7 +160,7 @@ ColumnLayout {
     SettingsCard {
         visible: view.supported && !!view.summary?.profiles.length
         inset: view.compact ? Skin.space.md : Skin.space.xl
-        spacing: Skin.space.lg
+        spacing: Skin.space.settingsInset
 
         Repeater {
             model: view.summary?.profiles || []
@@ -178,10 +178,11 @@ ColumnLayout {
 
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: Skin.space.lg
+                spacing: Skin.space.settingsInset
                 Separator {
                     Layout.fillWidth: true
                     visible: item.index > 0
+                    color: Skin.colors.settingsDivider
                 }
                 GridLayout {
                     columns: view.compact ? 1 : 2

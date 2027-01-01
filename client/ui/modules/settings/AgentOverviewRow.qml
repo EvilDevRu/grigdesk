@@ -38,7 +38,8 @@ AbstractButton {
     Layout.fillWidth: true
     Layout.minimumWidth: 0
     padding: full ? Skin.space.lg : Skin.space.md
-    implicitHeight: Math.max(Skin.sizes.settingsLine, contentItem.implicitHeight + 2 * padding)
+    verticalPadding: Skin.space.settingsInset
+    implicitHeight: Math.max(Skin.sizes.settingsLine, contentItem.implicitHeight + 2 * verticalPadding)
     Accessible.name: name + " · " + detail
     Accessible.checked: selected
     ToolTip.visible: hovered && (title.truncated || subtitle.truncated || subtitle.text !== detail)
@@ -61,6 +62,7 @@ AbstractButton {
         radius: Skin.radius.md
         Separator {
             visible: row.divided && !row.selected
+            color: Skin.colors.settingsDivider
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: row.padding
