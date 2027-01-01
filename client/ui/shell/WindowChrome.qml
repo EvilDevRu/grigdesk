@@ -15,7 +15,7 @@ Item {
     readonly property bool maximized: frame.visibility === Window.Maximized
     readonly property int buttonWidth: width / Skin.zoom < Skin.limits.windowButtons
         ? Skin.sizes.compactWindowButton : Skin.sizes.windowButton
-    readonly property int inset: integrated ? 3 * buttonWidth + 8 : 0
+    readonly property int inset: integrated ? controls.implicitWidth : 0
     readonly property real header: Math.round(barHeight * Skin.zoom)
     readonly property int grip: 5
     readonly property int corner: 10

@@ -140,8 +140,9 @@ tasks, open [Routes](routes.md).
 ## Pipeline counts in the Qt top bar
 
 Four counts just to the left of the [board timer](tasks.md#timers-in-the-qt-title-bar)
-cover all projects on the selected machine. On desktop, a thin vertical line to the right
-separates the counts from nearby controls even when no timer is running.
+cover all projects on the selected machine. On desktop, each icon and its count form
+one button. The spacing matches the gaps between provider icons. A vertical line on
+the right separates the counts from nearby controls even when no timer is running.
 Hover over a count to see the group name. Select it to see the tasks.
 
 - **Running** includes active runs, workspace preparation, shutdown and ongoing analysis.

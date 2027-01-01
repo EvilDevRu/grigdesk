@@ -214,15 +214,30 @@ Item {
             strip.labels = labels
         }
 
-        // Если места хватает ровно на строку, ответ вместо прочерков
-        // не должен переключать раскладку или сдвигать соседние группы.
-        function test_counterRefresh() {
+        function test_counterRefresh_data() {
+            return [
+                {
+                    tag: "row",
+                    stacked: false
+                },
+                {
+                    tag: "stacked",
+                    stacked: true
+                }
+            ]
+        }
+
+        // Запас на три цифры сохраняет раскладку при обновлении. В строке
+        // расширяется кнопка изменившегося числа, в столбце сохраняется ширина.
+        function test_counterRefresh(data) {
             const buttons = strip.groups.map(group => findChild(strip, "pipeline-count-" + group))
             const positions = () => buttons.map(button => button.mapToItem(strip, 0, 0).x)
-            strip.room = strip.rowWidth
-            tryCompare(strip, "width", strip.room)
+            const pairs = buttons.map(button => findChild(button, "pipelinePair"))
+            strip.room = data.stacked ? strip.stackedWidth : strip.reservedWidth
+            tryCompare(strip, "width", data.stacked ? strip.stackedWidth : strip.rowWidth)
             verify(waitForPolish(strip.Window.window))
             const start = positions()
+            const byLength = {}
 
             for (const value of [0, 9, 10, 99, 100, 999, 1]) {
                 if (!runs.reading) {
@@ -230,15 +245,34 @@ Item {
                 }
                 reader.received({counts: {
                     waiting: value,
-                    running: value,
-                    stopped: value,
-                    finished: value
+                    running: 0,
+                    stopped: 12,
+                    finished: 123
                 }})
                 verify(waitForPolish(strip.Window.window))
-                verify(!strip.stacked)
-                compare(strip.width, strip.room)
-                compare(positions(), start)
-                verify(buttons.every(button => button.visible && button.value === String(value)))
+                compare(strip.stacked, data.stacked)
+                verify(buttons.every(button => button.visible))
+                compare(buttons[1].value, String(value))
+                if (data.stacked) {
+                    compare(strip.width, strip.room)
+                    compare(positions(), start)
+                    continue
+                }
+
+                compare(strip.reservedWidth, strip.room)
+                compare(strip.width, strip.rowWidth)
+                verify(strip.width <= strip.room)
+                const length = String(value).length
+                if (byLength[length]) {
+                    compare(positions(), byLength[length])
+                }
+                byLength[length] = positions()
+
+                for (let i = 1; i < pairs.length; ++i) {
+                    const previous = pairs[i - 1]
+                    const end = previous.mapToItem(strip, previous.width, 0).x
+                    compare(pairs[i].mapToItem(strip, 0, 0).x - end, Skin.space.row)
+                }
             }
         }
 
@@ -255,10 +289,10 @@ Item {
             verify(waiting.Accessible.name.includes("Ждут вас · 0"))
             tryCompare(strip, "width", strip.rowWidth)
             verify(strip.width <= 7 * Skin.sizes.button)
-            strip.room = strip.rowWidth
+            strip.room = strip.reservedWidth
             verify(!strip.stacked)
             verify(waiting.visible)
-            tryCompare(strip, "width", strip.room)
+            tryCompare(strip, "width", strip.rowWidth)
             strip.room--
             verify(strip.stacked)
             strip.room = strip.stackedWidth + Skin.sizes.button

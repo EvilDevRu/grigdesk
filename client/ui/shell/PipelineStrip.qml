@@ -19,8 +19,10 @@ Row {
     readonly property var groups: ["running", "waiting", "stopped", "finished"]
     readonly property real rowWidth: groups.reduce((sum, name) => sum + buttonWidth(name, false),
         Skin.sizes.button)
+    readonly property real reservedWidth: groups.reduce((sum, name) => sum + buttonWidth(name, false, true),
+        Skin.sizes.button)
     readonly property real stackedWidth: groups.reduce((sum, name) => sum + buttonWidth(name, true), 0)
-    readonly property bool stacked: room < rowWidth
+    readonly property bool stacked: room < reservedWidth
     readonly property bool iconOnly: room < stackedWidth
     readonly property string summary: labels.pipeline + "\n" + (counts
         ? groups.map(name => description(name)).join("\n") : labels.pipeNoInfo)
@@ -52,17 +54,15 @@ Row {
         return status.names[name] + " · " + (counts ? number(name) : labels.pipeNoInfo)
     }
 
-    // Прочерк, первое значение и следующие разряды занимают одно место.
-    // Для больших чисел расширяем только соответствующую группу.
-    function numberWidth(name) {
-        return Math.ceil(Math.max(reserve.advanceWidth, metrics.advanceWidth(number(name))))
-    }
+    // Запас на три цифры нужен при выборе раскладки. В самой строке соседние
+    // кнопки делят пополам тот же промежуток, что и значки исполнителей.
+    function buttonWidth(name, column, reserveDigits = false) {
+        const minimum = Skin.touch ? Skin.sizes.button : Skin.sizes.iconDetail + Skin.space.row
+        const value = metrics.advanceWidth(number(name))
+        const digits = Math.ceil(column || reserveDigits ? Math.max(reserve.advanceWidth, value) : value)
+        const space = column ? Skin.space.tiny : Skin.sizes.iconSmall + Skin.space.micro + Skin.space.row
 
-    function buttonWidth(name, column) {
-        const minimum = column && !Skin.touch ? Skin.space.section : Skin.sizes.button
-        const icon = column ? 0 : Skin.sizes.iconSmall + Skin.space.micro
-
-        return Math.max(minimum, icon + numberWidth(name) + Skin.space.tiny)
+        return Math.max(minimum, digits + space)
     }
 
     DeskButton {
@@ -94,6 +94,7 @@ Row {
 
             contentItem: Item {
                 GridLayout {
+                    objectName: "pipelinePair"
                     anchors.centerIn: parent
                     columns: strip.stacked ? 1 : 2
                     columnSpacing: Skin.space.micro
@@ -106,8 +107,6 @@ Row {
                     }
                     Caption {
                         Layout.alignment: Qt.AlignCenter
-                        Layout.preferredWidth: strip.numberWidth(counter.modelData)
-                        horizontalAlignment: strip.stacked ? Text.AlignHCenter : Text.AlignLeft
                         text: counter.value
                         font: metrics.font
                         color: counter.tone

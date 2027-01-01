@@ -923,7 +923,7 @@ private slots:
             "windowMark", "collapseList", "focusMode", "providerLimits", "pipelineCounters",
             "taskTimers", "retryMenu",
             "operation-chat", "operation-shield", "operation-code",
-            "resources", "connectionStatus", "notifications", "settings", "windowControls"
+            "resources", "connectionStatus", "notifications", "help", "settings", "windowControls"
         };
         QRectF previous;
         QString previousName;
@@ -945,6 +945,12 @@ private slots:
             }
             if (previousName == "pipelineCounters" && name == "taskTimers") {
                 QVERIFY2(countersBesideTimer(), qPrintable(context));
+            }
+            // После сворачивания шкал лишнее место не должно оставаться слева от значка.
+            if (previousName == "taskTimers" && name == "resources") {
+                const auto leftGap = bounds.left() - previous.right();
+                const auto rightGap = connectionBounds.left() - bounds.right();
+                QVERIFY2(qAbs(leftGap - rightGap) <= 0.5, qPrintable(context + " resources"));
             }
             previous = bounds;
             previousName = name;
@@ -1174,7 +1180,7 @@ private slots:
             click("applySettings");
             QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 0);
 
-            for (const int width : {1920, 1600, 1440, 1320, 900, 630, 390, 320}) {
+            for (const int width : {1920, 1600, 1440, 1320, 900, 630, 390, 360, 320}) {
                 window->resize(width, 700);
                 QTRY_COMPARE(item("mainBar")->width(), width);
                 checkWindowBar(QStringLiteral("ru dark width %1").arg(width), "Этот компьютер");
@@ -3224,10 +3230,36 @@ private slots:
         const auto left = itemBounds("providerSeparator");
         const auto right = itemBounds("pipelineSeparator");
         const auto counts = itemBounds("pipelineCounters");
+        const auto connection = itemBounds("connectionSeparator");
+        const auto gap = counts.left() - left.right();
         QCOMPARE(left.size(), right.size());
         QCOMPARE(left.top(), right.top());
-        QCOMPARE(counts.left() - left.right(), right.left() - counts.right());
-        QVERIFY(right.right() < itemBounds("resources").left());
+        QVERIFY(gap > 0);
+        QCOMPARE(left.left() - itemBounds("providerLimits").right(), gap);
+        QCOMPARE(right.left() - counts.right(), gap);
+        QCOMPARE(itemBounds("resources").left() - right.right(), gap);
+        QCOMPARE(itemBounds("connectionStatus").left() - itemBounds("resources").right(), gap);
+        QCOMPARE(connection.left() - itemBounds("connectionStatus").right(), gap);
+        QCOMPARE(itemBounds("notifications").left() - connection.right(), gap);
+        QCOMPARE(itemBounds("windowControls").left() - itemBounds("settings").right(), gap);
+
+        // Меряем сами пары, чтобы невидимое место после короткого числа
+        // не увеличивало зазор по сравнению со значками исполнителей.
+        auto *icons = item("providerIcons");
+        QVERIFY(icons && icons->isVisible());
+        const auto iconGap = icons->property("spacing").toReal() * window->property("zoom").toReal();
+        QRectF previous;
+        for (const auto *group : {"running", "waiting", "stopped", "finished"}) {
+            auto *button = item(QStringLiteral("pipeline-count-") + group);
+            QVERIFY(button);
+            auto *pair = findItem(button, "pipelinePair");
+            QVERIFY(pair && pair->isVisible());
+            const auto bounds = pair->mapRectToScene(pair->boundingRect());
+            if (!previous.isEmpty()) {
+                QCOMPARE(bounds.left() - previous.right(), iconGap);
+            }
+            previous = bounds;
+        }
         snapshot("pipeline-without-timer", "mainBar");
     }
 

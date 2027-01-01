@@ -10,11 +10,12 @@ Item {
     required property bool phone
     required property bool draggable
     property real rightInset: 0
+    property int blockGap: Skin.space.tool
 
     readonly property alias panel: popup
     readonly property var providers: desk.catalog.providers
     readonly property int total: providers.length
-    readonly property int inset: phone ? 0 : Skin.space.lg
+    readonly property int inset: phone ? 0 : blockGap + divider.implicitWidth
     readonly property int logo: Skin.sizes.iconTitle
     readonly property real counter: total > 1 ? extraSize.advanceWidth : 0
     readonly property int padding: inset + (!draggable ? Skin.space.xs : phone ? Skin.space.md
@@ -71,6 +72,7 @@ Item {
         contentItem: Item {
             Row {
                 id: line
+                objectName: "providerIcons"
                 anchors.centerIn: parent
                 height: strip.logo
                 spacing: strip.tight ? Skin.space.xs : Skin.space.row
@@ -120,6 +122,7 @@ Item {
     }
 
     Separator {
+        id: divider
         objectName: "providerSeparator"
         visible: trigger.visible && !strip.phone
         vertical: true
