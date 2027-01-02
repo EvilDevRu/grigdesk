@@ -231,7 +231,7 @@
 [«Диктовка и встречи»](ru/speech.md). См. также [Plugins](en/plugins.md),
 [Qwen](en/qwen.md) и [Dictation](en/speech.md).
 Настройки хранилища и квот приведены в [RU](ru/settings.md#хранилище) и
-[EN](en/settings.md#storage). Замер, автоочистка и ручная очистка папок по возрасту
+[EN](en/settings.md#storage). Замер, автоочистка, ожидание, ошибки чтения и расчёт по категории и возрасту
 описаны в [RU](ru/data-and-backups.md#автоматическая-очистка) и
 [EN](en/data-and-backups.md#automatic-cleanup).
 Где хранится список машин и как сохранить его при переносе клиента, описано в статье

@@ -162,10 +162,11 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 		options.ErrorCodes["invalid-limits"] = "prefStorageInvalid"
 		options.ErrorCodes["stale-limits"] = "settingsConflict"
 		options.ErrorCodes["budget-unavailable"] = "prefStorageUnreadable"
-		options.ErrorCodes["stale-preview"] = "prefStorageChanged"
+		options.ErrorCodes["busy"] = "prefStorageBusy"
+		options.ErrorCodes["stale-preview"] = "prefStoragePreviewLost"
 		options.ErrorCodes["changed"] = "prefStorageChanged"
 		options.ErrorCodes["too-many-folders"] = "prefStorageTooMany"
-		options.ErrorCodes["not-found"] = "prefStorageChanged"
+		options.ErrorCodes["not-found"] = "prefStoragePreviewLost"
 	}
 
 	raw, reason := transport.Exchange(ctx, port, method, path, data, options)

@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import {
-  MAX_STORAGE_GIB, MAX_STORAGE_SELECTION, STORAGE_CATEGORIES, STORAGE_RUN_ACTIONS, validStoragePolicy,
+  MAX_STORAGE_GIB, MAX_STORAGE_SELECTION, STORAGE_CATEGORIES, STORAGE_CLEANUP_ACTIONS,
+  STORAGE_RUN_ACTIONS, validStoragePolicy,
   type StorageLimits, type StoragePageView, type StorageProjectChoice,
   type StorageSelection, type StorageFolderRequest, type StorageFolderChoice, type StorageMachineEdit,
   type StorageCategory,
@@ -179,13 +180,14 @@ function registerFolderRoutes(app: FastifyInstance, service: StorageCleanupServi
   app.post<{ Body: StorageFolderRequest }>(`${base}/previews`, {
     onRequest: gate,
     preValidation: exactFields('scope', 'projectId', 'runNames', 'olderThanMs', 'keepGenerations',
-      'interrupted'),
+      'interrupted', 'action'),
     schema: { body: {
       type: 'object',
       required: ['scope'],
       additionalProperties: false,
       properties: {
         scope: { type: 'string', enum: ['runs', 'topics'] },
+        action: { type: 'string', enum: STORAGE_CLEANUP_ACTIONS },
         interrupted: { const: true },
         projectId: { type: ['string', 'null'], pattern: projectParams.properties.projectId.pattern },
         runNames: {

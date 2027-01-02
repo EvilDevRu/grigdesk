@@ -150,10 +150,23 @@ func (rules *options) value(flag, value string) error {
 	return nil
 }
 
+// Для пакетной уборки действие известно до обхода. Меню даёт выбрать
+// его позже, а для работы с меткой нужен полный снимок запуска.
+func (rules options) previewAction() string {
+	if rules.scope == "runs" && (rules.action == "temporary" || rules.action == "cache" ||
+		rules.action == "remove") {
+		return rules.action
+	}
+	return ""
+}
+
 // request оставляет серверу значения по умолчанию. Отсутствие фильтра
 // включает все проекты, явный null ограничивает выбор отдельными чатами.
 func (rules options) request() map[string]any {
 	body := map[string]any{"scope": rules.scope}
+	if action := rules.previewAction(); action != "" {
+		body["action"] = action
+	}
 	if rules.interrupted {
 		body["interrupted"] = true
 	}

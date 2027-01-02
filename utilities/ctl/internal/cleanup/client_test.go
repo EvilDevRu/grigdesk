@@ -172,13 +172,15 @@ func TestStorageUnknownOutcome(t *testing.T) {
 // ни показывать как список прерванных, ни принимать к подтверждению.
 func TestInterruptedPreview(t *testing.T) {
 	rules, err := parse([]string{"--chat-runs", "--interrupted", "--json"})
-	if err != nil || rules.request()["interrupted"] != true {
+	if err != nil || rules.request()["interrupted"] != true || rules.request()["action"] != "remove" {
 		t.Fatalf("Фильтр не передан: %v", err)
 	}
 	for _, response := range []string{
-		``,
-		`,"olderThanMs":3600000`,
-		`,"interrupted":true,"olderThanMs":120000`,
+		`,"action":"remove"`,
+		`,"action":"remove","olderThanMs":3600000`,
+		`,"action":"remove","interrupted":true,"olderThanMs":120000`,
+		`,"action":"cache","interrupted":true,"olderThanMs":3600000`,
+		`,"interrupted":true,"olderThanMs":3600000`,
 	} {
 		client, _, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, `{"operation":{"id":%q,"kind":"preview","scope":"runs","status":"done"%s},"rows":[]}`,

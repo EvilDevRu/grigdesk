@@ -291,6 +291,79 @@ TestCase {
         compare(storageChannel.calls[0].id, "second")
     }
 
+    // Пустой результат с ошибками чтения остаётся виден после снятия снимка.
+    // При выборе другого срока нельзя выдавать прошлое предупреждение за новый расчёт.
+    function test_storageEmptyPreview() {
+        const job = createTemporaryObject(storageReview, suite)
+        job.step = "preview"
+        job.operation = "empty"
+        job.send("poll")
+        storageChannel.received({info: {status: "partial", errors: 1, skipped: 4}})
+        compare(storageChannel.calls.length, 1)
+        compare(storageChannel.calls[0].action, "release")
+        storageChannel.received({})
+        verify(!job.active)
+        compare(job.plan, null)
+        compare(job.error, "")
+        compare(job.warning, "prefStorageEmptyPartial")
+        job.days = "1"
+        compare(job.warning, "")
+
+        job.step = "preview"
+        job.operation = "complete"
+        job.send("poll")
+        storageChannel.received({info: {status: "done", errors: 0, skipped: 4}})
+        compare(job.notice, "prefStorageEmpty")
+        compare(job.warning, "")
+    }
+
+    // Если часть папок доступна, оценка относится только к проверенной части.
+    // Ошибки остаются в счётчике, а удаление по-прежнему требует подтверждения.
+    function test_storagePartialSelection() {
+        const job = createTemporaryObject(storageReview, suite)
+        job.step = "preview"
+        job.operation = "available"
+        job.send("poll")
+        storageChannel.received({
+            info: {status: "partial", errors: 1},
+            values: {count: 2, files: 3, bytes: 1024}
+        })
+        compare(job.plan.count, 2)
+        compare(job.progress.errors, 1)
+        compare(job.warning, "")
+        compare(job.error, "")
+        compare(storageChannel.calls.length, 1)
+        compare(storageChannel.calls[0].action, "poll")
+        job.discard()
+        compare(storageChannel.calls[0].action, "release")
+    }
+
+    // Потеря доступа к снимку и занятость при повторном запуске отличаются.
+    // В обоих случаях ждём новую сводку, сами расчёт не перезапускаем.
+    function test_storagePreviewBusy() {
+        const job = createTemporaryObject(storageReview, suite)
+        job.step = "preview"
+        job.operation = "previous"
+        job.send("poll")
+        storageChannel.received({error: "prefStoragePreviewLost"})
+        compare(job.error, "prefStoragePreviewLost")
+        compare(storageChannel.calls.length, 1)
+        compare(storageChannel.calls[0].action, "release")
+        storageChannel.received({error: "prefStoragePreviewLost"})
+        reads.received({values: {}})
+        compare(form.reading.name, "storageSummary")
+        reads.received({info: {active: null}})
+
+        job.start("preview")
+        storageChannel.received({error: "prefStorageBusy"})
+        compare(job.error, "")
+        compare(job.notice, "prefStorageBusy")
+        verify(!job.active)
+        compare(storageChannel.calls.length, 0)
+        reads.received({values: {}})
+        compare(form.reading.name, "storageSummary")
+    }
+
     // Неизвестный итог принятой уборки требует ручной сверки. Допустимо
     // перечитать сводку, автоматического повтора команды быть не должно.
     function test_storageLostResult() {

@@ -16,13 +16,17 @@ ColumnLayout {
     readonly property var inventory: summary?.inventory
     readonly property var artifacts: inventory?.areas?.find(area => area.kind === "artifacts")
     readonly property bool compact: width < Skin.limits.boardCompact
-    readonly property bool ready: !!pane.desk.port && !!summary && !summary.active
-        && !job.active && !pane.busy
+    readonly property string serverJob: summary?.previewBusy ? "preview" : summary?.active?.kind || ""
+    readonly property bool ready: !!pane.desk.port && !!summary && !serverJob
+        && !job.active && !pane.busy && !pane.session.loading("storageSummary")
     readonly property var last: summary?.maintenance
     readonly property var manual: summary?.latestCleanup
     readonly property string autoState: settings.values?.enabled ? labels.prefStorageOn : labels.prefDisabled
-    readonly property string waiting: job.step === "inventory" ? labels.prefStorageMeasuring
-        : job.step === "cleanup" ? labels.prefStorageCleaning : labels.prefStoragePreparing
+    readonly property bool waitingForServer: !!serverJob && !job.active
+    readonly property string operation: job.step || serverJob
+    readonly property string waiting: operation === "inventory" ? labels.prefStorageMeasuring
+        : operation === "cleanup" ? labels.prefStorageCleaning
+        : waitingForServer ? labels.prefStorageWaiting : labels.prefStoragePreparing
 
     spacing: Skin.space.lg
 
@@ -48,7 +52,7 @@ ColumnLayout {
     Timer {
         interval: 2500
         repeat: true
-        running: view.visible && !!view.summary?.active && !view.job.active
+        running: view.visible && view.waitingForServer
         onTriggered: view.pane.session.load("storageSummary", "", true)
     }
 
@@ -178,11 +182,7 @@ ColumnLayout {
                 items: view.job.options
                 value: view.job.category
                 enabled: !view.job.active
-                onPicked: id => {
-                    view.job.notice = ""
-                    view.job.error = ""
-                    view.job.category = id
-                }
+                onPicked: id => view.job.category = id
             }
             Caption {
                 Layout.fillWidth: true
@@ -204,11 +204,7 @@ ColumnLayout {
                     enabled: !view.job.active
                     invalid: !view.job.validDays
                     text: view.job.days
-                    onTextEdited: {
-                        view.job.notice = ""
-                        view.job.error = ""
-                        view.job.days = text
-                    }
+                    onTextEdited: view.job.days = text
                     onCleared: view.job.days = ""
                     onActiveFocusChanged: {
                         if (activeFocus) {
@@ -239,13 +235,20 @@ ColumnLayout {
             objectName: "storageJobReport"
             visible: !!text
             title: view.job.plan ? view.job.estimate : ""
-            text: view.job.error || view.job.notice || (view.job.plan ? view.labels.prefStorageProtection
-                : view.job.running ? view.waiting : view.summary?.active ? view.labels.prefStorageBusy : "")
-            ink: view.job.error ? Skin.colors.warn : Skin.colors.accent
+            text: view.job.error || view.job.warning || (view.job.plan ? view.labels.prefStorageProtection
+                : view.job.running ? view.waiting : view.waitingForServer ? "" : view.job.notice)
+            ink: view.job.error ? Skin.colors.warn
+                : view.job.warning ? Skin.colors.pending : Skin.colors.accent
+        }
+        SettingsHint {
+            objectName: "storageServerJob"
+            visible: view.waitingForServer
+            text: view.waiting
+            ink: Skin.colors.accent
         }
         ProgressTrack {
             Layout.fillWidth: true
-            visible: view.job.running
+            visible: view.job.running || view.waitingForServer
             clip: true
             description: view.waiting
             indeterminate: true

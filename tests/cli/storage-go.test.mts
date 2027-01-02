@@ -180,6 +180,8 @@ test('CTL-GO: чат сохраняет результаты, старые за�
 
     assert.equal(plan.selected, 1);
     assert.equal(plan.entries.length, 1);
+    assert.deepEqual(plan.entries[0].run.actions, ['temporary']);
+    assert.equal(plan.entries[0].run.parts.results.files, 0);
     assert.ok(plan.wouldDeleteBytes < full.wouldDeleteBytes);
     await writeFile(path.join(a.directory, 'tmp', 'added'), 'новый файл');
 
@@ -210,6 +212,7 @@ test('CTL-GO: чат сохраняет результаты, старые за�
     const candidate = JSON.parse((await invoke(...cacheArgs, '--json')).stdout);
 
     assert.equal(candidate.entries[0].run.sharedCache, true);
+    assert.deepEqual(candidate.entries[0].run.actions, ['cache']);
 
     const cleared = await invoke(...cacheArgs, '--apply', candidate.confirmation);
 

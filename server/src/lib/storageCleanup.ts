@@ -11,8 +11,10 @@ import { CHAT_ARTIFACT_CACHE_ID, CHAT_ARTIFACT_RUN_ID, CHAT_ARTIFACT_RUNS }
   from '../../../shared/node/chatArtifactLayout.ts';
 import { sha256 } from '../../../shared/node/hash.ts';
 import { measureStorageTree, StorageTreeError } from '../../../shared/node/storageTree.ts';
-import { MAX_STORAGE_SELECTION, MIN_INTERRUPTED_AGE_MS, STORAGE_CATEGORIES, STORAGE_RUN_ACTIONS }
-  from '../../../shared/runtime/storageCleanup.ts';
+import {
+  MAX_STORAGE_SELECTION, MIN_INTERRUPTED_AGE_MS, STORAGE_CATEGORIES, STORAGE_CLEANUP_ACTIONS,
+  STORAGE_RUN_ACTIONS,
+} from '../../../shared/runtime/storageCleanup.ts';
 import type {
   StorageInventory, StorageLimits, StorageOperation, StoragePageView, StorageProjectChoice, StorageRow,
   StorageSelection, StorageFolderRequest, StorageFolderChoice, StorageMachineEdit, StorageCategory,
@@ -382,8 +384,8 @@ export class StorageCleanupService {
   }
 
   /**
-   * Открытие окна читает завершённый снимок и текущий фоновой статус.
-   * Рекурсивный обход начинается отдельным запросом.
+   * Другому окну сообщаем о занятости, чтобы оно дождалось конца расчёта.
+   * Его идентификатор, пути и счётчики по-прежнему доступны только владельцу.
    */
   async summary(owner: string) {
     await this.recovery;
@@ -396,6 +398,7 @@ export class StorageCleanupService {
       dataHome: this.options.dataHome,
       artifacts: this.options.artifacts,
       inventory: this.inventory,
+      previewBusy: active?.state.kind === 'preview',
       active: active?.state.kind === 'preview' && active.owner !== owner ? null : active?.state ?? null,
       latestCleanup: this.latest?.state ?? null,
       projectPreview: this.preview?.project && !this.preview.folders && this.preview.job.owner === owner
@@ -520,6 +523,11 @@ export class StorageCleanupService {
       }
     }
 
+    if (input.action !== undefined && (input.scope !== 'runs'
+      || !STORAGE_CLEANUP_ACTIONS.includes(input.action) || input.interrupted && input.action !== 'remove')) {
+      throw new StorageRequestError('invalid-selection', 400);
+    }
+
     if (input.interrupted !== undefined && (input.interrupted !== true || input.scope !== 'runs'
       || input.olderThanMs !== undefined && input.olderThanMs < MIN_INTERRUPTED_AGE_MS)) {
       throw new StorageRequestError('invalid-selection', 400);
@@ -622,6 +630,7 @@ export class StorageCleanupService {
 
     if (folders) {
       job.state.scope = folders.scope;
+      job.state.action = folders.action;
       job.state.olderThanMs = folders.olderThanMs;
       job.state.keepGenerations = folders.keepGenerations;
       job.cancel = new AbortController();
@@ -766,15 +775,16 @@ export class StorageCleanupService {
   async categoryPlan(id: string, owner: string, category: StorageCategory) {
     const preview = this.selectionPreview(id, owner);
     const interrupted = category === 'interrupted';
+    const action = interrupted || category === 'completed' ? 'remove' : category;
     const days = (preview.folders?.olderThanMs ?? 0) / DAY;
 
     if (preview.folders?.scope !== 'runs' || !!preview.folders.interrupted !== interrupted
+      || preview.folders.action && preview.folders.action !== action
       || !STORAGE_CATEGORIES.includes(category)
       || category === 'completed' && (!Number.isInteger(days) || days < 1 || days > 3650)) {
       throw new StorageRequestError('invalid-selection', 400);
     }
 
-    const action = category === 'interrupted' || category === 'completed' ? 'remove' : category;
     const ids: number[] = [];
 
     for (const { folder, entry } of preview.runs.values()) {
@@ -1247,6 +1257,7 @@ export class StorageCleanupService {
 
     return {
       grouped: preview.project?.summary.grouped || preview.folders?.scope === 'runs',
+      action: preview.folders?.action,
       interrupted: preview.job.state.interrupted,
       unassigned: preview.folders?.projectId === null,
       onlyRuns: job === preview.job && preview.folders?.runNames

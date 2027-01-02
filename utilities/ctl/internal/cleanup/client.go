@@ -199,6 +199,7 @@ func (client *folderClient) read(ctx context.Context, id, kind string, rules opt
 		if op.ID != id || op.Kind != kind || op.Scope != rules.scope || part.Rows == nil ||
 			op.Interrupted != rules.interrupted ||
 			rules.interrupted && op.Age != max(interruptedMinMS, rules.age) ||
+			kind == "preview" && op.Action != rules.previewAction() ||
 			kind == "cleanup" && op.Action != rules.action {
 			return page{}, invalidReply
 		}

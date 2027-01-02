@@ -46,6 +46,7 @@ export interface FolderSnapshot {
 
 interface ScanOptions {
   expected?: Stats;
+  onlyPart?: 'temporary' | 'cache';
   disposableOnly?: boolean;
   protectMedia?: boolean;
   mount: string;
@@ -313,7 +314,10 @@ export async function scanStorageFolder(source: string, options: ScanOptions): P
   let nextYield = performance.now() + 10;
 
   digest.update(JSON.stringify(identity(root)));
-  addEntry(options.sharedCache ? result.parts.cache : result.parts.other, root);
+
+  if (!options.onlyPart || options.sharedCache) {
+    addEntry(options.sharedCache ? result.parts.cache : result.parts.other, root);
+  }
 
   /**
    * Количество открытых дескрипторов ограничено глубиной. Даже дерево из
@@ -337,6 +341,7 @@ export async function scanStorageFolder(source: string, options: ScanOptions): P
       const base = `/proc/self/fd/${fd}`;
       const names = (await readdir(base)).sort();
       const proofs: string[] = [];
+      const partialRoot = !part && options.onlyPart && !options.sharedCache;
 
       if (options.disposableOnly && !options.managed && !options.sharedCache && names.length) {
         result.blocked = 'preserved';
@@ -344,15 +349,19 @@ export async function scanStorageFolder(source: string, options: ScanOptions): P
         return;
       }
 
-      options.proof?.set(expected.ino, proofs);
+      if (!partialRoot) {
+        options.proof?.set(expected.ino, proofs);
+      }
 
       for (let offset = 0; offset < names.length; offset += BATCH) {
         const chunk = batch(base, names.slice(offset, offset + BATCH), options.changed);
 
-        digest.update(chunk.digest);
+        if (!partialRoot) {
+          digest.update(chunk.digest);
 
-        if (options.proof) {
-          proofs.push(chunk.digest);
+          if (options.proof) {
+            proofs.push(chunk.digest);
+          }
         }
 
         for (const row of chunk.rows) {
@@ -380,6 +389,22 @@ export async function scanStorageFolder(source: string, options: ScanOptions): P
             } else {
               result.blocked = 'pinned';
             }
+          }
+
+          // Проверяем защиту корня и соседние блокировки даже при выборе одной
+          // категории. Объём и содержимое остальных папок для неё не нужны.
+          if (options.onlyPart && kind !== options.onlyPart) {
+            if (name === '.locks' && stat.isDirectory()) {
+              await visit(child, stat, name, kind);
+            }
+
+            continue;
+          }
+
+          // В карантин уйдёт только выбранная папка. Изменение mtime соседнего
+          // каталога не должно отменять подтверждение неизменной категории.
+          if (partialRoot) {
+            digest.update(JSON.stringify([name, ...row.saved]));
           }
 
           if (!part && kind !== 'other' && !options.sharedCache) {

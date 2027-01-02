@@ -162,12 +162,21 @@ finishes. Active, pinned and protected folders are skipped.
    The initial value is 14. Enter a whole number up to 3650. The selection includes
    all projects and runs outside projects. Age is measured from run completion,
    so an old folder can contain recently changed files.
-   - **Temporary files** and **Cache** keep results. Zero includes all ages.
+   - **Temporary files** and **Cache** keep results. The server checks the selected
+     category, skips pinned runs and leaves the contents of `results/` unread.
+     Zero includes all ages.
    - **Interrupted runs** removes entire folders. Both the verified outcome and the last
      file change must be older than the selected age. Zero means one hour.
    - **Completed runs with results** requires at least one day. The server removes
      entire folders, including images and other results. The shared cache stays on disk.
 3. Select **Preview cleanup**. Review the folder count and estimated space to be freed.
+   If the server is still preparing a preview for another window or an earlier session,
+   wait for the button to become available again. The overview refreshes automatically.
+   If the previous preview is unavailable, request a new one. A preview never deletes files.
+   If there are read errors, the preview covers only the folders the server could check.
+   If none qualify, you will see the error count without a **Clean up now** button.
+   Check access to folders in the selected category on the server and preview again.
+   The overall usage measurement can still be incomplete if other folders are inaccessible.
    Select **Cancel** to change the age or category. To limit cleanup to one project or specific
    folders, use the server terminal.
 4. Select **Clean up now** and confirm irreversible deletion. The chat stays available.
@@ -216,6 +225,7 @@ grigdesk-ctl artifacts-cleanup --chat-runs --interrupted --dry-run
 
 - In the first command, `--temporary` selects only `tmp/` in new runs. Replace it with
   `--cache` for caches, `--pin` to protect runs or `--unpin` to remove the marker.
+  With `--temporary` or `--cache`, the reported size covers only the selected category.
   **Omitting the action flag selects entire run folders, including results.**
   Older runs have no separate temporary folders. You can pin them or delete them in full.
 - Replace the project filter with `--no-project` for unassigned chats. Omit both filters to

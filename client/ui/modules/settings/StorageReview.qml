@@ -39,7 +39,11 @@ QtObject {
     property var progress: null
     property var plan: null
     property string notice: ""
+    property string warning: ""
     property string error: ""
+
+    onCategoryChanged: clearReport()
+    onDaysChanged: clearReport()
 
     // Освобождаем только собственный просмотр. Принятая уборка и замер
     // не зависят от того, какую вкладку открыл пользователь во время работы.
@@ -57,6 +61,12 @@ QtObject {
     function refresh() {
         pane.session.load("storage", "", true)
         pane.session.load("storageSummary", "", true)
+    }
+
+    function clearReport() {
+        notice = ""
+        warning = ""
+        error = ""
     }
 
     // Запросы передаются ядру окна. Отдельный канал не занимает общую
@@ -84,8 +94,7 @@ QtObject {
         if (kind === "preview" && !validDays) {
             return
         }
-        notice = ""
-        error = ""
+        clearReport()
         step = kind
         send(kind)
     }
@@ -139,8 +148,7 @@ QtObject {
         category = "temporary"
         days = "14"
         project = ""
-        error = ""
-        notice = ""
+        clearReport()
     }
 
     // Опрос останавливается на первом конечном ответе. Ошибка подтверждения
@@ -153,7 +161,13 @@ QtObject {
         }
         if (reply.error) {
             const uncertain = step === "cleanup" && (reply.unknown || action === "poll")
-            error = uncertain ? labels.prefStorageUnknown : labels[reply.error] || labels.invalid
+            if (uncertain) {
+                error = labels.prefStorageUnknown
+            } else if (reply.error === "prefStorageBusy") {
+                notice = labels.prefStorageBusy
+            } else {
+                error = labels[reply.error] || labels.invalid
+            }
             if (action === "cleanup" && !reply.unknown) {
                 step = "preview"
             }
@@ -182,9 +196,10 @@ QtObject {
             plan = reply.values
             return
         } else if (step === "preview") {
-            notice = labels.prefStorageEmpty
             if (progress.errors) {
-                error = labels.prefStoragePartial
+                warning = labels.prefStorageEmptyPartial.replace("{errors}", progress.errors)
+            } else {
+                notice = labels.prefStorageEmpty
             }
         } else if (step === "cleanup") {
             notice = labels.prefStorageFreed.replace("{size}", size(progress.bytes))

@@ -42,6 +42,7 @@ type storageInventory struct {
 }
 
 type storageSummary struct {
+	PreviewBusy bool              `json:"previewBusy"`
 	Inventory   *storageInventory `json:"inventory"`
 	Active      *storageProgress  `json:"active"`
 	Latest      *storageProgress  `json:"latestCleanup"`
@@ -176,8 +177,7 @@ func storagePoll(ctx context.Context, port int, q Query, age int64) Reply {
 		return failure("invalid")
 	}
 	if q.Step != "inventory" && (op.Scope != "runs" || op.Interrupted != (q.Target == "interrupted") ||
-		op.OlderThanMs != age ||
-		q.Step == "cleanup" && op.Action != storageChoice(q.Target)) {
+		op.OlderThanMs != age || op.Action != storageChoice(q.Target)) {
 		return failure("invalid")
 	}
 	if q.Step == "preview" && (op.Status == "done" || op.Status == "partial") {
@@ -200,7 +200,7 @@ func startStorage(ctx context.Context, port int, path string, body fields) Reply
 	return Reply{Operation: answer.OperationID}
 }
 
-// Порог передаётся до расчёта, а подтверждение использует только его снимок.
+// Сервер получает действие и срок до обхода, чтобы читать только выбранные папки.
 // Без фильтра у прерванных запусков сохраняется серверный минимум в один час.
 func storageAction(ctx context.Context, port int, q Query) Reply {
 	if q.Action == "inventory" {
@@ -215,7 +215,7 @@ func storageAction(ctx context.Context, port int, q Query) Reply {
 		return failure("invalid")
 	}
 	if q.Action == "preview" && storageCategory(q.Target) {
-		body := fields{"scope": "runs"}
+		body := fields{"scope": "runs", "action": storageChoice(q.Target)}
 		if q.Target == "interrupted" {
 			body["interrupted"] = true
 		}

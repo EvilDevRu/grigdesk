@@ -112,6 +112,47 @@ const approve = (service, page, choice) => service.confirm(page.operation.id, 'o
   choice,
 });
 
+test('другая сессия видит занятость до конца расчёта, без доступа к снимку', linux, async (t) => {
+  const { service, options } = await fixture(t);
+  const projects = options.projects;
+  const gate = Promise.withResolvers();
+  const input = {
+    scope: 'runs',
+    olderThanMs: 86400000,
+  };
+
+  options.projects = async () => {
+    await gate.promise;
+
+    return projects();
+  };
+
+  const id = await service.previewFolders(input, 'owner');
+
+  try {
+    assert.equal((await service.summary('owner')).active.id, id);
+    await assert.rejects(service.page(id, 0, 'another'), { code: 'not-found' });
+    await assert.rejects(service.releaseFolders(id, 'another'), { code: 'stale-preview' });
+
+    const summary = await service.summary('another');
+
+    assert.equal(summary.active, null);
+    assert.equal(summary.previewBusy, true);
+    assert.equal(JSON.stringify(summary).includes(id), false);
+    await assert.rejects(service.previewFolders(input, 'another'), { code: 'busy' });
+  } finally {
+    gate.resolve();
+  }
+
+  await finished(service, id);
+  assert.equal((await service.summary('another')).previewBusy, false);
+  await assert.rejects(service.categoryPlan(id, 'another', 'temporary'), { code: 'stale-preview' });
+
+  const next = await service.previewFolders(input, 'another');
+
+  assert.equal((await finished(service, next, 'another')).operation.status, 'done');
+});
+
 test('проектная очистка проверяет байты и выбирает только независимые копии', linux, async (t) => {
   const { runs, service, repo, artifacts } = await fixture(t);
   const root = await runs.begin('chat', runId(), 'alpha');
@@ -1701,6 +1742,13 @@ test('сервис папок проверяет параметры до соз�
       { scope: 'topics', olderThanMs: 0 },
       { scope: 'topics', keepGenerations: -1 },
       { scope: 'runs', olderThanMs: Number.NaN },
+      { scope: 'topics', action: 'temporary' },
+      { scope: 'runs', action: 'results' },
+      {
+        scope: 'runs',
+        action: 'cache',
+        interrupted: true,
+      },
       { scope: 'runs', runNames: null },
       { scope: 'runs', runNames: [original, original] },
     ]) {
@@ -1795,6 +1843,8 @@ test('CTL ограничивает запуск паспортом, сроком
       { scope: 'runs', projectId: '../../alpha' }, { scope: 'runs', keepGenerations: 2 },
       { scope: 'runs', olderThanMs: '1' }, { scope: 'runs', olderThanMs: null },
       { scope: 'runs', interrupted: false }, { scope: 'runs', interrupted: 'true' },
+      { scope: 'runs', action: ['temporary'] }, { scope: 'runs', action: 'unpin' },
+      { scope: 'topics', action: 'cache' },
       { scope: 'topics', interrupted: true },
       { scope: 'runs', runNames: [] }, { scope: 'runs', runNames: [1] },
       { scope: 'runs', runNames: ['../victim'] }, { scope: 'runs', runNames: runId() },
@@ -2480,6 +2530,161 @@ test('замер категорий учитывает общий кэш, пап
     assert.ok(parts.temporary >= 8192 && parts.temporary < 65536);
     assert.ok(parts.cache >= 32768);
     assert.ok(parts.other >= 65536);
+  });
+
+test('расчёт категории пропускает закреплённый запуск до чтения недоступной копии',
+  { skip: process.platform !== 'linux' || process.getuid() === 0 }, async (t) => {
+    const { runs, service, job, request } = await folderApi(t);
+    const run = await runs.begin('backup', runId(), null, managed);
+    const marker = path.join(run.directory, '.keep');
+    const backup = path.join(run.directory, 'results', 'backup');
+    const tmp = path.join(run.directory, 'tmp');
+
+    await fs.mkdir(backup, { mode: 0 });
+    await fs.writeFile(marker, '');
+    await fs.writeFile(path.join(tmp, 'work'), 'сохранить');
+    await run.finish(Date.now() - 2 * day);
+
+    try {
+      await setPolicy(service, { resultDays: 1 });
+      assert.equal(await runs.sweep(), 0);
+      assert.equal(runs.maintenance.skipped, 1);
+
+      for (const action of ['temporary', 'cache', 'remove']) {
+        const page = await job('/previews', {
+          scope: 'runs',
+          action,
+          olderThanMs: day,
+        });
+        const category = action === 'remove' ? 'completed' : action;
+        const response = await request('/plan', { previewId: page.operation.id, category });
+
+        assert.equal(page.operation.status, 'done');
+        assert.equal(page.operation.scannedFiles ?? 0, 0);
+        assert.equal(page.rows[0].reason, 'pinned');
+        assert.deepEqual(response.json().ids, []);
+      }
+
+      await fs.access(marker);
+      await fs.unlink(marker);
+
+      const temporary = await job('/previews', { scope: 'runs', action: 'temporary' });
+
+      assert.equal(temporary.operation.status, 'done');
+      assert.equal(temporary.rows[0].run.files, 1);
+
+      const full = await job('/previews', { scope: 'runs', action: 'remove' });
+
+      assert.equal(full.operation.status, 'partial');
+      assert.equal(full.rows[0].reason, 'io-error');
+
+      await fs.chmod(tmp, 0);
+
+      const partial = await job('/previews', { scope: 'runs', action: 'temporary' });
+
+      assert.equal(partial.operation.status, 'partial');
+      assert.equal(partial.rows[0].reason, 'io-error');
+    } finally {
+      await fs.chmod(tmp, 0o700);
+      await fs.chmod(backup, 0o700);
+    }
+  });
+
+test('снимок одной категории ограничивает обход, оценку и повторную проверку под блокировкой',
+  linux, async (t) => {
+    const { runs, job, request } = await folderApi(t);
+
+    for (const action of ['temporary', 'cache']) {
+      const run = await runs.begin('split', runId(), null, managed);
+      const target = path.join(run.directory, action === 'temporary' ? 'tmp' : 'cache');
+      const sibling = path.join(run.directory, action === 'temporary' ? 'cache' : 'tmp');
+      const result = path.join(run.directory, 'results', 'data');
+      const name = path.basename(run.directory);
+
+      await fs.writeFile(result, 'результат');
+      await fs.writeFile(path.join(sibling, 'data'), 'соседняя категория');
+      await fs.link(result, path.join(target, 'link'));
+      await fs.writeFile(path.join(target, 'work'), 'удалить');
+      await run.finish(Date.now() - 2 * day);
+
+      const filter = {
+        scope: 'runs',
+        action,
+        olderThanMs: day,
+        runNames: [name],
+      };
+      const page = await job('/previews', filter);
+      const previewId = page.operation.id;
+      const plan = (await request('/plan', { previewId, category: action })).json();
+
+      assert.equal(page.operation.action, action);
+      assert.deepEqual(page.rows[0].run.actions, [action]);
+      assert.equal(page.rows[0].run.files, 2);
+      assert.equal(plan.files, 2);
+      assert.ok(plan.reclaimable < plan.occupied);
+      assert.equal((await request('/plan', { previewId, category: 'completed' })).statusCode, 400);
+
+      const choice = {
+        previewId,
+        ids: plan.ids,
+        action: 'remove',
+      };
+      const wrong = {
+        ...choice,
+        confirmation: plan.confirmation,
+        acceptLoss: true,
+      };
+
+      assert.equal((await request('/estimate', choice)).statusCode, 400);
+      assert.equal((await request('/cleanups', wrong)).statusCode, 400);
+      await fs.writeFile(path.join(sibling, 'added'), 'добавлено после расчёта');
+
+      const cleaned = await job('/cleanups', { ...wrong, action });
+
+      assert.equal(cleaned.operation.status, 'done');
+      await assert.rejects(fs.access(target), { code: 'ENOENT' });
+      assert.equal(await fs.readFile(result, 'utf8'), 'результат');
+      await fs.access(path.join(sibling, 'added'));
+    }
+  });
+
+test('снимок tmp учитывает блокировки и повторно проверяет закрепление перед удалением',
+  linux, async (t) => {
+    const { runs, job, request } = await folderApi(t);
+    const run = await runs.begin('guard', runId(), null, managed);
+    const tmp = path.join(run.directory, 'tmp');
+    const work = path.join(tmp, 'work');
+    const marker = path.join(run.directory, '.keep');
+    const filter = { scope: 'runs', action: 'temporary' };
+
+    await fs.writeFile(work, 'временный файл');
+    await run.finish();
+
+    for (const lock of ['.locks/package', 'tmp/task.lock']) {
+      const directory = path.join(run.directory, lock);
+
+      await fs.mkdir(directory, { recursive: true });
+      assert.equal((await job('/previews', filter)).rows[0].reason, 'lock-unknown');
+      await fs.rmdir(directory);
+    }
+
+    const page = await job('/previews', filter);
+    const selection = { previewId: page.operation.id, category: 'temporary' };
+    const { ids, confirmation } = (await request('/plan', selection)).json();
+
+    await fs.writeFile(marker, '');
+
+    const result = await job('/cleanups', {
+      previewId: selection.previewId,
+      action: 'temporary',
+      ids,
+      confirmation,
+      acceptLoss: true,
+    });
+
+    assert.equal(result.rows[0].reason, 'pinned');
+    await fs.access(work);
+    await fs.access(marker);
   });
 
 test('план окна учитывает только выбранную категорию, проверяет владельца и код как ctl',

@@ -42,6 +42,9 @@ class StorageFixture final {
     QByteArray summary() const {
         QByteArray data = R"({"maintenance":{"at":1781604000000,"cleaned":8,
             "removedBytes":2147483648,"errors":0,"skipped":1,"interruptedCleaned":0})";
+        if (previewBusy) {
+            data += R"(,"active":null,"previewBusy":true)";
+        }
         if (measures) {
             data += R"(,"inventory":{"measuredAt":1781604200000,"areas":[
                 {"kind":"artifacts","partial":false,"bytes":51539607552}],
@@ -64,10 +67,15 @@ class StorageFixture final {
         } else if (path.endsWith("/previews")) {
             ++previews;
             preview = body;
+            actionName = preview["action"].toString().toUtf8();
             kind = "preview";
         } else if (path.endsWith("/plan")) {
             category = body["category"].toString();
             actionName = category == "completed" ? "remove" : category.toUtf8();
+            if (emptyPartial) {
+                return QByteArray(R"({"previewId":"%1","action":"%2","ids":[]})")
+                    .replace("%1", id).replace("%2", actionName);
+            }
             return QByteArray(R"({"previewId":"%1","action":"%3","ids":[2,4],"files":7,
                 "reclaimable":10737418240,"confirmation":"%2"})").replace("%1", id)
                 .replace("%2", code).replace("%3", actionName);
@@ -79,6 +87,12 @@ class StorageFixture final {
             cleanup = body;
             kind = "cleanup";
         } else if (path.endsWith("/operations/" + id)) {
+            if (emptyPartial && kind == "preview") {
+                return QByteArray(R"({"operation":{"id":"%1","kind":"preview","scope":"runs","action":"%3",
+                    "olderThanMs":%2,"status":"partial","processed":8,"errors":1,"skipped":3}})")
+                    .replace("%1", id).replace("%2", QByteArray::number(preview["olderThanMs"].toInteger()))
+                    .replace("%3", actionName);
+            }
             return QByteArray(R"({"operation":{"id":"%1","kind":"%2","scope":"runs",
                 "action":"%3","olderThanMs":%4,"status":"done","processed":2,"scannedFiles":9,
                 "bytes":10737418240},"rows":[],"next":null})").replace("%1", id).replace("%2", kind)
@@ -101,6 +115,8 @@ public:
     int previews = 0;
     int releases = 0;
     int cleanups = 0;
+    bool previewBusy = false;
+    bool emptyPartial = false;
 
     // Оставляем проверку сессии общей фикстуре. Обрабатываем только адреса
     // хранилища, обычное открытие приложения получает штатные тестовые ответы.

@@ -7482,6 +7482,7 @@ private slots:
         }
         QTest::failOnWarning(QRegularExpression(".*"));
         StorageFixture fixture;
+        fixture.previewBusy = true;
         fixture.server.install();
         fixture.server.listen();
         QQmlApplicationEngine engine;
@@ -7495,11 +7496,29 @@ private slots:
         QTRY_VERIFY(item("card-0"));
         click("settings");
         click("section-storage");
+        QTRY_VERIFY(item("storageServerJob") && item("storageServerJob")->isVisible());
+        QVERIFY(!item("storageMeasure")->isEnabled());
+        QVERIFY(!item("storagePreview")->isEnabled());
+        fixture.previewBusy = false;
         QTRY_VERIFY(item("storageMeasure") && item("storageMeasure")->isEnabled());
+        QVERIFY(!item("storageServerJob")->isVisible());
+        QVERIFY(item("storagePreview")->isEnabled());
         QCOMPARE(fixture.measures, 0);
         QCOMPARE(fixture.previews, 0);
         QCOMPARE(item("storageAgeDays")->property("text").toString(), "14");
         QVERIFY(item("storageFree")->property("text").toString().contains("150"));
+        fixture.emptyPartial = true;
+        click("storagePreview");
+        QTRY_COMPARE(fixture.releases, 1);
+        QCOMPARE(fixture.preview["action"].toString(), "temporary");
+        QTRY_VERIFY(item("storagePreview")->isEnabled());
+        QVERIFY(!item("storageClean")->isVisible());
+        QCOMPARE(fixture.cleanups, 0);
+        const auto report = item("storageJobReport")->property("text").toString();
+        QVERIFY(report.contains("Среди проверенных папок нет подходящих"));
+        QVERIFY(report.contains("Ошибок чтения — 1"));
+        snapshot("storage-empty-partial", "settingsSurface");
+        fixture.emptyPartial = false;
         click("storageMeasure");
         QTRY_VERIFY(item("storageSize-results")->isVisible());
         QCOMPARE(item("storageSize-results")->property("text").toString(), QStringLiteral("32 ГиБ"));
@@ -7525,6 +7544,7 @@ private slots:
         click("storagePreview");
         QTRY_VERIFY(item("storageClean")->isVisible());
         QCOMPARE(fixture.category, "completed");
+        QCOMPARE(fixture.preview["action"].toString(), "remove");
         QCOMPARE(fixture.preview["olderThanMs"].toInteger(), 30LL * 86400000);
         QVERIFY(!item("storageAgeDays")->isEnabled());
         QVERIFY(!item("storageCategory")->isEnabled());
@@ -7535,7 +7555,7 @@ private slots:
         snapshot("storage-confirm-age", "settingsSurface");
         click("settings-cancel");
         click("storageCancel");
-        QTRY_COMPARE(fixture.releases, 1);
+        QTRY_COMPARE(fixture.releases, 2);
         QCOMPARE(fixture.cleanups, 0);
         QTRY_VERIFY(item("storageCategory")->isEnabled());
         choose("storageCategory", Qt::Key_Home);

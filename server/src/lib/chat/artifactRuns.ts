@@ -18,7 +18,7 @@ import { PROFILE_RE } from '../profiles.ts';
 import { StorageBudget } from '../storageBudget.ts';
 import {
   MIN_INTERRUPTED_AGE_MS, type StorageMaintenance, type StorageRow, type StorageRun, type StorageRunAction,
-  type StorageRunPart,
+  type StorageCleanupAction, type StorageRunPart,
 } from '../../../../shared/runtime/storageCleanup.ts';
 import type { ProjectStorageReview } from '../projectStorage.ts';
 import { inspectFolder } from './artifactFolders.ts';
@@ -83,6 +83,7 @@ export interface ArtifactRunStoragePlan {
   folder?: {
     snapshot: FolderSnapshot;
     row: StorageRun;
+    onlyAction?: StorageCleanupAction;
     action?: StorageRunAction;
     changed?: LinkChanges;
     alsoCache?: boolean;
@@ -103,6 +104,7 @@ export interface ArtifactRunStorageEntry {
 export interface ArtifactRunStorageInput {
   unassigned?: boolean;
   interrupted?: true;
+  action?: StorageCleanupAction;
   onlyRuns?: ReadonlySet<string>;
   resultsBefore?: number;
   interruptedBefore?: number;
@@ -793,6 +795,11 @@ export class ChatArtifactRuns {
         return skipped(reason ?? 'current');
       }
 
+      if (input.action && (entry.record.layout === 'cache' && input.action !== 'cache'
+        || !entry.record.layout && input.action !== 'remove')) {
+        return skipped('preserved');
+      }
+
       if (input.interrupted && !approved) {
         const outcome = await this.interruptedOutcome(entry);
 
@@ -853,6 +860,15 @@ export class ChatArtifactRuns {
           }
         }
 
+        // Только общий список папок допускает отдельное снятие закрепления.
+        // Для уборки достаточно увидеть метку, даже если содержимое закрыто для чтения.
+        const allowUnpin = input.grouped && !input.action && !input.interrupted && !input.automatic
+          && (!approved || approved.folder?.action === 'unpin');
+
+        if (!allowUnpin && await present(`${anchor.path}/.keep`)) {
+          return skipped('pinned');
+        }
+
         if (input.grouped) {
           const held = lock ? [{ path: `${directory}.lock`, owner: lock.owner }] : [];
           const busy = await artifactTreeBusy(input.root, directory, held, input.signal, true);
@@ -882,10 +898,6 @@ export class ChatArtifactRuns {
               effectStarted = true;
             },
           });
-        }
-
-        if (await present(`${anchor.path}/.keep`)) {
-          return skipped('pinned');
         }
 
         const held = lock ? [{ path: `${directory}.lock`, owner: lock.owner }] : [];

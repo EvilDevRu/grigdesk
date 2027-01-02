@@ -40,6 +40,10 @@ interface FolderContext {
 export function canChooseFolder(folder: Folder, action: StorageRunAction) {
   const { row, snapshot } = folder;
 
+  if (folder.onlyAction && action !== folder.onlyAction) {
+    return false;
+  }
+
   if (row.outcomeAt !== undefined) {
     return action === 'remove' && !row.pinned && !row.sharedCache;
   }
@@ -259,7 +263,7 @@ async function applyFolder(ctx: FolderContext, snapshot: FolderSnapshot, proof: 
 }
 
 /**
- * Хранит только счётчики и отпечаток целого запуска. Пофайловый лимит
+ * Хранит счётчики и отпечаток запуска или запрошенной категории. Пофайловый лимит
  * и сверка копий не участвуют даже при нескольких миллионах записей.
  */
 export async function inspectFolder(ctx: FolderContext): Promise<ArtifactRunStorageEntry> {
@@ -273,6 +277,7 @@ export async function inspectFolder(ctx: FolderContext): Promise<ArtifactRunStor
     managed,
     parts: entry.record.parts,
     sharedCache,
+    onlyPart: input.action === 'remove' ? undefined : input.action,
     disposableOnly: input.disposableOnly,
     signal: input.signal,
     proof,
@@ -333,9 +338,17 @@ export async function inspectFolder(ctx: FolderContext): Promise<ArtifactRunStor
       other: folderEstimate([parts.other]),
     },
   };
-  const folder = { snapshot, row: run };
+  const folder = {
+    snapshot,
+    row: run,
+    onlyAction: input.action,
+  };
 
   run.actions = STORAGE_RUN_ACTIONS.filter((action) => canChooseFolder(folder, action));
+
+  if (!run.actions.length) {
+    return { ...row, reason: run.pinned ? 'pinned' : 'preserved' };
+  }
 
   return {
     ...row,

@@ -46,13 +46,16 @@ export interface StorageProjectChoice {
 
 export const MAX_STORAGE_SELECTION = 5_000;
 export const MIN_INTERRUPTED_AGE_MS = 60 * 60 * 1000;
-export const STORAGE_RUN_ACTIONS = ['remove', 'temporary', 'cache', 'pin', 'unpin'] as const;
+export const STORAGE_CLEANUP_ACTIONS = ['remove', 'temporary', 'cache'] as const;
+export const STORAGE_RUN_ACTIONS = [...STORAGE_CLEANUP_ACTIONS, 'pin', 'unpin'] as const;
 
+export type StorageCleanupAction = typeof STORAGE_CLEANUP_ACTIONS[number];
 export type StorageRunAction = typeof STORAGE_RUN_ACTIONS[number];
 export type StorageRunPart = 'results' | 'temporary' | 'cache' | 'other';
 
 export interface StorageFolderRequest {
   scope: 'runs' | 'topics';
+  action?: StorageCleanupAction;
   interrupted?: true;
   projectId?: string | null;
   runNames?: string[];
@@ -282,6 +285,7 @@ export interface StorageSummary {
   dataHome: string;
   artifacts: string;
   inventory: StorageInventory | null;
+  previewBusy?: boolean;
   active: StorageOperation | null;
   latestCleanup: StorageOperation | null;
   projectPreview?: StorageOperation;

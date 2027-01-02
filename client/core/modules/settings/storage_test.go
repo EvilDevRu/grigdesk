@@ -95,6 +95,42 @@ func TestStorageReading(t *testing.T) {
 	if shot.Inventory.Parts.Results != 77 || shot.Maintenance.Interrupted != 1 || shot.Latest.Processed != 3 {
 		t.Fatal(shot)
 	}
+
+	busy := run(t, q, get(storagePath, `{"active":null,"previewBusy":true}`))
+	expect(t, busy, "")
+	if status := busy.Info.(*storageSummary); !status.PreviewBusy || status.Active != nil {
+		t.Fatal(status)
+	}
+}
+
+// Недоступный снимок и изменение папок требуют разных подсказок.
+// Повтор до завершения чужого расчёта сообщает о занятости хранилища.
+func TestStoragePreviewErrors(t *testing.T) {
+	q := Query{Kind: "action", Resource: "storage", Target: "temporary", Step: "preview"}
+	q.Action = "poll"
+	q.ID = storageTestID
+	lost := get(storagePath+"/operations/"+q.ID, `{"error":"not-found"}`)
+	lost.status = 404
+	expect(t, run(t, q, lost), "prefStoragePreviewLost")
+
+	q.Action = "preview"
+	q.ID = ""
+	busy := send("POST", storageFolders+"/previews", `{"scope":"runs","action":"temporary"}`,
+		`{"error":"busy"}`)
+	busy.status = 409
+	expect(t, run(t, q, busy), "prefStorageBusy")
+
+	q.Action = "cleanup"
+	q.ID = storageTestID
+	code := strings.Repeat("a", 64)
+	q.Input = map[string]string{"ids": "[1]", "confirmation": code, "acceptLoss": "yes"}
+	body := `{"previewId":"` + q.ID + `","action":"temporary","ids":[1],"confirmation":"` + code +
+		`","acceptLoss":true}`
+	rejected := send("POST", storageFolders+"/cleanups", body, `{"error":"stale-preview"}`)
+	rejected.status = 409
+	expect(t, run(t, q, rejected), "prefStoragePreviewLost")
+	rejected.response = `{"error":"changed"}`
+	expect(t, run(t, q, rejected), "prefStorageChanged")
 }
 
 // Срок уходит в расчёт до отбора папок. Даже при совпадении идентификатора
@@ -110,9 +146,12 @@ func TestStorageManualAge(t *testing.T) {
 	q.Input = map[string]string{"days": "30"}
 	for _, category := range []string{"completed", "cache", "temporary", "interrupted"} {
 		q.Target = category
-		body := `{"scope":"runs","olderThanMs":2592000000}`
+		body := `{"scope":"runs","olderThanMs":2592000000,"action":"` + category + `"}`
+		if category == "completed" {
+			body = `{"scope":"runs","olderThanMs":2592000000,"action":"remove"}`
+		}
 		if category == "interrupted" {
-			body = `{"scope":"runs","olderThanMs":2592000000,"interrupted":true}`
+			body = `{"scope":"runs","olderThanMs":2592000000,"interrupted":true,"action":"remove"}`
 		}
 		expect(t, run(t, q, send("POST", storageFolders+"/previews", body, acceptedStorage)), "")
 	}
@@ -123,14 +162,15 @@ func TestStorageManualAge(t *testing.T) {
 	q.Step = "preview"
 	url := storagePath + "/operations/" + q.ID
 	page := `{"operation":{"id":"` + q.ID + `","kind":"preview","status":"done","scope":"runs",
-		"olderThanMs":2592000000}}`
+		"olderThanMs":2592000000,"action":"remove"}}`
 	expect(t, run(t, q, get(url, strings.Replace(page, "2592000000", "0", 1))), "invalid")
+	expect(t, run(t, q, get(url, strings.Replace(page, "remove", "temporary", 1))), "invalid")
 	body := `{"previewId":"` + q.ID + `","category":"completed"}`
 	empty := `{"previewId":"` + q.ID + `","action":"remove","ids":[]}`
 	expect(t, run(t, q, get(url, page), send("POST", storageFolders+"/plan", body, empty)), "")
 
 	q.Step = "cleanup"
-	page = strings.Replace(page, `"preview"`, `"cleanup","action":"remove"`, 1)
+	page = strings.Replace(page, `"preview"`, `"cleanup"`, 1)
 	expect(t, run(t, q, get(url, page)), "")
 	q.Input["days"] = "31"
 	expect(t, run(t, q, get(url, page)), "invalid")
@@ -144,7 +184,8 @@ func TestStorageOperations(t *testing.T) {
 	expect(t, run(t, q, start), "")
 	q.Action = "preview"
 	q.Target = "interrupted"
-	open := send("POST", storageFolders+"/previews", `{"scope":"runs","interrupted":true}`, acceptedStorage)
+	open := send("POST", storageFolders+"/previews", `{"scope":"runs","interrupted":true,"action":"remove"}`,
+		acceptedStorage)
 	reply := run(t, q, open)
 	expect(t, reply, "")
 	q.ID = reply.Operation
@@ -152,7 +193,7 @@ func TestStorageOperations(t *testing.T) {
 	q.Step = "preview"
 	url := storagePath + "/operations/" + storageTestID
 	page := `{"operation":{"id":"` + storageTestID + `","kind":"preview","status":"done","scope":"runs",
-		"interrupted":true,"olderThanMs":3600000,"current":"HIDDEN"},"rows":[{"path":"HIDDEN"}]}`
+		"action":"remove","interrupted":true,"olderThanMs":3600000,"current":"HIDDEN"},"rows":[{"path":"HIDDEN"}]}`
 	expect(t, run(t, q, get(url, strings.Replace(page, "done", "working", 1))), "")
 	expect(t, run(t, q, get(url, strings.Replace(page, "true", "false", 1))), "invalid")
 	expect(t, run(t, q, get(url, strings.Replace(page, "3600000", "0", 1))), "invalid")
