@@ -33,13 +33,15 @@ var example memory
 type files = map[string]string
 
 type checkout struct {
-	branch   string
-	identity int
-	head     files
-	staged   files
-	work     files
-	log      []commit
-	history  map[string]files
+	branch     string
+	identity   int
+	head       files
+	staged     files
+	work       files
+	log        []commit
+	history    map[string]files
+	localRules map[string]bool
+	backup     *demoBackup
 }
 
 func hash(text string) string {
@@ -60,10 +62,13 @@ func createCheckout() *checkout {
 	head := maps.Clone(staged)
 	delete(head, "tests/Unit/DiscountTest.php")
 	return &checkout{
-		branch: "feature/discount",
-		work:   work, staged: staged, head: head,
-		log:     []commit{{Hash: "b23af85", Subject: "Atlas", Base: "0000000"}},
-		history: map[string]files{"b23af85": maps.Clone(head), "0000000": {}},
+		branch:     "feature/discount",
+		work:       work,
+		staged:     staged,
+		head:       head,
+		log:        []commit{{Hash: "b23af85", Subject: "Atlas", Base: "0000000"}},
+		history:    map[string]files{"b23af85": maps.Clone(head), "0000000": {}},
+		localRules: map[string]bool{},
 	}
 }
 
@@ -293,10 +298,13 @@ func (c *checkout) git(q Query) Reply {
 		return demoReply(q, status{
 			IndexVersion: c.indexVersion(),
 			Branch:       c.branch,
-			Files:        changes(c.staged, c.work),
+			Files:        c.workChanges(),
+			Recovery:     c.recoveryInfo(),
 			Staged:       changes(c.head, c.staged),
 			Log:          c.log, HeadMessage: c.log[0].Subject,
 		})
+	case "action-preview", "action-execute", "action-restore", "ignore-preview", "ignore", "patch":
+		return c.selection(q)
 	case "file-diff", "partial-diff", "partial-index":
 		before, after := c.staged[q.Path], c.work[q.Path]
 		if q.Group == "staged" {

@@ -111,7 +111,7 @@ ColumnLayout {
         objectName: "editor-commit"
         Layout.fillWidth: true
         symbol: "commit"
-        text: box.labels.editorCommit
+        text: box.labels.editorCommit + (box.git.staged.length ? " · " + box.git.staged.length : "")
         description: box.git.staged.length || box.git.amend ? text : box.labels.editorNoIndex
         primary: true
         enabled: !!message.text.trim() && (box.git.staged.length > 0 || box.git.amend)

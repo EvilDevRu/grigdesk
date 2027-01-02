@@ -32,6 +32,8 @@ QtObject {
     property var detail: null
     property var marks: []
     property string markGroup: ""
+    property string report: ""
+    signal beforeReload()
 
     onTabChanged: turnPreview = ""
 
@@ -49,6 +51,7 @@ QtObject {
         }
 
         session.request(session.status, "git", {}, result => {
+            beforeReload()
             snapshot = result
             failure = ""
             annotate()
@@ -292,6 +295,28 @@ QtObject {
     }
 
     /**
+     * Изменение индекса не перезагружает документы. После записи на диск
+     * сверяем версии открытых файлов и заново читаем раскрытые каталоги.
+     */
+    function afterAction(kind, args, data) {
+        if (kind === "action-restore") {
+            files.checkPaths(args.paths)
+        } else if (kind === "ignore" && args.target === "shared") {
+            files.checkPaths([".gitignore"])
+        } else if (["discard", "clean-new", "delete-new-dir"].includes(args.action)) {
+            files.checkPaths(data.completed.map(row => row.path))
+            if (data.ok && args.action === "delete-new-dir") {
+                surface.sidebar.tree.forgetDirectory(args.directory)
+            }
+        } else if (kind !== "pull" && kind !== "ignore") {
+            reload()
+            return
+        }
+
+        session.refresh()
+    }
+
+    /**
      * Одновременная запись файла и индекса запрещена. После ошибки запрашиваем
      * свежую сводку без автоматического повтора изменяющей команды.
      */
@@ -301,6 +326,7 @@ QtObject {
         }
         session.operation = label
         session.failure = ""
+        report = ""
         session.request(session.action, kind, args, data => {
             if (kind === "commit-message") {
                 message = data.title
@@ -310,12 +336,13 @@ QtObject {
                 message = ""
                 amend = false
             }
-            endReview()
-            if (kind === "pull") {
-                session.refresh()
-            } else {
-                reload()
+            if (kind === "action-execute" && !data.ok) {
+                report = labels.editorPartialFailure.replace("{done}", data.completed.length)
+                    .replace("{failed}", data.failed.length).replace("{left}", data.unattempted.length)
+                    + "\n" + (data.failed[0] || data.unattempted[0]).path.slice(0, 100)
             }
+            endReview()
+            afterAction(kind, args, data)
         }, error => {
             session.fail(error)
             reload()
@@ -335,6 +362,7 @@ QtObject {
         function onReset() {
             git.snapshot = null
             git.failure = ""
+            git.report = ""
             git.tab = "changes"
             git.turn = null
             git.message = ""

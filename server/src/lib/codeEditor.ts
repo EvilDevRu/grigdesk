@@ -20,18 +20,26 @@ const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_
 const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 /**
+ * Репозиторий до первого коммита тоже допускает подготовку изменений.
+ * Только отсутствие HEAD даёт пустую версию, ошибки Git передаём вызывающему.
+ */
+export async function editorHead(root: string) {
+  return reviewGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch((error) => {
+    if (error.code === 1) {
+      return Buffer.alloc(0);
+    }
+
+    throw error;
+  });
+}
+
+/**
  * Отпечаток учитывает полные идентификаторы объектов и режимы в индексе.
  * Файлы вне индекса, кэш stat и локальная настройка переименований на него не влияют.
  */
 export async function editorIndexVersion(tree: CodeWorktree): Promise<string> {
   const [head, staged] = await Promise.all([
-    reviewGit(tree.path, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch((error) => {
-      if (error.code === 1) {
-        return Buffer.alloc(0);
-      }
-
-      throw error;
-    }),
+    editorHead(tree.path),
     reviewGit(tree.path, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z']),
   ]);
 
@@ -78,6 +86,7 @@ export async function editorTarget<T>(
   relative: string,
   limit: number,
   apply: (target: Target) => Promise<T>,
+  createParents = false,
 ): Promise<T> {
   const segments = relative.split('/');
   const invalid = segments.some((part) => !part || part === '.' || part === '..');
@@ -96,7 +105,17 @@ export async function editorTarget<T>(
 
   try {
     for (const part of segments) {
-      const nested = await fs.open('/proc/self/fd/' + parent.fd + '/' + part, directoryFlags);
+      const child = '/proc/self/fd/' + parent.fd + '/' + part;
+
+      if (createParents) {
+        await fs.mkdir(child, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'EEXIST') {
+            throw error;
+          }
+        });
+      }
+
+      const nested = await fs.open(child, directoryFlags);
 
       await parent.close();
       parent = nested;
@@ -143,9 +162,9 @@ function version(target: Target, mode: number, content: Buffer): string {
 
 /**
  * Удерживаем именно открытый файл, исключаем устройства, FIFO и жёсткие ссылки.
- * Неверный UTF-8 нельзя преобразовывать с заменой байтов при обратной записи.
+ * Редактор и откат Git читают одну ограниченную версию без перекодировки.
  */
-async function snapshot(target: Target) {
+export async function editorBytes(target: Target) {
   const info = await fs.lstat(target.filename);
 
   if (!info.isFile() || info.nlink !== 1) {
@@ -176,22 +195,36 @@ async function snapshot(target: Target) {
       throw stale();
     }
 
-    const content = bytes.subarray(0, size);
-    const binary = !tooBig && (content.includes(0) || !isUtf8(content));
-    const writable = stat.uid === process.getuid?.() && (mode & 0o200) !== 0 && !(stat.mode & 0o7000);
-
     return {
+      stat,
       mode,
       size,
-      binary,
       tooBig,
-      readOnly: !writable,
-      content: binary ? '' : content.toString('utf8'),
-      version: binary || tooBig || !writable ? '' : version(target, mode, content),
+      content: bytes.subarray(0, size),
     };
   } finally {
     await file.close();
   }
+}
+
+/**
+ * Неверный UTF-8 нельзя преобразовывать с заменой байтов при обратной записи.
+ * Версия для сохранения доступна только владельцу обычного текстового файла.
+ */
+async function snapshot(target: Target) {
+  const { stat, mode, size, tooBig, content } = await editorBytes(target);
+  const binary = !tooBig && (content.includes(0) || !isUtf8(content));
+  const writable = stat.uid === process.getuid?.() && (mode & 0o200) !== 0 && !(stat.mode & 0o7000);
+
+  return {
+    mode,
+    size,
+    binary,
+    tooBig,
+    readOnly: !writable,
+    content: binary ? '' : content.toString('utf8'),
+    version: binary || tooBig || !writable ? '' : version(target, mode, content),
+  };
 }
 
 /**

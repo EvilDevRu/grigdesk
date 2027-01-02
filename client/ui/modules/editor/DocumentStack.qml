@@ -20,6 +20,9 @@ Item {
     property bool otherSide: false
     property int ratio: 50
     property bool sample: true
+    // Вкладки, ждущие перечитывания после записи Git, пока сессия занята
+    // сохранением соседней вкладки или ещё не готова.
+    property var pendingCheck: null
     signal selected()
     signal saved(string path)
 
@@ -165,33 +168,86 @@ Item {
     }
 
     /**
+     * После записи Git перечитываем даже фоновые вкладки затронутых файлов.
+     * Для этого используем одну очередь проверки версий и один снимок статуса.
+     * Ответ действия приходит раньше, чем завершится сохранение соседней вкладки:
+     * очередь ждёт конца записи и готовности сессии, а не теряется.
+     */
+    function checkPaths(paths) {
+        const touched = new Set(paths)
+        const queue = tabs.filter(tab => touched.has(tab.path))
+
+        if (queue.length) {
+            pendingCheck = queue
+            runPendingCheck()
+        }
+    }
+
+    /**
+     * Запуск отложенной очереди одним снимком статуса. Пока идёт запись или сессия
+     * не готова, очередь остаётся и дождётся сигнала сессии.
+     */
+    function runPendingCheck() {
+        if (!pendingCheck || session.writing || !session.ready) {
+            return
+        }
+        const queue = pendingCheck
+
+        pendingCheck = null
+        session.watch.reset()
+        check(queue.shift(), queue)
+    }
+
+    /**
      * Сервер отдаёт полный текст только при смене версии. Вкладка с правками
      * хранит обе версии, пока пользователь сам не решит конфликт.
      */
-    function check(tab = current) {
-        if (!tab || !tab.version || session.writing || session.watch.busy || !session.ready) {
+    function check(tab = current, remaining = null) {
+        if (!tab || !tab.version) {
             return
+        }
+        if (session.writing || session.watch.busy || !session.ready) {
+            if (remaining) {
+                pendingCheck = [tab, ...remaining].filter(item => tabs.includes(item))
+            }
+            return
+        }
+        const advance = () => {
+            while (remaining?.length) {
+                const next = remaining.shift()
+                if (tabs.includes(next)) {
+                    check(next, remaining)
+                    return
+                }
+            }
         }
         const args = {path: tab.path, version: tab.version}
         session.request(session.watch, "file", args, data => {
             if (!tabs.includes(tab) || tab.version !== args.version) {
+                advance()
                 return
             }
             tab.missing = ""
             if (data.unchanged) {
                 tab.external = null
-                return
-            }
-            if (tab.dirty) {
+            } else if (tab.dirty) {
                 tab.external = data
             } else {
                 tab.load(data)
             }
-            session.git.reload()
+            if (!data.unchanged) {
+                if (!remaining) {
+                    session.git.reload()
+                } else if (tab === current) {
+                    session.git.annotate()
+                }
+            }
+            advance()
         }, reason => {
             if (tabs.includes(tab)) {
                 tab.missing = reason
             }
+            advance()
         })
     }
 
@@ -250,9 +306,18 @@ Item {
             stack.second = null
             stack.current = null
             stack.tabs = []
+            stack.pendingCheck = null
             for (const tab of old) {
                 tab.destroy()
             }
+        }
+
+        function onWritingChanged() {
+            stack.runPendingCheck()
+        }
+
+        function onReadyChanged() {
+            stack.runPendingCheck()
         }
 
         /**

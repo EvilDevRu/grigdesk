@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
@@ -143,6 +143,9 @@ test('Qt, Go и Fastify сохраняют только выбранное де�
   const cookie = 'grigdesk_sid=' + randomBytes(24).toString('base64url');
 
   await git(fixture.root, ['worktree', 'add', '-q', '-b', 'editor', tree]);
+  await mkdir(path.join(tree, 'scripts', 'checks'), { recursive: true });
+  await writeFile(path.join(tree, 'scripts', 'report.py'), 'print("Отчёт")\n');
+  await writeFile(path.join(tree, 'scripts', 'checks', 'test.py'), 'assert 1 + 1 == 2\n');
   await writeFile(keyFile, key, { mode: 0o600 });
 
   const server = gateway(fixture, tree, key, cookie);
@@ -167,6 +170,9 @@ test('Qt, Go и Fastify сохраняют только выбранное де�
 
   assert.equal(await readFile(path.join(fixture.root, 'demo.py'), 'utf8'), initial);
   assert.equal(await readFile(path.join(tree, 'demo.py'), 'utf8'), '\ufeffvalue = 2\r\nx');
+  assert.equal(await readFile(path.join(tree, 'scripts/report.py'), 'utf8'), 'print("Отчёт")\n');
+  assert.equal(await readFile(path.join(tree, 'scripts/checks/test.py'), 'utf8'), 'assert 1 + 1 == 2\n');
+  assert.match(await git(tree, ['check-ignore', '-v', 'scripts/report.py']), /info\/exclude.*\/scripts\//u);
   assert.equal(await git(tree, ['status', '--porcelain']), '');
   assert.equal(await git(tree, ['log', '-1', '--pretty=%s']), 'Editor fixture\n');
   assert.equal(await git(fixture.root, ['log', '-1', '--pretty=%s']), 'База\n');

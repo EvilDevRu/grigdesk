@@ -12,12 +12,13 @@ import (
 // После удаления чистой папки история ветки остаётся в памяти до выхода из демо.
 func (c *checkout) cloneBranch(name string) *checkout {
 	return &checkout{
-		branch:  name,
-		work:    maps.Clone(c.head),
-		staged:  maps.Clone(c.head),
-		head:    maps.Clone(c.head),
-		log:     slices.Clone(c.log),
-		history: maps.Clone(c.history),
+		branch:     name,
+		work:       maps.Clone(c.head),
+		staged:     maps.Clone(c.head),
+		head:       maps.Clone(c.head),
+		log:        slices.Clone(c.log),
+		history:    maps.Clone(c.history),
+		localRules: c.localRules,
 	}
 }
 
@@ -25,7 +26,7 @@ func (c *checkout) cloneBranch(name string) *checkout {
 // Версию привязываем к конкретному открытию ветки, а не только к её имени.
 func (c *checkout) info(item tree) treeInfo {
 	unique := map[string]bool{}
-	for _, row := range append(changes(c.head, c.staged), changes(c.staged, c.work)...) {
+	for _, row := range append(changes(c.head, c.staged), c.workChanges()...) {
 		unique[row.Path] = true
 	}
 

@@ -11,6 +11,7 @@ Rectangle {
     readonly property alias search: search
     readonly property alias tree: tree
     readonly property alias actions: shelf.actions
+    readonly property alias gitPanel: gitPanel
     property alias filtering: shelf.filtering
     readonly property string panel: session.surface.panel
     color: Skin.colors.side
@@ -88,6 +89,7 @@ Rectangle {
             session: sidebar.session
         }
         GitPanel {
+            id: gitPanel
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: sidebar.panel === "git"

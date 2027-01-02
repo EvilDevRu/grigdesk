@@ -127,10 +127,15 @@ working trees requires fresh approval.
 
 An underline in the accent color marks the active Files, Search, or Git tab in the sidebar.
 
-Open **Git → Changes**. The number beside each group name counts files. The totals on
-the right show lines added (`+`) and deleted (`−`) across the group. **Working tree** shows
-unstaged edits. **Staged** shows changes ready for the next commit. If you stage only part
-of a file, each group counts its own changes. The totals stay visible when you collapse a group.
+Open **Git → Changes**. Each group shows the file count and totals for lines added (`+`)
+and deleted (`−`). These totals stay visible when you collapse a group.
+
+- **Staged** shows changes ready for the next commit. Click `−` to unstage and keep them on disk.
+- **Working tree** shows unstaged edits to tracked files. Click `+` to stage them.
+  If you stage only part of a file, each group counts its own changes.
+- **Untracked** shows new files marked `?`. Click `+` or **Start tracking**.
+- **Conflicts** lists files that need attention. After editing and saving, choose
+  **Mark as resolved**. Review the list before staging.
 
 Select **Show files as a tree** to the left of the refresh button.
 Click a folder to collapse or expand it. The number on the right counts all changed files
@@ -138,6 +143,25 @@ in the folder and its subfolders. You can collapse folders independently in Work
 and Staged. Select **Show files as a list** in the same spot to switch back. Switching views
 keeps your comparison open and preserves your draft commit message. The client remembers
 your choice on this device and also uses it for the files in a commit or branch.
+
+Right-click a file, folder or group, click **…**, long-press or use Shift+F10 in the list.
+Folder actions include nested files in the current group, even in collapsed folders.
+Filter by name or path to limit actions to matches. **Collapse all** and **Expand all**
+are next to the filter field.
+
+Ctrl+click selects multiple items, Shift+click selects a range and Ctrl+A in the list
+selects the current group. A folder marked `2/3` has two of its three files selected.
+On a touch screen, choose **Select** from the menu, then tap
+the other rows. Use the selection bar to stage or unstage files or choose **… → Show
+combined diff**. You can copy the diff. If it is truncated, select fewer files.
+The commit button counts all staged files.
+
+In **Untracked**, add up to 500 files or one folder to the root `.gitignore` to create
+a rule you can commit. **Ignore locally** writes to `.git/info/exclude` for all linked
+working trees of this repository on the server. Both actions keep the files on disk.
+Deleting an entire folder requires an empty filter and a folder free of tracked,
+ignored or private files, links and nested Git repositories.
+See [Code and Git](code.md) to discard unstaged edits or restore deleted files.
 
 Choose a working tree or staged file. Switch between side-by-side and unified
 views. Double-click a line in the new version to open the file. Select a hunk to stage

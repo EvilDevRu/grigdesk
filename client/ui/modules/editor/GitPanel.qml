@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 ColumnLayout {
@@ -13,6 +14,10 @@ ColumnLayout {
     readonly property var git: session.git
     readonly property bool log: git.tab === "log"
     readonly property bool turn: git.tab === "turn"
+    readonly property bool changes: git.tab === "changes"
+    readonly property alias menu: menu
+    readonly property alias patch: patch
+    property alias filtering: controls.filtering
     readonly property bool tree: session.desk.profile.gitTree
     readonly property bool remote: session.desk.localMode && !session.writing && !!git.snapshot
     readonly property var historyRows: git.historyPath || git.query.trim() ? git.entries : git.log
@@ -20,25 +25,31 @@ ColumnLayout {
     // При меньшей высоте та же форма прокручивается вместе со списком изменений.
     readonly property int fixedHeight: Skin.sizes.bar + Skin.sizes.panelGroup + Skin.sizes.shortRow
         + (tree && git.count ? 2 * Skin.sizes.fileRow : 0)
+        + (controls.visible ? controls.implicitHeight : 0)
         + formSlot.implicitHeight + 3 * Skin.sizes.border
         + (session.desk.localMode ? syncRow.implicitHeight + 2 * Skin.space.sm : 0)
     readonly property bool inlineForm: git.tab === "changes" && height < fixedHeight
 
     spacing: 0
 
-    GitFileGroup {
-        id: working
-        group: "work"
-        heading: true
-        files: panel.git.work
+    GitSelection {
+        id: selection
+        git: panel.git
         tree: panel.tree
     }
-    GitFileGroup {
-        id: staged
-        group: "staged"
-        heading: true
-        files: panel.git.staged
-        tree: panel.tree
+    GitActions {
+        id: operations
+        session: panel.session
+    }
+    GitMenu {
+        id: menu
+        selection: selection
+        actions: operations
+        patch: patch
+    }
+    GitPatch {
+        id: patch
+        session: panel.session
     }
     GitFileGroup {
         id: commits
@@ -50,9 +61,45 @@ ColumnLayout {
     Connections {
         target: panel.session
         function onReset() {
-            working.folded = new Set()
-            staged.folded = new Set()
+            menu.close()
+            patch.close()
+            panel.filtering = false
+            selection.reset()
         }
+    }
+    Connections {
+        target: panel.git
+        function onBeforeReload() {
+            if (panel.changes && !list.atYBeginning) {
+                list.remember()
+            }
+        }
+        function onSnapshotChanged() {
+            menu.close()
+            selection.clear()
+        }
+        function onTabChanged() {
+            selection.clear()
+        }
+    }
+
+    /**
+     * Esc действует внутри Git до выхода из боковой панели.
+     * Поиск и выбор никогда не перехватывают ввод в сообщении коммита.
+     */
+    function back() {
+        if (!changes) {
+            return false
+        }
+        if (selection.count) {
+            selection.clear()
+            return true
+        }
+        if (filtering) {
+            filtering = false
+            return true
+        }
+        return false
     }
 
     RowLayout {
@@ -65,6 +112,8 @@ ColumnLayout {
             objectName: "editor-changes"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            leftPadding: Skin.space.xs
+            font.pixelSize: Skin.text.caption
             text: panel.labels.editorDiff
             selected: panel.git.tab === "changes"
             flatStyle: true
@@ -83,13 +132,26 @@ ColumnLayout {
             objectName: "editor-log"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            leftPadding: Skin.space.xs
+            font.pixelSize: Skin.text.caption
             text: panel.labels.editorHistory
             selected: panel.log
             flatStyle: true
             onClicked: panel.git.logView()
         }
         DeskButton {
+            objectName: "editor-filter-changes"
+            Layout.preferredWidth: Skin.sizes.fileRow
+            visible: panel.changes
+            symbol: "filter"
+            description: panel.labels.editorFilter
+            selected: panel.filtering
+            flatStyle: true
+            onClicked: panel.filtering = !panel.filtering
+        }
+        DeskButton {
             objectName: "editor-git-view"
+            Layout.preferredWidth: Skin.sizes.fileRow
             visible: !panel.turn && (!panel.log || !!panel.git.detail)
             symbol: panel.tree ? "changes" : "tree"
             description: panel.tree ? panel.labels.editorShowList : panel.labels.editorShowTree
@@ -103,6 +165,7 @@ ColumnLayout {
             }
         }
         DeskButton {
+            Layout.preferredWidth: Skin.sizes.fileRow
             symbol: "refresh"
             flatStyle: true
             description: panel.labels.reload
@@ -111,6 +174,14 @@ ColumnLayout {
         }
     }
     Separator { Layout.fillWidth: true }
+    GitChangeBar {
+        id: controls
+        menu: menu
+        list: list
+        Layout.fillWidth: true
+        Layout.leftMargin: Skin.space.sm
+        Layout.rightMargin: Skin.space.sm
+    }
     TurnPanel {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -165,6 +236,49 @@ ColumnLayout {
     }
     GitFileList {
         id: list
+        readonly property ListAnchor anchor: ListAnchor { view: list }
+
+        /**
+         * При смене снимка возвращаем первую уцелевшую строку к тому же
+         * краю окна. Сохраняем строки как ключи сразу, поскольку после
+         * обновления модель ListView уже обращается к новому снимку.
+         */
+        function remember() {
+            const position = anchor.capture()
+            if (!position) {
+                return
+            }
+
+            const key = row => row.section.kind + "/" + selection.key(row)
+            const previous = model.slice(position.index).map(key)
+            const root = panel.session.root
+            Qt.callLater(() => {
+                if (!panel.changes || panel.session.root !== root || !count) {
+                    return
+                }
+
+                const indices = new Map(model.map((row, i) => [key(row), i]))
+                for (const name of previous) {
+                    const index = indices.get(name)
+                    if (index !== undefined) {
+                        forceLayout()
+                        anchor.restore(index, position)
+                        return
+                    }
+                }
+                positionViewAtEnd()
+            })
+        }
+
+        Keys.onPressed: event => {
+            if (panel.changes && event.matches(StandardKey.SelectAll)) {
+                selection.all(currentItem?.modelData.section)
+                event.accepted = true
+            } else if (panel.changes && Commands.contextMenu(event) && currentItem) {
+                currentItem.openMenu()
+                event.accepted = true
+            }
+        }
         visible: !panel.turn
         objectName: "editor-git-files"
         Layout.fillWidth: true
@@ -178,10 +292,7 @@ ColumnLayout {
                 }
                 return panel.historyRows.map(commit => ({commit}))
             }
-            if (!panel.git.count) {
-                return []
-            }
-            return working.rows.concat(staged.rows)
+            return selection.rows
         }
         header: StateMessage {
             width: list.width
@@ -191,6 +302,7 @@ ColumnLayout {
             labels: panel.labels
             failure: panel.git.failure
             busy: panel.session.status.busy || panel.session.history.busy || panel.git.pause.running
+            filtered: panel.changes && !!selection.term
             emptyText: !panel.log ? labels.editorClean : panel.git.query.trim().length === 1
                 ? labels.editorMinimum : panel.git.query ? labels.noMatch : labels.editorNoHistory
         }
@@ -200,39 +312,61 @@ ColumnLayout {
         }
         delegate: Loader {
             id: row
+            required property int index
             required property var modelData
             readonly property real indent: Math.min((modelData.depth || 0) * Skin.space.xl, width / 4)
             width: list.width
             sourceComponent: modelData.commit ? logEntry : modelData.file ? change
                 : modelData.dir ? folder : heading
+
+            function openMenu() {
+                tools.show(Qt.point(width / 2, height / 2), true)
+            }
+
+            GitRowActions {
+                id: tools
+                z: 1
+                anchors.fill: parent
+                row: row.modelData
+                position: row.index
+                button: row.item
+                menu: menu
+                list: list
+            }
             Component {
                 id: heading
                 DeskButton {
                     id: groupHeader
-                    readonly property bool work: row.modelData.section.group === "work"
                     readonly property var totals: row.modelData.section.totals
 
-                    objectName: "editor-group-" + row.modelData.section.group
-                    height: Skin.sizes.panelGroup
-                    rightPadding: stats.implicitWidth + Skin.space.lg
-                    text: (work ? panel.labels.editorWork : panel.labels.editorStaged)
-                        + "  " + row.modelData.count
-                    description: text + "\n" + panel.labels.editorLineTotals
+                    objectName: "editor-group-" + row.modelData.section.kind
+                    height: Math.max(Skin.sizes.panelGroup, Skin.sizes.button)
+                    rightPadding: stats.implicitWidth + tools.reserve + Skin.space.sm
+                    text: row.modelData.section.title
+                    description: text + "  " + row.modelData.count + "\n" + panel.labels.editorLineTotals
                         .replace("{added}", totals.added).replace("{removed}", totals.removed)
                     symbol: row.modelData.open ? "arrow" : "right"
                     iconSize: Skin.sizes.iconArrow
                     flatStyle: true
                     alignLeft: true
                     ink: Skin.colors.ink
-                    onClicked: list.toggle(row.modelData)
+                    selected: tools.marked
+                    onClicked: tools.activate()
 
                     Row {
                         id: stats
                         anchors.right: parent.right
-                        anchors.rightMargin: Skin.space.md
+                        anchors.rightMargin: tools.reserve
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: Skin.space.md
+                        spacing: Skin.space.sm
 
+                        Caption {
+                            text: row.modelData.count
+                            color: Skin.colors.soft
+                            rightPadding: Skin.space.sm
+                            font.pixelSize: Skin.text.caption
+                            font.weight: Skin.text.strong
+                        }
                         Caption {
                             objectName: groupHeader.objectName + "-add"
                             text: "+" + groupHeader.totals.added
@@ -253,12 +387,15 @@ ColumnLayout {
             Component {
                 id: folder
                 FileTreeRow {
+                    readonly property int selectedFiles: selection.selectedCount(entry)
                     implicitWidth: list.width
                     entry: row.modelData
                     indent: row.indent
-                    objectName: "editor-folder-" + entry.section.group + "-" + entry.path
-                    mark: String(entry.count)
-                    onClicked: list.toggle(entry)
+                    objectName: "editor-folder-" + entry.section.kind + "-" + entry.path
+                    rightPadding: tools.reserve
+                    chosen: tools.marked
+                    mark: selectedFiles && !chosen ? selectedFiles + "/" + entry.count : String(entry.count)
+                    onClicked: tools.activate()
                 }
             }
             Component {
@@ -268,8 +405,12 @@ ColumnLayout {
                     session: panel.session
                     file: row.modelData.file
                     group: row.modelData.group
+                    kind: row.modelData.section.kind
                     tree: panel.tree
                     indent: row.indent
+                    rightPadding: tools.reserve
+                    marked: tools.marked
+                    onClicked: tools.activate()
                 }
             }
             Component {

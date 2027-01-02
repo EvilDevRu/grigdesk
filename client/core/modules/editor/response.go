@@ -33,12 +33,13 @@ type entry struct {
 }
 
 type change struct {
-	Path    string `json:"path"`
-	Status  string `json:"status"`
-	OldPath string `json:"oldPath,omitempty"`
-	Add     int    `json:"add"`
-	Del     int    `json:"del"`
-	Binary  bool   `json:"binary"`
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	OldPath   string `json:"oldPath,omitempty"`
+	Add       int    `json:"add"`
+	Del       int    `json:"del"`
+	Binary    bool   `json:"binary"`
+	Untracked *bool  `json:"untracked,omitempty"`
 }
 
 type commit struct {
@@ -59,13 +60,14 @@ type tracking struct {
 }
 
 type status struct {
-	IndexVersion string   `json:"indexVersion,omitempty"`
-	Branch       string   `json:"branch"`
-	Files        []change `json:"files"`
-	Staged       []change `json:"staged"`
-	Log          []commit `json:"log"`
-	Tracking     tracking `json:"tracking"`
-	HeadMessage  string   `json:"headMessage"`
+	Recovery     *recovery `json:"recovery,omitempty"`
+	IndexVersion string    `json:"indexVersion,omitempty"`
+	Branch       string    `json:"branch"`
+	Files        []change  `json:"files"`
+	Staged       []change  `json:"staged"`
+	Log          []commit  `json:"log"`
+	Tracking     tracking  `json:"tracking"`
+	HeadMessage  string    `json:"headMessage"`
 }
 
 type hit struct {
@@ -301,6 +303,8 @@ func comparison(q Query, raw []byte) Reply {
 // Для сохранения и Git-операций требуется положительная квитанция.
 func decode(q Query, raw []byte) Reply {
 	switch q.Kind {
+	case "action-preview", "action-execute", "ignore-preview", "patch":
+		return decodeSelection(q, raw)
 	case "worktrees", "chat-worktrees", "chat-project-worktrees", "worktree-add":
 		return decodeWorktrees(q, raw)
 	case "repos", "ls", "file", "search", "quick-open":
@@ -319,6 +323,10 @@ func decode(q Query, raw []byte) Reply {
 			return invalid()
 		}
 		if result.IndexVersion != "" && !digest.MatchString(result.IndexVersion) {
+			return invalid()
+		}
+		if backup := result.Recovery; backup != nil &&
+			(!digest.MatchString(backup.Token) || !validPaths(backup.Paths)) {
 			return invalid()
 		}
 		return Reply{Data: result}

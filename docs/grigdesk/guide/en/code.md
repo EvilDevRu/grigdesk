@@ -15,14 +15,36 @@ In demo mode, changes stay in window memory only.
 2. Select the repository name and choose the working tree you need.
 3. Open Files or Search. Double-clicking a line in the new version of a diff
    opens that file in the editor.
-4. Open Git to review changes. Working tree shows unstaged changes.
-   The index contains the changes for your next commit.
-   A file can appear in both groups.
+4. Open **Git → Changes**. **Staged** at the top shows the contents of the next commit.
+   **Working tree** shows unstaged changes to tracked files. A file can appear in both
+   groups. New files and conflicts have separate groups.
+
+## Add files or discard edits
+
+- Click `+` in **Untracked** to start tracking a new file and stage it. Click `−`
+  in **Staged** to unstage it and keep the file on disk.
+- Switch to the tree to work with a folder. Click `+`, `−` or **…** on the folder row.
+  Review the list before confirming. The [editor](qt-editor.md#git-and-chat) also lets
+  you select several files and inspect their combined diff.
+- In **Working tree**, choose **… → Discard changes** to restore the version from the
+  index. For example, if you staged one hunk and then edited two more, discarding changes
+  keeps the first hunk and removes the last two edits.
+- For untracked files you can add ignore rules or choose **Delete untracked files**.
+  Deleting an entire folder requires a check of all its contents.
+
+Discard and restore require a Linux server. After discarding or deleting, click
+**Restore files** above the list. Clear any selection first. The server keeps the last
+copy for each of the four most recent working trees in memory for up to an hour. Another discard or
+deletion in this working tree, or a server restart, clears the previous copy. Restoration
+checks the branch, commit, index and state of the selected files. Save open edits first.
+The recovery limit is 32 MiB per operation: a single file above the limit cannot be rolled back
+or deleted from the editor — use the terminal.
 
 ## Prepare and push a commit
 
 1. Review your changes. Stage the files or supported selections you need.
-   For a conflict, compare versions, edit the file and review the result.
+   For a conflict, compare versions, edit and save the file. Check the result and choose
+   **Mark as resolved** in **Conflicts**.
 2. Enter a commit message. If you ask for a generated message, the configured
    model receives the staged changes after you confirm.
 3. Verify the file list and the option to amend the previous commit.

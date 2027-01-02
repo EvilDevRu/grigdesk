@@ -6,6 +6,8 @@ QtObject {
     required property var files
     required property bool tree
     property string group: ""
+    property string kind: group
+    property string title: ""
     property bool heading: false
     property bool byRepo: false
 
@@ -100,6 +102,7 @@ QtObject {
 
         for (const file of parent.files) {
             rows.push({
+                section,
                 group,
                 file,
                 depth
@@ -143,6 +146,31 @@ QtObject {
 
         if (!next.delete(path)) {
             next.add(path)
+        }
+
+        folded = next
+    }
+
+    /**
+     * Закрываем каждый уровень сразу. При повторном раскрытии верхней
+     * папки длинное дерево остаётся компактным.
+     */
+    function foldAll(collapse) {
+        const next = new Set()
+
+        if (collapse) {
+            if (heading) {
+                next.add("")
+            }
+            for (const file of files) {
+                const parts = pathFor(file).split("/")
+
+                parts.pop()
+                while (parts.length) {
+                    next.add(parts.join("/"))
+                    parts.pop()
+                }
+            }
         }
 
         folded = next

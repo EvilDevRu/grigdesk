@@ -13,6 +13,7 @@ import {
 import { readConflict } from '../../lib/codeGitReview.ts';
 import { readPartialDiff, applyPartialIndex } from '../../lib/codePartialIndex.ts';
 import { previewGitAction, executeGitAction } from '../../lib/codeGitSelection.ts';
+import { GitRecovery } from '../../lib/codeGitRecovery.ts';
 import { previewIgnore, appendIgnoreRules } from '../../lib/codeGitIgnore.ts';
 import type {
   CodeActionOptions, CodeIgnoreOptions, CodePartialOptions, CodeComparison,
@@ -290,8 +291,11 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
   } = opts;
   const hidden = hiddenDirs(config);
   const mutatingRoots = new Set<string>();
+  const recovery = new GitRecovery();
   const removing = new Set<string>();
   const branchRuns = config.dataStateDir ? new CodeBranchRuns(config.dataStateDir, config.rootDir) : null;
+
+  fastify.addHook('onClose', async () => recovery.clear());
 
   fastify.decorate('codeBranchBusy', async (root: string) => {
     let canonical = await fs.realpath(root).catch(() => root);
@@ -944,7 +948,11 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
 
       await checkEditorIndex(ctx.tree, indexVersion);
 
-      return { ...snapshot, indexVersion };
+      return {
+        ...snapshot,
+        indexVersion,
+        recovery: req.authKind === 'session' ? await recovery.info(ctx.tree.path) : undefined,
+      };
     } catch (error) {
       return sendGitError(reply, error);
     }
@@ -1076,8 +1084,8 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
    * Поля тела проверяются до запуска Git; клиентский patch никогда не принимается.
    */
   for (const action of ['review-fingerprints', 'conflict', 'partial-diff', 'partial-index',
-    'action-preview', 'action-execute', 'ignore-preview', 'ignore']) {
-    const mutation = ['partial-index', 'action-execute', 'ignore'].includes(action);
+    'action-preview', 'action-execute', 'action-restore', 'patch', 'ignore-preview', 'ignore']) {
+    const mutation = ['partial-index', 'action-execute', 'action-restore', 'ignore'].includes(action);
     const method = ['conflict', 'partial-diff'].includes(action) ? 'GET' : 'POST';
 
     fastify.route<CodeRoute>({
@@ -1088,7 +1096,9 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
           return reply;
         }
 
-        const ctx = await resolveRoot(req, reply);
+        const editorAction = action === 'action-restore'
+          || (action === 'action-execute' && requestBody(req).section !== undefined);
+        const ctx = editorAction ? await treeRoot(req, reply) : await resolveRoot(req, reply);
 
         if (!ctx) {
           return reply;
@@ -1167,7 +1177,8 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
           }
 
           if (body.paths !== undefined) {
-            if (!Array.isArray(body.paths) || !body.paths.every((file) => typeof file === 'string')) {
+            if (!Array.isArray(body.paths) || body.paths.length > 10000
+              || !body.paths.every((file) => typeof file === 'string')) {
               throw new CodeGitError('bad_paths', 'Нужен список буквальных путей.', 400);
             }
 
@@ -1176,11 +1187,28 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
             }
           }
 
+          if (action === 'patch') {
+            if ((body.group !== 'work' && body.group !== 'staged')
+              || !Array.isArray(body.paths) || !body.paths.length) {
+              throw new CodeGitError('bad_scope', 'Укажите группу и непустой список файлов.', 400);
+            }
+
+            return patchText(root, {
+              group: body.group,
+              paths: body.paths,
+              isHidden: (file) => hide(path.join(root, file)),
+            }, opts.patchMaxBytes);
+          }
+
+          if (action === 'action-restore') {
+            return recovery.restore(root, body.token, body.paths);
+          }
+
           if (action === 'action-preview' || action === 'action-execute') {
             const options = body as unknown as CodeActionOptions;
 
             return action === 'action-preview' ? previewGitAction(root, options, hide)
-              : executeGitAction(root, options, hide);
+              : executeGitAction(root, options, hide, recovery);
           }
 
           const options = body as unknown as CodeIgnoreOptions;

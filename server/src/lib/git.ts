@@ -71,6 +71,10 @@ interface GitActionSelection {
   changed: number;
 }
 
+interface GitRemovalOptions extends GitActionOptions {
+  beforeWrite?: (paths: string[]) => Promise<void>;
+}
+
 interface CommitStagedOptions {
   amend?: boolean;
 }
@@ -652,6 +656,7 @@ async function collectFiles({
       del: c.del,
       binary: c.binary,
       ...(group ? { group } : {}),
+      ...(group === 'work' && st === 'A' ? { untracked: !!c.untracked } : {}),
       ...(st === 'R' && oldPathOf[p] ? { oldPath: oldPathOf[p] } : {}),
     };
 
@@ -1281,7 +1286,7 @@ export async function unstageWorktreeChanges(
  */
 export async function discardWorktreeChanges(
   cwd: string,
-  { all = false, paths = [] }: GitActionOptions = {},
+  { all = false, paths = [], beforeWrite }: GitRemovalOptions = {},
 ): Promise<CodeStageResponse> {
   const changes = await worktreeChanges(cwd, { withContent: false });
   const tracked = changes.files.filter((file) => file.status !== 'A' && file.status !== 'U');
@@ -1297,6 +1302,7 @@ export async function discardWorktreeChanges(
     }
     : actionPaths(tracked, paths);
 
+  await beforeWrite?.(selected.paths);
   await git(cwd, [
     '--literal-pathspecs',
     'restore',
@@ -1318,10 +1324,10 @@ export async function discardWorktreeChanges(
  */
 export async function cleanUntracked(
   cwd: string,
-  { paths = [] }: Pick<GitActionOptions, 'paths'> = {},
+  { paths = [], beforeWrite }: Omit<GitRemovalOptions, 'all'> = {},
 ): Promise<CodeStageResponse> {
   const changes = await worktreeChanges(cwd, { withContent: false });
-  const untracked = changes.files.filter((file) => file.status === 'A');
+  const untracked = changes.files.filter((file) => file.untracked);
   let selected: GitActionSelection;
 
   try {
@@ -1338,6 +1344,7 @@ export async function cleanUntracked(
     throw error;
   }
 
+  await beforeWrite?.(selected.paths);
   await git(cwd, ['--literal-pathspecs', 'clean', '-f', '--', ...selected.paths]);
 
   return {

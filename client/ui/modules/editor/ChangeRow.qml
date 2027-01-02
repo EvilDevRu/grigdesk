@@ -12,36 +12,37 @@ ItemDelegate {
     required property var file
     required property bool tree
     required property real indent
+    required property bool marked
+    required property string kind
     readonly property var git: session.git
     readonly property var labels: session.labels
-    readonly property bool working: group === "work"
-    readonly property bool historical: group === "commits"
     readonly property bool active: git.review?.path === file.path && git.review?.group === group
 
-    objectName: "editor-change-" + group + "-" + file.path
+    objectName: "editor-change-" + kind + "-" + file.path
     height: tree && file.status !== "U" ? Skin.sizes.button : Skin.sizes.shortRow
     padding: tree ? 0 : Skin.space.sm
-    leftPadding: tree ? indent + Skin.sizes.iconArrow + 2 * Skin.space.xs : Skin.space.sm
-    rightPadding: tree ? Skin.space.xs : Skin.space.sm
+    leftPadding: !tree ? Skin.space.sm : indent + Skin.space.xs
+        + (width >= Skin.sizes.navigatorWidth ? Skin.sizes.iconArrow + Skin.space.xs : 0)
     Accessible.name: file.path
     ToolTip.visible: hovered
     ToolTip.text: Format.tooltip([file.oldPath, file.path].filter(Boolean).join(" → "))
     ToolTip.delay: Skin.motion.hint
     background: ActionSurface {
         control: entry
-        selected: entry.active
-    }
-    onClicked: {
-        const args = {path: file.path, group}
-        if (historical) {
-            args.base = git.detail.range.base
-            args.to = git.detail.range.to
-        }
-        git.viewer.show(args)
+        selected: entry.active || entry.marked
     }
     contentItem: RowLayout {
         spacing: entry.tree ? Skin.space.xs : Skin.space.sm
-        FileBadge { path: entry.file.path }
+        FileBadge {
+            visible: !entry.marked
+            path: entry.file.path
+        }
+        Glyph {
+            visible: entry.marked
+            name: "check"
+            ink: Skin.colors.accent
+            size: Skin.sizes.iconSmall
+        }
         ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -75,19 +76,11 @@ ItemDelegate {
             color: Skin.colors.warn
         }
         Caption {
-            text: entry.file.status
-            color: text === "A" ? Skin.colors.ok : text === "M" ? Skin.colors.accents[1] : Skin.colors.warn
+            text: entry.kind === "untracked" ? "?" : entry.file.status
+            color: text === "A" || text === "?" ? Skin.colors.ok
+                : text === "M" ? Skin.colors.accents[1] : Skin.colors.warn
             font.pixelSize: Skin.text.meta
             font.weight: Skin.text.strong
-        }
-        DeskButton {
-            objectName: "editor-index-" + entry.group + "-" + entry.file.path
-            visible: !entry.historical
-            enabled: !entry.session.writing
-            flatStyle: true
-            symbol: entry.working ? "plus" : "minus"
-            description: entry.working ? entry.labels.editorStage : entry.labels.editorUnstage
-            onClicked: entry.git.stage(entry.file.path, entry.group)
         }
     }
 }

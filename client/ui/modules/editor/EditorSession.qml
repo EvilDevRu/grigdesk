@@ -304,8 +304,8 @@ QtObject {
         }
     }
 
-    function prompt(title, body, accept, callback) {
-        surface.confirmation.show(title, body, accept, callback)
+    function prompt(title, body, accept, callback, destructive = false) {
+        surface.confirmation.show(title, body, accept, callback, destructive)
     }
 
     /**

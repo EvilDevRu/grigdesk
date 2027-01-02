@@ -92,6 +92,48 @@ class EditorTest final : public WindowTest {
     }
 
     /**
+     * Буквальный путь в связанном дереве проходит через настоящий индекс.
+     * Сначала удаляем папку с подкаталогом, затем возвращаем и скрываем локально.
+     */
+    void worktreeFolder() {
+        const auto folder = "editor-more-folder-untracked-scripts";
+
+        QTRY_VERIFY(item(folder));
+        click(folder);
+        click("editor-menu-review");
+        click("editor-patch-copy");
+        const auto patch = QGuiApplication::clipboard()->text();
+        QVERIFY(patch.contains("+assert 1 + 1 == 2"));
+        QVERIFY(patch.contains("+print("));
+        QVERIFY(!patch.contains("demo.py"));
+        snapshot("editor-git-folder-patch");
+        click("editor-patch-close");
+        click("editor-index-folder-untracked-scripts");
+        click("editor-confirm");
+        QTRY_VERIFY(item("editor-change-staged-scripts/checks/test.py"));
+        QVERIFY(item("editor-change-staged-scripts/report.py"));
+        QVERIFY(item("editor-change-work-demo.py"));
+        click("editor-index-group-staged");
+        click("editor-confirm");
+        QTRY_VERIFY(item(folder));
+        click(folder);
+        click("editor-menu-delete-folder");
+        click("editor-confirm");
+        QTRY_VERIFY(!item(folder));
+        QTRY_VERIFY(item("editor-restore")->isVisible());
+        click("editor-restore");
+        click("editor-confirm");
+        QTRY_VERIFY(item(folder));
+        QVERIFY(item("editor-change-untracked-scripts/checks/test.py"));
+        click(folder);
+        snapshot("editor-git-folder-menu");
+        click("editor-menu-local");
+        click("editor-confirm");
+        QTRY_VERIFY(!item(folder));
+        QVERIFY(item("editor-change-work-demo.py"));
+    }
+
+    /**
      * Внешний сценарий получает отдельный ключ и временный порт от Node.
      * Файлы, подмена версии и проверка байтов принадлежат только фикстуре.
      */
@@ -103,6 +145,7 @@ class EditorTest final : public WindowTest {
         QTRY_VERIFY(root->property("workspace").value<QObject *>());
         window = root->property("workspace").value<QQuickWindow *>();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1520, 1000);
         click("rail-editor");
         QTRY_VERIFY(item("editor-node-demo.py"));
         click("editor-scope");
@@ -137,6 +180,16 @@ class EditorTest final : public WindowTest {
         click("editor-git-view");
         QTRY_VERIFY(item("editor-change-work-demo.py"));
         QVERIFY(item("editor-change-work-demo.py")->property("tree").toBool());
+        worktreeFolder();
+        click("editor-more-work-demo.py");
+        click("editor-menu-discard");
+        click("editor-confirm");
+        QTRY_VERIFY(item("editor-restore")->isVisible());
+        QTRY_COMPARE(input->property("text").toString(), "value = 1\n");
+        click("editor-restore");
+        click("editor-confirm");
+        QTRY_VERIFY(!item("editor-restore")->isVisible());
+        QTRY_COMPARE(input->property("text").toString(), "value = 2\nx");
         click("editor-change-work-demo.py");
         QTRY_VERIFY(item("editor-partial")->isEnabled());
         snapshot("editor-tree-git");
@@ -779,27 +832,48 @@ private slots:
             files.append(change(QString("src/Example%1.php").arg(i)));
         }
         QVERIFY(git->setProperty("snapshot", QVariantMap{
-            {"files", files},
-            {"staged", QVariantList{change(file)}}
+            {"files", QVariantList{change(file)}},
+            {"staged", files}
         }));
         QTRY_COMPARE(list->property("count").toInt(), 155);
-        QTRY_VERIFY(item("editor-folder-work-src"));
-        verifyLineTotals("work", 147 * 12, 147 * 5);
-        QCOMPARE(item("editor-folder-work-src")->property("mark").toString(), "145");
-        click("editor-folder-work-app");
+        QTRY_VERIFY(item("editor-folder-staged-src"));
+        verifyLineTotals("staged", 147 * 12, 147 * 5);
+        QCOMPARE(item("editor-folder-staged-src")->property("mark").toString(), "145");
+        click("editor-folder-staged-app");
         QTRY_COMPARE(list->property("count").toInt(), 153);
-        verifyLineTotals("work", 147 * 12, 147 * 5);
+        verifyLineTotals("staged", 147 * 12, 147 * 5);
+
+        // Пока человек читает середину списка, сверху появились другие файлы.
+        // При следующем обновлении они исчезли. Ориентир в окне не смещается.
+        const auto middle = "editor-change-staged-src/Example70.php";
+        QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, 73), Q_ARG(int, 1)));
+        QTRY_VERIFY(item(middle) && itemBounds("editor-git-files").contains(itemBounds(middle)));
+        const auto offset = itemBounds(middle).top();
+        QVariantList grown = files;
+        for (int i = 0; i < 40; ++i) {
+            grown.prepend(change(QString("src/Extra%1.php").arg(i)));
+        }
+        for (const auto &version : {grown, files}) {
+            QVERIFY(QMetaObject::invokeMethod(git, "beforeReload"));
+            QVERIFY(git->setProperty("snapshot", QVariantMap{
+                {"files", QVariantList{change(file)}},
+                {"staged", version}
+            }));
+            QTRY_COMPARE(list->property("count").toInt(), version.size() + 6);
+            QTRY_VERIFY(item(middle) && qAbs(itemBounds(middle).top() - offset) <= 1);
+        }
+
         QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
-        const auto staged = "editor-folder-staged-app";
-        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(staged)));
-        verifyLineTotals("staged", 12, 5);
-        QVERIFY(item("editor-change-staged-" + file));
-        QVERIFY(item("editor-change-work-README.md"));
-        click(staged);
+        const auto working = "editor-folder-work-app";
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(working)));
+        verifyLineTotals("work", 12, 5);
+        QVERIFY(item("editor-change-work-" + file));
+        QVERIFY(item("editor-change-staged-README.md"));
+        click(working);
         QTRY_COMPARE(list->property("count").toInt(), 151);
-        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(staged)));
-        click(staged);
-        const auto selected = "editor-change-staged-" + file;
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(working)));
+        click(working);
+        const auto selected = "editor-change-work-" + file;
         QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
         QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(selected)));
         click(selected);
@@ -816,6 +890,234 @@ private slots:
         QTRY_COMPARE(list->property("count").toInt(), 153);
         QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(selected)));
         QVERIFY(item(selected)->property("active").toBool());
+    }
+
+    /**
+     * Конфликт не входит в обычные правки. Намерение добавить файл в индекс
+     * не даёт прав удалить его как новый, даже если статус у обоих A.
+     */
+    void gitSections() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        click("editor-panel-git");
+        QTRY_VERIFY(item("editor-change-work-" + file));
+        auto *git = item("editor-page")->property("git").value<QObject *>();
+        const QVariantList rows{
+            QVariantMap{{"path", "README.md"}, {"status", "U"}},
+            QVariantMap{{"path", "intent.php"}, {"status", "A"}, {"untracked", false}},
+            QVariantMap{{"path", "new.php"}, {"status", "A"}, {"untracked", true}}
+        };
+        QVERIFY(git->setProperty("snapshot", QVariantMap{
+            {"files", rows},
+            {"staged", QVariantList{}}
+        }));
+        QTRY_VERIFY(item("editor-change-work-intent.php"));
+        QVERIFY(item("editor-change-untracked-new.php"));
+        QVERIFY(item("editor-change-conflicts-README.md"));
+        QVERIFY(!item("editor-change-work-README.md"));
+        click("editor-more-work-intent.php");
+        QVERIFY(!item("editor-menu-clean")->isVisible());
+        QVERIFY(!item("editor-menu-discard")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        click("editor-more-conflicts-README.md");
+        QVERIFY(!item("editor-menu-clean")->isVisible());
+        QVERIFY(!item("editor-menu-discard")->isVisible());
+        QVERIFY(!item("editor-menu-shared")->isVisible());
+        QCOMPARE(item("editor-menu-index")->property("text").toString(), "Отметить решённым");
+        QTest::keyClick(window, Qt::Key_Escape);
+    }
+
+    /**
+     * Папка работает даже свёрнутой. Меню открываем правой кнопкой,
+     * затем проверяем отмену подтверждения, откат и возврат рабочей версии.
+     */
+    void gitActions() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        const auto text = item(source)->property("text").toString();
+        const auto change = "editor-change-work-" + file;
+        const auto folder = "editor-folder-work-app/Pricing";
+
+        click("editor-panel-git");
+        click("editor-git-view");
+        QTRY_VERIFY(item(change));
+        QVERIFY(itemBounds("editor-group-staged").top() < itemBounds("editor-group-work").top());
+        item("editor-message")->setProperty("text", "Проверка действий");
+        click(folder);
+        QTRY_VERIFY(!item(change));
+        click("editor-index-folder-work-app/Pricing");
+        click("editor-confirm");
+        QTRY_VERIFY(item("editor-change-staged-" + file));
+        QVERIFY(!item(folder));
+        click("editor-index-folder-staged-app");
+        click("editor-confirm");
+        QTRY_VERIFY(item(folder));
+        click(folder);
+        QTRY_VERIFY(item(change));
+
+        const auto point = itemBounds(change).center().toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
+        QTRY_VERIFY(item("editor-menu-discard") && item("editor-menu-discard")->isVisible());
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QVERIFY(!item("editor-diff")->isVisible());
+
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, itemBounds(change).center().toPoint());
+        QTRY_VERIFY(item("editor-menu-discard") && item("editor-menu-discard")->isVisible());
+        snapshot("editor-git-menu");
+        click("editor-menu-discard");
+        click("editor-cancel");
+        QVERIFY(item(change));
+        click("editor-more-group-work");
+        click("editor-menu-discard");
+        QTRY_VERIFY(item("editor-confirm") && item("editor-confirm")->isVisible());
+        snapshot("editor-git-discard");
+        click("editor-confirm");
+        QTRY_VERIFY(!item(change));
+        QTRY_VERIFY(item("editor-restore")->isVisible());
+        QTRY_VERIFY(item(source)->property("text").toString() != text);
+        click("editor-restore");
+        click("editor-confirm");
+        QTRY_VERIFY(item(change));
+        QTRY_COMPARE(item(source)->property("text").toString(), text);
+        QCOMPARE(item("editor-message")->property("text").toString(), "Проверка действий");
+        QVERIFY(!item("editor-restore")->isVisible());
+
+        item(source)->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        click("editor-more-work-" + file);
+        click("editor-menu-discard");
+        QVERIFY(!window->property("dialogOpen").toBool());
+        QVERIFY(item(change));
+        QVERIFY(item("editor-page")->property("dirty").toBool());
+    }
+
+    /**
+     * Нажатия с модификаторами выбирают файлы без открытия сравнения.
+     * Фильтр ограничивает состав команды для папки и всей группы.
+     */
+    void gitSelection() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        window->resize(1540, 1100);
+        drag("editor-divider", 124);
+        const auto prefix = QString("editor-change-untracked-app/");
+        const QStringList names{"Coupon.php", "Invoice.php", "Receipt.php"};
+
+        for (const auto &name : names) {
+            click("editor-create");
+            QTRY_VERIFY(item("editor-picker-input")->hasActiveFocus());
+            item("editor-picker-input")->setProperty("text", "app/" + name);
+            click("editor-create-confirm");
+            const auto input = "editor-input-app/" + name;
+            const auto content = "<?php\n\nfinal class " + name.section('.', 0, 0) + "\n{\n}\n";
+            QTRY_VERIFY(item(input));
+            item(input)->forceActiveFocus();
+            QGuiApplication::clipboard()->setText(content);
+            QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+            QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+            click("editor-save");
+            QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
+        }
+
+        click("editor-node-" + file);
+        click("editor-panel-git");
+        click("editor-git-view");
+        QTRY_VERIFY(item(prefix + names.last()));
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(prefix + names.last())));
+        snapshot("editor-git-groups", "editor-git-panel");
+
+        const auto select = [this](const QString &id, Qt::KeyboardModifiers modifiers) {
+            QTest::mouseClick(window, Qt::LeftButton, modifiers, itemBounds(id).center().toPoint());
+        };
+        const auto count = [this] {
+            return item("editor-selected-count")->property("text").toString();
+        };
+
+        select(prefix + names.first(), Qt::ControlModifier);
+        QTRY_VERIFY(item("editor-selected-count")->isVisible());
+        QTRY_VERIFY(count().endsWith("1"));
+        QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+        QTRY_VERIFY(item("editor-menu-clean") && item("editor-menu-clean")->isVisible());
+        QVERIFY(item("editor-menu-open")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        select(prefix + names.last(), Qt::ShiftModifier);
+        QTRY_VERIFY(count().endsWith("3"));
+        select(prefix + names[1], Qt::ControlModifier);
+        QTRY_VERIFY(count().endsWith("2"));
+        QTRY_COMPARE(item("editor-folder-untracked-app")->property("mark").toString(), "2/3");
+        QVERIFY(!item("editor-diff")->isVisible());
+        snapshot("editor-git-selection", "editor-git-panel");
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTRY_VERIFY(count().endsWith("3"));
+        select("editor-folder-untracked-app", Qt::ControlModifier);
+        QTRY_VERIFY(!item("editor-selected-count")->isVisible());
+        select(prefix + names.last(), Qt::ControlModifier);
+        select("editor-folder-untracked-app", Qt::ControlModifier);
+        QTRY_VERIFY(count().endsWith("3"));
+        click("editor-selected-more");
+        click("editor-menu-review");
+        QTRY_VERIFY(item("editor-patch") && item("editor-patch")->isVisible());
+        click("editor-patch-copy");
+        QVERIFY(QGuiApplication::clipboard()->text().contains("app/Coupon.php"));
+        QVERIFY(!QGuiApplication::clipboard()->text().contains("Discount.php"));
+        click("editor-patch-close");
+        click("editor-selected-clear");
+        click("editor-filter-changes");
+        click("editor-collapse-all");
+        QTRY_VERIFY(!item(prefix + names.first()));
+        click("editor-expand-all");
+        QTRY_VERIFY(item(prefix + names.first()));
+        item("editor-change-filter")->setProperty("text", "APP/INVOICE.");
+        QTRY_VERIFY(!item(prefix + names.first()));
+        QVERIFY(item(prefix + names[1]));
+        click("editor-more-folder-untracked-app");
+        QVERIFY(!item("editor-menu-delete-folder")->isVisible());
+        click("editor-menu-index");
+        click("editor-confirm");
+        QTRY_VERIFY(item("editor-change-staged-app/Invoice.php"));
+        click("editor-filter-changes");
+        QTRY_VERIFY(item(prefix + names.last()));
+        QVERIFY(item(prefix + names.first()));
+        click("editor-index-staged-app/Invoice.php");
+        QTRY_VERIFY(item(prefix + names[1]));
+        click("editor-more-group-untracked");
+        click("editor-menu-clean");
+        click("editor-confirm");
+        QTRY_VERIFY(!item("editor-group-untracked"));
+        QVERIFY(item("editor-restore")->isVisible());
+        for (const auto &name : names) {
+            const auto tab = "editor-pane-app/" + name;
+            QTRY_VERIFY(!item(tab)->property("missing").toString().isEmpty());
+        }
+        window->resize(320, 568);
+        QTRY_VERIFY(itemBounds("editor-git-panel").contains(itemBounds("editor-restore")));
+        QVERIFY(itemBounds("editor-git-files").height() > itemBounds("editor-restore").height());
+        snapshot("editor-git-restore-phone");
+        click("editor-restore");
+        click("editor-confirm");
+        window->resize(1540, 1100);
+        QTRY_VERIFY(item(prefix + names.last()));
+        for (const auto &name : names) {
+            const auto tab = "editor-pane-app/" + name;
+            QTRY_VERIFY(item(tab)->property("missing").toString().isEmpty());
+        }
+        click("editor-more-untracked-app/Coupon.php");
+        click("editor-menu-local");
+        click("editor-confirm");
+        QTRY_VERIFY(!item(prefix + names.first()));
+        QVERIFY(item("editor-input-app/Coupon.php"));
+        click("editor-more-group-untracked");
+        click("editor-menu-local");
+        click("editor-confirm");
+        QTRY_VERIFY(!item("editor-group-untracked"));
+        QVERIFY(!item("editor-restore")->isVisible());
     }
 
     /**

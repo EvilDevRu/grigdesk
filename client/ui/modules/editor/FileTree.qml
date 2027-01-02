@@ -123,6 +123,25 @@ ColumnLayout {
         render()
     }
 
+    /**
+     * После удаления целой папки не запрашиваем её раскрытые подкаталоги.
+     * Для создания нового файла оставляем ближайшего существующего родителя.
+     */
+    function forgetDirectory(path) {
+        const inside = item => item === path || item.startsWith(path + "/")
+        for (const dir of expanded) {
+            if (inside(dir)) {
+                expanded.delete(dir)
+            }
+        }
+        if (inside(selected)) {
+            selected = path.split("/").slice(0, -1).join("/")
+        }
+        if (inside(target)) {
+            target = ""
+        }
+    }
+
     Connections {
         target: tree.session
 

@@ -38,6 +38,13 @@ var failures = map[string]string{
 	"no_upstream":          "editorUpstream",
 	"no_remote":            "editorUpstream",
 	"too_large":            "editorTooLarge",
+	"stale_changes":        "editorSelectionChanged",
+	"bad_paths":            "editorSelectionChanged",
+	"bad_path":             "editorDenied",
+	"protected_directory":  "editorProtectedFolder",
+	"tracked_path":         "editorTrackedFolder",
+	"recovery_limit":       "editorRecoveryLimit",
+	"git_failed":           "editorGitFailed",
 }
 
 type Query struct {
@@ -48,6 +55,10 @@ type Query struct {
 	Path      string
 	Paths     []string
 	Group     string
+	Section   string
+	Action    string
+	Target    string
+	Directory string
 	Version   string
 	Content   *string
 	Baseline  *string
@@ -195,6 +206,8 @@ func (q Query) action(r request) (request, bool) {
 		r.payload["expectedIndex"] = q.Version
 	}
 	switch q.Kind {
+	case "action-preview", "action-execute", "action-restore", "ignore-preview", "ignore", "patch":
+		return q.selection(r)
 	case "worktree-add", "worktree-remove":
 		return q.treeAction(r)
 	case "stage", "unstage":
@@ -220,7 +233,8 @@ func (q Query) action(r request) (request, bool) {
 // ответа удалённой системы значительно дольше чтения файла.
 func Timeout(q Query) time.Duration {
 	switch q.Kind {
-	case "fetch", "pull", "push", "commit-message", "commit", "worktree-add", "worktree-remove":
+	case "fetch", "pull", "push", "commit-message", "commit", "worktree-add", "worktree-remove",
+		"action-preview", "action-execute", "action-restore", "ignore-preview", "ignore", "patch":
 		return 2 * time.Minute
 	}
 	return 20 * time.Second

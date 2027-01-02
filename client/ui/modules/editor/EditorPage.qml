@@ -24,6 +24,7 @@ FocusScope {
     readonly property bool dirty: files.dirty
     readonly property bool dialogOpen: scope.visible || picker.visible || confirmation.visible
         || branches.visible || sidebar.actions.visible || !!files.current?.menu?.visible
+        || sidebar.gitPanel.menu.visible || sidebar.gitPanel.patch.visible
     readonly property bool narrow: width < Skin.limits.split
     readonly property bool showNav: navigation && (!narrow || mobileList)
     readonly property bool shortcuts: visible && !desk.dialogOpen && !desk.chatFocused
@@ -82,7 +83,7 @@ FocusScope {
      */
     function dismiss() {
         const layers = [confirmation, picker, scope.projectMenu, scope, branches, sidebar.actions,
-            files.current?.menu]
+            sidebar.gitPanel.menu, sidebar.gitPanel.patch, files.current?.menu]
         const front = layers.find(item => item?.visible)
         if (front) {
             front.close()
@@ -98,6 +99,8 @@ FocusScope {
             chatVisible = false
         } else if (sidebar.visible && sidebar.filtering) {
             sidebar.filtering = false
+        } else if (sidebar.gitPanel.visible && sidebar.gitPanel.back()) {
+            return true
         } else if (git.review) {
             git.endReview()
             if (narrow) {
@@ -181,6 +184,13 @@ FocusScope {
             Layout.fillWidth: true
         }
         Separator { Layout.fillWidth: true }
+        Notice {
+            Layout.fillWidth: true
+            visible: !!git.report
+            message: git.report
+            closeLabel: screen.labels.close
+            onDismiss: git.report = ""
+        }
         Notice {
             Layout.fillWidth: true
             visible: !!session.failure

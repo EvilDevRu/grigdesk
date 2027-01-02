@@ -114,6 +114,7 @@ function gitEntry(value: unknown, path: string) {
 
   return {
     ...gitEntryFields(value, path),
+    ...(source.untracked === undefined ? {} : { untracked: boolean(source.untracked, `${path}.untracked`) }),
     ...(source.group === undefined ? {} : { group: gitGroup(source.group, `${path}.group`) }),
     ...(source.oldPath === undefined ? {} : { oldPath: text(source.oldPath, `${path}.oldPath`) }),
   };
@@ -159,13 +160,26 @@ const logEntry = objectOf({
   when: text,
 });
 const gitRequired = objectOf({ ...changesFields, tracking, log: listOf(logEntry) });
+const recovery = objectOf({
+  token: fingerprint,
+  paths: listOf(text),
+});
 
-/** Старый сервер мог не прислать headMessage: декодер сохраняет совместимость. */
+/**
+ * Версия индекса и возврат файлов доступны в статусе редактора.
+ * Для совместимости с обычным запросом и старым сервером сохраняем отсутствие полей.
+ */
 function git(value: unknown, path: string) {
   const source = record(value, path);
 
   return {
     ...gitRequired(value, path),
+    ...(source.indexVersion === undefined
+      ? {}
+      : { indexVersion: fingerprint(source.indexVersion, `${path}.indexVersion`) }),
+    ...(source.recovery === undefined
+      ? {}
+      : { recovery: recovery(source.recovery, `${path}.recovery`) }),
     ...(source.headMessage === undefined
       ? {}
       : { headMessage: text(source.headMessage, `${path}.headMessage`) }),
@@ -260,6 +274,7 @@ const actionEntry = objectOf({ path: text, oldPath: optional(text) });
 const actionFailure = objectOf({ path: text, reason: text });
 const actionPreview = objectOf({
   token: text,
+  section: optional(oneOf('work', 'staged', 'untracked', 'conflicts')),
   eligible: listOf(actionEntry),
   excluded: listOf(actionFailure),
 });
@@ -279,6 +294,8 @@ const ignorePreview = objectOf({
 export interface CodeActionOptions {
   action: 'stage' | 'unstage' | 'discard' | 'clean-new' | 'delete-new-dir';
   group: 'work' | 'staged';
+  section?: 'work' | 'staged' | 'untracked' | 'conflicts';
+  confirmed?: boolean;
   paths?: string[];
   directory?: string;
   token?: string;
