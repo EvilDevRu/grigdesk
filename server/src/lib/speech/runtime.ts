@@ -9,16 +9,28 @@ import {
 import path from 'node:path';
 
 import { ingestRecording, readIngestJob, startIngestJob } from '../media/ingest.ts';
-import { preflightAsync } from '../media/preflight.ts';
+import { preflightAsync, probeMediaTools } from '../media/preflight.ts';
 import {
   CUDA_STATES,
-  SPEECH_LANGUAGES,
   probeSpeechModelCache,
   residentUnavailable,
   runCudaCanary,
 } from './capabilities.ts';
-import type { CudaState, SpeechModelStatus } from './capabilities.ts';
-import { SPEECH_MODEL_CATALOG } from './catalog.ts';
+import type { CudaState } from './capabilities.ts';
+import {
+  speechRegistry,
+  whisperDescription,
+  normalizeFileSpeech,
+  type DriverOptions,
+  type FileSpeech,
+  type SpeechDriver,
+  type SpeechScenario,
+} from './driverCatalog.ts';
+import {
+  driverStatus,
+  localCapability,
+  type SpeechReadiness,
+} from './driverStatus.ts';
 import {
   isCudaRuntimeFailure,
   speechModelMissing,
@@ -26,7 +38,6 @@ import {
   speechUnavailable,
   speechWarmupBusy,
 } from './errors.ts';
-import { normalizeSpeechOptions, resolveSpeechOptions } from './options.ts';
 import type { SpeechOptions } from './options.ts';
 import { pythonEnv } from './transport.ts';
 import { createSpeechStreamSession } from './stream.ts';
@@ -38,20 +49,7 @@ import {
 import type { WarmupController } from './warmup.ts';
 import type { ModelJobManager } from './modelJobs.ts';
 
-// Готовность окружения: проверки media runtime и состояние кэша моделей.
-export interface SpeechReadiness {
-  environmentReady: boolean;
-  environmentChecks: readonly { name: string; ok: boolean; fix?: string }[];
-  models: readonly SpeechModelStatus[];
-  venvPython: string;
-}
-
-// Что показывает раздел «Речь»: готовность локального пути и его проверки.
-export interface LocalCapability {
-  ready: boolean;
-  reason: string | null;
-  checks: readonly { name: string; ok: boolean; fix?: string }[];
-}
+export type { LocalCapability, SpeechReadiness } from './driverStatus.ts';
 
 // Запись живого прогрева: процесс, его параметры и срок годности.
 interface WarmupRecord {
@@ -132,25 +130,6 @@ function isResolvedOptions(value: unknown): boolean {
     && Number.isInteger(source.beamSize));
 }
 
-function localCapability(
-  { environmentReady, environmentChecks, models }: SpeechReadiness,
-  modelId: string,
-): LocalCapability {
-  const selectedModel = models.find((model) => model.modelId === modelId);
-  const modelReady = Boolean(selectedModel?.cached);
-  const failed = environmentChecks.find((check) => !check.ok);
-  const modelCheck = Object.freeze({
-    name: `модель ${modelId} в локальном кэше`,
-    ok: modelReady,
-    fix: `скачать модель ${modelId} в настройках речи`,
-  });
-  return Object.freeze({
-    ready: Boolean(environmentReady) && modelReady,
-    reason: failed ? failed.name : (modelReady ? null : modelCheck.name),
-    checks: Object.freeze([...environmentChecks, modelCheck]),
-  });
-}
-
 function assertLocalReady(readiness: SpeechReadiness, modelId: string): void {
   if (!readiness.environmentReady) {
     const failed = readiness.environmentChecks.find((check) => !check.ok);
@@ -162,16 +141,6 @@ function assertLocalReady(readiness: SpeechReadiness, modelId: string): void {
   if (!selected?.cached) {
     throw speechModelMissing(`Локальная модель ${modelId} не найдена в кэше`);
   }
-}
-
-function fallbackModels(): SpeechModelStatus[] {
-  return Object.values(SPEECH_MODEL_CATALOG).map((model) => Object.freeze({
-    modelId: model.modelId,
-    repo: model.repo,
-    revision: model.revision,
-    cached: false,
-    sizeMb: 0,
-  }));
 }
 
 function normalizeCuda(
@@ -227,11 +196,18 @@ export class SpeechRuntime {
 
   private diagnosticGeneration: number;
 
-  private readinessCache: { generation: number; value: SpeechReadiness } | null;
+  private readonly readinessCache = new Map<string, SpeechReadiness>();
 
-  private readinessSnapshot: SpeechReadiness | null;
+  private readonly readinessSnapshot = new Map<string, SpeechReadiness>();
 
-  private readinessInflight: { generation: number; promise: Promise<SpeechReadiness> } | null;
+  private readonly readinessInflight = new Map<string, {
+    generation: number;
+    promise: Promise<SpeechReadiness>;
+  }>();
+
+  private readonly abort = new AbortController();
+
+  private readonly fileRequests = new Set<Promise<Record<string, unknown>>>();
 
   private capabilitiesCache: { generation: number; value: Record<string, unknown> } | null;
 
@@ -315,9 +291,6 @@ export class SpeechRuntime {
     this.pendingWarmups = 0;
     this.autoCudaProbeTimeoutMs = autoCudaProbeTimeoutMs;
     this.diagnosticGeneration = 0;
-    this.readinessCache = null;
-    this.readinessSnapshot = null;
-    this.readinessInflight = null;
     this.capabilitiesCache = null;
     this.capabilitiesSnapshot = null;
     this.capabilitiesInflight = null;
@@ -332,6 +305,7 @@ export class SpeechRuntime {
       startIngestJob,
       readIngestJob,
       preflight: preflightAsync,
+      probeMediaTools,
       probeSpeechModelCache,
       runCudaCanary,
       createWarmupProcess,
@@ -390,13 +364,33 @@ export class SpeechRuntime {
    * Все новые операции проходят общий допуск до разрешения параметров и запуска worker.
    * Обслуживание окружения не допускает старта Python даже при готовом кэше capabilities.
    */
-  #options(settings: unknown, options: unknown, scenario: string): SpeechOptions {
-    if (this.maintenance) {
+  #options(settings: unknown, options: unknown, scenario: SpeechScenario): FileSpeech {
+    if (this.closed || this.maintenance) {
       throw speechUnavailable('Окружение речи обслуживается. Повторите после завершения операции.');
     }
 
-    if (isResolvedOptions(options)) return normalizeSpeechOptions(options, scenario);
-    return resolveSpeechOptions(options ?? settings ?? this.settings, scenario);
+    if (isResolvedOptions(options) || options && typeof options === 'object' && 'driverId' in options) {
+      return normalizeFileSpeech(options, scenario);
+    }
+
+    const source = settings ?? this.settings;
+    const driver = speechRegistry.selected(source, scenario);
+
+    return driver.resolve(options ?? source, scenario);
+  }
+
+  /**
+   * Старые клиенты могут запросить прогрев или живой поток после смены движка.
+   * У файлового драйвера такой запрос не должен запускать процесс Whisper.
+   */
+  #streamOptions(settings: unknown, options: unknown): SpeechOptions {
+    const speech = this.#options(settings, options, 'dictation');
+
+    if ('driverId' in speech || !speechRegistry.forJob(speech).description.streaming) {
+      throw speechUnavailable('Движок поддерживает только распознавание готовой записи.');
+    }
+
+    return speech;
   }
 
   #pythonEnv(): NodeJS.ProcessEnv {
@@ -407,9 +401,13 @@ export class SpeechRuntime {
     });
   }
 
+  /**
+   * Старые результаты позволяют синхронно отрисовать окно при сохранении.
+   * Новые запросы получают независимые проверки для изменившихся настроек.
+   */
   #invalidateDiagnostics(): void {
     this.diagnosticGeneration += 1;
-    this.readinessCache = null;
+    this.readinessCache.clear();
     this.capabilitiesCache = null;
     this.cudaDecisionCache = null;
   }
@@ -418,120 +416,204 @@ export class SpeechRuntime {
    * Проба принадлежит одному поколению настроек и одному движку.
    * Устаревший ответ не должен заменять результат завершившейся установки.
    */
-  async #probeReadiness(generation: number): Promise<SpeechReadiness> {
-    const readiness = this.windowsWhisper
-      ? await this.windowsWhisper.readiness()
-      : await this.#probePython();
+  async #probeReadiness(generation: number, driver: SpeechDriver): Promise<SpeechReadiness> {
+    const { id, label } = driver.description;
+    let readiness: SpeechReadiness;
+
+    try {
+      readiness = this.windowsWhisper && id === whisperDescription.id
+        ? await this.windowsWhisper.readiness()
+        : await driver.probe({
+          mediaHfDir: this.mediaHfDir,
+          pythonPath: this.pythonPath,
+          pythonEnv: () => this.#pythonEnv(),
+          preflight: this.deps.preflight,
+          probeSpeechModelCache: this.deps.probeSpeechModelCache,
+        });
+    } catch {
+      // Ошибка одного драйвера не должна скрывать все остальные из настроек.
+      readiness = {
+        environmentReady: false,
+        environmentChecks: [{
+          name: 'Проверка движка ' + label,
+          ok: false,
+          fix: 'Повторите проверку установки.',
+        }],
+        models: [],
+        venvPython: '',
+      };
+    }
 
     if (generation === this.diagnosticGeneration) {
-      this.readinessCache = { generation, value: readiness };
-      this.readinessSnapshot = readiness;
+      this.readinessCache.set(id, readiness);
+      this.readinessSnapshot.set(id, readiness);
     }
 
     return readiness;
   }
 
   /**
-   * Внешний Python и штатный venv проверяют окружение и наличие весов независимо.
-   * Каждая из двух диагностик даёт собственную причину отказа.
+   * Запросы одного драйвера разделяют проверку, отдельные драйверы друг друга
+   * не блокируют. После установки старый запрос может завершиться позже нового.
    */
-  async #probePython(): Promise<SpeechReadiness> {
-    const env = this.#pythonEnv();
-    const [preflightResult, modelsResult] = await Promise.allSettled([
-      this.deps.preflight({ pythonPath: this.pythonPath, env }),
-      this.deps.probeSpeechModelCache({
-        pythonPath: this.pythonPath,
-        mediaHfDir: this.mediaHfDir,
-        env,
-      }),
-    ]);
-    const report = preflightResult.status === 'fulfilled'
-      ? preflightResult.value
-      : {
-          ok: false,
-          checks: [{
-            name: 'диагностика media runtime',
-            ok: false,
-            fix: preflightResult.reason?.message || 'повторить проверку',
-          }],
-          venvPython: this.pythonPath,
-        };
-    const models = modelsResult.status === 'fulfilled' ? modelsResult.value : fallbackModels();
-    const modelCacheCheck = modelsResult.status === 'rejected'
-      ? Object.freeze({
-          name: 'диагностика кэша моделей',
-          ok: false,
-          fix: modelsResult.reason?.message || 'повторить проверку',
-        })
-      : null;
+  #readinessForGeneration(generation: number, driver: SpeechDriver): Promise<SpeechReadiness> {
+    const { id } = driver.description;
+    const cached = this.readinessCache.get(id);
+    const pending = this.readinessInflight.get(id);
 
-    return Object.freeze({
-      environmentReady: Boolean(report.ok) && !modelCacheCheck,
-      environmentChecks: Object.freeze([
-        ...(report.checks || []),
-        ...(modelCacheCheck ? [modelCacheCheck] : []),
-      ]),
-      models: Object.freeze(models),
-      venvPython: report.venvPython ?? this.pythonPath,
-    });
-  }
-
-  #readinessForGeneration(generation: number): Promise<SpeechReadiness> {
-    if (this.readinessCache?.generation === generation) {
-      return Promise.resolve(this.readinessCache.value);
+    if (cached && generation === this.diagnosticGeneration) {
+      return Promise.resolve(cached);
     }
-    if (this.readinessInflight?.generation === generation) return this.readinessInflight.promise;
-    const promise = this.#probeReadiness(generation);
-    const entry = { generation, promise };
-    this.readinessInflight = entry;
+
+    if (pending?.generation === generation) {
+      return pending.promise;
+    }
+
+    const promise = this.#probeReadiness(generation, driver);
+    const entry = {
+      generation,
+      promise,
+    };
+
+    this.readinessInflight.set(id, entry);
     promise.finally(() => {
-      if (this.readinessInflight === entry) this.readinessInflight = null;
+      if (this.readinessInflight.get(id) === entry) {
+        this.readinessInflight.delete(id);
+      }
     }).catch(() => {});
+
     return promise;
   }
 
-  #readiness(): Promise<SpeechReadiness> {
-    return this.#readinessForGeneration(this.diagnosticGeneration);
+  #readiness(driver = speechRegistry.get(whisperDescription.id, 'dictation')): Promise<SpeechReadiness> {
+    return this.#readinessForGeneration(this.diagnosticGeneration, driver);
   }
 
+  /**
+   * Для вкладки моделей опрашиваем все драйверы. Отдельная проверка CUDA нужна
+   * только драйверу Whisper и не блокирует обычную диктовку через другой движок.
+   */
   async #probeCapabilities(generation: number): Promise<Record<string, unknown>> {
-    const readiness = await this.#readinessForGeneration(generation);
-    const dictation = resolveSpeechOptions(this.settings, 'dictation');
-    const local = localCapability(readiness, dictation.model);
+    const settings = this.settings;
+    const dictation = speechRegistry.selected(settings, 'dictation');
+    const meeting = speechRegistry.selected(settings, 'video');
+    const drivers = speechRegistry.list();
+    const probes = new Map(drivers.map((driver) => [
+      driver.description.id,
+      this.#readinessForGeneration(generation, driver),
+    ]));
+    const readiness = await probes.get(whisperDescription.id)!;
     const canaryModel = readiness.models.find((model) => model.cached) || null;
     let cuda: CudaState;
 
     try {
-      cuda = this.windowsWhisper ? { state: 'no_device', reason: 'cpu_only' }
-        : normalizeCuda(await this.deps.runCudaCanary({
-          pythonPath: this.pythonPath,
-          env: this.#pythonEnv(),
-          model: canaryModel,
-        }));
+      cuda = this.windowsWhisper ? {
+        state: 'no_device',
+        reason: 'cpu_only',
+      } : normalizeCuda(await this.deps.runCudaCanary({
+        pythonPath: this.pythonPath,
+        env: this.#pythonEnv(),
+        model: canaryModel,
+      }));
     } catch (error) {
-      cuda = normalizeCuda({ state: 'probe_failed', reason: (error as Error).message });
+      cuda = normalizeCuda({
+        state: 'probe_failed',
+        reason: (error as Error).message,
+      });
     }
 
+    const dictationModel = dictation.resolve(settings, 'dictation').model;
+    const videoModel = meeting.resolve(settings, 'video').model;
+    const current = await probes.get(dictation.description.id)!;
+    const videoStatus = await probes.get(meeting.description.id)!;
+    const local = localCapability(current, dictationModel);
+    const video = await this.#meetingCapability(meeting, videoStatus, videoModel);
+    const catalog = await Promise.all(drivers.map(async (driver) => driverStatus(
+      driver,
+      await probes.get(driver.description.id)!,
+      settings,
+      Boolean(this.windowsWhisper && driver.description.id === whisperDescription.id),
+    )));
     const snapshot: Record<string, unknown> = Object.freeze({
       ok: local.ready,
       ready: local.ready,
-      dictationModel: dictation.model,
-      ...(this.windowsWhisper ? { dictationBackend: 'windows-whisper' } : {}),
-      checks: readiness.environmentChecks,
-      ...readiness,
-      venvPython: readiness.venvPython,
+      dictationEngine: dictation.description.id,
+      dictationModel,
+      videoEngine: meeting.description.id,
+      videoModel,
+      video,
+      drivers: catalog,
+      ...this.#platformInfo(dictation),
+      checks: current.environmentChecks,
+      ...current,
       local,
       cuda,
-      languages: SPEECH_LANGUAGES,
+      languages: dictation.description.languages,
       lastDictionaryMeasure: this.lastDictionaryMeasure,
       resident: residentUnavailable(),
     });
+
     if (generation === this.diagnosticGeneration) {
-      this.capabilitiesCache = { generation, value: snapshot };
+      this.capabilitiesCache = {
+        generation,
+        value: snapshot,
+      };
       this.capabilitiesSnapshot = snapshot;
-      this.cudaDecisionCache = { generation, value: cuda };
+      this.cudaDecisionCache = {
+        generation,
+        value: cuda,
+      };
     }
+
     return snapshot;
+  }
+
+  /**
+   * Готовая запись Qt уже содержит PCM. Для видео дополнительно проверяем
+   * наличие инструментов извлечения звука даже у автономного декодера.
+   */
+  async #meetingCapability(driver: SpeechDriver, readiness: SpeechReadiness, model: string) {
+    let environment = readiness;
+
+    if (driver.description.id !== whisperDescription.id) {
+      const tools = await this.deps.probeMediaTools({ env: this.baseEnv });
+
+      environment = {
+        ...readiness,
+        environmentReady: readiness.environmentReady && tools.every((check: { ok: boolean }) => check.ok),
+        environmentChecks: [...readiness.environmentChecks, ...tools],
+      };
+    } else if (this.windowsWhisper) {
+      environment = {
+        ...readiness,
+        environmentReady: false,
+        environmentChecks: [{
+          name: 'В комплекте Windows Whisper поддерживает только диктовку.',
+          ok: false,
+        }],
+      };
+    }
+
+    return {
+      ...environment,
+      ...localCapability(environment, model),
+      languages: driver.description.languages,
+    };
+  }
+
+  /**
+   * Наличие встроенного Whisper ограничивает только его собственные возможности.
+   * Старым клиентам имя декодера сообщаем лишь при выборе этого пути диктовки.
+   */
+  #platformInfo(dictation: SpeechDriver) {
+    if (!this.windowsWhisper) {
+      return {};
+    }
+
+    return {
+      windowsWhisper: true,
+      ...(dictation.description.id === whisperDescription.id ? { dictationBackend: 'windows-whisper' } : {}),
+    };
   }
 
   #capabilitiesForGeneration(generation: number): Promise<Record<string, unknown>> {
@@ -556,6 +638,28 @@ export class SpeechRuntime {
     return this.#capabilitiesForGeneration(this.diagnosticGeneration);
   }
 
+  /**
+   * Для проверки встречи с автономным движком достаточно только его пакета
+   * и инструментов звука. Медленная диагностика Python и CUDA остаётся в настройках.
+   */
+  async meetingCapabilities(): Promise<Record<string, unknown>> {
+    const settings = this.settings;
+    const driver = speechRegistry.selected(settings, 'video');
+
+    if (driver.description.id === whisperDescription.id) {
+      return this.capabilities();
+    }
+
+    const videoModel = driver.resolve(settings, 'video').model;
+    const readiness = await this.#readiness(driver);
+
+    return {
+      videoEngine: driver.description.id,
+      videoModel,
+      video: await this.#meetingCapability(driver, readiness, videoModel),
+    };
+  }
+
   invalidateCapabilities(): void {
     this.#invalidateDiagnostics();
   }
@@ -568,10 +672,12 @@ export class SpeechRuntime {
     const source = (settings?.speech && typeof settings.speech === 'object'
       ? settings.speech
       : settings) as Record<string, unknown> | null;
-    const readiness = this.readinessCache?.value || this.readinessSnapshot;
+    const driver = speechRegistry.selected(source, 'dictation');
+    const readiness = this.readinessSnapshot.get(driver.description.id);
     const local = readiness
-      ? localCapability(readiness, resolveSpeechOptions(source, 'dictation').model)
+      ? localCapability(readiness, driver.resolve(source, 'dictation').model)
       : EMPTY_LOCAL;
+
     return {
       engine: source?.engine ?? 'browser',
       browserProcessing: source?.browserProcessing ?? 'auto',
@@ -583,18 +689,43 @@ export class SpeechRuntime {
     };
   }
 
+  /**
+   * Сохранение формы возвращает те же варианты движков и уже проверенные модели.
+   * Пересчитываем выбор из пресетов синхронно, без повторного запуска CUDA.
+   */
+  driverSnapshot(settings: Record<string, unknown> = this.settings) {
+    const drivers = speechRegistry.list().map((driver) => driverStatus(
+      driver,
+      this.readinessSnapshot.get(driver.description.id),
+      settings,
+      Boolean(this.windowsWhisper && driver.description.id === whisperDescription.id),
+    ));
+
+    return {
+      drivers,
+      cuda: this.#knownCuda(),
+      ...this.#platformInfo(speechRegistry.selected(settings, 'dictation')),
+    };
+  }
+
+  /**
+   * При запросе снимка для чата проверяется только выбранный драйвер диктовки.
+   * Длинная диагностика других моделей этому запросу не нужна.
+   */
   async publicSnapshotAsync(settings: Record<string, unknown> = this.settings) {
     const source = (settings?.speech && typeof settings.speech === 'object'
       ? settings.speech
       : settings) as Record<string, unknown> | null;
-    const readiness = await this.#readiness();
+    const driver = speechRegistry.selected(source, 'dictation');
+    const readiness = await this.#readiness(driver);
+
     return {
       engine: source?.engine ?? 'browser',
       browserProcessing: source?.browserProcessing ?? 'auto',
       browserAutoConsent: source?.browserAutoConsent ?? false,
       language: source?.language ?? 'ru',
       dictionary: source?.dictionary ?? '',
-      local: localCapability(readiness, resolveSpeechOptions(source, 'dictation').model),
+      local: localCapability(readiness, driver.resolve(source, 'dictation').model),
       resident: this.capabilitiesSnapshot?.resident || residentUnavailable(),
     };
   }
@@ -606,7 +737,7 @@ export class SpeechRuntime {
     this.#invalidateDiagnostics();
     // Startup/save прогревает только readiness. CUDA-canary нужен settings GET, но не
     // browser-default startup и не синхронный publicSnapshot.
-    void this.#readiness().catch(() => {});
+    void this.#readiness(speechRegistry.selected(this.settings, 'dictation')).catch(() => {});
     return this.publicSnapshot(this.settings);
   }
 
@@ -719,6 +850,65 @@ export class SpeechRuntime {
     }
   }
 
+  /**
+   * Обычная диктовка и повтор на CPU используют один файловый контракт.
+   * Отсутствие сигнала передаём как undefined, как ожидает запуск процесса.
+   */
+  #runRecording(filePath: string, workDir: string, speech: FileSpeech, signal?: AbortSignal | null) {
+    return this.deps.ingestRecording({
+      filePath,
+      workDir,
+      speech,
+      frames: 0,
+      pythonPath: this.pythonPath,
+      transcribePath: this.transcribePath,
+      mediaHfDir: this.mediaHfDir,
+      baseEnv: this.baseEnv,
+      signal: signal ?? undefined,
+    });
+  }
+
+  /**
+   * Файловые декодеры выполняются в изолированных воркерах и получают общий
+   * сигнал закрытия. Срок жизни временного звука ограничен одним запросом.
+   */
+  async #fileTranscription(
+    filePath: string,
+    workDir: string | null,
+    speech: DriverOptions,
+    signal: AbortSignal | null,
+  ): Promise<Record<string, unknown>> {
+    const stop = this.abort.signal;
+    const cancellation = signal ? AbortSignal.any([signal, stop]) : stop;
+
+    cancellation.throwIfAborted();
+
+    if (!workDir) {
+      this.deps.mkdirSync(this.mediaDir, { recursive: true });
+    }
+
+    const directory = workDir || String(this.deps.mkdtempSync(path.join(this.mediaDir, 'speech-')));
+
+    try {
+      const result = await this.#runRecording(filePath, directory, speech, cancellation);
+
+      return {
+        ...result,
+        execution: result.execution ?? {
+          engine: speech.driverId,
+          mode: 'one-shot',
+        },
+      };
+    } finally {
+      if (!workDir) {
+        this.deps.rmSync(directory, {
+          recursive: true,
+          force: true,
+        });
+      }
+    }
+  }
+
   async #oneShot({ filePath, workDir, signal, requestedSpeech, forceCpu = false }: {
     filePath: string;
     workDir: string;
@@ -732,39 +922,16 @@ export class SpeechRuntime {
       : await awaitWithSignal(this.#executionSpeech(requestedSpeech), signal);
     let fallback: string | null = forceCpu ? 'warmup_cuda_failed' : null;
     let result: Record<string, unknown>;
+
     try {
-      result = await this.deps.ingestRecording({
-        filePath,
-        workDir,
-        speech,
-        frames: 0,
-        pythonPath: this.pythonPath,
-        transcribePath: this.transcribePath,
-        mediaHfDir: this.mediaHfDir,
-        baseEnv: this.baseEnv,
-        // Runner процесса принимает отсутствие сигнала, но не null: вызов без
-        // отмены (самопроверка речи раздела презентаций) иначе падал на проверке типа.
-        signal: signal ?? undefined,
-      });
+      result = await this.#runRecording(filePath, workDir, speech, signal);
     } catch (error) {
       if (requestedSpeech.device !== 'auto' || speech.device !== 'cuda' || !isCudaRuntimeFailure(error)) {
         throw error;
       }
       speech = this.#cpuFallback(requestedSpeech);
       fallback = 'cuda_failed';
-      result = await this.deps.ingestRecording({
-        filePath,
-        workDir,
-        speech,
-        frames: 0,
-        pythonPath: this.pythonPath,
-        transcribePath: this.transcribePath,
-        mediaHfDir: this.mediaHfDir,
-        baseEnv: this.baseEnv,
-        // Runner процесса принимает отсутствие сигнала, но не null: вызов без
-        // отмены (самопроверка речи раздела презентаций) иначе падал на проверке типа.
-        signal: signal ?? undefined,
-      });
+      result = await this.#runRecording(filePath, workDir, speech, signal);
     }
     const value = {
       ...result,
@@ -833,8 +1000,9 @@ export class SpeechRuntime {
     this.#reserveWarmupSlot();
     let controller: WarmupController | null = null;
     let registered = false;
+
     try {
-      const requestedSpeech = this.#options(settings, options, 'dictation');
+      const requestedSpeech = this.#streamOptions(settings, options);
       const readiness = await this.#readiness();
       assertLocalReady(readiness, requestedSpeech.model);
       const executionSpeech = await this.#executionSpeech(requestedSpeech);
@@ -1121,7 +1289,8 @@ export class SpeechRuntime {
     if (onEvent != null && typeof onEvent !== 'function') {
       throw new TypeError('Speech stream onEvent должен быть функцией');
     }
-    const requestedSpeech = this.#options(settings, options, 'dictation');
+
+    const requestedSpeech = this.#streamOptions(settings, options);
     const revision = speechOptionsRevision(
       requestedSpeech,
       (optionsRevision ?? settings?._revision ?? settings?.revision ?? null) as string | null,
@@ -1274,6 +1443,27 @@ export class SpeechRuntime {
     await this.#waitForCancellingStreams(signal);
     if (this.closed) throw speechUnavailable('SpeechRuntime уже остановлен');
     const currentSpeech = this.#options(settings, options, 'dictation');
+
+    if ('driverId' in currentSpeech) {
+      if (warmupId) {
+        await this.cancelWarmup(warmupId);
+      }
+
+      if (this.fileRequests.size >= this.maxStreams) {
+        throw speechStreamBusy();
+      }
+
+      const task = this.#fileTranscription(filePath, workDir, currentSpeech, signal);
+
+      this.fileRequests.add(task);
+
+      try {
+        return await task;
+      } finally {
+        this.fileRequests.delete(task);
+      }
+    }
+
     await awaitWithSignal(Promise.resolve(this.reconcileModelJobs()), signal);
     if (this.closed) throw speechUnavailable('SpeechRuntime уже остановлен');
     const warmup = this.#claimWarmup(warmupId);
@@ -1354,6 +1544,10 @@ export class SpeechRuntime {
     }
   }
 
+  /**
+   * Разрешаем настройки встречи до запуска фонового процесса. Воркеры не
+   * перечитывают пользовательские настройки при возобновлении или повторе.
+   */
   startVideoJob({ filePath, frames = 0, workDir = null, settings = null, options = null }: {
     filePath: string;
     frames?: number;
@@ -1362,6 +1556,11 @@ export class SpeechRuntime {
     options?: unknown;
   }): { jobId: string } {
     const speech = this.#options(settings, options, 'video');
+
+    if (this.windowsWhisper && !('driverId' in speech)) {
+      throw speechUnavailable('В комплекте Windows Whisper поддерживает только диктовку.');
+    }
+
     if (!workDir) {
       this.deps.mkdirSync(this.mediaDir, { recursive: true });
       workDir = this.deps.mkdtempSync(path.join(this.mediaDir, 'ingest-'));
@@ -1443,6 +1642,8 @@ export class SpeechRuntime {
   async shutdown(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.abort.abort();
+    await Promise.allSettled(this.fileRequests);
     this.windowsWhisper?.close();
     const streams = [...this.streams.values()];
     const records = [...this.warmups.values()];

@@ -9,6 +9,11 @@ QtObject {
     required property SettingsSession session
     readonly property var labels: desk.labels
     readonly property var draft: session.draft
+    readonly property var speechInfo: session.page("speech").info || ({})
+    readonly property var speechDrivers: speechInfo.drivers || []
+    readonly property var speechComputeDrivers: speechDrivers.filter(driver =>
+        driver.options?.includes("compute") && (driver.id === session.value("speech", "engine")
+            || driver.id === session.value("speech", "videoEngine"))).map(driver => driver.label)
     readonly property SettingsDeclarations declarations: SettingsDeclarations {
         catalogs: index.desk.catalogs?.settings
         language: index.desk.language || "ru"
@@ -167,18 +172,21 @@ QtObject {
         ]),
         group("integrations", 0, "trackers", [["default", "prefDefaultBoard", "choice"]]),
         group("speech", 0, "speech", [
+            ["engine", "prefDictationEngine", "choice"],
             ["language", "prefDictationLang", "choice"],
             ["quality", "prefDictationQuality", "choice"],
+            ["model", "prefSpeechModel", "choice"],
+            ["conditionOnPreviousText", "prefPreviousText"],
+            ["vadSilenceMs", "prefVad", "number", "", 100, 5000],
             ["dictionary", "prefDictionary", "text", "prefDictionaryHint"]
         ]),
         group("speech", 1, "speech", [
+            ["videoEngine", "prefMeetingEngine", "choice"],
+            ["videoLanguage", "prefMeetingLanguage", "choice"],
             ["videoQuality", "prefVideoQuality", "choice"],
-            ["videoModel", "prefVideoModel", "choice"],
-            ["conditionOnPreviousText", "prefPreviousText"],
-            ["vadSilenceMs", "prefVad", "number", "", 100, 5000]
+            ["videoModel", "prefVideoModel", "choice"]
         ]),
         group("speech", 2, "speech", [
-            ["model", "prefSpeechModel", "choice"],
             ["device", "prefProcessor", "choice"],
             ["computeType", "prefCompute", "choice"],
             ["resident", "prefResident"],
@@ -507,12 +515,73 @@ QtObject {
     }
 
     // Модель для диктовки и видео использует один перечень вариантов.
-    // Пустое значение оставляет выбор профилю качества.
+    // Состояние двух вкладок зависит от черновика. Отмена смены движка
+    // сразу возвращает прежние параметры и переопределение модели.
+    function speechDriver(video) {
+        const id = session.value("speech", video ? "videoEngine" : "engine")
+        return speechDrivers.find(driver => driver.id === id)
+    }
+
+    /**
+     * Для сервера без каталога сохраняем прежний набор настроек. С каталогом
+     * каждая вкладка показывает только применимые к её движку параметры.
+     */
+    function speechField(key) {
+        if (!speechDrivers.length) {
+            return !["engine", "videoEngine", "videoLanguage"].includes(key)
+                && (!speechInfo.windows || ["model", "quality", "language", "dictionary"].includes(key))
+        }
+
+        const dictation = speechDriver(false)
+        const meeting = speechDriver(true)
+        const video = key.startsWith("video")
+        const driver = video ? meeting : dictation
+        if (key === "engine" || key === "videoEngine") {
+            return true
+        }
+        if (["device", "computeType", "resident", "keepAliveMin"].includes(key)) {
+            return speechComputeDrivers.length > 0
+        }
+        if (key === "dictionary") {
+            return [dictation, meeting].some(item => item?.options.includes("dictionary"))
+        }
+        if (!driver?.scenarios.includes(video ? "video" : "dictation")) {
+            return false
+        }
+
+        const option = ({
+            model: "model",
+            videoModel: "model",
+            quality: "quality",
+            videoQuality: "quality",
+            conditionOnPreviousText: "context",
+            vadSilenceMs: "vad"
+        })[key]
+        return !option || driver.options.includes(option)
+    }
+
+    /**
+     * Языки и модели приходят из проверенного каталога. Пустая модель
+     * возвращает пресет качества, пустой язык встречи наследует язык диктовки.
+     */
     function voiceItems(key) {
         const l = labels
+        const video = key.startsWith("video")
+        const driver = speechDriver(video)
+
+        if (key === "engine" || key === "videoEngine") {
+            const scenario = video ? "video" : "dictation"
+            const choices = speechDrivers.filter(item => item.scenarios.includes(scenario))
+            return options(choices.map(item => item.id), choices.map(item => item.label))
+        }
+        if (key === "language" || key === "videoLanguage") {
+            const names = {"": l.prefLikeDictation, auto: l.prefDetect, ru: "Русский", en: "English",
+                uk: "Українська"}
+            const languages = driver?.languages || ["auto", "ru", "en"]
+            const values = video ? [""].concat(languages) : languages
+            return options(values, values.map(language => names[language]))
+        }
         switch (key) {
-        case "language":
-            return options(["auto", "ru", "en"], [l.prefDetect, "Русский", "English"])
         case "quality":
         case "videoQuality":
             return options(["fast", "balanced", "accurate"], [l.prefFast, l.prefBalanced, l.prefAccurate])
@@ -521,7 +590,8 @@ QtObject {
         case "computeType":
             return options(["", "int8", "int8_float16", "float16", "float32"], [l.defaults])
         }
-        return options(["", "small", "medium", "large-v3", "large-v3-turbo"], [l.defaults])
+        const models = driver?.models || ["small", "medium", "large-v3", "large-v3-turbo"]
+        return options([""].concat(models), [l.defaults])
     }
 
     /**

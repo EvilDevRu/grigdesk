@@ -124,7 +124,9 @@ async function settingsModule(
       const publicSpeech = speechRuntime.publicSnapshot
         ? speechRuntime.publicSnapshot(current.settings)
         : await speechRuntime.publicSnapshotAsync(current.settings);
+
       runtimeCapabilities = {
+        ...speechRuntime.driverSnapshot?.(current.settings),
         local: publicSpeech?.local || UNAVAILABLE_SPEECH_CAPABILITIES.local,
         resident: publicSpeech?.resident || UNAVAILABLE_SPEECH_CAPABILITIES.resident,
       };

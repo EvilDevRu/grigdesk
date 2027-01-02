@@ -80,3 +80,19 @@ export {
   writeModelJobFile,
 } from './modelJobs.ts';
 export { SpeechRuntime } from './runtime.ts';
+export {
+  SpeechDriverRegistry,
+  speechRegistry,
+  speechDrivers,
+  normalizeFileSpeech,
+} from './driverCatalog.ts';
+export type {
+  DriverDescription,
+  DriverInstaller,
+  DriverOptions,
+  FileContext,
+  FileDriver,
+  FileSpeech,
+  SpeechDriver,
+  SpeechScenario,
+} from './driverContract.ts';

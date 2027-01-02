@@ -1,4 +1,4 @@
-import { isSpeechModelId } from './catalog.ts';
+import { isSpeechModelId, SPEECH_LANGUAGES } from './catalog.ts';
 
 export const SPEECH_PRESETS = Object.freeze({
   fast: Object.freeze({ model: 'small', beamSize: 1 }),
@@ -46,7 +46,7 @@ export const DEFAULT_VIDEO_INITIAL_PROMPT = 'Стенограмма рабоче
 
 export const INITIAL_PROMPT_MAX_CHARS = 600;
 
-const LANGUAGES = new Set(['ru', 'en', 'auto']);
+const LANGUAGES = new Set(SPEECH_LANGUAGES);
 const DEVICES = new Set(['auto', 'cpu', 'cuda']);
 const COMPUTE_TYPES = new Set([
   'default',

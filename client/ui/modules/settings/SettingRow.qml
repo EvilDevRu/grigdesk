@@ -48,6 +48,8 @@ Item {
         : reviewModelMissing ? labels.prefArbiterChoose
         : reviewDisabled ? labels.prefArbiterApplyDisabled
         : publishDisabled && !value ? labels.prefArbiterPublishDisabled
+        : resource === "speech" && key === "device" && pane.book.speechComputeDrivers.length
+            ? labels.prefSpeechComputeScope.arg(pane.book.speechComputeDrivers.join(", "))
         : gateModelMissing ? labels.prefArbiterGateModel : field.hint || ""
     readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
         ? Skin.sizes.editorMin : Math.min(width * 0.49, inputWidth)
@@ -69,6 +71,9 @@ Item {
     // Для настроек устройства и сервера действуют возможности одной
     // и той же модели. У названий чатов без отдельной модели нет параметров.
     function hasOptions() {
+        if (resource === "speech") {
+            return pane.book.speechField(key)
+        }
         if (kind === "modelSpeed") {
             return pane.book.showSpeed(speeds, value)
         }

@@ -71,6 +71,18 @@ NODE_TEST_MAX_RSS_MB=4096 GRIGDESK_QT_DB_BINARY="$BUILD/qt_smoke" \
 Некорректный каталог, ограничение размера и отсутствие перевода отдельно
 проверяет `go test ./client/core/modules/workspace -run Guide`.
 
+## Диктовка и встречи
+
+`qt_smoke speechDrivers` выбирает [движки](../media/speech-drivers.md) в деморежиме,
+применяет настройки, заново открывает окно и проверяет обе вкладки при ширине 390.
+`qt_smoke speechOnline` работает с `client/speechFixture.h` в изолированном окружении
+CTest. Клиент читает два журнала установки по HTTP и запрашивает подтверждение.
+Фикстура проверяет адресацию команд и обновление готовности после установки и удаления.
+Она не скачивает веса и не включает микрофон. Буфер и вставку готового текста в черновик
+проверяют `qt_smoke speechBuffer` и `qt_chat_test composerDictation`.
+
+## Настройки и хранилище
+
 Для раздела [«Хранилище»](../overview/qt-client.md#хранилище-в-настройках) служат
 `go test ./client/core/modules/settings`, `tests/qt/tst_settings.qml` и сценарии
 `qt_smoke settingsStorage settingsSections settingsPhone guideReader` в окружении

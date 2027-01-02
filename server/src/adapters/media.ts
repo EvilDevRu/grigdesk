@@ -1,5 +1,5 @@
 // MediaAdapter — локальное распознавание речи из видео/аудио.
-// Node-обвязка + Python whisper (venv через GRIGDESK_MEDIA_PYTHON). Async job-модель:
+// Движок выбирается независимо от диктовки и сохраняется в задании.
 // ingest сразу возвращает jobId, статус читается поллингом (файлы в mediaDir/jobs).
 import path from 'node:path';
 import { cutClipAt, extractFramesAt } from '../lib/media/ingest.ts';
@@ -37,8 +37,33 @@ export class MediaAdapter {
     this.jobsDir = this.speechRuntime.jobsDir || path.join(this.mediaDir, 'jobs');
   }
 
-  /** Предполётная проверка окружения (ffmpeg/ffprobe/venv/faster-whisper). */
-  doctor() { return this.speechRuntime.capabilities(); }
+  /**
+   * Экран встреч показывает состояние движка записи и инструментов извлечения
+   * звука. Состояние диктовки остаётся доступным в полном снимке настроек.
+   */
+  async doctor() {
+    const report = await this.speechRuntime.meetingCapabilities();
+    const video = report.video as {
+      ready: boolean;
+      reason: string | null;
+      checks: unknown[];
+    } | undefined;
+
+    if (!video) {
+      return report;
+    }
+
+    return {
+      ...report,
+      ...video,
+      ok: video.ready,
+      local: {
+        ready: video.ready,
+        reason: video.reason,
+        checks: video.checks,
+      },
+    };
+  }
 
   capabilities(options?: { refresh?: boolean }) { return this.speechRuntime.capabilities(options); }
 
@@ -71,9 +96,13 @@ export class MediaAdapter {
   }): { jobId: string } {
     const source = (settings?.speech || settings || speechSettings || {}) as Record<string, unknown>;
     const mergedSettings = {
+      ...this.speechRuntime.settings,
       ...source,
       ...(model || videoModel ? { videoModel: videoModel || model } : {}),
-      ...(language || lang ? { language: language || lang } : {}),
+      ...(language || lang ? {
+        language: language || lang,
+        videoLanguage: language || lang,
+      } : {}),
     };
     const { jobId } = this.speechRuntime.startVideoJob({
       filePath,

@@ -9,10 +9,17 @@ import {
   type SpeechInstallOperation,
 } from '../../../../shared/media/speechInstallation.ts';
 import { acquireDirectoryLock } from '../../../../shared/node/directoryLock.ts';
+import { fetchWithIsolatedDns } from '../fetchWithIsolatedDns.ts';
 import { writeDurableFile } from '../durableFile.ts';
 import { AUDIO_PROBE_PY } from '../media/preflight.ts';
 import { runCommand, type PluginCommandRunner, type CommandWorker } from '../packageInstall/runCommand.ts';
 import { liveGroupMembers } from '../packageInstall/workerIdentity.ts';
+import {
+  speechRegistry,
+  type SpeechDriver,
+  type DriverInstaller,
+  whisperDescription,
+} from './driverCatalog.ts';
 import { speechModel, type SpeechModel } from './catalog.ts';
 import { pythonEnv } from './transport.ts';
 import { CUDA_PROBE_PY, MODEL_CACHE_PROBE_PY } from './capabilities.ts';
@@ -55,11 +62,14 @@ async function canonicalDirectory(directory: string): Promise<string> {
 }
 
 /**
- * Установщик обслуживает только штатный venv GrigDesk и сохраняет кэш моделей.
- * Supervisor, дисковый исход и замок не зависят от открытой страницы настроек.
+ * Журнал и замок работают одинаково для всех встроенных движков. Установщик
+ * передаёт управление драйверу или обслуживает штатный venv Whisper.
  */
 export class SpeechInstallationService {
   private readonly options: InstallationOptions;
+  private readonly driver: SpeechDriver;
+  private readonly children = new Map<string, SpeechInstallationService>();
+  private readonly backend?: Promise<DriverInstaller>;
   private readonly directory: string;
   private readonly stateFile: string;
   private readonly venv: string;
@@ -71,12 +81,41 @@ export class SpeechInstallationService {
   private task: Promise<void> | null = null;
   private readonly abort = new AbortController();
 
-  constructor(options: InstallationOptions) {
+  constructor(options: InstallationOptions, id = whisperDescription.id) {
     this.options = options;
+    this.driver = speechRegistry.get(id);
+
+    if (!this.driver.installer && id !== whisperDescription.id) {
+      throw new SpeechInstallError('Драйвер не поддерживает управление установкой.', 400);
+    }
+
+    this.backend = this.driver.installer?.(
+      options.mediaHfDir ?? path.join(options.dataHome, 'state', 'hf'),
+      fetchWithIsolatedDns,
+    ) ?? (options.windowsWhisper ? Promise.resolve(options.windowsWhisper) : undefined);
     this.directory = path.join(options.dataHome, 'state', 'speech-install');
-    this.stateFile = path.join(this.directory, 'current.json');
+
+    const journal = id === whisperDescription.id ? 'current.json' : id + '.json';
+
+    this.stateFile = path.join(this.directory, journal);
     this.venv = path.join(options.dataHome, 'state', 'media-venv');
     this.python = path.join(this.venv, 'bin', 'python');
+  }
+
+  /**
+   * У каждого движка собственный журнал и очередь чтения. Файловый замок
+   * и допуск runtime общие, поэтому две установки не изменяют среду одновременно.
+   */
+  forDriver(id = whisperDescription.id): SpeechInstallationService {
+    if (id === this.driver.description.id) {
+      return this;
+    }
+
+    const child = this.children.get(id) ?? new SpeechInstallationService(this.options, id);
+
+    this.children.set(id, child);
+
+    return child;
   }
 
   private serialized<Value>(action: () => Promise<Value>): Promise<Value> {
@@ -134,8 +173,8 @@ export class SpeechInstallationService {
    * Наличие файлов проверяется заново перед каждой операцией, включая удаление.
    */
   private async inspect(): Promise<Omit<SpeechInstallation, 'job'>> {
-    if (this.options.windowsWhisper) {
-      return this.options.windowsWhisper.inspect();
+    if (this.backend) {
+      return (await this.backend).inspect();
     }
 
     const stat = await fs.lstat(this.venv).catch((error: NodeJS.ErrnoException) => {
@@ -176,15 +215,20 @@ export class SpeechInstallationService {
    * Running фиксируется до ответа HTTP; второй клик или другая вкладка не дублирует старт.
    * Допуск runtime закрывает новые распознавания до освобождения файлового замка.
    */
-  async start(operation: SpeechInstallOperation, cuda?: boolean, modelId = 'medium')
-    : Promise<SpeechInstallation> {
+  async start(
+    operation: SpeechInstallOperation,
+    cuda?: boolean,
+    modelId = this.driver.description.defaultModel,
+  ): Promise<SpeechInstallation> {
     return this.serialized(async () => {
       await this.load();
 
-      const model = speechModel(modelId);
-
-      if (!model) {
+      if (!this.driver.description.models.includes(modelId)) {
         throw new SpeechInstallError('Неизвестная модель речи.', 400);
+      }
+
+      if (cuda !== undefined && !this.driver.description.options.includes('compute')) {
+        throw new SpeechInstallError('Драйвер не поддерживает выбор CUDA.', 400);
       }
 
       if (this.task && this.job?.status !== 'running') {
@@ -241,7 +285,7 @@ export class SpeechInstallationService {
 
       const releaseMaintenance = release;
 
-      this.task = this.perform(operation, cuda, model).finally(async () => {
+      this.task = this.perform(operation, cuda, modelId).finally(async () => {
         releaseMaintenance();
 
         try {
@@ -416,15 +460,18 @@ export class SpeechInstallationService {
    * Удаление ограничено корнем venv, модели и настройки лежат отдельно.
    * Успех подтверждается импортом библиотек и загрузкой выбранных весов, затем обновляется диагностика.
    */
-  private async perform(operation: SpeechInstallOperation, cuda: boolean | undefined, model: SpeechModel)
-    : Promise<void> {
+  private async perform(
+    operation: SpeechInstallOperation,
+    cuda: boolean | undefined,
+    modelId: string,
+  ): Promise<void> {
     try {
-      if (this.options.windowsWhisper) {
+      if (this.backend) {
         if (cuda && operation !== 'uninstall') {
           throw new Error('В комплекте Windows распознавание речи работает на CPU.');
         }
 
-        await this.options.windowsWhisper.install(operation, model.modelId, this.abort.signal,
+        await (await this.backend).install(operation, modelId, this.abort.signal,
           (value) => this.stage(value));
       } else if (operation === 'uninstall') {
         const marker = await fs.stat(path.join(this.venv, 'pyvenv.cfg')).catch(() => null);
@@ -460,7 +507,7 @@ export class SpeechInstallationService {
         await this.command(this.python, [AUDIO_PROBE_PY]);
         await this.command('ffmpeg', ['-version']);
         await this.command('ffprobe', ['-version']);
-        await this.installModel(model);
+        await this.installModel(speechModel(modelId)!);
       }
 
       this.job!.stage = 'done';
@@ -480,6 +527,6 @@ export class SpeechInstallationService {
    */
   async close(): Promise<void> {
     this.abort.abort();
-    await this.task;
+    await Promise.all([this.task, ...Array.from(this.children.values(), (child) => child.close())]);
   }
 }

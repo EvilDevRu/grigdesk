@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import pack from '../../../shared/media/tinyasr.json' with { type: 'json' };
+import { wavHeader } from '../../../server/src/lib/speech/chatPcm.ts';
 import { helperFixture, runFile } from './helperFixture.mts';
 
 test('SEA-HELPERS-01: перенесённый helper читает ресурс и запускает соседний helper', async (t) => {
@@ -138,4 +140,68 @@ test('SEA-HELPERS-04: ingest выполняется один раз и сохр�
   assert.equal(job.result.transcript.text, 'fixture');
   assert.equal(typeof job.finishedAt, 'number');
   assert.equal(await readFile(`${script}.calls`, 'utf8'), 'call\n');
+});
+
+test('SEA-HELPERS-05: TinyASR открывается из комплекта встречи без npm и Python', async (t) => {
+  const fixture = await helperFixture(t, ['media-ingest-worker', 'tinyasr-worker']);
+  const mediaHfDir = path.join(fixture.temporary, 'models');
+  const workDir = path.join(fixture.temporary, 'meeting');
+  const filePath = path.join(fixture.temporary, 'input.wav');
+  const status = path.join(fixture.temporary, 'status.json');
+  const files = process.env.GRIGDESK_TEST_TINYASR_FILES;
+  const source = process.env.GRIGDESK_TEST_TINYASR_PCM;
+  const pcm = files && source ? await readFile(source) : Buffer.alloc(32_000);
+
+  await rename(path.join(fixture.root, 'server/node_modules'), path.join(fixture.root, 'unused'));
+  await writeFile(filePath, Buffer.concat([wavHeader(pcm.length), pcm]));
+
+  if (files && source) {
+    const directory = path.join(mediaHfDir, 'tinyasr', pack.revision);
+
+    await mkdir(directory, { recursive: true });
+
+    for (const { name } of Object.values(pack.files)) {
+      await copyFile(path.join(files, name), path.join(directory, path.basename(name)));
+    }
+
+    await writeFile(path.join(directory, 'installed'), pack.revision);
+  }
+
+  await writeFile(status, JSON.stringify({
+    jobId: 'fixture',
+    status: 'running',
+    filePath,
+    workDir,
+    runtime: { mediaHfDir },
+    speech: {
+      driverId: 'tinyasr',
+      scenario: 'video',
+      model: pack.modelId,
+      language: 'ru',
+      dictionary: '',
+    },
+  }));
+  await runFile(fixture.node, [fixture.entry('media-ingest-worker'), status], {
+    cwd: '/',
+    env: {
+      HOME: fixture.temporary,
+      GRIGDESK_HOME: path.join(fixture.temporary, 'D'),
+      PATH: process.env.PATH,
+    },
+    timeout: 60_000,
+  });
+
+  const job = JSON.parse(await readFile(status, 'utf8'));
+
+  if (!files || !source) {
+    assert.equal(job.status, 'failed');
+    assert.match(job.error, /Установите Telegram TinyASR/);
+
+    return;
+  }
+
+  assert.equal(job.status, 'done', String(job.error));
+  assert.equal(job.result.execution.engine, 'tinyasr');
+  assert.equal(job.result.transcript.wordTimingStatus, 'valid');
+  assert.ok(job.result.transcript.segments.length);
 });

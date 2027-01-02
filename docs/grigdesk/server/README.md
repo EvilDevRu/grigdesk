@@ -89,7 +89,7 @@
 - [Клиентский TLS-вход: явная настройка, scope, лимиты и изоляция отказов](client-listener.md)
 - [Node SEA: готовый Linux-комплект, проверка, данные и ручной выбор версии](node-sea.md)
 - [API пакетного сервера, TLS-вход и клиенты Qt](sea-unified-client.md)
-- [Сборка ESM-помощников, проверка кэша npm, self-fork, worker ветки, медиа Qwen и Showcase](sea-helpers.md)
+- [Сборка ESM-помощников, проверка кэша npm, self-fork, worker ветки, TinyASR, медиа Qwen и Showcase](sea-helpers.md)
 - [Состав серверного комплекта: ресурсы и PTY входа, production npm, native ABI и лицензии](sea-package.md)
 - [Выпуск серверного SEA: Go-утилиты, опись обёрток, manifest, атомарная публикация и проверка архива](sea-release.md)
 - [Обновление SEA-пакета: manifest status, ранние отказы и отделение source updater](sea-update-mode.md)

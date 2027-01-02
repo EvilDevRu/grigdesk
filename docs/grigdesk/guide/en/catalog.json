@@ -486,6 +486,8 @@
       "dictation",
       "meeting",
       "whisper",
+      "tinyasr",
+      "telegram tinyasr",
       "video"
     ]
   },

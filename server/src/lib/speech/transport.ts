@@ -1,9 +1,8 @@
-import path from 'node:path';
-import { existsSync, readdirSync } from 'node:fs';
-
 import { normalizeSpeechOptions } from './options.ts';
-import type { SpeechOptions } from './options.ts';
+import { normalizeFileSpeech, type FileSpeech } from './driverCatalog.ts';
 import { speechModel } from './catalog.ts';
+
+export { pythonEnv } from './pythonEnv.ts';
 
 export const INGEST_JOB_SCHEMA_VERSION = 2;
 
@@ -17,7 +16,7 @@ export interface SpeechTranscriptSpan {
   end: number;
 }
 
-// Нормализованный ответ обоих batch-путей Whisper. Секунды сохранены ради
+// Нормализованный ответ файловых драйверов. Секунды сохранены ради
 // существующего video API; showcase переводит их в миллисекунды на своей границе.
 export interface SpeechTranscript extends Record<string, unknown> {
   duration: number;
@@ -36,7 +35,7 @@ export interface IngestJob {
   filePath: string;
   workDir: string;
   frames: number;
-  speech: SpeechOptions;
+  speech: FileSpeech;
   runtime: Record<string, string>;
   startedAt: number;
   finishedAt: number | null;
@@ -197,53 +196,6 @@ export function decodeSpeechTranscript(
   };
 }
 
-/**
- * Изолирует HuggingFace-кэш каждого Python spawn внутри каталога GrigDesk.
- * Сигнатура с объектом не позволяет случайно перепутать base env и путь.
- */
-function sitePackagesDir(pythonPath: string): string | null {
-  if (!pythonPath || path.basename(path.dirname(pythonPath)) !== 'bin') return null;
-  const venvDir = path.dirname(path.dirname(pythonPath));
-  const libDir = path.join(venvDir, 'lib');
-  try {
-    const pythonDir = readdirSync(libDir)
-      .filter((name) => /^python\d+\.\d+$/.test(name))
-      .sort()
-      .find((name) => existsSync(path.join(libDir, name, 'site-packages')));
-    if (pythonDir) return path.join(libDir, pythonDir, 'site-packages');
-  } catch {
-    // Для ещё не созданного venv оставляем детерминированный fallback ниже.
-  }
-  return path.join(venvDir, 'site-packages');
-}
-
-export function pythonEnv({ mediaHfDir, pythonPath = '', baseEnv = process.env }: {
-  mediaHfDir?: unknown;
-  pythonPath?: string;
-  baseEnv?: NodeJS.ProcessEnv;
-} = {}): NodeJS.ProcessEnv {
-  if (typeof mediaHfDir !== 'string' || mediaHfDir.length === 0) {
-    throw new TypeError('mediaHfDir обязателен для Python spawn');
-  }
-  const env = { ...baseEnv };
-  delete env.HF_HUB_CACHE;
-  delete env.HUGGINGFACE_HUB_CACHE;
-  env.HF_HOME = mediaHfDir;
-  env.HF_XET_CACHE = path.join(mediaHfDir, 'xet');
-  if (env.GRIGDESK_ANDROID_SPEECH_MODULES) {
-    env.PYTHONPATH = env.GRIGDESK_ANDROID_SPEECH_MODULES;
-  }
-
-  const sitePackages = sitePackagesDir(pythonPath);
-  if (sitePackages) {
-    const cublasLib = path.join(sitePackages, 'nvidia', 'cublas', 'lib');
-    const current = (env.LD_LIBRARY_PATH || '').split(path.delimiter).filter(Boolean);
-    env.LD_LIBRARY_PATH = [cublasLib, ...current.filter((entry) => entry !== cublasLib)]
-      .join(path.delimiter);
-  }
-  return env;
-}
-
 function runtimeFields(value: Record<string, unknown> = {}): Record<string, string> {
   const runtime: Record<string, string> = {};
   for (const field of ['pythonPath', 'transcribePath', 'mediaHfDir']) {
@@ -269,10 +221,13 @@ function requiredString(value: unknown, field: string): string {
   return value;
 }
 
-/** Кодирует job в сериализуемую схему v2 с единым вложенным speech-контрактом. */
+/**
+ * Сохраняет задание в схеме v2 с вложенными параметрами движка.
+ * После публикации задания его параметры не зависят от настроек сервера.
+ */
 export function encodeIngestJob(value: unknown): IngestJob {
   const job = parseJob(value);
-  const speech = normalizeSpeechOptions(job.speech ?? job.options ?? {
+  const speech = normalizeFileSpeech(job.speech ?? job.options ?? {
     scenario: 'video',
     model: job.model,
     language: job.language ?? job.lang,
@@ -314,7 +269,8 @@ export function decodeIngestJob(value: unknown): IngestJob {
   requiredString(job.jobId, 'jobId');
   requiredString(job.filePath, 'filePath');
   requiredString(job.workDir, 'workDir');
-  const speech = normalizeSpeechOptions(job.speech ?? {
+
+  const speech = normalizeFileSpeech(job.speech ?? {
     scenario: 'video',
     model: job.model,
     language: job.language ?? job.lang,

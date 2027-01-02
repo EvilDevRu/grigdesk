@@ -10,7 +10,8 @@ ColumnLayout {
     readonly property var labels: pane.labels
     readonly property var session: pane.session
     readonly property string section: pane.section
-    readonly property bool windowsSpeech: section === "speech" && !!session.page("speech").info?.windows
+    readonly property var speech: section === "speech" ? session.page("speech").info || ({}) : ({})
+    readonly property var drivers: speech.drivers || []
     readonly property int tab: pane.tab
     readonly property var modules: ({
         automation: {4: ["shelf", "inbox"]},
@@ -52,9 +53,7 @@ ColumnLayout {
 
     SettingsRows {
         pane: view.pane
-        fields: ["agents", "storage"].includes(view.section) ? []
-            : view.windowsSpeech && view.tab === 2 ? pane.fields.filter(field => field.key === "model")
-            : view.windowsSpeech && view.tab === 1 ? [] : pane.fields
+        fields: ["agents", "storage"].includes(view.section) ? [] : pane.fields
     }
     Loader {
         active: view.section === "storage"
@@ -165,14 +164,34 @@ ColumnLayout {
         onClicked: view.openPanel()
     }
     SettingsHint {
-        visible: view.windowsSpeech && view.tab === 1
-        text: view.labels.prefSpeechWindows
+        visible: !!view.speech.windows && view.tab === 1
+        text: view.drivers.length ? view.labels.prefSpeechWindows : view.labels.prefSpeechLegacyWindows
+    }
+    Loader {
+        active: view.section === "speech" && view.tab < 2 && view.drivers.length > 0
+        visible: active
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        sourceComponent: SpeechSelection {
+            pane: view.pane
+            video: view.tab === 1
+        }
     }
     Loader {
         active: view.section === "speech" && view.tab === 2 && view.session.ready("speech")
         visible: active
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        sourceComponent: SpeechInstallation { pane: view.pane }
+        sourceComponent: ColumnLayout {
+            spacing: Skin.space.lg
+            Repeater {
+                model: Math.max(1, view.drivers.length)
+                SpeechInstallation {
+                    required property int index
+                    pane: view.pane
+                    driver: view.drivers[index] || null
+                }
+            }
+        }
     }
 }

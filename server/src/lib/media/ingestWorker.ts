@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { isDirectRun } from '../helperEntry.ts';
 import { ingestRecording, writeIngestJobFile } from './ingest.ts';
 import type { IngestFileDeps, IngestJob, SpeechOptions } from './ingest.ts';
-import { isCudaRuntimeFailure } from '../speech/errors.ts';
+import { speechRegistry } from '../speech/driverCatalog.ts';
 import { decodeIngestJob, encodeIngestJob } from '../speech/transport.ts';
 
 // Что подменяют проверки транспорта: чтение состояния, часы, таймер прогресса и
@@ -78,24 +78,19 @@ export async function runIngestWorker(
       transcribePath: job.runtime.transcribePath || process.env.GRIGDESK_TRANSCRIBE_PY,
       mediaHfDir: job.runtime.mediaHfDir || process.env.GRIGDESK_MEDIA_HF_DIR,
     });
+
     try {
       job.result = await ingestWithSpeech(job.speech);
     } catch (error) {
-      if (job.speech.device !== 'auto' || !isCudaRuntimeFailure(error)) throw error;
-      const fallbackSpeech = Object.freeze({
-        ...job.speech,
-        device: 'cpu',
-        computeType: 'int8',
-      });
-      const result = await ingestWithSpeech(fallbackSpeech);
+      const fallback = await speechRegistry.forJob(job.speech).retry?.(job.speech, error);
+
+      if (!fallback) {
+        throw error;
+      }
+
       job.result = {
-        ...result,
-        execution: {
-          engine: 'whisper',
-          mode: 'detached',
-          device: 'cpu',
-          fallback: 'cuda_failed',
-        },
+        ...await ingestWithSpeech(fallback.speech),
+        execution: fallback.execution,
       };
     }
     job.status = 'done';

@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { SPEECH_MODEL_CATALOG, speechModel } from './catalog.ts';
 import type { SpeechModel } from './catalog.ts';
 
-export const SPEECH_LANGUAGES = Object.freeze(['ru', 'en', 'auto']);
+export { SPEECH_LANGUAGES } from './catalog.ts';
+
 export const CUDA_STATES = Object.freeze([
   'ready',
   'no_device',

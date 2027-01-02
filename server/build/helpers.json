@@ -127,6 +127,13 @@
       "description": "Чтение контрольных сумм зависимостей из кэша выбранного npm."
     },
     {
+      "id": "tinyasr-worker",
+      "entry": "server/src/lib/speech/tinyasr/worker.ts",
+      "entryKind": "script",
+      "exports": [],
+      "description": "Распознавание TinyASR в отдельном потоке Node."
+    },
+    {
       "id": "media-ingest-worker",
       "entry": "server/src/lib/media/ingestWorker.ts",
       "entryKind": "main",

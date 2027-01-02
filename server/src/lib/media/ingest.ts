@@ -4,8 +4,8 @@
 //
 // Конвейер:
 //   ffprobe        — длительность + проверка наличия аудио-дорожки
-//   ffmpeg → wav   — 16 кГц mono (300 МБ видео → несколько МБ звука)
-//   transcribe.py  — faster-whisper, JSON с тайм-кодами
+//   ffmpeg → PCM   — 16 кГц mono в формате выбранного драйвера
+//   драйвер речи  — проверенный результат с тайм-кодами
 //   ffmpeg → jpg   — (опц.) кадры по смене сцены (показанные на экране страницы/макеты)
 
 import os from 'node:os';
@@ -23,15 +23,10 @@ import { fileURLToPath } from 'node:url';
 
 import { VENV_PYTHON } from './preflight.ts';
 import { readProcessIdentity } from '../speech/modelJobsProcess.ts';
-import { normalizeSpeechOptions } from '../speech/options.ts';
-import { speechModelMissing, speechUnavailable } from '../speech/errors.ts';
-import {
-    buildTranscribeArgv,
-    decodeSpeechTranscript,
-    decodeIngestJob,
-    encodeIngestJob,
-    pythonEnv,
-} from '../speech/transport.ts';
+import { normalizeFileSpeech, speechRegistry, type FileSpeech } from '../speech/driverCatalog.ts';
+import type { FileDriver } from '../speech/driverContract.ts';
+import { isChatWave } from '../speech/chatPcm.ts';
+import { decodeIngestJob, encodeIngestJob } from '../speech/transport.ts';
 
 // Что вернул внешний процесс. Оба потока нужны целиком: stdout несёт JSON
 // распознавания, а stderr — единственное объяснение отказа ffmpeg или python.
@@ -56,11 +51,10 @@ export type ProcessRunner = (
     options?: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal },
 ) => Promise<ProcessResult>;
 
-// Параметры речи собирает общий нормализатор (ещё JavaScript). Форма берётся у
-// него, чтобы разбор и воркер не разошлись с ним на первой же новой настройке.
-export type SpeechOptions = ReturnType<typeof normalizeSpeechOptions>;
+// Один и тот же снимок разбирают прямой вызов и отдельный воркер встречи.
+export type SpeechOptions = FileSpeech;
 
-// Расшифровка от transcribe.py. Поля разбирает вызывающий; здесь важно ровно то,
+// Расшифровка от драйвера. Поля разбирает вызывающий; здесь важно ровно то,
 // что это объект с репликами, а не строка.
 export interface Transcript {
     segments?: { start?: number; end?: number; text?: string }[];
@@ -72,8 +66,8 @@ export interface Transcript {
     [field: string]: unknown;
 }
 
-// Результат разбора одного файла. `execution` дописывает воркер: без пометки об
-// откате с CUDA на CPU «почему так медленно» разбирать нечем.
+// Движок и режим исполнения относятся к конкретному файлу. Воркер также
+// отмечает повтор на CPU, чтобы объяснить изменение скорости.
 export interface IngestResult {
     sizeBytes: number;
     duration: number;
@@ -83,7 +77,7 @@ export interface IngestResult {
         engine: string;
         mode: string;
         device: string;
-        fallback: string;
+        fallback?: string;
     };
 }
 
@@ -171,21 +165,6 @@ export interface IngestJobReadDeps extends IngestFileDeps {
 // Соседи разбора ещё на JavaScript, и вывод типов сужает их необязательные
 // параметры до `undefined`, а обязательный `mediaHfDir` теряет вовсе. Каждая
 // функция объявлена здесь ровно тем, чем её зовёт этот файл.
-const buildPythonEnv = pythonEnv as (options: {
-    mediaHfDir: string;
-    pythonPath?: string;
-    baseEnv?: NodeJS.ProcessEnv;
-}) => NodeJS.ProcessEnv;
-
-const buildArgv = buildTranscribeArgv as (options: {
-    scriptPath: string;
-    audioPath: string;
-    options: SpeechOptions;
-    progressFile?: string | null;
-}) => string[];
-
-const failModelMissing = speechModelMissing as (message: string, cause?: unknown) => Error;
-const failUnavailable = speechUnavailable as (message: string, cause?: unknown) => Error;
 const encodeJob = encodeIngestJob as (value: unknown) => IngestJob;
 const decodeJob = decodeIngestJob as (value: unknown) => IngestJob;
 const readIdentity = readProcessIdentity as (pid: number) => {
@@ -219,7 +198,15 @@ export function runProcess(cmd: string, args: string[], {
         child.stderr.on('data', (d) => {
             err += d;
         });
-        child.on('error', reject);
+        child.on('error', (error: NodeJS.ErrnoException) => {
+            if (error.code === 'ENOENT' && (cmd === 'ffmpeg' || cmd === 'ffprobe')) {
+                reject(new Error('Установите FFmpeg и FFprobe на сервере для извлечения звука.'));
+
+                return;
+            }
+
+            reject(error);
+        });
         child.on('close', (code) => {
             if (code === 0) {
                 resolve({ out, err });
@@ -272,24 +259,25 @@ async function probe(
 }
 
 /**
- * Извлечение моно-аудио 16 кГц в wav — формат, который любит faster-whisper.
+ * Драйвер задаёт контейнер, частота и число каналов одинаковы для всех.
+ * Для файла без заголовка явно указываем FFmpeg формат PCM16LE.
  */
 async function extractAudio(
     file: string,
-    destDir: string,
+    output: string,
+    format: FileDriver['format'],
     runner: ProcessRunner,
-    signal: AbortSignal | undefined = undefined,
-): Promise<string> {
-    const wav = join(destDir, 'audio.wav');
+    signal?: AbortSignal,
+): Promise<void> {
     await runner('ffmpeg', [
         '-y', '-i', file,
         '-vn',                     // без видео
         '-ac', '1',                // моно
         '-ar', '16000',            // 16 кГц
         '-c:a', 'pcm_s16le',
-        wav,
+        '-f', format,
+        output,
     ], { signal });
-    return wav;
 }
 
 /**
@@ -430,56 +418,6 @@ export async function extractSceneFrames({
 }
 
 /**
- * Распознавание речи через transcribe.py в venv. progressFile (опц.) — куда python
- * пишет {done,total} по ходу, чтобы воркер мог показывать прогресс.
- */
-async function transcribe(wav: string, {
-    speech,
-    progressFile = null,
-    pythonPath,
-    transcribePath,
-    mediaHfDir,
-    baseEnv,
-    signal,
-    runner,
-}: {
-    speech: SpeechOptions;
-    progressFile?: string | null;
-    pythonPath: string;
-    transcribePath: string;
-    mediaHfDir: string;
-    baseEnv?: NodeJS.ProcessEnv;
-    signal?: AbortSignal;
-    runner: ProcessRunner;
-}): Promise<Transcript> {
-    const argv = buildArgv({
-        scriptPath: transcribePath,
-        audioPath: wav,
-        options: speech,
-        progressFile,
-    });
-    const env = buildPythonEnv({ mediaHfDir, pythonPath, baseEnv });
-    let out = '';
-
-    try {
-        ({ out } = await runner(pythonPath, argv, { env, signal }));
-    } catch (error) {
-        const failure = error as ProcessFailure;
-        const details = `${failure?.stderr || ''}\n${failure?.message || ''}`;
-        if (/LocalEntryNotFoundError|appropriate cached snapshot|local_files_only.+(?:true|set)/i.test(details)) {
-            throw failModelMissing(`Локальная модель ${speech.model} не найдена в кэше`, error);
-        }
-        if (/No module named ['"]faster_whisper|ModuleNotFoundError.+faster_whisper/i.test(details)) {
-            throw failUnavailable('В media-venv не установлен faster-whisper', error);
-        }
-        throw error;
-    }
-    return decodeSpeechTranscript(JSON.parse(out), {
-        wordTimestampsRequested: speech.wordTimestamps || Boolean(speech.initialPrompt),
-    });
-}
-
-/**
  * Полный разбор одного файла.
  *
  * @param {{filePath: string, workDir: string, speech?: object, model?: string, lang?: string, frames?: number}} opts
@@ -500,7 +438,7 @@ export async function ingestRecording(
         signal = undefined,
     } = opts;
     const runner = deps.runProcess || runProcess;
-    const speech = normalizeSpeechOptions(opts.speech ?? opts.options ?? {
+    const speech = normalizeFileSpeech(opts.speech ?? opts.options ?? {
         scenario: 'dictation',
         model: opts.model,
         language: opts.language ?? opts.lang,
@@ -511,39 +449,60 @@ export async function ingestRecording(
         vadSilenceMs: opts.vadSilenceMs,
         conditionOnPreviousText: opts.conditionOnPreviousText,
         wordTimestamps: opts.wordTimestamps,
-    }, 'dictation');
+    }, (opts.speech ?? opts.options)?.scenario === 'video' ? 'video' : 'dictation');
     if (!existsSync(filePath)) {
         throw new Error(`Файл не найден: ${filePath}`);
     }
-    // Про ненастроенное окружение говорим ДО ffmpeg: иначе минуты работы уходят впустую, а
-    // человек в чате видит только сырое `spawn ... ENOENT` от python и не понимает, что чинить.
-    if (!pythonPath || !existsSync(pythonPath)) {
-        throw failUnavailable(
-            `Распознавание речи не настроено: ${pythonPath
-                ? `python не найден по GRIGDESK_MEDIA_PYTHON (${pythonPath})`
-                : 'не задан GRIGDESK_MEDIA_PYTHON (путь к python из venv с faster-whisper)'
-            }. Подробности и что сделать — GET /api/media/doctor.`,
-        );
-    }
-    mkdirSync(workDir, { recursive: true });
 
-    const sizeBytes = statSync(filePath).size;
-    const { duration, hasAudio } = await probe(filePath, runner, signal);
-    if (!hasAudio) {
-        throw new Error('В файле нет аудио-дорожки — распознавать нечего.');
-    }
-
-    const wav = await extractAudio(filePath, workDir, runner, signal);
-    const transcript = await transcribe(wav, {
-        speech,
+    const implementation = speechRegistry.forJob(speech);
+    const driver = await implementation.open(speech, {
+        mediaHfDir,
         progressFile: join(workDir, 'progress.json'),
         pythonPath,
         transcribePath: transcribePath || DEFAULT_TRANSCRIBE_PY,
-        mediaHfDir,
         baseEnv,
         signal,
         runner,
     });
+
+    signal?.throwIfAborted();
+    await driver.check();
+    mkdirSync(workDir, { recursive: true });
+
+    const sizeBytes = statSync(filePath).size;
+    const direct = driver.format === 's16le' && speech.scenario === 'dictation'
+        && sizeBytes <= (2 << 20) + 44 && isChatWave(readFileSync(filePath).subarray(0, 44), sizeBytes);
+    const { duration, hasAudio } = direct
+        ? {
+            duration: (sizeBytes - 44) / 32_000,
+            hasAudio: true,
+        }
+        : await probe(filePath, runner, signal);
+
+    if (!hasAudio) {
+        throw new Error('В файле нет аудио-дорожки — распознавать нечего.');
+    }
+
+    let transcript: Transcript;
+
+    if (direct) {
+        transcript = await driver.decode(filePath, 44);
+    } else {
+        const ext = driver.format === 'wav' ? 'wav' : 'pcm';
+        const target = join(workDir, 'audio.' + ext);
+        const audio = existsSync(target) ? join(workDir, randomUUID() + '.' + ext) : target;
+
+        try {
+            await extractAudio(filePath, audio, driver.format, runner, signal);
+            transcript = await driver.decode(audio, 0);
+        } finally {
+            try {
+                rmSync(audio, { force: true });
+            } catch {
+                // Не маскируем причину отказа драйвера ошибкой уборки.
+            }
+        }
+    }
 
     let frameFiles: string[] = [];
 
@@ -556,14 +515,17 @@ export async function ingestRecording(
         }
     }
 
-    // Большой wav больше не нужен — чистим, кадры оставляем.
-    try {
-        rmSync(wav);
-    } catch {
-        // не страшно, если не удалилось
-    }
-
-    return { sizeBytes, duration, transcript, frameFiles };
+    return {
+        sizeBytes,
+        duration,
+        transcript,
+        frameFiles,
+        execution: {
+            engine: implementation.description.id,
+            mode: speech.scenario === 'video' ? 'detached' : 'one-shot',
+            device: driver.device,
+        },
+    };
 }
 
 /**
@@ -644,7 +606,7 @@ export function startIngestJob(
     const now = deps.now || Date.now;
     const jobId = (deps.createJobId || randomUUID)();
     const statusPath = jobStatusPath(jobsDir, jobId);
-    const speech = normalizeSpeechOptions(opts.speech ?? opts.options ?? {
+    const speech = normalizeFileSpeech(opts.speech ?? opts.options ?? {
         scenario: 'video',
         model: opts.model,
         language: opts.language ?? opts.lang,
@@ -657,6 +619,11 @@ export function startIngestJob(
         initialPrompt: opts.initialPrompt,
         wordTimestamps: opts.wordTimestamps,
     }, 'video');
+    const workerOptions = speechRegistry.forJob(speech).worker?.({
+        mediaHfDir,
+        pythonPath,
+        transcribePath: transcribePath || DEFAULT_TRANSCRIBE_PY,
+    }, baseEnv);
     const job = encodeJob({
         jobId,
         status: 'running',
@@ -664,7 +631,7 @@ export function startIngestJob(
         workDir,
         frames,
         speech,
-        runtime: { pythonPath, transcribePath: transcribePath || DEFAULT_TRANSCRIBE_PY, mediaHfDir },
+        runtime: workerOptions?.runtime ?? { mediaHfDir },
         startedAt: now(),
         finishedAt: null,
         result: null,
@@ -673,9 +640,8 @@ export function startIngestJob(
     writeIngestJobFile(statusPath, job, deps);
 
     // Детач: воркер живёт независимо от MCP-вызова, который сейчас вернётся.
-    const childEnv = buildPythonEnv({ mediaHfDir, pythonPath, baseEnv });
-    if (pythonPath) childEnv.GRIGDESK_MEDIA_PYTHON = pythonPath;
-    childEnv.GRIGDESK_TRANSCRIBE_PY = transcribePath || DEFAULT_TRANSCRIBE_PY;
+    const childEnv = workerOptions?.env ?? { ...baseEnv };
+
     childEnv.GRIGDESK_MEDIA_HF_DIR = mediaHfDir;
 
     const worker = workerPath

@@ -1118,6 +1118,24 @@
       "detail": "Python-stream-worker копируется как ресурс."
     },
     {
+      "file": "server/src/lib/speech/tinyasr/driver.ts",
+      "construct": "dynamic-import",
+      "target": "./assets.ts",
+      "count": 3,
+      "owner": "task-9",
+      "fate": "server-bundle",
+      "detail": "Проверка и подготовка набора TinyASR включаются в сервер и обработчик встречи."
+    },
+    {
+      "file": "server/src/lib/speech/tinyasr/driver.ts",
+      "construct": "dynamic-import",
+      "target": "./run.ts",
+      "count": 1,
+      "owner": "task-9",
+      "fate": "server-bundle",
+      "detail": "Запуск потока декодера из серверного бандла или обработчика встречи."
+    },
+    {
       "file": "server/src/lib/speech/warmup.ts",
       "construct": "import-meta",
       "target": "url",
@@ -1134,6 +1152,15 @@
       "owner": "task-9",
       "fate": "asset",
       "detail": "Python-warmup копируется как ресурс."
+    },
+    {
+      "file": "server/src/lib/speech/whisperDriver.ts",
+      "construct": "dynamic-import",
+      "target": "./transport.ts",
+      "count": 1,
+      "owner": "task-9",
+      "fate": "server-bundle",
+      "detail": "Транспорт Whisper загружается при декодировании готовой дорожки."
     },
     {
       "file": "server/src/modules/system/index.ts",
@@ -1610,6 +1637,14 @@
       "owner": "task-10",
       "fate": "helper",
       "detail": "Проверка графа внешнего npm в отдельном процессе."
+    },
+    {
+      "path": "server/src/lib/speech/tinyasr/worker.ts",
+      "kind": "file",
+      "expect": "source",
+      "owner": "task-9",
+      "fate": "helper",
+      "detail": "Поток распознавания TinyASR для диктовки и встреч."
     },
     {
       "path": "server/src/lib/media/ingestWorker.ts",

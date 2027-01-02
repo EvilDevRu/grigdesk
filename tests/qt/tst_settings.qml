@@ -187,6 +187,110 @@ TestCase {
         }
     }
 
+    // Выбор в одной вкладке не меняет возможности другой. Вернувшись
+    // к исходному движку, видим исходную модель без дополнительной записи.
+    function test_independentSpeechEngines() {
+        const drivers = speechCatalog()
+        const values = {
+            engine: "whisper",
+            videoEngine: "tinyasr",
+            model: "small",
+            videoModel: "medium",
+            language: "en",
+            videoLanguage: ""
+        }
+
+        form.load("speech")
+        reads.received({values, info: {drivers}})
+        compare(book.voiceItems("engine").map(item => item.id), ["whisper", "tinyasr"])
+        compare(book.voiceItems("videoEngine").map(item => item.id), ["whisper", "tinyasr"])
+        compare(book.voiceItems("model").map(item => item.id), ["", "small", "medium"])
+        compare(book.voiceItems("videoLanguage").map(item => item.id), ["", "uk", "ru", "auto"])
+        verify(book.speechField("quality"))
+        verify(!book.speechField("videoModel"))
+        verify(book.speechField("device"))
+        compare(book.speechComputeDrivers, ["Whisper"])
+
+        form.put(book.field("engine", "speech"), "tinyasr")
+        verify(!book.speechField("quality"))
+        verify(!book.speechField("model"))
+        verify(!book.speechField("device"))
+        compare(book.speechComputeDrivers, [])
+        verify(book.speechField("dictionary"))
+        compare(form.value("speech", "model"), "small")
+
+        form.put(book.field("videoEngine", "speech"), "whisper")
+        verify(book.speechField("videoModel"))
+        verify(book.speechField("device"))
+        verify(!book.speechField("quality"))
+        compare(form.value("speech", "videoModel"), "medium")
+
+        form.put(book.field("engine", "speech"), "whisper")
+        verify(book.speechField("quality"))
+        form.apply()
+        compare(form.sending.patch, {videoEngine: "whisper"})
+        writes.received({values: {videoEngine: "whisper"}, info: {drivers}})
+        compare(form.value("speech", "model"), "small")
+        compare(form.value("speech", "videoModel"), "medium")
+        verify(!form.dirty)
+    }
+
+    // Данные намеренно содержат разные списки языков и проверенных моделей.
+    // Это проверяет использование ответов драйверов вместо статического списка.
+    function speechCatalog() {
+        return [{
+            id: "whisper",
+            label: "Whisper",
+            scenarios: ["dictation", "video"],
+            options: ["model", "quality", "compute", "vad", "dictionary"],
+            models: ["small", "medium"],
+            defaultModel: "medium",
+            languages: ["en", "ru"],
+            selected: {dictation: "small", video: "medium"},
+            readyModels: ["small"]
+        }, {
+            id: "tinyasr",
+            label: "Telegram TinyASR",
+            scenarios: ["dictation", "video"],
+            options: ["dictionary"],
+            models: ["en-ru-uk"],
+            defaultModel: "en-ru-uk",
+            languages: ["uk", "ru", "auto"],
+            selected: {dictation: "en-ru-uk", video: "en-ru-uk"},
+            readyModels: []
+        }]
+    }
+
+    // Два разных пакета одного движка не смешиваются. Начав с недостающей
+    // модели встречи, повторно опрашиваем только свой журнал установки.
+    function test_speechInstallationByDriver() {
+        const drivers = speechCatalog()
+        const values = {engine: "whisper", videoEngine: "whisper"}
+
+        form.load("speech")
+        reads.received({values, info: {drivers}})
+
+        const card = createTemporaryObject(speechCard, suite, {driver: drivers[0]})
+        tryVerify(() => !!form.reading)
+        compare(form.reading.name, "speechInstallation:whisper")
+        reads.received({info: {managed: true, installed: true}})
+        compare(card.selected, "medium")
+        verify(card.canStart)
+        card.request("update", "Обновить")
+        card.confirmed()
+        compare(card.sent[0].target, "medium")
+        compare(card.sent[0].id, "whisper")
+        compare(form.reading.name, "speechInstallation:whisper")
+        reads.received({info: {managed: true, installed: true, status: "running"}})
+
+        const second = createTemporaryObject(speechCard, suite, {driver: drivers[1]})
+        tryVerify(() => !!form.reading)
+        compare(form.reading.name, "speechInstallation:tinyasr")
+        reads.received({info: {managed: true, installed: false}})
+        compare(second.selected, "en-ru-uk")
+        verify(!second.canStart)
+    }
+
     // Согласие требуется для каждой операции. Даже при потере ответа POST
     // только опрашиваем статус, а готовность читаем после завершения проверки.
     function test_speechInstallation() {

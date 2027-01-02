@@ -4,6 +4,7 @@
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
 #include "settingsFixture.h"
+#include "speechFixture.h"
 #include "storageFixture.h"
 #include "agentInstallFixture.h"
 
@@ -8072,6 +8073,118 @@ private slots:
         snapshot("agent-installation-current", "agentInstallationPanel");
         QCOMPARE(fixture.started, 1);
         QCOMPARE(fixture.quota, 0);
+    }
+
+    /**
+     * Клиент получает два статуса по HTTP. Установка и удаление пакета
+     * диктовки не должны менять готовность модели встречи.
+     */
+    void speechOnline() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        SpeechFixture fixture;
+        fixture.server.install();
+        fixture.server.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *root = engine.rootObjects().first();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 1000);
+        QTRY_VERIFY(item("card-0"));
+        click("settings");
+        click("section-speech");
+        QTRY_VERIFY(item("speechModelsLink") && item("speechModelsLink")->isVisible());
+        snapshot("speech-on-machine", "settingsSurface");
+        click("speechModelsLink");
+        QTRY_VERIFY(fixture.whisperReads && fixture.tinyReads);
+        QTRY_VERIFY(item("speechInstalltinyasr") && item("speechInstalltinyasr")->isEnabled());
+        scrollToSetting("speechInstalltinyasr");
+        click("speechInstalltinyasr");
+        QTRY_VERIFY(item("settings-confirm") && item("settings-confirm")->isVisible());
+        QVERIFY(fixture.actions.isEmpty());
+        snapshot("speech-confirmation", "settingsSurface");
+        click("settings-confirm");
+        QTRY_COMPARE(fixture.actions.size(), 1);
+        const auto install = fixture.actions.first();
+        QCOMPARE(install["driver"].toString(), "tinyasr");
+        QCOMPARE(install["modelId"].toString(), "en-ru-uk");
+        QVERIFY(!install.contains("cuda"));
+        QTRY_VERIFY(item("speechStatustinyasr") && item("speechStatuswhisper"));
+        QTRY_VERIFY(item("speechStatustinyasr")->property("value").toString().contains("en-ru-uk"));
+        QTRY_VERIFY(item("speechStatuswhisper")->property("value").toString().contains("medium"));
+        QTRY_VERIFY(item("speechRemovetinyasr") && item("speechRemovetinyasr")->isEnabled());
+        scrollToSetting("speechRemovetinyasr");
+        snapshot("speech-installed", "settingsSurface");
+        click("speechRemovetinyasr");
+        QTRY_VERIFY(item("settings-confirm") && item("settings-confirm")->isVisible());
+        click("settings-confirm");
+        QTRY_COMPARE(fixture.actions.size(), 2);
+        QCOMPARE(fixture.actions.last()["driver"].toString(), "tinyasr");
+        QVERIFY(!fixture.actions.last().contains("modelId"));
+        QTRY_VERIFY(!item("speechRemovetinyasr")->isVisible());
+        QTRY_VERIFY(item("speechInstalltinyasr")->isEnabled());
+        QVERIFY(item("speechStatuswhisper")->property("value").toString().contains("medium"));
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    /**
+     * Разные движки должны сохраниться после повторного открытия. На узком
+     * экране проверяем тот же выбор после перехода к пакетам и обратно.
+     */
+    void speechDrivers() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        click("section-speech");
+        QTRY_VERIFY(item("pref-engine") && item("pref-engine")->isVisible());
+        choose("pref-engine", Qt::Key_End);
+        QTRY_COMPARE(item("pref-engine")->property("value").toString(), "tinyasr");
+        QTRY_VERIFY(!item("pref-model") || !item("pref-model")->isVisible());
+        snapshot("speech-dictation", "settingsSurface");
+
+        settingsTab(1);
+        QTRY_VERIFY(item("pref-videoEngine") && item("pref-videoEngine")->isVisible());
+        QCOMPARE(item("pref-videoEngine")->property("value").toString(), "whisper");
+        choose("pref-videoLanguage", Qt::Key_Down);
+        QTRY_COMPARE(item("pref-videoLanguage")->property("value").toString(), "ru");
+        snapshot("speech-meeting", "settingsSurface");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        click("settings");
+        click("section-speech");
+        QTRY_VERIFY(item("pref-engine") && item("pref-engine")->isVisible());
+        QCOMPARE(item("pref-engine")->property("value").toString(), "tinyasr");
+        click("speechModelsLink");
+        QTRY_VERIFY(item("speechStatustinyasr") && item("speechStatustinyasr")->isVisible());
+        QVERIFY(item("speechStatuswhisper")->isVisible());
+        snapshot("speech-models", "settingsSurface");
+
+        window->resize(390, 844);
+        QTRY_VERIFY(item("settingsTabs")->isVisible() || item("settingsTab-1")->isVisible());
+        settingsTab(1);
+        QTRY_VERIFY(item("pref-videoLanguage") && item("pref-videoLanguage")->isVisible());
+        QCOMPARE(item("pref-videoEngine")->property("value").toString(), "whisper");
+        QCOMPARE(item("pref-videoLanguage")->property("value").toString(), "ru");
+        snapshot("speech-phone");
+        settingsTab(0);
+        QTRY_VERIFY(item("pref-engine") && item("pref-engine")->isVisible());
+        QCOMPARE(item("pref-engine")->property("value").toString(), "tinyasr");
+        snapshot("speech-phone-dictation");
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
     }
 
     /**

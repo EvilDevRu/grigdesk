@@ -130,6 +130,37 @@ function exitStatus(cmd: string, args: string[], {
     });
 }
 
+/**
+ * Преобразование контейнера встречи необходимо и файловым декодерам без Python.
+ * Проверяем обе утилиты отдельно от окружения конкретной модели.
+ */
+export async function probeMediaTools({
+    env = process.env,
+    spawn = spawnProcess,
+}: {
+    env?: NodeJS.ProcessEnv;
+    spawn?: typeof spawnProcess;
+} = {}): Promise<PreflightCheck[]> {
+    const [ffmpeg, ffprobe] = await Promise.all(['ffmpeg', 'ffprobe'].map((name) =>
+        exitStatus(name, ['-version'], {
+            env,
+            spawn,
+        })));
+
+    return [
+        {
+            name: 'ffmpeg (извлечение аудио/кадров)',
+            ok: !!ffmpeg?.ok,
+            fix: 'sudo apt install -y ffmpeg',
+        },
+        {
+            name: 'ffprobe (длительность/метаданные)',
+            ok: !!ffprobe?.ok,
+            fix: 'sudo apt install -y ffmpeg   (ffprobe идёт в том же пакете)',
+        },
+    ];
+}
+
 /** Та же форма отчёта без блокировки event loop на внешних процессах. */
 export async function preflightAsync({
     pythonPath = VENV_PYTHON,
@@ -143,24 +174,17 @@ export async function preflightAsync({
     pathExists?: (path: string) => boolean;
 } = {}): Promise<PreflightReport> {
     const venv = Boolean(pythonPath) && pathExists(pythonPath);
-    const [ffmpeg, ffprobe, whisper] = await Promise.all([
-        exitStatus('ffmpeg', ['-version'], { env, spawn }),
-        exitStatus('ffprobe', ['-version'], { env, spawn }),
+    const [tools, whisper] = await Promise.all([
+        probeMediaTools({
+            env,
+            spawn,
+        }),
         venv
             ? exitStatus(pythonPath, [AUDIO_PROBE_PY], { env, spawn })
             : Promise.resolve({ ok: false }),
     ]);
     const checks: PreflightCheck[] = [
-        {
-            name: 'ffmpeg (извлечение аудио/кадров)',
-            ok: ffmpeg.ok,
-            fix: 'sudo apt install -y ffmpeg',
-        },
-        {
-            name: 'ffprobe (длительность/метаданные)',
-            ok: ffprobe.ok,
-            fix: 'sudo apt install -y ffmpeg   (ffprobe идёт в том же пакете)',
-        },
+        ...tools,
         {
             name: pythonPath
                 ? `python venv (${pythonPath})`

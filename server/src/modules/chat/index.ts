@@ -176,6 +176,7 @@ import {
 } from '../../lib/chat/workdirTransition.ts';
 import { PROFILE_RE, listProjects } from '../../lib/profiles.ts';
 import { normalizeSpeechSettings, speechSettingsRevision } from '../../lib/speechSettings.ts';
+import { selectedDriver, speechRegistry } from '../../lib/speech/driverCatalog.ts';
 import {
   SPEECH_STREAM_AUDIO,
   SPEECH_STREAM_PROTOCOL_VERSION,
@@ -6184,7 +6185,7 @@ async function registerChat(
     ];
   });
 
-  // Диктовка с микрофона: multipart-аудио (webm/ogg) → whisper → { text }.
+  // Диктовка с микрофона передаёт готовую запись выбранному движку на сервере.
   // Синхронно: записи короткие, ответ нужен сразу в поле ввода.
   fastify.post<ChatRoute>('/api/chat/transcribe/warmup', async (request, reply) => {
     if (!speechRuntime?.warmup) {
@@ -6380,7 +6381,9 @@ async function registerChat(
         publicError('stale_speech_settings', 1008);
         return;
       }
-      if (settings.engine !== 'whisper' || typeof speechRuntime?.startStream !== 'function') {
+      if (settings.engine === 'browser'
+        || !speechRegistry.selected(settings, 'dictation').description.streaming
+        || typeof speechRuntime?.startStream !== 'function') {
         publicError('speech_unavailable');
         return;
       }
@@ -6523,10 +6526,14 @@ async function registerChat(
           message: 'Некорректный идентификатор live-сессии речи.',
         });
       }
+
+      // Та же нормализация, что и в WS-потоке: резервный engine ответа не должен
+      // зависеть от того, успели ли настройки пройти запись через новый каталог.
+      const settings = normalizeSpeechSettings(prefs.read().speech);
       const result = await speechRuntime.transcribe({
         filePath: audioPath,
         workDir,
-        settings: prefs.read().speech,
+        settings,
         warmupId: multipartValue(data.fields?.warmupId) as string | null || null,
         streamSessionId,
         signal: abort.signal,
@@ -6545,7 +6552,10 @@ async function registerChat(
           hotwordsTokens: transcript.hotwordsTokens ?? null,
           hotwordsTruncated: transcript.hotwordsTruncated ?? false,
         },
-        execution: result.execution || { engine: 'whisper', mode: 'one-shot' },
+        execution: result.execution || {
+          engine: selectedDriver(settings, 'dictation'),
+          mode: 'one-shot',
+        },
       };
     } catch (errValue) {
       const err = errValue as ChatFailure;

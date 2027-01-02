@@ -1,7 +1,9 @@
 import androidModels from './android-models.json' with { type: 'json' };
 
-// Единственный allowlist локальных моделей речи. Полная ревизия не даёт обновлению
+// Закрытый каталог локальных моделей Whisper. Полная ревизия не даёт обновлению
 // faster-whisper незаметно подменить веса под прежним коротким именем модели.
+
+export const SPEECH_LANGUAGES = Object.freeze(['ru', 'en', 'uk', 'auto']);
 
 // Запись allowlist: точная ревизия важнее короткого имени — обновление
 // faster-whisper не должно подменить веса под прежним `modelId`.

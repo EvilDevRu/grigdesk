@@ -361,6 +361,10 @@ func edit(ctx context.Context, port int, q Query, spec resource) Reply {
 		return page
 	}
 
+	if q.Resource == "speech" && !validSpeechChoice(page, q.Patch) {
+		return failure("invalid")
+	}
+
 	patch, ok := compare(page.Values, q.Before, q.Patch)
 	if !ok {
 		page.Error = "settingsConflict"

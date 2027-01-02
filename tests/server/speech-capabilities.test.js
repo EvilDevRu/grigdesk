@@ -221,7 +221,8 @@ test('capabilities связывает local.ready с текущей dictation-м
   assert.match(first.local.reason, /модель small/);
   assert.equal(first.ok, false);
   assert.deepEqual(first.cuda, { state: 'missing_library', reason: 'libcublas.so.12 не найден' });
-  assert.deepEqual(first.languages, ['ru', 'en', 'auto']);
+  assert.deepEqual(first.languages, ['ru', 'en', 'uk', 'auto']);
+  assert.deepEqual(first.languages, first.drivers.find((driver) => driver.id === 'whisper').languages);
   assert.deepEqual(first.lastDictionaryMeasure, { tokens: 12, truncated: false, measuredAt: 100 });
   assert.deepEqual(first.resident, {
     supported: false,

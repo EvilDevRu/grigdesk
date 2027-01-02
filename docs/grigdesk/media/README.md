@@ -16,7 +16,8 @@
 - [Qwen Token Plan в voice, пробный русский RU*, предупреждение о подмене языка, инструкции и ударения](voice-qwen-token-plan.md)
 
 - [Ссылки установки системных зависимостей речи](speech-dependency-links.md)
-- [Установка Whisper в Qt, проверка готовности диктовки после обновления и удаления, повторная загрузка статуса, PCM и GGML для Windows и Android](speech-installation.md)
+- [Драйверы Whisper и Telegram TinyASR, отдельный выбор для диктовки и встреч, совместимость и проверка пакета](speech-drivers.md)
+- [Установка движков в Qt, проверка готовности после обновления и удаления, повторная загрузка статуса, PCM и GGML для Windows и Android](speech-installation.md)
 - [Встреча из нескольких файлов](multi-file-meetings.md)
 - [Видео в Qt, плеер, модель и скорость разбора встречи, постановка задач](qt-meetings.md)
 - [Кадр записи: превью до постановки и вложение к задаче](frame-preview-and-attachments.md)

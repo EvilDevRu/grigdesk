@@ -8,34 +8,12 @@ import type {
 import { writeDurableFile } from '../durableFile.ts';
 import { runCommand, type PluginCommandRunner } from '../packageInstall/runCommand.ts';
 import { speechModelMissing, speechUnavailable } from './errors.ts';
+import { isChatWave, wavHeader } from './chatPcm.ts';
 import { GgmlCache } from './ggmlCache.ts';
 import type { SpeechOptions } from './options.ts';
 import type { SpeechReadiness } from './runtime.ts';
 
 const MARKER = 'grigdesk-windows-whisper-v1\n';
-
-/**
- * Qt присылает завершённый WAV с монофоническим PCM16, 16 кГц.
- * Проба загрузки весов использует такой же заголовок и секунду тишины.
- */
-function wavHeader(bytes: number): Buffer {
-  const header = Buffer.alloc(44);
-
-  header.write('RIFF');
-  header.writeUInt32LE(36 + bytes, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(16_000, 24);
-  header.writeUInt32LE(32_000, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(bytes, 40);
-
-  return header;
-}
 
 /**
  * Серверный комплект Windows содержит CPU-декодер. Установка активирует только
@@ -142,8 +120,8 @@ export class WindowsWhisper {
     const stat = await fs.stat(file);
     const size = stat.size - 44;
 
-    if (!stat.isFile() || size < 3200 || size > (2 << 20) || size % 2 !== 0
-      || !(await fs.readFile(file)).subarray(0, 44).equals(wavHeader(size))) {
+    if (!stat.isFile() || size > (2 << 20)
+      || !isChatWave((await fs.readFile(file)).subarray(0, 44), stat.size)) {
       throw speechUnavailable('Для диктовки нужен WAV из чата GrigDesk.');
     }
 

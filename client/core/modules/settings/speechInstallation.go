@@ -46,21 +46,31 @@ func speechInstallStatus(raw []byte) Reply {
 func speechInstallation(ctx context.Context, port int, q Query) Reply {
 	method, path := "GET", speechInstallPath
 	body := fields{}
+	if q.ID != "" && (!speechID(q.ID) || q.ID == "browser") {
+		return failure("invalid")
+	}
+
 	if q.Kind == "action" {
 		if !oneOf("install", "update", "uninstall")(q.Action) {
 			return failure("invalid")
 		}
 		method = "POST"
 		path += "/" + q.Action
+		if q.ID != "" {
+			body["driver"] = q.ID
+		}
 		if q.Action != "uninstall" {
-			if q.Target == "" || !model(q.Target) {
+			if q.Target == "" || !speechModelID(q.Target) || q.ID == "" && !legacyModel(q.Target) {
 				return failure("invalid")
 			}
 			body["modelId"] = q.Target
 		}
 	} else if q.Kind != "read" {
 		return failure("invalid")
+	} else if q.ID != "" {
+		path += "?driver=" + q.ID
 	}
+
 	raw, reason := exchange(ctx, port, method, path, body)
 	if reason != "" {
 		return failure(reason)

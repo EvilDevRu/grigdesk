@@ -117,7 +117,10 @@ func examplePage(resource string) Reply {
 	case "speechInstallation":
 		return Reply{Info: fields{"managed": false, "installed": false}}
 	case "speech":
-		return Reply{Info: fields{"ready": false, "selected": "medium"}, Values: fields{
+		return Reply{Values: fields{
+			"engine":                  "whisper",
+			"videoEngine":             "whisper",
+			"videoLanguage":           "",
 			"language":                "auto",
 			"quality":                 "balanced",
 			"videoQuality":            "balanced",
@@ -159,6 +162,9 @@ func example(q Query) Reply {
 		return result
 	}
 	maps.Copy(result.Values, samples.changes[q.Resource])
+	if q.Resource == "speech" {
+		result.Info = exampleSpeechInfo(result.Values)
+	}
 	if q.Kind == "read" {
 		return result
 	}
@@ -167,6 +173,10 @@ func example(q Query) Reply {
 		return failure("settingsConflict")
 	}
 	switch q.Resource {
+	case "speech":
+		if !validPatch(q.Patch, speechRules) || !validSpeechChoice(result, q.Patch) {
+			return failure("invalid")
+		}
 	case "storage":
 		if storageBody(result, q.Patch) == nil {
 			return failure("prefStorageInvalid")
@@ -190,5 +200,9 @@ func example(q Query) Reply {
 		}
 	}
 	samples.changes[q.Resource] = merged(result.Values, q.Patch)
+	if q.Resource == "speech" {
+		values := maps.Clone(samples.changes[q.Resource])
+		return Reply{Values: values, Info: exampleSpeechInfo(values)}
+	}
 	return Reply{Values: maps.Clone(samples.changes[q.Resource])}
 }

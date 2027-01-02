@@ -2,12 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { isRecord } from '../../../shared/lib/objects.ts';
 
+import { speechDrivers, whisperDescription } from './speech/driverCatalog.ts';
 import { DEFAULT_VIDEO_INITIAL_PROMPT, INITIAL_PROMPT_MAX_CHARS } from './speech/options.ts';
 
 // Поля nullable — именно ручные override: null означает «возьми значение из пресета».
 // Дефолты хранятся рядом с валидатором, чтобы GET и запись не расходились.
 export const SPEECH_DEFAULTS = Object.freeze({
   engine: 'browser',
+  videoEngine: 'whisper',
+  videoLanguage: null,
   browserProcessing: 'auto',
   browserAutoConsent: false,
   language: 'ru',
@@ -27,11 +30,14 @@ export const SPEECH_DEFAULTS = Object.freeze({
 });
 
 const PATCH_KEYS = new Set(Object.keys(SPEECH_DEFAULTS));
-const ENGINES = new Set(['whisper', 'browser']);
+const ENGINES = new Set(['browser', ...speechDrivers.filter((driver) =>
+  driver.scenarios.includes('dictation')).map((driver) => driver.id)]);
+const VIDEO_ENGINES = new Set(speechDrivers.filter((driver) =>
+  driver.scenarios.includes('video')).map((driver) => driver.id));
 const BROWSER_PROCESSING = new Set(['auto', 'local']);
-const LANGUAGES = new Set(['ru', 'en', 'auto']);
+const LANGUAGES = new Set(speechDrivers.flatMap((driver) => driver.languages));
 const QUALITIES = new Set(['fast', 'balanced', 'accurate']);
-const MODELS = new Set(['small', 'medium', 'large-v3', 'large-v3-turbo']);
+const MODELS = new Set(whisperDescription.models);
 const DEVICES = new Set(['auto', 'cpu', 'cuda']);
 const COMPUTE_TYPES = new Set(['int8', 'int8_float16', 'float16', 'float32']);
 const STORED_REVISION_KEY = '_revision';
@@ -108,9 +114,13 @@ function integerInRange(
   return value;
 }
 
+/**
+ * Словарь передаётся строкой как в argv, так и в C API декодера.
+ * Нулевой символ оборвал бы подсказку до конца, указанного пользователем.
+ */
 function dictionary(value: unknown): string {
-  if (typeof value !== 'string') {
-    throw new SpeechSettingsInputError('speech.dictionary должно быть строкой.');
+  if (typeof value !== 'string' || value.includes('\0')) {
+    throw new SpeechSettingsInputError('speech.dictionary должно быть строкой без нулевых символов.');
   }
   const normalized = value.replace(/\r\n?/g, '\n');
   if ([...normalized].length > 800) {
@@ -143,6 +153,8 @@ function validateField(
 ): string | number | boolean | null {
   switch (key) {
     case 'engine': return oneOf(value, ENGINES, key);
+    case 'videoEngine': return oneOf(value, VIDEO_ENGINES, key);
+    case 'videoLanguage': return nullableOneOf(value, LANGUAGES, key);
     case 'browserProcessing': return oneOf(value, BROWSER_PROCESSING, key);
     case 'browserAutoConsent':
       if (!stored && value === true) {

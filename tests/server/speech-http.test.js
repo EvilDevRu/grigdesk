@@ -168,8 +168,10 @@ async function chatFixture(t, {
     await app.close();
     rmSync(root, { recursive: true, force: true });
   });
+
   return {
     app,
+    settings,
     captured: () => captured,
     capturedWarmup: () => capturedWarmup,
     cancelledWarmup: () => cancelledWarmup,
@@ -459,6 +461,31 @@ test('chat snapshot и multipart-транскрипция идут через о
   assert.equal(fixture.captured().fileExisted, true);
   assert.equal(fixture.captured().streamSessionId, 'dictation-test-1');
   assert.match(path.basename(fixture.captured().workDir), /^grigdesk-dictate-/);
+});
+
+test('Чат использует файловый движок диктовки и не открывает для него поток', async (t) => {
+  const fixture = await chatFixture(t);
+
+  fixture.settings.engine = 'tinyasr';
+  fixture.settings.videoEngine = 'whisper';
+
+  const response = await fixture.app.inject({
+    method: 'POST',
+    url: '/api/chat/transcribe',
+    ...multipartFile('fake audio', 'dictation.wav'),
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().execution.engine, 'tinyasr');
+  assert.equal(fixture.captured().settings.engine, 'tinyasr');
+
+  const { socket } = await speechSocket(fixture.app);
+  const inbox = jsonInbox(socket);
+
+  t.after(() => socket.terminate());
+  socket.send(JSON.stringify(speechStart(fixture.revision)));
+  assert.equal((await inbox.next()).code, 'speech_unavailable');
+  assert.equal(fixture.capturedStream(), null);
 });
 
 test('chat API прогревает runtime, передаёт warmupId и умеет отменить прогрев', async (t) => {
