@@ -11,7 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from backend import runtime, runtime_pin
-from package import MAINTENANCE, MODES, attach_image, installer_texts, windows_messages, windows_setup
+from package import MAINTENANCE, MODES, attach_image, installer_texts, mac_install_parent
+from package import windows_messages, windows_setup
 from provision import provide_go_modules, select_mac_drivers
 from verify import check_manifest, probe_server, verify
 from windows_whisper import stage_whisper
@@ -218,6 +219,26 @@ class DesktopPackageTest(unittest.TestCase):
         select_mac_drivers(self.root)
         select_mac_drivers(self.root)
         self.assertEqual([p.name for p in drivers.iterdir()], ["libqsqlite.dylib"])
+
+    @patch.object(Path, "samefile", autospec=True)
+    def test_mac_install_parent(self, samefile):
+        """Foundation сокращает системные пути macOS с /private до /var и /tmp.
+        Передаём такой путь установщику только для того же временного каталога.
+        """
+        for work in (Path("/Users/runner/work"), Path("/private/other/build")):
+            self.assertEqual(mac_install_parent(work), work)
+        samefile.assert_not_called()
+
+        for directory in ("var/folders/qa/T", "tmp"):
+            work = Path("/private") / directory / "gd-123"
+            alias = Path("/") / directory / "gd-123"
+            samefile.return_value = True
+            self.assertEqual(mac_install_parent(work), alias)
+            samefile.assert_called_with(alias, work)
+
+            samefile.return_value = False
+            with self.assertRaises(ValueError):
+                mac_install_parent(work)
 
     @patch("package.sys.stderr", new_callable=StringIO)
     @patch("package.time.sleep")

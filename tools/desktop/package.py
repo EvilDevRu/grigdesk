@@ -300,6 +300,19 @@ def attach_image(installer, mount):
         time.sleep(delay)
 
 
+def mac_install_parent(work):
+    """Foundation убирает /private у системных путей, а Path.resolve() его добавляет.
+    Сокращаем путь только для установщика и только после сверки существующей папки.
+    """
+    if not (work.is_relative_to("/private/var") or work.is_relative_to("/private/tmp")):
+        return work
+
+    alias = Path("/") / work.relative_to("/private")
+    if not alias.samefile(work):
+        raise ValueError("Пути временной папки установки macOS указывают на разные каталоги")
+    return alias
+
+
 def mac(work, qt, build, output, version, identity, rehearsal):
     """Испытываем установщик именно с подключённого образа.
     Нотарификация подписанного DMG выполняется перед его проверкой.
@@ -327,9 +340,10 @@ def mac(work, qt, build, output, version, identity, rehearsal):
         checked = attach_image(installer, mount)
         attached = True
         program = mount / "Install GrigDesk.app/Contents/MacOS/Install"
+        parent = mac_install_parent(work)
         for mode in MODES:
             folder = work / ("install " + mode)
-            run(program, "--verify-install", mode, folder, timeout=180)
+            run(program, "--verify-install", mode, parent / folder.name, timeout=180)
             verify(folder, mode, work / mode / "data")
     finally:
         if attached or mount.is_mount():
