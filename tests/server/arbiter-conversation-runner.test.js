@@ -177,9 +177,11 @@ test('арбитр учитывает изоляцию вкладок тольк
   const { doc, context } = await fixture(t);
   const policy = { browser: 'allow' };
   const guidance = /open создаёт новую вкладку с отдельным хранилищем/u;
+  const cleanup = /подтвердить очистку повторным чтением/u;
 
   context.policies = [{ node: 'acceptance', policy }];
   assert.doesNotMatch(buildConversationPrompt(doc, context, 'start'), guidance);
+  assert.doesNotMatch(buildConversationPrompt(doc, context, 'start'), cleanup);
 
   context.recovery = { trigger: { node: 'acceptance' } };
 
@@ -188,12 +190,17 @@ test('арбитр учитывает изоляцию вкладок тольк
   assert.match(repair, guidance);
   assert.match(repair, /нет адресной строки/u);
   assert.match(repair, /элементы страницы/u);
+  assert.match(repair, cleanup);
+  assert.match(repair, /Не предлагай создавать данные/u);
+  assert.match(repair, /проверь следы предыдущей попытки/u);
 
   context.policies = [{ node: 'acceptance', policy: { browser: 'forbid' } }];
   assert.doesNotMatch(buildConversationPrompt(doc, context, 'discuss'), guidance);
+  assert.doesNotMatch(buildConversationPrompt(doc, context, 'discuss'), cleanup);
 
   context.policies = [{ node: context.identity.node, policy }];
   assert.match(buildConversationPrompt(doc, context, 'discuss'), guidance);
+  assert.match(buildConversationPrompt(doc, context, 'discuss'), cleanup);
 });
 
 test('при отказе среды арбитр отличает доступ проверяющего от готовности стенда', async (t) => {

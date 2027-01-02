@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { BROWSER_NAVIGATION_GUIDANCE } from '../../../shared/browser/browserTool.ts';
+import {
+  BROWSER_CLEANUP_GUIDANCE,
+  BROWSER_NAVIGATION_GUIDANCE,
+} from '../../../shared/browser/browserTool.ts';
 import { isPlainRecord } from '../../../shared/lib/objects.ts';
 import {
   ARBITER_LIMITS,
@@ -241,6 +244,10 @@ export function buildConversationPrompt(
     ...(browserStage ? [
       'Для исполнителя этапа в браузере GrigDesk ' + BROWSER_NAVIGATION_GUIDANCE,
       'Проверь, выполним ли сценарий через доступные ссылки и кнопки без переноса сессии.',
+      'При оценке действий исполнителя учитывай его права до конца сценария. ' + BROWSER_CLEANUP_GUIDANCE,
+      'Не предлагай создавать данные, если у исполнителя нет подтверждённого пути их убрать.',
+      'Если осталась временная запись, укажи, что нужно для её точной идентификации и очистки.',
+      'Успех основной проверки не подтверждает восстановление исходного состояния.',
     ] : []),
     ...(context.recovery?.trigger ? [
       'В recovery.trigger приведены выдержки из сбоя, который вернул маршрут на текущую команду.',

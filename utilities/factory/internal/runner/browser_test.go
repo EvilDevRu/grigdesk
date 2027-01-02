@@ -4,8 +4,23 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+// Задание без MCP тоже предупреждает о неоднозначных целях и данных от прошлого запуска.
+func TestBrowserHintRequiresCleanupPlan(t *testing.T) {
+	scope := browserScope{helper: "helper.mjs", node: "node"}
+	hint := scope.promptHint()
+	for _, part := range []string{
+		"candidate=true", "action=screenshot, tabId, pageEpoch и ref", "отличить свою запись",
+		"подтвердить очистку повторным чтением", "проверь следы предыдущей попытки",
+	} {
+		if !strings.Contains(hint, part) {
+			t.Fatalf("в подсказке браузера нет %q", part)
+		}
+	}
+}
 
 func TestBrowserAdapterHost(t *testing.T) {
 	if runtime.GOOS != "linux" {

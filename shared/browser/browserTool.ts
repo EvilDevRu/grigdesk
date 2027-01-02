@@ -7,11 +7,17 @@ export const BROWSER_NAVIGATION_GUIDANCE = 'open создаёт новую вк�
 export const BROWSER_USAGE_GUIDANCE = 'Пустой list означает лишь отсутствие доступных тебе вкладок. '
   + 'При browser_unavailable сообщи человеку о недоступности браузера.';
 
+export const BROWSER_CLEANUP_GUIDANCE = 'До создания временных данных проверь исходное состояние, '
+  + 'как отличить свою запись, удалить её доступными действиями и подтвердить очистку повторным чтением. '
+  + 'Если способ не подтверждён, используй готовые тестовые данные или запроси помощь. '
+  + 'При повторе сначала проверь следы предыдущей попытки.';
+
 const ACTION_GUIDANCE: Readonly<Record<string, string>> = {
   screenshot: 'screenshot с tabId, pageEpoch и ref из snapshot отмечает элемент на копии кадра. '
     + 'candidate=true означает возможную кнопку. Не угадывай назначение иконки.',
   click: 'Если click вернул navigated=true, получи новый snapshot. '
-    + 'При outcome_unknown сначала проверь результат, не повторяй ввод вслепую.',
+    + 'При outcome_unknown сначала проверь результат, не повторяй ввод вслепую. '
+    + BROWSER_CLEANUP_GUIDANCE,
   hover: 'hover наводит курсор.',
   enter: 'enter отправляет Enter в поле ввода.',
   upload: 'upload создаёт тестовый CSV из text в поле file, без пути к файлу.',

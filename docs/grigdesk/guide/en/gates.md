@@ -95,6 +95,12 @@ On Linux, commands run by Codex in `state-only` mode in an isolated attempt have
 network access. Browser access is controlled separately. These restrictions still apply
 when you retry with the same settings. Fix the issue and select Return here on the relevant stage.
 
+If a browser check requires a temporary record, the arbiter should consider whether
+the executor can identify it, delete it and read the list again. If cleanup is
+uncertain, prepare a test example or clarify how to remove the record first.
+Before retrying, check what the previous run left behind. The arbiter does not
+delete records.
+
 A new stop at the same stage can receive a separate automatic review immediately.
 If the review cannot start, the card shows the reason for the delay and the earliest
 retry time. After a setup failure, the arbiter tries again in 30 seconds. If the
