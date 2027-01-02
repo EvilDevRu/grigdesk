@@ -458,7 +458,9 @@ export async function createChromiumPage(
               ...emulation.state(),
             };
           case 'screenshot': {
-            const { data } = await capture(cdp);
+            const { data } = input.ref
+              ? await protocol.markedScreenshot(input.pageEpoch!, input.ref, () => capture(cdp))
+              : await capture(cdp);
 
             return {
               format: 'grigdesk-work-content-v1',

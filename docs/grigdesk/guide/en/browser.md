@@ -64,6 +64,11 @@ If a click returns `navigated: true`, the agent should read the new page and che
 the result. There is no need to click again. If the page changed during the click
 and the outcome is uncertain, check what happened on the site before retrying.
 
+When several icons have no labels, ask the agent to show the intended button on a
+copy of the screenshot. The agent can outline a visible element using its reference
+from the latest page snapshot. The outline appears only on the copy. The pointer
+stays in place. If the icon is ambiguous, confirm what it does before clicking.
+
 When the agent has permission to interact with the page, you can ask it to do the following.
 
 - Open a menu that responds to a mouse button press and select an option.

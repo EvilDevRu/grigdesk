@@ -259,15 +259,20 @@ test('MCP сохраняет эпоху снимка, включение и сн
 });
 
 test('BR-M06: screenshot — rich image без base64 в text/structuredContent', async () => {
+  const sent: unknown[] = [];
   const server = createFactoryBrowserMcp(environment(), {
-    request: async () => ({
-      format: 'grigdesk-work-content-v1',
-      content: [{
-        type: 'image',
-        mimeType: 'image/jpeg',
-        data: 'AQ=='
-      }],
-    }),
+    request: async ({ input }) => {
+      sent.push(input);
+
+      return {
+        format: 'grigdesk-work-content-v1',
+        content: [{
+          type: 'image',
+          mimeType: 'image/jpeg',
+          data: 'AQ=='
+        }],
+      };
+    },
   });
   const result = await server.invoke({ action: 'screenshot', tabId: 'tab-one' });
 
@@ -278,6 +283,18 @@ test('BR-M06: screenshot — rich image без base64 в text/structuredContent'
   }]);
   assert.deepEqual(result.structuredContent, { ok: true, untrusted: true });
   assert.equal(result.content.some((item) => item.type === 'text'), false);
+
+  const target = {
+    action: 'screenshot',
+    tabId: 'tab-one',
+    pageEpoch: 5,
+    ref: 'e3',
+  };
+
+  assert.deepEqual((await server.invoke(target)).content, result.content);
+  assert.deepEqual(sent[1], target);
+  assert.equal((await server.invoke({ ...target, x: 10 })).isError, true);
+  assert.equal(sent.length, 2);
 });
 
 test('BR-M07: invalid/oversize image отказывается без возврата data в ошибке', async () => {

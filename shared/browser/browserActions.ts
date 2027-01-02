@@ -44,7 +44,7 @@ export function parseBrowserAction(value: unknown): BrowserAction {
     list: ['action'],
     open: ['action', 'url'],
     snapshot: ['action', 'tabId'],
-    screenshot: ['action', 'tabId'],
+    screenshot: ['action', 'tabId', 'pageEpoch', 'ref'],
     console: ['action', 'tabId'],
     close: ['action', 'tabId'],
     click: ['action', 'tabId', 'pageEpoch', 'ref'],
@@ -90,7 +90,10 @@ export function parseBrowserAction(value: unknown): BrowserAction {
     };
   }
 
-  if (READ.includes(value.action) || value.action === 'close') {
+  const marked = value.action === 'screenshot' && (Object.hasOwn(value, 'pageEpoch')
+    || Object.hasOwn(value, 'ref'));
+
+  if ((READ.includes(value.action) && !marked) || value.action === 'close') {
     return action;
   }
 

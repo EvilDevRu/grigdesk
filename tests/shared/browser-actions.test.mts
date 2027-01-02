@@ -70,6 +70,26 @@ test('A01: runtime parser закрывает authority/CDP/протоколы н
   assert.equal(BROWSER_DESCRIPTOR.inputSchema.additionalProperties, false);
 });
 
+test('Рамка на снимке требует ссылку и эпоху вместе, координаты агент не выбирает', () => {
+  const plain = { action: 'screenshot', tabId: 'current' };
+  const target = {
+    ...plain,
+    pageEpoch: 5,
+    ref: 'e2',
+  };
+
+  assert.deepEqual(parseBrowserAction(plain), plain);
+  assert.deepEqual(parseBrowserAction(target), target);
+
+  for (const extra of [{ pageEpoch: 5 }, { ref: 'e2' }, { ...target, ref: 'other' },
+    { ...target, x: 2 }, { ...target, pageEpoch: 0 }]) {
+    assert.throws(() => parseBrowserAction({ ...plain, ...extra }), /browser_action_invalid/u);
+  }
+
+  assert.match(BROWSER_DESCRIPTOR.description, /candidate=true/u);
+  assert.match(BROWSER_DESCRIPTOR.description, /подтвердить очистку повторным чтением/u);
+});
+
 test('Режимы требуют эпоху и один булев флаг, чтение не изменяет вкладку', () => {
   const properties = BROWSER_DESCRIPTOR.inputSchema.properties;
 

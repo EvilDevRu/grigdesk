@@ -137,6 +137,25 @@ export async function serverBrowserSite(t: TestContext, redirect = '', visits?: 
       return;
     }
 
+    if (request.url === '/icons') {
+      reply.end(`<!doctype html><style>
+        section { display: flex; gap: 4px }
+        section div { cursor: pointer; width: 32px; height: 32px }
+      </style><section>
+        <div><svg width="32" height="32"><circle cx="16" cy="16" r="13"/></svg></div>
+        <div><svg width="32" height="32"><rect width="32" height="32"/></svg></div>
+      </section><output></output><script>
+        const output = document.querySelector('output');
+        document.querySelectorAll('section div').forEach((icon, index) => {
+          icon.addEventListener('click', event => {
+            output.textContent += event.isTrusted ? 'click-' + index : 'script';
+          });
+        });
+      </script>`);
+
+      return;
+    }
+
     if (request.url === '/pointer') {
       reply.end(`<!doctype html><body>
         <button role="combobox"><span>Режим</span></button><button hidden role="option">Выбрать</button>

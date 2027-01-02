@@ -8,6 +8,8 @@ export const BROWSER_USAGE_GUIDANCE = 'Пустой list означает лиш
   + 'При browser_unavailable сообщи человеку о недоступности браузера.';
 
 const ACTION_GUIDANCE: Readonly<Record<string, string>> = {
+  screenshot: 'screenshot с tabId, pageEpoch и ref из snapshot отмечает элемент на копии кадра. '
+    + 'candidate=true означает возможную кнопку. Не угадывай назначение иконки.',
   click: 'Если click вернул navigated=true, получи новый snapshot. '
     + 'При outcome_unknown сначала проверь результат, не повторяй ввод вслепую.',
   hover: 'hover наводит курсор.',

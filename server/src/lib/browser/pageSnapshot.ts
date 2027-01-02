@@ -1,25 +1,29 @@
+import { CANDIDATES_SOURCE } from './pageCandidates.ts';
+
 export const SNAPSHOT_SOURCE = String.raw`(() => {
   const nodes = new Map();
   const elements = [];
+  let truncated = false;
   // Кастомные дропдауны строят пункты на ARIA-ролях без тегов ссылки или кнопки:
   // без них агент видит меню только текстом и не может выбрать пункт окна/частоты.
   // Сначала оставляем место обычным кнопкам и полям, даже если в таблице сотни ячеек.
-  const controls = document.querySelectorAll(
-    'a,button,input,textarea,select,[role="button"],[role="option"],[role="menuitem"],'
-    + '[role="menuitemcheckbox"],[role="menuitemradio"],[role="combobox"],[contenteditable="true"]'
-  );
-  const cells = document.querySelectorAll('[role="columnheader"],[role="gridcell"]');
-  for (const node of [...controls, ...cells]) {
-    if (elements.length >= 200) break;
+  const controlSelector = 'a,button,input,textarea,select,[role="button"],[role="option"],[role="menuitem"],'
+    + '[role="menuitemcheckbox"],[role="menuitemradio"],[role="combobox"],[contenteditable="true"]';
+
+  // Общая нумерация не зависит от того, как найден элемент.
+  // Узлы и их проверки остаются только в изолированном мире.
+  function append(node, candidate = false) {
     const rect = node.getBoundingClientRect();
     const style = getComputedStyle(node);
     const file = node.tagName === 'INPUT' && node.type === 'file';
     const hidden = !rect.width || !rect.height || style.visibility === 'hidden' || style.display === 'none';
-    if (hidden && !file) continue;
+    if (hidden && !file) return;
     const ref = 'e' + (elements.length + 1);
     nodes.set(ref, node);
     const label = node.getAttribute('aria-label') || node.labels?.[0]?.innerText
-      || node.innerText || node.getAttribute('placeholder') || '';
+      || node.innerText || node.getAttribute('placeholder')
+      || (candidate && (node.title || node.querySelector('svg title')?.textContent
+        || node.querySelector('img')?.alt)) || '';
     // Виртуальная таблица переставляет строки визуально, оставляя прежний порядок узлов DOM.
     // Сохраняем подсказки самой таблицы. В нумерацию ARIA могут входить строки заголовка.
     const role = node.getAttribute('role') || '';
@@ -31,15 +35,28 @@ export const SNAPSHOT_SOURCE = String.raw`(() => {
     elements.push({
       ref, tag: node.tagName.toLowerCase(),
       role, name: label.slice(0, 300),
+      ...(candidate ? { candidate: true } : {}),
       ...(['none', 'ascending', 'descending', 'other'].includes(sort) ? { ariaSort: sort } : {}),
       ...(/^[1-9][0-9]{0,8}$/.test(row) ? { ariaRowIndex: Number(row) } : {}),
       disabled: Boolean(node.disabled), password: node.type === 'password',
       ...(file ? { type: 'file', hidden, accept: node.accept.slice(0, 100) } : {})
     });
   }
+  function collect(selector) {
+    for (const node of document.querySelectorAll(selector)) {
+      if (elements.length >= 200) {
+        truncated = true;
+        break;
+      }
+      append(node);
+    }
+  }
+  collect(controlSelector);
+  ${CANDIDATES_SOURCE}
+  collect('[role="columnheader"],[role="gridcell"]');
   globalThis.__grigdeskBrowserNodes = nodes;
   const text = document.body?.innerText || '';
-  return { text: text.slice(0, 24000), truncated: text.length > 24000, elements };
+  return { text: text.slice(0, 24000), truncated: truncated || text.length > 24000, elements };
 })()`;
 
 export const DOM_ACT_SOURCE = String.raw`function(payload) {
@@ -50,6 +67,10 @@ export const DOM_ACT_SOURCE = String.raw`function(payload) {
 
   const node = globalThis.__grigdeskBrowserNodes?.get(payload.ref);
   if (!node || !node.isConnected || node.disabled) return { ok: false, code: 'stale_element' };
+  const guard = globalThis.__grigdeskBrowserCandidates?.guards.get(node);
+  if (guard && !guard()) {
+    return { ok: false, code: 'stale_element' };
+  }
 
   // Файл создаётся в памяти вкладки. Пути и содержимое файлов на машине недоступны.
   if (payload.action === 'upload') {
@@ -65,7 +86,7 @@ export const DOM_ACT_SOURCE = String.raw`function(payload) {
   }
 
   if (node.tagName === 'INPUT' && node.type === 'file') return { ok: false, code: 'invalid_fill' };
-  if (!payload.phase) {
+  if (!payload.phase && !guard) {
     node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   }
 
@@ -83,6 +104,15 @@ export const DOM_ACT_SOURCE = String.raw`function(payload) {
     const hit = document.elementFromPoint(x, y);
 
     if (!hit || !node.contains(hit)) return { ok: false, code: 'stale_element' };
+    if (payload.phase === 'mark') {
+      return {
+        ok: true,
+        left,
+        top,
+        right,
+        bottom,
+      };
+    }
     if (payload.action === 'hover') return { ok: true, x, y };
 
     if (node.matches(':disabled') || node.closest('[inert],[aria-disabled="true"]')) {
@@ -97,7 +127,13 @@ export const DOM_ACT_SOURCE = String.raw`function(payload) {
       + '[role="button"],[role="checkbox"],[role="combobox"],[role="switch"],[role="link"],'
       + '[role="option"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]'
     );
-    const nested = control && control !== node && node.contains(control);
+    let nested = control && control !== node && node.contains(control);
+    for (let child = hit; child && child !== node; child = child.parentElement) {
+      if (globalThis.__grigdeskBrowserCandidates?.guards.has(child)) {
+        nested = true;
+        break;
+      }
+    }
     const owner = role === 'columnheader' && hit.closest(
       '[tabindex],[aria-hidden="true"],[aria-disabled="true"],'
       + '[role]:not([role="presentation"]):not([role="none"])'

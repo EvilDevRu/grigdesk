@@ -1,5 +1,16 @@
 # Проверки браузера агента
 
+- `tests/shared/browser-candidates.test.mts` проверяет приоритет кнопок, две соседние
+  иконки, изменение группы, перекрытие после наведения, смену страницы и отзыв
+  доступа во время захвата, пределы снимка: иконки внутри ролей и повторные признаки
+  одного узла не дают ложный `truncated`. Ввод и геометрия проверяются в модели DOM, отрисовка
+  JPEG заменена заглушкой. В `browser-actions.test.mts` проверяются поля команды
+  и запрет координат. Подсказки о проверке очистки покрыты в
+  `tests/server/arbiter-conversation-runner.test.js` и `utilities/factory/internal/runner/browser_test.go`.
+  `factory-browser-mcp.test.mts` проверяет передачу номера и эпохи через MCP.
+  В `browser-server.test.mts` с включённым Chromium проверяются размеченный JPEG
+  и один доверенный клик по второй иконке.
+
 - `tests/run-all.sh` запускает `tests/server/browser-*.test.mts` и
   `tests/server/factory-browser-*.test.mts` через `tests/run-node-tests-safe.sh`.
   Они проверяют доступ, очередь, навигацию, время жизни и транспорт этапа.

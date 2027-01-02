@@ -1,3 +1,4 @@
+import { MARK_SOURCE, stableBox, type BrowserFrame, type TargetBox } from './browserScreenshot.ts';
 import { SNAPSHOT_SOURCE, DOM_ACT_SOURCE } from './pageSnapshot.ts';
 
 type ProtocolMethod = 'Page.getFrameTree' | 'Page.createIsolatedWorld' | 'Input.dispatchMouseEvent'
@@ -17,7 +18,7 @@ type PageAction = {
   deltaY?: number;
 };
 
-type DomReply = {
+type DomReply = Partial<TargetBox> & {
   ok?: boolean;
   container?: boolean;
   code?: string;
@@ -108,7 +109,7 @@ export function createBrowserProtocol(port: {
    * При каждом обращении используем ссылку из последнего снимка. Повторный
    * поиск цели после движения мыши только читает геометрию, без прокрутки и клика.
    */
-  async function inPage(payload: PageAction, phase?: 'verify' | 'container') {
+  async function inPage(payload: PageAction, phase?: 'verify' | 'container' | 'mark') {
     const epoch = snapshotEpoch;
 
     checkTarget(epoch);
@@ -261,6 +262,39 @@ export function createBrowserProtocol(port: {
         pageEpoch: epoch,
         untrusted: true
       };
+    },
+    /**
+     * Только чтение геометрии, без прокрутки и событий ввода. Проверки вокруг
+     * захвата исключают перенос рамки на кадр следующей страницы.
+     */
+    async markedScreenshot(epoch: number, ref: string, capture: () => Promise<BrowserFrame>) {
+      checkTarget(epoch);
+
+      const target = { action: 'hover', ref } as const;
+      const before = await inPage(target, 'mark');
+      const frame = await capture();
+
+      checkTarget(epoch);
+
+      const after = await inPage(target, 'mark');
+      const box = stableBox(before, after, frame);
+      const result = await port.send('Runtime.callFunctionOn', {
+        objectId: worldGlobal,
+        functionDeclaration: MARK_SOURCE,
+        arguments: [{ value: frame }, { value: box }, { value: ref }],
+        returnByValue: true,
+        awaitPromise: true,
+      });
+
+      checkTarget(epoch);
+
+      const data = result.result?.value;
+
+      if (result.exceptionDetails || typeof data !== 'string' || !data) {
+        throw new Error('browser_capture_failed');
+      }
+
+      return { data };
     },
     /**
      * Движение мыши может открыть меню поверх кнопки. Перед нажатием снова

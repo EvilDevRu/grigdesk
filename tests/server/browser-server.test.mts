@@ -148,6 +148,32 @@ function jpegSize(data: string) {
   return [bytes.readUInt16BE(header + 7), bytes.readUInt16BE(header + 5)];
 }
 
+test('Chromium отмечает вторую иконку на копии кадра и доставляет ровно один клик',
+  { skip: !real, timeout: 45000 }, async (t) => {
+    const { invoke } = await fixture(t);
+    const url = await site(t);
+    const { tabId } = await invoke({ action: 'open', url: url + 'icons' });
+    const read = () => invoke({ action: 'snapshot', tabId });
+    const { elements, pageEpoch } = await read();
+
+    assert.equal(elements.length, 2);
+    assert.equal(elements[1].candidate, true);
+
+    const target = {
+      tabId,
+      pageEpoch,
+      ref: elements[1].ref,
+    };
+    const original = await invoke({ action: 'screenshot', tabId });
+    const marked = await invoke({ action: 'screenshot', ...target });
+    const data = marked.content[0].data;
+
+    assert.deepEqual(jpegSize(data), jpegSize(original.content[0].data));
+    assert.equal(data === original.content[0].data, false);
+    assert.equal((await invoke({ action: 'click', ...target })).ok, true);
+    assert.equal((await read()).text.trim(), 'click-1');
+  });
+
 test('Chromium открывает меню на доверенный pointerdown и один раз выбирает пункт с переходом',
   { skip: !real, timeout: 45000 }, async (t) => {
     const { invoke } = await fixture(t);

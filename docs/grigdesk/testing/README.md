@@ -976,7 +976,7 @@ Git и неизменность основной копии. Без пути к 
 - [Параметры test runner: concurrency перед списком файлов](node-test-option-order.md)
 - [История. Happy DOM: старый computedStyle после изменения viewport и способ сбросить кэш](happy-dom-media-cache.md)
 - [История. Режим HTML предпросмотра: doctype и ложный отступ формы](preview-document-mode.md)
-- [Проверки сети, видимости, доступа к вкладкам, панели Qt и ошибок этапа](browser-test-inventory.md)
+- [Проверки выбора кнопки, рамки на кадре, сети, видимости, вкладок, панели Qt и ошибок этапа](browser-test-inventory.md)
 - [Timeout генерируемого child может скрывать SyntaxError](generated-fixture-syntax.md)
 - [История. Готовность маршрутизатора перед повторной навигацией](router-ready-navigation.md)
 - [Native-пробы режимов Codex: loopback, отсутствие CLI, очистка RPC и граница вложенной песочницы](codex-permission-mode-fixtures.md)
