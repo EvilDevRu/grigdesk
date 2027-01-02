@@ -19,6 +19,7 @@
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlExpression>
+#include <QQmlIncubationController>
 #include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QSet>
@@ -1417,6 +1418,101 @@ private slots:
         QTRY_VERIFY(contentY() > beforeDrag);
         qInfo("historyWheel: scrollbar drag %d px", qRound(contentY() - beforeDrag));
         snapshot("history-wheel", "conversation");
+    }
+
+    /**
+     * Во время прокрутки остановленный ход заменяет отдельные пояснения одной строкой.
+     * Проверяем и видимые строки, и таблицу, которую список мог начать готовить за краем окна.
+     */
+    void historyCollapse() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        const auto table = QStringLiteral("| Проверка | Результат |\n|---|---|\n")
+            + QStringLiteral("| Шаг | Да |\n").repeated(9);
+        QVariantList rows;
+        for (int i = 0; i < 12; ++i) {
+            rows.append(QVariantMap{
+                {"role", "assistant"}, {"runId", "run-1"}, {"kind", "assistant-block"},
+                {"assistantMessageId", QString("block-%1").arg(i)},
+                {"sentAt", 1700000000000LL + i * 5000},
+                {"text", i == 11 ? table : QStringLiteral("Проверка шага %1").arg(i)}
+            });
+        }
+
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.extra = [&rows](const QByteArray &path, const QByteArray &request) {
+            return path == ConnectionFixture::history ? slice(rows, request) : QByteArray();
+        };
+
+        QQmlIncubationController paused;
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1313);
+        QVERIFY(window);
+        auto *thread = item("thread");
+        QVERIFY(thread);
+        QTRY_COMPARE(thread->property("count").toInt(), 12);
+        QTRY_VERIFY(item("messageTable"));
+        QVERIFY(settleHistory());
+
+        // Удерживаем фоновое создание строк до прихода итога, независимо от скорости машины.
+        auto *previous = engine.incubationController();
+        engine.setIncubationController(&paused);
+        QPointer<QQuickItem> original = item("messageTable");
+        QVERIFY(QMetaObject::invokeMethod(thread, "positionViewAtBeginning"));
+        QTRY_VERIFY(!original);
+        wheel(overThread(0.5, 0.6), -8, true);
+        QVERIFY(settledThread());
+
+        // После вставки итога, но до следующего кадра, снятая строка уже не должна рисоваться.
+        auto *pages = qobject_cast<QAbstractItemModel *>(thread->property("model").value<QObject *>());
+        QVERIFY(pages);
+        const auto view = itemBounds("thread");
+        QPointer<QQuickItem> old;
+        for (int i = rows.size() - 1; i >= 0; --i) {
+            const auto name = "cell-" + QString::number(i);
+            if (view.intersects(itemBounds(name))) {
+                old = item(name);
+                break;
+            }
+        }
+        QVERIFY(old && old->isVisible());
+        bool hidden = false;
+        const auto insertion = connect(pages, &QAbstractItemModel::rowsInserted, thread, [&] {
+            hidden = !old || !old->isVisible() || !thread->isAncestorOf(old);
+        });
+        rows.append(QVariantMap{
+            {"role", "assistant"}, {"runId", "run-1"}, {"stopped", true},
+            {"text", "⏹ Ход остановлен."}, {"sentAt", 1700000060000LL}
+        });
+        QVERIFY(QMetaObject::invokeMethod(pages, "refresh"));
+        QTRY_COMPARE(thread->property("count").toInt(), 1);
+        disconnect(insertion);
+        paused.incubateFor(500);
+        engine.setIncubationController(previous);
+        QVERIFY(hidden);
+
+        rows.append(row("user", "Продолжай"));
+        rows.append(row("assistant", "Продолжаю проверку"));
+        QVERIFY(QMetaObject::invokeMethod(pages, "refresh"));
+        QTRY_COMPARE(thread->property("count").toInt(), 3);
+        QTRY_VERIFY(item("message-2"));
+        QVERIFY(!item("messageTable"));
+        QCOMPARE(threadText(0), QStringLiteral("⏹ Ход остановлен."));
+        QVERIFY(itemBounds("message-0").bottom() < itemBounds("message-1").top());
+        snapshot("history-collapsed", "thread");
+
+        click("progress-0");
+        QTRY_VERIFY(item("messageTable"));
+        QVERIFY(itemBounds("message-0").contains(itemBounds("messageTable")));
+        click("card-0");
+        QTRY_COMPARE(thread->property("count").toInt(), 3);
+        QVERIFY(settleHistory());
+        QTRY_VERIFY(!item("messageTable"));
     }
 
     /**

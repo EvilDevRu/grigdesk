@@ -323,6 +323,10 @@ message. If you collapse **Activity** while the agent is working, the clarificat
 appears in the chat. After the agent replies, expand **Activity** to see the same
 sequence of events.
 
+If you stop the agent, expand **Activity** above the stop notice to review earlier
+updates and tables from that turn. When **Activity** is collapsed, those updates
+stay out of the transcript as you scroll.
+
 If a warning appears next to the progress summary, expand the timeline. A blocked
 command shows the reason for the restriction. If the agent ran a command without
 requesting permission, check the result before continuing.

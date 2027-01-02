@@ -519,6 +519,9 @@ component Cell: Item {
         readonly property Item readingAnchor: message.readingAnchor
 
         objectName: "cell-" + index
+        // При сворачивании хода индекс исчезает раньше, чем ListView отпускает строку.
+        // Сразу скрываем прежнее пояснение вместе с таблицами и вложениями.
+        visible: index >= 0
         width: thread.width
         height: message.height
 
@@ -770,6 +773,9 @@ component Cell: Item {
                 anchors.fill: parent
                 spacing: Skin.space.thread
                 topMargin: Skin.space.xl + Skin.space.micro
+                // Итог может заменить сразу несколько пояснений во время прокрутки.
+                // Не оставляем за экраном асинхронный запрос строки с уже удалённым индексом.
+                cacheBuffer: 0
                 // Живая строка хода едет вместе с лентой сразу за последней репликой
                 // и выровнена по тексту ответа, а не по краю окна.
                 footer: Item {
