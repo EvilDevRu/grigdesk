@@ -247,6 +247,13 @@ export async function resolveUserCliEnvironment(input: UserCliEnvironmentInput):
 
   const platform = process.platform;
 
+  // У локальной службы нет login shell. PATH уже содержит нативные команды APK,
+  // а prefix установщика всегда соответствует HOME/.local.
+  if (platform === 'android') {
+    const env = ptyStartEnvironment(input.env);
+
+    return desktopCliEnvironment(env, env.PATH, platform, input.cliName, input.definition);
+  }
   if (platform === 'win32') {
     return resolveDesktopEnvironment(input, platform);
   }
@@ -294,7 +301,7 @@ export async function resolveUserCliEnvironment(input: UserCliEnvironmentInput):
  * Поэтому среда берётся из сохранённого исходного PATH, без пакетного npm-prefix и служебных
  * переменных; неизвестный старый launcher получает ограниченный системный PATH, а не серверный.
  */
-export function ptyStartEnvironment(input: NodeJS.ProcessEnv): Record<string, string> {
+export function ptyStartEnvironment(input: NodeJS.ProcessEnv): Record<string, string> & { PATH: string } {
   const parent = decodeUserCliParent(input[USER_CLI_PARENT_KEY] ?? captureUserCliParent(input));
 
   if (!parent) {
@@ -312,13 +319,9 @@ export function ptyStartEnvironment(input: NodeJS.ProcessEnv): Record<string, st
     delete env.npm_config_prefix;
   }
 
-  if (parent.path !== null) {
-    env.PATH = parent.path;
-  } else {
-    env.PATH = '/usr/bin:/bin';
-  }
+  const systemPath = process.platform === 'android' ? '/system/bin' : '/usr/bin:/bin';
 
-  return env;
+  return { ...env, PATH: parent.path ?? systemPath };
 }
 
 /**

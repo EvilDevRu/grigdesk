@@ -6,7 +6,7 @@ import { windowsNpmEntry, windowsCommandSuffixes } from './windowsNpmEntry.ts';
 import type { BashCommandState } from './bashEnvironment.ts';
 import type { UserCliEnvironment } from './userCliEnvironment.ts';
 
-type DesktopPlatform = 'win32' | 'darwin';
+type DesktopPlatform = 'win32' | 'darwin' | 'android';
 
 /**
  * Приложение Windows и окно macOS могут стартовать без Bash. Сначала пробуем
@@ -30,7 +30,9 @@ export function desktopCliDirectories(env: NodeJS.ProcessEnv, original: string, 
       entries.push(paths.join(env.HOME, '.local/bin'));
     }
 
-    entries.push('/opt/homebrew/bin', '/usr/local/bin');
+    if (platform === 'darwin') {
+      entries.push('/opt/homebrew/bin', '/usr/local/bin');
+    }
   }
 
   return [...new Set(entries.filter((entry) => windows ? /^[a-z]:[\\/]/iu.test(entry)

@@ -25,6 +25,27 @@ const { build }: { build: (options: BuildOptions) => Promise<unknown> } = requir
 const bundle = path.join(runtime, 'server-bundle.cjs');
 
 /**
+ * Зеркало задаёт сборщик локального сервера. Открытый HTTP оставляем только
+ * для проверки на loopback. У приложения нет поля ввода URL или данных входа.
+ */
+function providerChannel(): string {
+  const source = process.env.GRIGDESK_ANDROID_PROVIDER_BASE_URL;
+
+  if (!source) {
+    return '';
+  }
+
+  const url = new URL(source);
+  const local = url.protocol === 'http:' && url.hostname === '127.0.0.1';
+
+  if ((!local && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
+    throw new Error('Для пакетов нужен адрес HTTPS без паролей и параметров');
+  }
+
+  return url.href.replace(/\/+$/u, '');
+}
+
+/**
  * Корень общего bundle задан через __dirname. Вспомогательные входы
  * ESM получают тот же путь относительно физического URL каждого файла.
  */
@@ -61,6 +82,7 @@ await build({
   format: 'cjs',
   target: 'node24',
   packages: 'external',
+  define: { 'process.env.GRIGDESK_ANDROID_PROVIDER_BASE_URL': JSON.stringify(providerChannel()) },
   plugins: [
     probeContext('__dirname'),
     createRegistryPlugin(root),
@@ -71,6 +93,15 @@ await build({
 const runtimeHelpers = [
   'server/src/lib/media/ingestWorker.ts',
   'server/src/lib/packageInstall/commandSupervisor.mjs',
+  'server/src/lib/providerInstall/npmGraphIntegrity.mjs',
+  'server/scripts/externalCliLease.mts',
+  // Эти команды принадлежат серверу. Исполнитель из отдельного APK обращается
+  // к ним при отправке запроса, проверке команды и вызове инструментов проекта.
+  'server/scripts/deepseekInstructionsHook.mts',
+  'server/scripts/glmToolPolicyHook.mts',
+  'server/src/lib/executors/_direct-ssh-policy-hook.js',
+  'server/src/lib/executors/work-mcp.js',
+  'server/src/lib/chat/permission-mcp.js',
   'server/src/lib/chat/storage/worker.ts',
   'server/scripts/chatStorage.mts',
 ];

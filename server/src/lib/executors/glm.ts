@@ -10,6 +10,7 @@ import {
   prepareDeepSeekDistribution, refreshDeepSeekDelivery,
 } from '../deepseek/delivery.ts';
 import { runPreparedDistribution } from '../providerInstall/distributionPlan.ts';
+import { androidHarness } from '../providerInstall/androidDistribution.ts';
 import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import type { ExecutorDistributionProbe, ExecutorProbe } from './index.ts';
 import {
@@ -448,6 +449,8 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
         } : {}),
       };
     },
+
+    ...androidHarness,
 
     /**
      * Путь поставки возвращается из config без проверки executable или generation.

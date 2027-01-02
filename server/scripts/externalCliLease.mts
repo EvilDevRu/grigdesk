@@ -106,7 +106,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return 2;
     }
     if (flag === '--node') {
-      if (node || !path.isAbsolute(value) || path.extname(value).toLowerCase() !== '.exe') {
+      const valid = process.platform === 'android' ? value === process.execPath
+        : path.extname(value).toLowerCase() === '.exe';
+
+      if (node || !path.isAbsolute(value) || !valid) {
         return 2;
       }
 
@@ -139,7 +142,9 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   let setsid = '';
   let sessionId: number | undefined;
 
-  if (node && (!windows || !expectedIdentity)
+  const android = process.platform === 'android';
+
+  if (node && ((!windows && !android) || !expectedIdentity)
     || windows && !node && path.extname(command).toLowerCase() !== '.exe') {
     return 2;
   }
@@ -176,7 +181,9 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     jobId: chatKey ?? undefined,
   });
 
-  if (node && !await isWindowsNpmScript(providerId, command)
+  const script = android && node ? await fs.realpath(command).catch(() => '') : command;
+
+  if (node && !await isWindowsNpmScript(providerId, script)
     || expectedIdentity && await executableIdentity(command).catch(() => null) !== expectedIdentity) {
     await lease.release();
 

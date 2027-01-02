@@ -804,7 +804,10 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy | Declare
     throw new InstallEnvironmentError('version_unverified', 'Не найден исполняемый файл npm-пакета');
   }
 
-  const javaScript = prepared.windowsAliases && path.extname(physical).toLowerCase() !== '.exe';
+  const entry = process.platform === 'android' ? await fs.realpath(physical) : physical;
+  const extension = path.extname(entry).toLowerCase();
+  const javaScript = prepared.windowsAliases ? extension !== '.exe'
+    : process.platform === 'android' && ['.js', '.cjs', '.mjs'].includes(extension);
   const program = javaScript ? input.runtime.node : physical;
   const args = javaScript ? [physical, '--version'] : ['--version'];
   const probe = await (input.run ?? runCommand)(program, args, {

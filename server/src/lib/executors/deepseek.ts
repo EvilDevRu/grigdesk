@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { deepSeekAccess } from '../accessProfiles/drivers/api.ts';
+import { androidHarness } from '../providerInstall/androidDistribution.ts';
 import { accessEnvironment } from '../accessProfiles/runtime.ts';
 import path from 'node:path';
 
@@ -194,6 +195,7 @@ const deepSeekAdapter = {
       } : {}),
     };
   },
+  ...androidHarness,
   // Страница не в формате Statuspage: при сбое счёта остаётся ссылкой, а не разобранным
   // состоянием, — контракт допускает и это.
   statusPage: 'https://status.deepseek.com',

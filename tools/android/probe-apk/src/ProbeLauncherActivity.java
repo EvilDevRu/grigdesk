@@ -1,5 +1,6 @@
 package local.grigdesk.client;
 
+import android.content.Intent;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 /**
@@ -11,5 +12,24 @@ public final class ProbeLauncherActivity extends QtActivity {
     public void onStart() {
         super.onStart();
         LocalServerService.launch(this);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        ProviderInstaller.resume(this);
+    }
+
+    @Override
+    public void onPause() {
+        ProviderInstaller.pause(this);
+        super.onPause();
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (!ProviderInstaller.handlePermission(this, requestCode)) {
+            super.onActivityResult(requestCode, resultCode, data);
+        }
     }
 }

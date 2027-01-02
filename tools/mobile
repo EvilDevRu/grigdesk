@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Сборка приложения на телефоне без sudo и без изменения системного Java/SDK.
-# Команды: deps, doctor, check, build, release, probe. Пути можно перенести в разрешённый каталог.
+# Пути SDK, Qt и готовых APK можно перенести в разрешённый каталог.
 set -euo pipefail
 
 # Передаём параметры подписи только завершающему процессу, который проверяет APK.
@@ -14,7 +14,7 @@ source "$MOBILE_ROOT/deploy/lib/runtime-env.sh"
 # Обычная и пробная отладочные сборки используют папку дистрибутивов.
 # Подписанный выпуск пишем отдельно, в каталог с его описью.
 case "$MOBILE_COMMAND" in
-  build|release|probe) grigdesk_require_migrated "$MOBILE_ROOT" ;;
+  build|release|probe|probe-codex|probe-dsh) grigdesk_require_migrated "$MOBILE_ROOT" ;;
 esac
 MOBILE_DATA_HOME=$(grigdesk_data_home) || exit 1
 MOBILE_TOOLCHAIN="$MOBILE_DATA_HOME/dev/android"
@@ -278,8 +278,13 @@ case "$MOBILE_COMMAND" in
     doctor
     build_apk
     ;;
+  probe-codex|probe-dsh)
+    bash "$MOBILE_ROOT/tools/android/probe-apk/build-provider-apk.sh" \
+      "${MOBILE_COMMAND#probe-}" "$MOBILE_APK_DIR" "$BUILD_TOOLS" "$ABI" \
+      "$COMPILE_SDK" "$(lock_field minSdk)" "$(lock_field targetSdk)"
+    ;;
   *)
-    echo 'Команды: tools/mobile deps|doctor|check|build|release|probe' >&2
+    echo 'Команды: tools/mobile deps|doctor|check|build|release|probe|probe-codex|probe-dsh' >&2
     exit 1
     ;;
 esac

@@ -75,6 +75,10 @@ func TestInstallationErrorCodes(t *testing.T) {
 		Target: "install", Action: "prepare"}
 	for code, label := range map[string]string{
 		"shell_unsupported":             "prefAgentShellUnsupported",
+		"android_package_unavailable":   "prefAgentAndroidUnavailable",
+		"android_package_signature":     "prefAgentAndroidSignature",
+		"android_package_cancelled":     "prefAgentAndroidCancelled",
+		"android_package_probe_failed":  "prefAgentAndroidProbe",
 		"npm_missing":                   "prefAgentNpmMissing",
 		"preparation_changed":           "settingsConflict",
 		"installation_conflict":         "prefAgentPathConflict",

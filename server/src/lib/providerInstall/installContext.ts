@@ -327,7 +327,7 @@ export async function buildInstallContext(input: {
     };
   }
 
-  const probe = input.withShell ? await probeBashEnvironment({
+  const probe = input.withShell && process.platform !== 'android' ? await probeBashEnvironment({
     env: input.env,
     roots: input.roots,
     cliName: input.cliName,

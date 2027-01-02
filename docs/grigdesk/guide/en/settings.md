@@ -151,6 +151,16 @@ This can take a few minutes. The list appears automatically. You don't need to i
 the program starts. Select the circular arrow on the Overview tab. If the check
 fails again, open Installation to review the version and available actions.
 
+If the server runs on an Android ARM64 device, select **Install** next to GPT (Codex),
+DeepSeek or GLM and confirm the plan. GrigDesk downloads Codex or the DSH package
+shared by DeepSeek and GLM. If Android asks, allow installs from GrigDesk, go back
+and confirm the action in the system dialog. Keep GrigDesk open on the server device
+until the launch check finishes. Sign in or enter your key under Access.
+
+Use the agent card to update or uninstall the program. If the download fails, check
+your connection and whether a package is available for your server build. When you
+connect to a server running on a computer, the programs are installed on that computer.
+
 For Tripo, **Install** opens a form for the key and region. After saving, use
 **Access** to edit the connection. Leave the key field blank to keep the current
 key when changing regions. To disconnect, select **Remove key** and confirm.

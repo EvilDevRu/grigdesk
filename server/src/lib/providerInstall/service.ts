@@ -882,10 +882,10 @@ export class ProviderInstallService {
         reason: 'managed_distribution',
       }],
       shellChanges: [],
-      warnings: [{
+      warnings: [...(plan.external || affectedProviderIds.length > 1 ? [{
         code: plan.external ? 'distribution_switch_managed' : 'distribution_shared',
         message: '',
-      }, ...plan.warnings],
+      }] : []), ...plan.warnings],
     };
 
     this.distributionPreparations.set(preview.token, { scope, group, preview, plan });

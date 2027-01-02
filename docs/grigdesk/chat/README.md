@@ -74,7 +74,7 @@
 - [Архив установки Qwen 0.27.2/0.27.3: профили audio-capture и аудит prebuild](qwen-install-hooks.md)
 - [Установка CLI: краткое подтверждение, подробности, token и восстановление](provider-cli-installation.md)
 - [Установка CLI в Qt, проверка запуска npm, программы Windows и Tripo](provider-desktop-setup.md)
-- [Внешний Node/npm, проверка графа из кэша, пользовательский prefix и профиль DSH 0.2.8](provider-install-npm.md)
+- [Node/npm, установка из карточки на Android, граф из кэша, prefix и профиль DSH 0.2.8](provider-install-npm.md)
 - [Проверка и подключение npm-копии, перенос прежней bin-ссылки](provider-install-npm-binding.md)
 - [Проверка нативного Linux ELF и JavaScript в npm-пакетах исполнителей](provider-install-native-bin.md)
 - [Настройка Bash PATH: независимый probe, блок общих команд и каталоги DSH](provider-install-shell-path.md)

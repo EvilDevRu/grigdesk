@@ -114,6 +114,8 @@ TestCase {
             pane: QtObject {
                 property int tab: page.section
                 property string provider: page.providerCard.id
+                property string target: ""
+                property string message: ""
                 property var fields: []
                 property bool busy: false
                 property bool editing: false
@@ -167,6 +169,30 @@ TestCase {
         page.catalogProblem = "offline"
         verify(!progress.visible)
         verify(findChild(page, "retry-providers").visible)
+    }
+
+    // Установку начинает общий обработчик обзора. То, как пакет попадает
+    // на устройство с сервером, не должно менять действие или текст кнопки.
+    function test_managedInstall() {
+        const card = {
+            id: "sample",
+            name: "Sample",
+            color: "",
+            installed: false,
+            distribution: {managed: true, ready: false, label: "GrigDesk · Sample"},
+            installation: {canInstall: true, lifecycleProtocol: 2}
+        }
+        const page = createTemporaryObject(agentPage, suite, {providerCard: card})
+        const button = findChild(page, "settingsAgentAction-sample")
+        const calls = suite.sent.length
+
+        verify(button.visible && button.enabled)
+        compare(button.text, "Установить")
+        button.clicked()
+        compare(suite.sent.length, calls + 1)
+        compare(suite.sent[calls].id, "sample")
+        compare(suite.sent[calls].action, "install")
+        compare(page.section, 0)
     }
 
     // Удаление программы сохраняет справочник сервера. В обзоре и на вкладке

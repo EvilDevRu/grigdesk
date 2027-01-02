@@ -281,6 +281,15 @@
       "detail": "Entry guard external-cli-lease из helpers сохраняет main и удержание reader внешней CLI до завершения процесса и потомков."
     },
     {
+      "file": "server/scripts/externalCliLease.mts",
+      "construct": "exec-path",
+      "target": "",
+      "count": 1,
+      "owner": "task-17",
+      "fate": "helper",
+      "detail": "На Android lease принимает --node только равным Node из APK: сравнение с process.execPath, не запуск."
+    },
+    {
       "file": "server/scripts/factoryRuntimePin.mts",
       "construct": "import-meta",
       "target": "url",
@@ -936,6 +945,24 @@
       "owner": "task-10",
       "fate": "helper",
       "detail": "fork получает execPath вложенного Node и путь собранного helper."
+    },
+    {
+      "file": "server/src/lib/providerInstall/externalCliRuntime.ts",
+      "construct": "exec-path",
+      "target": "",
+      "count": 1,
+      "owner": "task-10",
+      "fate": "server-bundle",
+      "detail": "На Android внешний CLI исполнителя запускается Node сервера из APK вместо shells пользователя."
+    },
+    {
+      "file": "server/src/lib/providerInstall/npmEnvironment.ts",
+      "construct": "exec-path",
+      "target": "",
+      "count": 2,
+      "owner": "task-10",
+      "fate": "server-bundle",
+      "detail": "На Android npm из APK и проба глобального prefix запускаются тем же Node сервера и наследуют его путь в PATH."
     },
     {
       "file": "server/src/lib/providerInstall/npmGraphIntegrity.mjs",

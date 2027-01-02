@@ -13,6 +13,20 @@ trap 'rm -rf -- "$STAGE"' EXIT
 node "$HERE/build-server-bundle.mts" "$STAGE/runtime"
 npm --prefix "$STAGE/runtime" ci --omit=dev --ignore-scripts --no-audit --no-fund
 
+# npm поставляет свои зависимости внутри архива. Проверяем байты до распаковки,
+# чтобы версия npm на машине сборки и её пользовательские настройки не попали в APK.
+npm_root="$STAGE/runtime/npm"
+npm pack npm@11.19.1 --ignore-scripts --silent --pack-destination "$STAGE"
+archive="$STAGE/npm-11.19.1.tgz"
+expected='ztsxKxt/kkIaAs+2i0GU6I+DRmUdrNasxTZKJe9TCdSjKxlhah/4r/hl5ygMD6XAg1qZ9c2TNomR4qgOydp10g=='
+if [[ "$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" != "$expected" ]]; then
+  echo 'Не совпадает SHA-512 архива npm' >&2
+  exit 1
+fi
+mkdir "$npm_root"
+tar -xzf "$archive" --strip-components=1 -C "$npm_root"
+node "$npm_root/bin/npm-cli.js" --version
+
 # Android AssetMerger считает foo и foo.gz одним именем. Архив сохраняет оба
 # файла зависимостей без вмешательства в их репозиторий или runtime-граф.
 (cd "$STAGE/runtime" && zip -q -r "$STAGE/runtime.zip" .)
@@ -30,17 +44,4 @@ if [[ -n ${GRIGDESK_ANDROID_USERLAND_BUILD:-} ]]; then
     mv -f -- "$STAGE/$archive" "$DESTINATION/assets/$archive"
     sha256sum "$DESTINATION/assets/$archive"
   done
-fi
-
-# Автономная поставка DeepSeek (android/arm64) кладётся в jniLibs как libdeepseek.so:
-# nativeLibraryDir — единственное место, откуда домен приложения вправе делать exec
-# (W^X targetSdk 29+ запрещает исполнение из каталога данных). GRIGDESK_ANDROID_DEEPSEEK_SUPPLY
-# указывает каталог кандидата (sea-bionic-fix/work) с ELF «deepseek». SEA несёт payload
-# внутри себя; strip отключается отдельно в probe.gradle, чтобы не тронуть SEA-блоб.
-if [[ -n ${GRIGDESK_ANDROID_DEEPSEEK_SUPPLY:-} ]]; then
-  elf="$GRIGDESK_ANDROID_DEEPSEEK_SUPPLY/deepseek"
-
-  test -f "$elf"
-  cp -f -- "$elf" "$DESTINATION/jniLibs/arm64-v8a/libdeepseek.so"
-  sha256sum "$DESTINATION/jniLibs/arm64-v8a/libdeepseek.so"
 fi

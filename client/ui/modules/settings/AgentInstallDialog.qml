@@ -18,6 +18,7 @@ Sheet {
     readonly property bool succeeded: flow.upToDate || !problem && result?.status === "succeeded"
     readonly property bool waiting: !problem && (preparing || flow.tracking)
     readonly property var warningLabels: new Map([
+        ["android_confirmation", labels.prefAgentAndroidConfirm],
         ["distribution_shared", labels.prefAgentSharedHarness],
         ["distribution_switch_managed", labels.prefAgentSwitchHarness],
         ["bundled_provider_node", labels.prefAgentUsesBundled],
@@ -180,7 +181,8 @@ Sheet {
                     visible: !!dialog.plan
                     spacing: Skin.space.md
                     Caption {
-                        text: dialog.labels.prefAgentCommand
+                        text: dialog.plan?.warnings?.some(item => item.code === "android_confirmation")
+                            ? dialog.labels.prefAgentPackage : dialog.labels.prefAgentCommand
                         color: Skin.colors.muted
                         font.pixelSize: Skin.text.caption
                     }

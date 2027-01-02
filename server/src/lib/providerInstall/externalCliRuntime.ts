@@ -50,11 +50,13 @@ export async function prepareExternalCliRuntime(adapter: ExecutorAdapter, config
 
   const windows = process.platform === 'win32';
   const extension = path.extname(selected?.realpath || '').toLowerCase();
-  const windowsNode = windows && selected?.source === 'npm' && ['.js', '.cjs', '.mjs'].includes(extension);
+  const android = process.platform === 'android';
+  const useNode = (windows || android) && selected?.source === 'npm'
+    && ['.js', '.cjs', '.mjs'].includes(extension);
 
   if (!selected?.realpath || ['missing', 'broken'].includes(selected.state)
-    || windows && !windowsNode && extension !== '.exe'
-    || windowsNode && (selected.state !== 'ready' || shell.node.kind !== 'file')) {
+    || windows && !useNode && extension !== '.exe'
+    || useNode && (selected.state !== 'ready' || shell.node.kind !== 'file')) {
     throw new InstallEnvironmentError('cli_missing', 'Выбранная программа исполнителя отсутствует');
   }
 
@@ -62,7 +64,7 @@ export async function prepareExternalCliRuntime(adapter: ExecutorAdapter, config
     config: { ...values, [definition.configKey]: selected.path },
     process: {
       providerId: adapter.id,
-      ...windowsNode ? { node: await fs.realpath(shell.node.path) } : {},
+      ...useNode ? { node: android ? process.execPath : await fs.realpath(shell.node.path) } : {},
       executable: selected.path,
       executableIdentity: await executableIdentity(selected.path),
       resourceKey: selected.resourceKey,

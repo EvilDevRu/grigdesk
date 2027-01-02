@@ -5,13 +5,17 @@ Access and payment configuration depend on the selected service.
 
 ## Before you begin
 
-Install Harness separately from the provider card, then configure access in the provider's settings.
-Qwen uses the same Harness.
+Open [Settings](settings.md) → Agents → Overview, select **Install** next to DeepSeek
+or GLM and confirm the plan. The two agents share one DSH package and use separate keys.
+If the server runs on Android ARM64, confirm installation in the system dialog on that
+device. Android may ask you to allow installs from GrigDesk the first time.
+Qwen requires a Linux server with bwrap.
 
 ## What to do
 
-1. Open Settings → Executors, choose the service and enter access keys if required.
-2. Save and Recheck. Read the version, availability and any incompatibility message.
+1. Open Settings → Agents, choose the service and [add a profile](access-profiles.md)
+   under Access. Choose a connection method and enter your key.
+2. Wait for confirmation that the profile was saved. Check the version and availability on Overview.
 3. Choose a model and access mode in chat. With GLM and DeepSeek, Ask prompts you before edits
    and commands. Auto lets the agent work independently in the allowed folder.
    DeepSeek also offers Read only, which blocks writes and commands. DeepSeek's built-in web search
@@ -36,6 +40,11 @@ With the updated Harness, saved V4 Flash and Flash Vision selections use Flash a
 If you selected V4 Pro for text, GrigDesk keeps that choice.
 
 ### Install, update, roll back, or remove Harness
+
+For a local Android server, use the actions on the agent card. Confirm updates and
+removal of the shared package on the device. GrigDesk can reuse a verified local copy
+for reinstallation. Rollback is unavailable on Android. The steps below apply to
+servers running on computers.
 
 In [GrigDesk Qt settings](settings.md#update-an-agent-in-grigdesk-qt), open
 **Agents → Overview → Check for updates**. When a new release is available, select

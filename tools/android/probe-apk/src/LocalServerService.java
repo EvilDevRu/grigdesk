@@ -7,6 +7,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -50,6 +52,7 @@ public class LocalServerService extends Service {
 
     private final ExecutorService startup = Executors.newSingleThreadExecutor();
     private Process serverProcess;
+    private ProviderInstaller installer;
     private PowerManager.WakeLock wakeLock;
     private boolean starting;
     private boolean destroyed;
@@ -68,6 +71,11 @@ public class LocalServerService extends Service {
 
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "grigdesk:probe-server");
         wakeLock.acquire();
+        try {
+            installer = new ProviderInstaller(this);
+        } catch (IOException error) {
+            Log.w("GrigDeskProbe", "Установщик исполнителей недоступен", error);
+        }
         active = this;
     }
 
@@ -127,7 +135,19 @@ public class LocalServerService extends Service {
      * Распаковку выполняет рабочий поток службы.
      */
     private synchronized void requestServerStart() {
-        if (destroyed || starting || (serverProcess != null && serverProcess.isAlive())) {
+        if (destroyed || starting) {
+            return;
+        }
+        if (serverProcess != null && serverProcess.isAlive()) {
+            // После установки или удаления отдельного APK обновляем ссылки.
+            // Сервер, проекты и активные разговоры при возврате к окну сохраняются.
+            startup.execute(() -> {
+                try {
+                    refreshProviderCommands();
+                } catch (IOException error) {
+                    Log.w("GrigDeskProbe", "Не удалось обновить команды исполнителей", error);
+                }
+            });
             return;
         }
         launchFailed = false;
@@ -208,6 +228,32 @@ public class LocalServerService extends Service {
     }
 
     /**
+     * Только перед запуском нового процесса можно убрать незавершённые загрузки.
+     * При возврате из системного окна живой сервер может ещё писать в этот каталог.
+     */
+    private static void clearPartialPackages(File dataDir) {
+        File directory = new File(dataDir, "provider-apks");
+
+        if (!Files.isDirectory(directory.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+
+        File[] entries = directory.listFiles();
+
+        if (entries == null) {
+            return;
+        }
+
+        for (File file : entries) {
+            if (file.getName().matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\\.part")
+                && Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)
+                && !file.delete()) {
+                Log.w("GrigDeskProbe", "Не удалось удалить незавершённую загрузку");
+            }
+        }
+    }
+
+    /**
      * Распаковывает bundle и запускает libnode.so с GRIGDESK_HOME во внутреннем
      * каталоге. Исполнение только из nativeLibraryDir (W^X); bundle — обычный
      * JS-файл, читается интерпретатором, не исполняется напрямую.
@@ -225,6 +271,7 @@ public class LocalServerService extends Service {
             boolean speech = python != null && whisper.isFile();
             File tools = prepareNativeTools(dataDir, info, python != null, speech);
 
+            clearPartialPackages(dataDir);
             home.mkdirs();
             projects.mkdirs();
             extractArchive("runtime.zip", runtime);
@@ -248,7 +295,13 @@ public class LocalServerService extends Service {
             builder.environment().put("LD_LIBRARY_PATH", info.nativeLibraryDir);
             String inheritedPath = builder.environment().getOrDefault("PATH", "/system/bin");
             builder.environment().put("PATH", tools.getAbsolutePath() + ":" + inheritedPath);
-            builder.environment().put("TMPDIR", dataDir.getAbsolutePath());
+            builder.environment().put("TMPDIR", getCacheDir().getCanonicalPath());
+            builder.environment().put("SHELL", new File(tools, "bash").getAbsolutePath());
+            builder.environment().put("GRIGDESK_CODEX_BIN", new File(tools, "codex").getAbsolutePath());
+            builder.environment().put("GRIGDESK_DEEPSEEK_BIN", new File(tools, "deepseek").getAbsolutePath());
+            if (installer != null) {
+                builder.environment().put("GRIGDESK_ANDROID_INSTALL_SOCKET", installer.name);
+            }
             if (python != null) {
                 builder.environment().put("PYTHONHOME", python.getPath());
             }
@@ -263,17 +316,6 @@ public class LocalServerService extends Service {
                     "GRIGDESK_ANDROID_SPEECH_CA", new File(speechResources, "roots.pem").getAbsolutePath());
             }
 
-            /**
-             * Автономная поставка DeepSeek кладётся в nativeLibraryDir как libdeepseek.so:
-             * W^X targetSdk 29+ запрещает исполнять ELF из каталога данных, а эту папку
-             * установщик распаковывает с правами исполнения. Серверу достаточно env-пути,
-             * код сервера и поставки не меняются.
-             */
-            File deepseekBinary = new File(info.nativeLibraryDir, "libdeepseek.so");
-
-            if (deepseekBinary.isFile()) {
-                builder.environment().put("GRIGDESK_DEEPSEEK_BIN", deepseekBinary.getAbsolutePath());
-            }
             builder.environment().put(
                 "GRIGDESK_FACTORY_BIN", new File(info.nativeLibraryDir, "libfactory.so").getAbsolutePath());
             builder.redirectErrorStream(true);
@@ -311,7 +353,8 @@ public class LocalServerService extends Service {
             throw new IOException("Каталог инструментов недоступен");
         }
 
-        List<String> names = new ArrayList<>(List.of("bash", "flock", "git", "nohup", "timeout"));
+        List<String> names = new ArrayList<>(List.of(
+            "bash", "flock", "git", "node", "nohup", "npm", "timeout"));
 
         if (python) {
             names.add("python3");
@@ -322,31 +365,101 @@ public class LocalServerService extends Service {
         }
         for (String name : names) {
             File library = new File(info.nativeLibraryDir, "lib" + name + ".so");
-            Path target = library.toPath();
-            Path alias = directory.resolve(name);
-            Path replacement = directory.resolve(".link-" + UUID.randomUUID());
-
             if (!library.isFile() || !library.canExecute()) {
                 throw new IOException("Нет исполняемого инструмента " + name);
             }
-
-            if (Files.isSymbolicLink(alias) && Files.readSymbolicLink(alias).equals(target)) {
-                continue;
-            }
-            if (Files.exists(alias, LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(alias)) {
-                throw new IOException("Недопустимый файл инструмента " + name);
-            }
-
-            try {
-                Files.createSymbolicLink(replacement, target);
-                Files.move(replacement, alias, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            }
-            finally {
-                Files.deleteIfExists(replacement);
-            }
+            updateTool(directory, name, library.toPath());
         }
-
+        updateTool(directory, "npx", new File(info.nativeLibraryDir, "libnpm.so").toPath());
+        refreshProviders(directory);
         return tools;
+    }
+
+    /**
+     * Видимость пакетов ограничена манифестом службы. Имя и сертификат проверяются
+     * по одному снимку PackageManager до выбора файла из каталога, созданного Android.
+     */
+    private Path providerBinary(String suffix, String name) throws IOException {
+        PackageManager manager = getPackageManager();
+        String owner = getPackageName();
+        try {
+            PackageInfo pack = manager.getPackageInfo(owner + "." + suffix,
+                PackageManager.GET_SIGNING_CERTIFICATES);
+
+            if (pack.applicationInfo == null || !pack.applicationInfo.enabled
+                || pack.applicationInfo.nativeLibraryDir == null
+                || !matchesProvider(pack, suffix)) {
+                return null;
+            }
+
+            Path file = new File(pack.applicationInfo.nativeLibraryDir, "lib" + name + ".so").toPath();
+            return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.isExecutable(file)
+                ? file : null;
+        } catch (PackageManager.NameNotFoundException | SecurityException absent) {
+            return null;
+        }
+    }
+
+    /**
+     * Один допуск для скачанного архива и уже установленного приложения.
+     * Обновить ссылку или вызвать установщик для чужого пакета нельзя.
+     */
+    boolean matchesProvider(PackageInfo pack, String suffix) throws PackageManager.NameNotFoundException {
+        PackageInfo host = getPackageManager().getPackageInfo(
+            getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+
+        return pack != null && (suffix.equals("dsh") || suffix.equals("codex"))
+            && (getPackageName() + "." + suffix).equals(pack.packageName)
+            && pack.signingInfo != null && host.signingInfo != null
+            && Arrays.equals(host.signingInfo.getApkContentsSigners(),
+                pack.signingInfo.getApkContentsSigners());
+    }
+
+    void refreshProviderCommands() throws IOException {
+        refreshProviders(new File(getFilesDir(), "native-tools").toPath());
+    }
+
+    /**
+     * Только известные команды попадают в PATH. Удалённый модуль не должен
+     * оставлять ссылку на прежний путь или переключать сервер на копию npm.
+     */
+    private void refreshProviders(Path directory) throws IOException {
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Нет приватного каталога команд");
+        }
+        updateTool(directory, "codex", providerBinary("codex", "codex"));
+        Path harness = providerBinary("dsh", "deepseek");
+
+        updateTool(directory, "deepseek", harness);
+        updateTool(directory, "dsh", harness);
+    }
+
+    /**
+     * Смену пути пакета публикуем атомарно. Отсутствие доверенной программы
+     * снимает только ссылку с известным именем, обычные файлы не удаляются.
+     */
+    private void updateTool(Path directory, String name, Path target) throws IOException {
+        Path alias = directory.resolve(name);
+        if (Files.isSymbolicLink(alias)) {
+            if (Files.readSymbolicLink(alias).equals(target)) {
+                return;
+            }
+        } else if (Files.exists(alias, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Недопустимый файл инструмента " + name);
+        }
+        if (target == null) {
+            Files.deleteIfExists(alias);
+            return;
+        }
+        Path replacement = directory.resolve(".link-" + UUID.randomUUID());
+
+        try {
+            Files.createSymbolicLink(replacement, target);
+            Files.move(replacement, alias, StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(replacement);
+        }
     }
 
     /** Python получает stdlib той ABI, для которой APK содержит исполняемый файл. */
@@ -403,6 +516,9 @@ public class LocalServerService extends Service {
     @Override
     public void onDestroy() {
         closeServer();
+        if (installer != null) {
+            installer.close();
+        }
         active = null;
 
         if (wakeLock != null && wakeLock.isHeld()) {

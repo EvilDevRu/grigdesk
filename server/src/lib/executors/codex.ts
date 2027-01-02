@@ -9,6 +9,7 @@ import { translate } from '../../../../shared/i18n/catalogs.ts';
 import { codexAccess } from '../accessProfiles/drivers/cli.ts';
 import { accessEnvironment } from '../accessProfiles/runtime.ts';
 import { execFile, spawn } from '../providerInstall/externalCliProcess.ts';
+import { androidCodex } from '../providerInstall/androidDistribution.ts';
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
 import type { CommandOptions, SessionCommand } from '../chat/commandCatalog.ts';
 import { randomUUID } from 'node:crypto';
@@ -3548,6 +3549,7 @@ export default {
         supervised_db: Object.freeze(['list', 'schema']) }) }) : undefined;
   },
   id: 'codex',
+  ...androidCodex,
   soundDraft: true,
   acceptsSystemInstructions: true,
   accessProfiles: codexAccess,
@@ -3594,6 +3596,12 @@ export default {
    * Managed-провайдеры этого opt-in не имеют и в общий lifecycle не попадают.
    */
   externalCli() {
+    // Установленным APK владеет Android. На него не распространяются миграция
+    // пользовательских npm-копий и выбор команды из login shell.
+    if (process.platform === 'android') {
+      return null;
+    }
+
     return {
       ...externalPackages.codex,
       configKey: 'codexBin',

@@ -130,7 +130,8 @@ function launchArguments(file: string, rest: unknown[], mode: 'spawn' | 'execFil
 
   // execFile не переносит detached в свой spawn; setsid создаёт тот же session scope без shell.
   const launcher = () => process.platform === 'darwin'
-    ? darwinSetsidPath({ root: runtimeRoot(), packaged: runtimeKind() === 'packaged' }) : '/usr/bin/setsid';
+    ? darwinSetsidPath({ root: runtimeRoot(), packaged: runtimeKind() === 'packaged' })
+    : process.platform === 'android' ? '/system/bin/setsid' : '/usr/bin/setsid';
   const executable = mode === 'execFile' ? launcher() : helper.command;
   const helperArgs = mode === 'execFile' ? [helper.command, ...helper.args] : helper.args;
   const env = launchEnvironment(context, options.env);

@@ -47,7 +47,8 @@ const adapter: ExecutorAdapter = {
     return prepareDeepSeekDistribution(qwenConfig(config), request, environment);
   },
   distributionActions: (config) => deepSeekDistributionActions(qwenConfig(config)),
-  refreshDistribution: (config, signal, force) => refreshDeepSeekDelivery(qwenConfig(config), signal, force),
+  refreshDistribution: process.platform === 'android' ? undefined
+    : (config, signal, force) => refreshDeepSeekDelivery(qwenConfig(config), signal, force),
   installDistribution: runPreparedDistribution,
   /**
    * Общий Harness и готовность Qwen отражаются отдельно, чтобы ошибка Qwen

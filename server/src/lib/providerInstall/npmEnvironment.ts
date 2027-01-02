@@ -160,6 +160,27 @@ export async function resolveExternalRuntime(input: {
   home: string;
 }): Promise<ExternalInstallRuntime> {
   const env = externalNpmEnvironment(input);
+  // На Android npm — JS из серверного архива. Исполняется только Node из APK.
+  // Общий prefix вынесен из runtime и папки данных, чтобы переживать обновление.
+  if (process.platform === 'android') {
+    const cli = path.join(input.roots.runtimeRoot, 'npm/bin/npm-cli.js');
+
+    if (!await fs.stat(cli).then((stat) => stat.isFile(), () => false)) {
+      throw new InstallEnvironmentError('npm_missing', 'В архиве сервера отсутствует npm');
+    }
+
+    env.npm_config_prefix = userInstallPrefix(input.home, env);
+    env.npm_config_script_shell = '/system/bin/sh';
+
+    return {
+      node: process.execPath,
+      npm: cli,
+      env: runtimePath(env, process.execPath),
+      home: input.home,
+      packaged: true,
+    };
+  }
+
   const windows = process.platform === 'win32';
   const node = await externalExecutable(windows ? 'node.exe' : 'node', env, input.roots);
   const npm = windows ? await windowsNpm(env, input.roots, node)

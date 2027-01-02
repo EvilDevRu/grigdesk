@@ -8,18 +8,26 @@
 
 - `probe.cmake` подключает Java, JNI и изменения манифеста только для пробы.
   `probe.gradle` выбирает файлы заданной ABI и включает извлечение из APK.
+  CMake записывает контрольные суммы внешних архивов и библиотек в
+  `probe-inputs.sha256`. При их изменении Qt повторяет упаковку даже без правок клиента.
 - `src/LocalServerService.java` — прототип foreground-сервиса: запускает
   `libnode.so` с сервером из `assets/runtime.zip`, задаёт приватный
   `GRIGDESK_HOME` и передаёт серверу путь к `libfactory.so`.
   Поставляемые Bash, Git, flock, nohup и timeout доступны по обычным именам
   через приватный `native-tools` в PATH. При наличии архива stdlib сервис
   раскрывает Python для ABI устройства и передаёт его каталог через `PYTHONHOME`.
+- `src/npm.c` собирается NDK в `libnpm.so`. Команды `npm` и `npx` используют этот
+  вход и соседний Node. Для проверки выполните `npm --version`, `npx --version`
+  и `npm config get prefix` в окружении службы.
 - `src/ProbeLauncherActivity.java` наследует QtActivity и запрашивает запуск службы
   в `onStart`. Заставка и интерфейс общие с обычным APK. `qtService.cpp` передаёт
   ядру Go порт и обратный вызов службы для [подключения](../../../docs/grigdesk/mobile/android-runtime.md#как-окно-подключается-к-серверу).
 - `build-server-bundle.sh` и `build-server-bundle.mts` — собирают
   `server-bundle.cjs` и его зависимости в `assets/runtime.zip`. В архив входят также
-  `server/src/lib/chat/storage/worker.ts` и `server/scripts/chatStorage.mts`.
+  `server/src/lib/chat/storage/worker.ts`, `server/scripts/chatStorage.mts`, проверенный
+  архив npm 11.19.1, проверка графа npm и процесс обслуживания внешнего CLI.
+  Инструкции проекта, проверки команд DeepSeek и GLM и мосты MCP исполняет
+  серверный Node. Эти служебные входы остаются в архиве при удалении DSH.
   Нужны `node:sqlite` с FTS5 и `worker_threads`. Перед запуском с помесячной
   историей нужна [офлайн-миграция](../../../docs/grigdesk/chat/history-migration.md)
   под владельцем данных при остановленной службе. SEA проверяется отдельно.
@@ -65,29 +73,49 @@ GRIGDESK_ANDROID_USERLAND_BUILD="$P/probe3-userland/build" \
 worktree на устройстве. Bionic Python с полной stdlib прошёл `forkpty` в процессе
 приложения. Профиль Qwen и весь комплект на x86_64 требуют отдельного прогона.
 
-## Поставка DeepSeek в probe APK
+## Отдельные APK исполнителей
 
-Автономный ELF DeepSeek Harness (android/arm64) кладётся в
-`jniLibs/arm64-v8a/libdeepseek.so`. Передайте сборщику каталог готового кандидата:
+Базовый APK не содержит нативные программы DSH и Codex. После `tools/mobile probe`
+соберите нужные пакеты для ARM64 в той же папке с тем же отладочным ключом.
+Для DSH подготовьте распакованный комплект `dsh-android-arm64-v8a` из доверенной
+сборки grigdesk-dsh и его LICENSE. `SHA256SUMS` берётся из самого комплекта: сборщик
+проверяет этим полноту и неизменность файлов, а не происхождение комплекта — доверие
+даёт папка из `GRIGDESK_ANDROID_DEEPSEEK_SUPPLY`. Для Codex архив закреплён в скрипте.
+Метаданные сверяются с контрактом сервера, хеш рабочего Node — с метаданными.
 
 ~~~bash
-GRIGDESK_ANDROID_DEEPSEEK_SUPPLY="/путь/к/кандидату" \
-  bash tools/android/probe-apk/build-server-bundle.sh
+tools/mobile probe-codex
+GRIGDESK_ANDROID_DEEPSEEK_SUPPLY="/путь/к/комплекту" \
+  GRIGDESK_ANDROID_DSH_LICENSE="/путь/к/grigdesk-dsh/LICENSE" tools/mobile probe-dsh
 ~~~
 
-`LocalServerService` указывает его серверу через `GRIGDESK_DEEPSEEK_BIN`.
-NativeLibraryDir — единственное рабочее место: на Android 10+ домен
-приложения получает EACCES на exec из собственного каталога данных
-(проверено на планшете: карточки дают `deepseek_binary_not_executable`),
-а библиотеки установщик распаковывает исполнимыми. `probe.gradle`
-отключает strip для этого файла: payload SEA живёт в секциях ELF.
-Целостность проверяется сравнением SHA-256 ELF в APK с кандидатом.
+Для Codex сборщик проверяет SHA-512 архива `@openai/codex@0.180.0-linux-arm64`
+и SHA-256 LICENSE и NOTICE из соответствующего тега. Для автономной сборки задайте
+`GRIGDESK_ANDROID_CODEX_TGZ` и `GRIGDESK_ANDROID_CODEX_DOCS` с путём к архиву и папке
+двух документов. Запускается статический бинарник musl, без обёртки npm.
+
+Каждая команда готовит пару файлов. Сначала разместите версионный
+`GrigDesk-Codex-<версия>-arm64.apk` или `GrigDesk-DSH-<версия>-arm64.apk`, затем
+соответствующий указатель `GrigDesk-Codex-arm64.json` или `GrigDesk-DSH-arm64.json`.
+Публикация выполняется отдельно. Источник по умолчанию —
+`https://github.com/EvilDevRu/grigdesk/releases/download/android-providers`.
+Своё зеркало HTTPS без параметров и данных входа задайте через
+`GRIGDESK_ANDROID_PROVIDER_BASE_URL` при запуске `build-server-bundle.sh`.
+Для локальной проверки разрешён также HTTP на `127.0.0.1` устройства.
+Обновляйте сервер и пакеты одним ключом. Пакеты с другой подписью отклоняются.
+
+В «Настройки → Исполнители → Обзор» нажмите «Установить» и подтвердите план.
+При запросе Android разрешите установку из GrigDesk, вернитесь и подтвердите
+действие. Идентификаторы пакетов совпадают с идентификатором сервера с суффиксами
+`.codex` и `.dsh`. Android извлекает ELF в `nativeLibraryDir`. Сборщик сохраняет
+все секции ELF без strip. Служба обновляет ссылки для доверенных пакетов,
+сервер проверяет запуск и обновляет карточки. В PATH службы доступны `codex`
+и два имени Harness, `dsh` и `deepseek`.
 
 Поставка включает `node-pty` и `koffi` для Bionic и `sharp-wasm32` с полным набором
 зависимостей. Для `sharp-wasm32` 0.35.3 нужны `@emnapi/runtime` 1.11.3 и `tslib` 2.8.1
-из lock-файла Harness. Worker использует упаковочный `libnode.so` из nativeLibraryDir.
-До пересчёта identity ARM64-поколения примените `patch-harness-journal.mjs` к его
-абсолютному пути. Он переводит атомарную публикацию журналов на Bionic `renameat2`
+из lock-файла Harness. Worker использует соседний `libnode.so` из APK DSH.
+Сборка grigdesk-dsh для Android включает атомарную публикацию журналов через Bionic `renameat2`
 с `RENAME_NOREPLACE`. Синхронизация файла и каталога остаётся частью контракта Harness.
 
 На Android 16 ARM64 прошли `--runtime-info --json` и холодный `--verify`.

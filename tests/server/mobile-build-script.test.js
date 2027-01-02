@@ -40,6 +40,7 @@ async function fixture(t) {
     'deploy/lib/runtime-env.sh', 'shared/runtime/dataHome.ts', 'shared/package.json',
     'server/scripts/dataHomeCheck.mts', 'server/src/lib/dataHomeBoot.ts',
     ...SOURCE_RUNTIME_FILES, 'tools/mobile', 'tools/mobile-client.mts', lockFile,
+    'tools/android/probe-apk/build-provider-apk.sh',
   ]) {
     const target = path.join(project, file);
 
@@ -212,6 +213,40 @@ test('Проба Qt с сервером получает только собст
   assert.equal(await contents(target), 'Probe-arm64-v8a\n');
   assert.equal(await contents(path.join(dir, 'grigdesk-mobile-debug.apk')), 'Debug-arm64-v8a\n');
   assert.doesNotMatch(logs, /keytool|apksigner sign/);
+});
+
+test('Отдельный APK требует ARM64-сервер и проверенные файлы до подписи', async (t) => {
+  const fx = await fixture(t);
+  const dir = path.join(fx.data, 'dists');
+  const key = path.join(fx.home, 'debug.keystore');
+  const settings = { GRIGDESK_ANDROID_USER_HOME: fx.home };
+
+  await assert.rejects(fx.run('probe-dsh', settings), /tools\/mobile probe/);
+  await fx.run('probe', { GRIGDESK_ANDROID_PROBE_DIR: fx.home });
+  await assert.rejects(fx.run('probe-codex', settings), /отладочным ключом/);
+  await writeFile(key, 'test');
+  await assert.rejects(fx.run('probe-dsh', {
+    ...settings,
+    GRIGDESK_ANDROID_ABI: 'x86_64',
+  }), /arm64-v8a/);
+  await assert.rejects(fx.run('probe-codex', {
+    ...settings,
+    GRIGDESK_ANDROID_CODEX_TGZ: path.join(fx.home, 'libcodex.so'),
+  }), /SHA-512/);
+
+  for (const file of [
+    'libdeepseek.so', 'libnode.so', 'libc++_shared.so', 'libdeepseek.so.runtime-info.json',
+    'NDK-NOTICE.txt', 'LICENSE', 'SHA256SUMS',
+  ]) {
+    await writeFile(path.join(fx.home, file), 'fixture');
+  }
+
+  await assert.rejects(fx.run('probe-dsh', {
+    ...settings,
+    GRIGDESK_ANDROID_DEEPSEEK_SUPPLY: fx.home,
+  }), /контрольная сумма/);
+  assert.deepEqual(await readdir(dir), ['grigdesk-mobile-probe.apk']);
+  assert.doesNotMatch(await contents(fx.logs), /apksigner sign|npm pack/);
 });
 
 test('MB-24: ошибки сборки, ABI, сертификата и выравнивания сохраняют старые APK и опись', async (t) => {

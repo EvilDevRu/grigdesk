@@ -203,6 +203,13 @@ func action(ctx context.Context, port int, q Query) Reply {
 }
 
 var installationErrors = map[string]string{
+	"android_package_unavailable":    "prefAgentAndroidUnavailable",
+	"android_service_unavailable":    "prefAgentAndroidService",
+	"android_package_cancelled":      "prefAgentAndroidCancelled",
+	"android_package_signature":      "prefAgentAndroidSignature",
+	"android_package_failed":         "prefAgentAndroidFailed",
+	"android_package_probe_failed":   "prefAgentAndroidProbe",
+	"android_package_conflict":       "prefAgentPathConflict",
 	"npm_missing":                    "prefAgentNpmMissing",
 	"npm_runtime_missing":            "prefAgentNodeMissing",
 	"npm_command_timeout":            "prefAgentPrepareTimeout",

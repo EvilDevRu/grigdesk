@@ -11,6 +11,7 @@ import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import qwen from '../../server/src/lib/executors/qwen.ts';
 import providersModule from '../../server/src/modules/providers/index.ts';
 import { PrefsStore } from '../../server/src/lib/prefsStore.ts';
+import { androidDistribution } from '../../server/src/lib/providerInstall/androidDistribution.ts';
 import { writeDeepSeekBinaryStub } from '../helpers/deepseekBinaryStub.mts';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 import { glmCompatibilityIdentity } from '../../server/src/lib/glm/contract.ts';
@@ -65,7 +66,7 @@ test('distribution без probe — синхронный delivery object без 
  * Настоящий providers HTTP handler получает metadata-only executable и offline adapters.
  * Подменены только внешние источники моделей/usage/latest, сеть и модель не вызываются.
  */
-async function fixture(t, refreshDistribution, prepareDistribution) {
+async function fixture(t, refreshDistribution, prepareDistribution, android) {
   const info = runtimeInfoFixture();
   const { root, binary } = await writeDeepSeekBinaryStub(t,
     'if (process.argv[2] !== "--runtime-info") {\n'
@@ -101,6 +102,19 @@ async function fixture(t, refreshDistribution, prepareDistribution) {
     bin: () => binary,
     probe: async () => ({ ok: true, version: '1.0.0' }),
   }));
+  const env = {};
+
+  if (android) {
+    env.HOME = root;
+    env.GRIGDESK_ANDROID_INSTALL_SOCKET = 'grigdesk-test';
+
+    for (const adapter of [...managed, ...other]) {
+      if (['deepseek', 'glm', 'codex'].includes(adapter.id)) {
+        Object.assign(adapter, android(root, adapter.id));
+      }
+    }
+  }
+
   const config = {
     rootDir: root,
     modelsPath: path.join(root, 'models.json'),
@@ -116,7 +130,7 @@ async function fixture(t, refreshDistribution, prepareDistribution) {
   t.after(() => app.close());
   await app.register(providersModule, {
     config,
-    env: {},
+    env,
     prefs: new PrefsStore({ prefsPath: path.join(root, 'prefs.json') }),
     getProviderAdapters: async () => new Map(
       [...managed, ...other].map((provider) => [provider.id, provider]),
@@ -132,6 +146,93 @@ async function fixture(t, refreshDistribution, prepareDistribution) {
     config,
     latestCalls,
   };
+}
+
+test('кнопка Android проходит общий preview и start для DSH и отдельного Codex', async (t) => {
+  const calls = [];
+  const release = {
+    version: '1.2.3',
+    sha256: 'a'.repeat(64),
+    size: 10,
+  };
+  const android = (home, provider) => ({
+    ...androidDistribution(provider === 'codex' ? 'codex' : 'dsh', {
+      home,
+      arch: 'arm64',
+      latest: async () => release,
+      stage: async () => {},
+      check: async () => release.version,
+      async request(_socket, id) {
+        calls.push(id);
+      },
+    }),
+    probe: async () => ({ ok: false, version: null }),
+  });
+  const { app } = await fixture(t, undefined, undefined, android);
+  const catalog = (await app.inject('/api/providers')).json().providers;
+  const base = '/api/providers/installations/v2';
+
+  for (const id of ['deepseek', 'codex']) {
+    const card = catalog.find((item) => item.id === id);
+    const route = base + '/' + id + '/install';
+    const prepare = await app.inject({
+      method: 'POST',
+      url: route + '/prepare',
+      payload: {},
+    });
+
+    assert.equal(card.installation.lifecycleProtocol, 2);
+    assert.equal(card.installation.canInstall, true);
+    assert.equal(prepare.statusCode, 200, prepare.body);
+
+    const preview = prepare.json();
+    const shared = id === 'deepseek';
+    const expected = shared ? ['deepseek', 'glm', 'qwen'] : ['codex'];
+    const codes = preview.warnings.map((notice) => notice.code);
+
+    assert.equal(preview.method, 'distribution');
+    assert.equal(preview.targetVersion, release.version);
+    assert.deepEqual(preview.affectedProviderIds, expected);
+    assert.equal(codes.includes('distribution_shared'), shared);
+    assert.ok(codes.includes('android_confirmation'));
+    assert.deepEqual(calls, shared ? [] : ['dsh']);
+
+    const payload = { preparationToken: preview.token };
+    const start = await app.inject({
+      method: 'POST',
+      url: route + '/start',
+      payload,
+    });
+
+    assert.equal(start.statusCode, 202, start.body);
+
+    const result = await waitDistribution(app);
+
+    for (const provider of expected) {
+      assert.equal(result?.recent[provider]?.status, 'succeeded');
+      assert.equal(result?.recent[provider]?.after, release.version);
+    }
+  }
+
+  assert.deepEqual(calls, ['dsh', 'codex']);
+});
+
+/**
+ * HTTP возвращает подтверждение до окончания установки. Читаем опубликованный
+ * снимок после финализации, чтобы проверить тот же результат, что видит окно.
+ */
+async function waitDistribution(app) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const snapshot = (await app.inject('/api/providers/installations/v2/current')).json();
+
+    if (!snapshot.active) {
+      return snapshot;
+    }
+
+    await delay(30);
+  }
+
+  assert.fail('Установка не завершена');
 }
 
 test('кнопка GLM запускает общую установку при явном выборе внешнего файла', async (t) => {
@@ -214,19 +315,7 @@ test('кнопка GLM запускает общую установку при �
     resume.resolve();
   }
 
-  let final;
-
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const snapshot = (await app.inject('/api/providers/installations/v2/current')).json();
-
-    if (!snapshot.active) {
-      final = snapshot;
-
-      break;
-    }
-
-    await delay(30);
-  }
+  const final = await waitDistribution(app);
 
   for (const id of preview.affectedProviderIds) {
     assert.equal(final?.recent[id]?.status, 'succeeded');

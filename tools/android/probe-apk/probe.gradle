@@ -4,9 +4,10 @@ def probeRoot = new File(file('probe-root').getText('UTF-8'))
 def probeAbi = android.defaultConfig.ndk.abiFilters.first()
 def probeFiles = layout.buildDirectory.dir('generated/probe')
 def prepareProbe = tasks.register('prepareProbe', Sync) {
+    inputs.file('probe-inputs.sha256')
     from(new File(probeRoot, "jniLibs/${probeAbi}")) {
         include 'lib*.so'
-        exclude 'libc++_shared.so'
+        exclude 'libc++_shared.so', 'libdeepseek.so', 'libcodex.so', 'libnpm.so'
         into "libs/${probeAbi}"
     }
     from(new File(probeRoot, 'assets')) {
@@ -32,8 +33,6 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // Модули сервера содержат исполняемые секции и встроенные ресурсы.
-            keepDebugSymbols += '**/libdeepseek.so'
         }
     }
 }
